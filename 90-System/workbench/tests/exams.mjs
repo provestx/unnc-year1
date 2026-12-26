@@ -1948,3 +1948,580 @@ test("compact numerical questions produce paper, chart, choices and awards from 
     );
   }
 });
+test("compact originality follows the visible parameters and target across books, stories and languages", async (t) => {
+  const { originality, compileQuestion } = await stage2Api(t, {
+    additionalExports:
+      'export {originality} from "./cloud/exams/originality.ts"; export {compileQuestion} from "./cloud/exams/numerical.ts";',
+  });
+  const recipe = (type, values, targets, cap, zh = false) =>
+    compileQuestion(
+      {
+        topic: "Models",
+        stem: zh
+          ? "研究人员观察一座水库的变化。"
+          : "An observation team plans an experiment at an isolated island weather station. "
+              .repeat(2)
+              .trim(),
+        refs: [{ source: 1, page: 1, line: 1 }],
+        model: { type, values, targets, cap },
+      },
+      { language: zh ? "中文" : "English" },
+      undefined,
+    );
+  const prior = (q) => q.parts.map(({ ask }) => q.stem + " " + ask);
+  const market = [42, 3, 6, 3],
+    parabola = [-2, 3, 10, 2];
+  for (const [type, values, goal, change, cap] of [
+    ["line", [-2, 6, 5, -3], "slope", [0, 6, 5, -3]],
+    ["line", [0, 3, 8, 27], "equation", [0, 3, 8, 24]],
+    ["lines", [-2, 14, 8, 4], "intersection", [-2, 14, 8, 5]],
+    ["quadratic", parabola, "vertex", [-2, 4, 10, 2]],
+    ["quadratic", parabola, "span", [-2, 3, 10, 3]],
+    ["market", market, "price", [42, 3, 7, 3]],
+    ["market", market, "quantity", [42, 4, 6, 3]],
+    ["market", [42, 1, 0, 1], "equilibrium", [42, 1, 0, 2]],
+    ["market", market, "shortage", [44, 3, 6, 3], 12],
+  ]) {
+    const original = recipe(type, values, [goal], cap);
+    const changed = recipe(type, change, [goal], cap);
+    const renamed = recipe(type, values, [goal], cap, true);
+    const history = prior(original);
+    assert.ok(history[0].length > 120);
+    for (const gate of [
+      originality([], history),
+      originality([{ role: "mock", text: history[0] }], []),
+    ]) {
+      assert.equal(gate(renamed), false, goal + " copied");
+      assert.equal(gate(changed), true, goal + " distinct values");
+    }
+    const batch = originality([], []);
+    assert.ok(batch(original));
+    assert.equal(batch(renamed), false, goal + " same batch");
+  }
+  const history = prior(
+    recipe("market", market, ["equilibrium", "shortage"], 12),
+  );
+  const gate = originality([], history);
+  // The second part matches. A rejection must not remember its new first part.
+  assert.equal(
+    gate(recipe("market", market, ["price", "shortage"], 12, true)),
+    false,
+  );
+  assert.ok(gate(recipe("market", market, ["price"])));
+  assert.ok(gate(recipe("market", market, ["quantity"])));
+  assert.ok(gate(recipe("market", market, ["shortage"], 13)));
+  assert.equal(
+    gate(recipe("market", market, ["equilibrium"], undefined, true)),
+    false,
+  );
+  const bare = (q) => ({ ...q, stem: q.stem.slice(q.stem.indexOf("Demand")) });
+  const empty = originality(
+    [],
+    prior(bare(recipe("market", market, ["price"]))),
+  );
+  assert.ok(empty(bare(recipe("market", [45, 3, 6, 3], ["price"]))));
+  assert.equal(empty(recipe("market", market, ["price"])), false);
+  const lines = originality(
+    [],
+    prior(recipe("lines", [2, 3, 4, 1], ["intersection"])),
+  );
+  assert.equal(
+    lines(recipe("lines", [4, 1, 2, 3], ["intersection"], undefined, true)),
+    false,
+  );
+});
+test("decimal solutions, rounded answers and independent single-choice verification", async (t) => {
+  const { checkWorkedAnswer: check, checkCalculations } = await stage2Api(t, {
+    additionalExports:
+      'export {checkWorkedAnswer, checkCalculations} from "./cloud/exams/calculation.ts";',
+  });
+  for (const [stem, ask, answer, steps, options, expected] of [
+    ["2x=10", "Find x.", "4.0", ["x=4.0"], [], false],
+    ["$x^2=25$, $x>0$.", "Find x.", "5", [], ["5", "-5", "2"], true],
+    ["$x^2=25$, $x<0$.", "Find x.", "5", [], ["5", "-5", "2"], false],
+    ["", "Solve for x in 2x=10.", "4.0", [], [], false],
+    ["2x=10", "Find x.", "4.0 (1 d.p.)", [], [], false],
+    ["7x=235", "Find x.", "33.57 kg (2 d.p.)", ["x=235/7"], [], true],
+    ["7x=235", "Find x.", "33.6 kg (2 d.p.)", [], [], false],
+    [
+      "7x=235",
+      "Find x to two decimal places.",
+      "33.57",
+      ["7(33.57) ≈ 235"],
+      [],
+      true,
+    ],
+    [
+      "2x=10",
+      "Which is the correct answer?",
+      "4.0",
+      [],
+      ["4.0", "3", "2"],
+      false,
+    ],
+    ["2x=10", "Find x.", "5", [], ["4.0", "3", "2"], false],
+    ["2x=10", "Find x.", "5 kg", [], ["5 kg", "5000 g", "4 kg"], false],
+    ["2x=10", "Find x.", "5", [], ["5", "5", "4"], false],
+    ["2x=10", "What is the value of x^2?", "25", [], [], true],
+    [
+      "7x=235",
+      "Find x to two decimal places.",
+      "33.57 units",
+      ["$x=\\frac{235}{7}\\approx 33.57$"],
+      [],
+      true,
+    ],
+    [
+      "7x=235",
+      "Find x to two decimal places.",
+      "33.57",
+      ["$x=33.571428$"],
+      [],
+      true,
+    ],
+    [
+      "7x=235",
+      "Find x to two decimal places.",
+      "33.57",
+      ["$x=235/7$"],
+      ["33.57", "33.6", "33.51"],
+      true,
+    ],
+    [
+      "7x=235",
+      "Find x to two decimal places.",
+      "33.57",
+      ["$x=235/7$"],
+      ["33.57", "235/7", "33.51"],
+      false,
+    ],
+    ["2x=10", "Find x.", "5.0", ["x=5.0"], [], true],
+    ["2x=10", "Find x.", "≈4.0", [], [], false],
+    ["2x=10", "Find x.", "x = 4.0 kg", [], [], false],
+    ["2x=10", "Find x.", "$x = 5.0\\,\\mathrm{kg}$", [], [], true],
+    ["2x=10", "Find x.", "$x = 4.0\\,\\mathrm{kg}$", [], [], false],
+    ["2x=10", "Find x.", "5.0", ["x=4.0"], [], false],
+    ["2x=10", "Find x.", "4.0", [], ["4.0", "3.0", "2.0"], false],
+    [
+      "2x=10",
+      "Which value of x is correct?",
+      "4.0",
+      [],
+      ["4.0", "5.0", "2.0"],
+      false,
+    ],
+    ["2x=10", "Which is a solution?", "5.0", [], ["5.0", "x=10/2", "4"], false],
+    ["x^2=25", "Which is a solution?", "5", [], ["5", "-5", "4"], false],
+    [
+      "x^2=25",
+      "Which is a possible solution?",
+      "5",
+      [],
+      ["5", "-5", "4"],
+      false,
+    ],
+    [
+      "x^2=25",
+      "Which is a positive solution?",
+      "5",
+      [],
+      ["5", "-5", "4"],
+      true,
+    ],
+    ["x^2=25", "Give one root.", "5", ["x=-5"], [], true],
+    ["x^2=25", "Which is NOT a solution?", "4", [], ["5", "-5", "4"], true],
+    ["$3x=14$", "Find x to two decimal places.", "4.67", ["x=14/3"], [], true],
+    ["$3x=14$", "Find x to two decimal places.", "4.7", [], [], false],
+    ["$3x=14$", "Find x to two decimal places.", "4.66", [], [], false],
+    ["$3x=14$", "Find x exactly.", "4.67", [], [], false],
+    [
+      "$3x=14$",
+      "Find x to two decimal places.",
+      "4.67",
+      [],
+      ["4.67", "4.7", "4.68"],
+      true,
+    ],
+    ["7x=235", "Find x to 2 d.p.", "33.57", ["x=235/7"], [], true],
+    ["7x=235", "Find x to 2 d.p.", "33.56", [], [], false],
+    ["7x=235", "求 x，保留两位小数。", "33.57", [], [], true],
+    ["7x=235", "求 x，保留两位小数。", "33.6", [], [], false],
+    ["", "Solve 2x=10 for x.", "4.0", [], [], false],
+    ["2x=10", "Find x+1.", "6", [], [], true],
+    ["2x=10", "Find x.", "5", ["Check: 2(5)=10."], ["5", "6", "7"], true],
+    ["5x=2", "Find x.", "40%", [], [], true],
+    ["5x=2", "Find x.", "30.0%", [], [], false],
+    [
+      "x^2=2",
+      "Find the positive root to two decimal places.",
+      "1.41",
+      [],
+      [],
+      true,
+    ],
+    ["2x=10", "Find x.", "5 kg", [], ["5 kg", "5 g", "6 kg"], true],
+  ]) {
+    assert.equal(
+      check(
+        answer,
+        steps.map((text) => ({ text })),
+        ask,
+        stem,
+        options,
+      ),
+      expected,
+      JSON.stringify({ stem, ask, answer, options }),
+    );
+  }
+  assert.equal(checkCalculations("7 × 4 = 28 kg."), true);
+  assert.equal(checkCalculations("7 × 4 = 27 kg."), false);
+});
+test("intersections in prose use the original lines or a single explicit worked equality", async (t) => {
+  const { checkRelations: check } = await stage2Api(t, {
+    additionalExports:
+      'export {checkRelations} from "./cloud/exams/linear.ts";',
+  });
+  const ask = "Find the intersection.";
+  for (const stem of [
+    "Compare 6x+14 and 8x+4.",
+    "The plans charge $6x+14$ and $8x+4$ credits.",
+    "两条直线为6x+14和8x+4。",
+  ]) {
+    for (const [answer, ok] of [
+      ["(6,50)", false],
+      ["The lines meet at x = 6, y = 50.", false],
+      ["(5,44)", true],
+      ["$x=5$, common cost 44 credits.", true],
+    ])
+      assert.equal(
+        check(stem, { ask, answer, steps: [] }, []),
+        ok,
+        stem + answer,
+      );
+  }
+  const tariff = (x, y) =>
+    check(
+      "Two lesson packages have different monthly fees.",
+      {
+        ask: "When do the two services cost the same? Compare the plans for one lesson.",
+        answer:
+          "Second model $y=8x+4$. Costs are equal at $x=" +
+          x +
+          "$ lessons, with common cost " +
+          y +
+          " credits. At $x=1$ compare both prices.",
+        steps: [
+          { text: "Equate costs: $6x+14=8x+4$." },
+          { text: "Check $x=4$ and $x=6$." },
+        ],
+      },
+      [],
+    );
+  assert.equal(tariff(6, 50), false);
+  assert.equal(tariff(5, 50), false);
+  assert.equal(tariff(5, 44), true);
+  assert.equal(
+    check("$6x+14$ and $8t+4$.", { ask, answer: "(6,50)", steps: [] }, []),
+    true,
+  );
+  const rounded = (answer) =>
+    check("Models $2x+1$ and $5x-3$.", { ask, answer, steps: [] }, []);
+  assert.equal(rounded("Approximately (1.33,3.67)"), true);
+  assert.equal(rounded("Approximately (1.32,3.67)"), false);
+  assert.equal(rounded("(1.33,3.67)"), false);
+});
+
+test("ordinary market choices must identify a unique clearing value and the same market outcome", async (t) => {
+  const { checkRelations, consistentDirection } = await stage2Api(t, {
+    additionalExports:
+      'export {checkRelations} from "./cloud/exams/linear.ts"; export {consistentDirection} from "./cloud/exams/direction.ts";',
+  });
+  const check = (stem, ask, answer, options = []) =>
+    checkRelations(stem, { ask, answer, steps: [] }, options);
+  for (const market of [
+    "Demand $Q_d=100-2P$, supply $Q_s=20+2P$.",
+    "Demand is 100-2P and supply is 20+2P.",
+    "D(P)=100-2P, S(P)=20+2P.",
+  ]) {
+    const ask = "Find the equilibrium price.";
+    for (const [options, ok] of [
+      [["20", "19", "18"], true],
+      [["The price is 18 credits.", "20", "19"], false],
+      [["20", "The equilibrium price is 20 credits.", "18"], false],
+      [["19", "18", "17"], false],
+      [["P=20", "$40/2$", "19"], false],
+    ])
+      assert.equal(
+        check(market, ask, options[0], options),
+        ok,
+        market + options,
+      );
+    assert.equal(check(market, "Find equilibrium (P,Q).", "(20,60)"), true);
+    assert.equal(check(market, "Find equilibrium (Q,P).", "(20,60)"), false);
+    assert.equal(
+      check(market, "Find equilibrium (Q,P).", "(60,20)", [
+        "(60,20)",
+        "P=20, Q=60",
+        "(60,22)",
+      ]),
+      false,
+    );
+    assert.equal(
+      check(
+        market,
+        "At a price floor of 25, find the surplus.",
+        "A surplus of 20 units.",
+      ),
+      true,
+    );
+    assert.equal(
+      check(
+        market,
+        "At a price floor of 25, find the surplus.",
+        "A surplus of 15 units.",
+      ),
+      false,
+    );
+  }
+  const imbalance = "Demand $Q_d=100-2P$ and supply $Q_s=20+2P$.";
+  const options = [
+    "A shortage of 20 units.",
+    "A surplus of 20 units.",
+    "Shortage of 15 units.",
+  ];
+  for (const answer of options)
+    assert.equal(
+      check(
+        imbalance,
+        "At P=15, what is the shortage or surplus?",
+        answer,
+        options,
+      ),
+      answer === options[0],
+    );
+  assert.equal(
+    check(
+      "Quantity demanded is 32 and quantity supplied is 17.",
+      "Find the shortage.",
+      "A shortage of 13 units.",
+    ),
+    false,
+  );
+  const facts = "Inverse demand $P=20-2Q$ and inverse supply $P=4+Q$.";
+  assert.equal(
+    check(
+      facts,
+      "Find the clearing quantity and price.",
+      "$Q=5$ units and $P=10$ credits.",
+    ),
+    false,
+  );
+  assert.equal(
+    check(
+      facts,
+      "Find the clearing quantity and price.",
+      "$Q^*\\approx 5.33$ units and $P^*\\approx 9.33$ credits.",
+    ),
+    true,
+  );
+  const roundedMarket = "Demand $P=40-3Q$ and supply $P=25+4Q$.";
+  const price = "Find the equilibrium price to two decimal places.";
+  for (const [answer, valid] of [
+    ["33.57", true],
+    ["$P\\approx33.57$", true],
+    ["$P=235/7\\approx33.57$", true],
+    ["33.4", false],
+    ["33.6", false],
+    ["$P\\approx33.4$", false],
+    ["$P=235/7\\approx33.4$", false],
+  ])
+    assert.equal(check(roundedMarket, price, answer), valid, answer);
+  const verdict = (answer, ...steps) =>
+    consistentDirection(
+      answer,
+      steps.map((text) => ({ text })),
+    );
+  assert.equal(
+    verdict(
+      "A 20-unit surplus.",
+      "The ceiling is binding and creates a shortage.",
+      "Check the units.",
+    ),
+    false,
+  );
+  assert.equal(
+    verdict("市场过剩。", "价格上限有约束力，需求量大于供给量。"),
+    false,
+  );
+  assert.equal(
+    verdict(
+      "There is a surplus.",
+      "Quantity demanded exceeds quantity supplied.",
+    ),
+    false,
+  );
+  assert.equal(verdict("A shortage.", "Consumer surplus rises."), true);
+  assert.equal(
+    verdict(
+      "There is a surplus.",
+      "In the alternative case there is a shortage.",
+    ),
+    true,
+  );
+});
+
+test("a disclaimer about the specimen cannot confer official status", () => {
+  const advise = (unknown) =>
+    proposal().validate({
+      plan: { ...plan, unknown },
+      evidence: [{ topic: 1, ref }],
+    });
+  for (const exam of ["exam", "examination"]) {
+    const clause =
+      "The supplied specimen does not establish official " + exam + " rules.";
+    assert.ok(advise(clause).plan);
+    assert.throws(
+      () => advise("The specimen establishes official " + exam + " rules."),
+      unsafe,
+    );
+    assert.throws(
+      () => advise(clause + " Use this official exam paper."),
+      unsafe,
+    );
+  }
+});
+
+test("numeric parameters supply the only givens, even if a scenario repeats or contradicts them", () => {
+  const selection = {
+    ...plan,
+    sections: [{ ...choice, count: 2, optionCount: 4 }],
+  };
+  const first = {
+    topic: "Rates",
+    refs: [ref],
+    stem: "A retailer has demand $P=100-4Q$ and supply $P=6+3Q$.",
+    model: { type: "market", values: [42, 3, 6, 3], targets: ["equilibrium"] },
+  };
+  const second = {
+    ...first,
+    stem: "Another retailer uses $P=30-2Q$ and $P=6+2Q$.",
+    model: {
+      type: "market",
+      values: [30, 2, 6, 2],
+      targets: ["shortage"],
+      cap: 10,
+    },
+  };
+  const execute = (previous = []) =>
+    request(0, previous, selection).validate(
+      { questions: [first, second] },
+      true,
+    );
+  const [a, b] = execute().questions;
+  assert.doesNotMatch(a.stem, /100/);
+  assert.equal((a.stem.match(/42-3Q/g) ?? []).length, 1);
+  assert.equal(a.parts[0].answer, "$(6,24)$");
+  assert.equal(b.parts[0].answer, "$8$");
+  assert.deepEqual(
+    execute([
+      "A different story. " + a.stem + " " + a.parts[0].ask,
+    ]).pending.slots.map(Boolean),
+    [false, true],
+  );
+});
+
+test("a missing localised answer for a completely determined market is recomputed bilingually", () => {
+  const data = structuredClone(handout);
+  data.chapter.concepts[0].body += " 先求产量变化。";
+  data.chapter.concepts[0].example += " 示例。";
+  data.chapter.concepts[0].check += " 核对结果。";
+  const q = data.questions[0];
+  q.stem =
+    "Inverse demand $P=38-2Q$ and inverse supply $P=5+3Q$ determine the posted price.";
+  const part = (ask, answer, marks) => ({
+    ask,
+    answer,
+    marks,
+    steps: Array.from({ length: marks }, () => ({
+      text: "Trial value? No. Recheck the curve.",
+      marks: 1,
+    })),
+    review: "核对单位。",
+  });
+  q.parts = [
+    part(
+      "Compute the clearing quantity and price.",
+      "$Q^*=6.6$ units and $P^*=24.8$ credits.",
+      4,
+    ),
+    part(
+      "Compute quantity demanded and quantity supplied at a price of 14 and explain the imbalance.",
+      "Compare demand and supply.",
+      3,
+    ),
+  ];
+  const v = request(
+    0,
+    [],
+    { ...notes, language: "Bilingual English and Chinese" },
+    "notes",
+  ).validate(data, true);
+  assert.equal(v.pending, undefined);
+  const [a, b] = v.questions[0].parts;
+  assert.match(a.answer, /33\/5.*124\/5/);
+  assert.match(b.answer, /Q_d=12.*Q_s=3.*超额需求.*9/su);
+  for (const p of [a, b]) {
+    assert.equal(p.steps.length, p.marks);
+    for (const step of p.steps) {
+      assert.match(step.text, /\p{Script=Han}/u);
+      assert.doesNotMatch(step.text, /Trial/u);
+    }
+  }
+});
+
+test("translation sends only missing prose and retains original English, math, awards and citations", () => {
+  const data = structuredClone(handout);
+  const batch = {
+    input: { ...input, mode: "notes" },
+    count: 1,
+    progress: 0,
+    plan: { ...notes, language: "English and Chinese" },
+  };
+  const p = data.questions[0].parts[0];
+  p.steps[0].text = "Use the intercept at $t=0$ and slope 3.";
+  const initial = generation(batch, pages, []).validate(data, true);
+  assert.equal(initial.questions.length, 0);
+  const checkpoint = JSON.stringify(initial.pending);
+  const task = generation(batch, pages, [], JSON.parse(checkpoint));
+  const { snippets } = JSON.parse(task.source);
+  assert.equal(task.templateId, "exam-language-v1");
+  assert.doesNotMatch(
+    task.source,
+    /river level|Slope measures|V\(t\)|"refs"|"marks"|"plan"/u,
+  );
+  assert.ok(snippets.includes("Use the intercept at [[1]] and slope [[2]]."));
+  const translations = snippets.map(
+    (s) => "中文译文 " + (s.match(/\[\[\d+\]\]/gu) ?? []).join(" "),
+  );
+  for (const bad of [
+    translations.slice(1),
+    translations.map((s) => s + " 10"),
+    translations.map((s) => s + " $x=5$"),
+    translations.map((s) => s.replace("[[1]]", "")),
+    translations.map((s) => s + " https://not-a-translation.invalid"),
+  ])
+    assert.throws(() => task.validate({ translations: bad }), unsafe);
+  const final = task.validate({ translations });
+  assert.equal(final.pending, undefined);
+  assert.deepEqual(
+    final.questions[0].refs,
+    initial.pending.language.questions[0].refs,
+  );
+  assert.equal(
+    final.questions[0].parts[0].steps[0].text,
+    p.steps[0].text + "\n中文译文 $t=0$ 3",
+  );
+  assert.equal(final.questions[0].parts[0].marks, p.marks);
+  assert.equal(JSON.stringify(initial.pending), checkpoint);
+  assert.deepEqual(task.validate({ translations }), final);
+});

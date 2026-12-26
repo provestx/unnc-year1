@@ -3,7 +3,29 @@ export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let failedOnce = false;
 let mergedOnce = false;
-export async function examResponse({ pages: inputs, mode, unit, plan }) {
+let translated = false;
+let englishChapter = false;
+export async function examResponse({
+  pages: inputs,
+  mode,
+  unit,
+  plan,
+  snippets,
+}) {
+  if (snippets) {
+    if (
+      inputs ||
+      plan ||
+      unit ||
+      JSON.stringify(snippets) !== '["Measure the [[1]] kites forgone."]'
+    )
+      throw Error("Only the missing translation may be requested");
+    if (!translated) {
+      translated = true;
+      return { translations: ["更改为 999。"] };
+    }
+    return { translations: ["计算放弃的 [[1]] 只风筝。"] };
+  }
   const pages = inputs.map((p) => ({
     ...p,
     text: Object.values(p.lines).join(""),
@@ -318,6 +340,11 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
             ],
       questions: [plan.sections[unit.section].choice ? choice : written],
     };
+  }
+  if (plan.difficulty === "双语补译" && unit.book === 1) {
+    if (englishChapter) throw Error("Recreated an existing chapter");
+    englishChapter = true;
+    choice.parts[0].steps[0].text = "Measure the 2 kites forgone.";
   }
   return {
     chapter: {

@@ -293,7 +293,7 @@ export function checkLinearChart(nearbyText: string, chart: Chart): boolean {
   return true;
 }
 
-function market(nearbyText: string, y: "p" | "q") {
+export function market(nearbyText: string, y: "p" | "q") {
   const labelled = splitStudyMath(nearbyText)
     .map((p) =>
       p.expression
@@ -304,8 +304,16 @@ function market(nearbyText: string, y: "p" | "q") {
   const text = plain(
     labelled
       .replace(/\\(?:mathrm|text)\{([ds])\}/giu, "$1")
-      .replace(/([PQ])\s*[_^]\s*(?:\{([ds])\}|([ds])\b)/giu, "$1$2$3"),
+      .replace(/([PQ])\s*[_^]\s*(?:\{([ds])\}|([ds])\b)/giu, "$1$2$3")
+      .replace(
+        /\b([ds])\s*\(\s*([pq])\s*\)\s*=/giu,
+        (_, label, x) => (x.toLowerCase() === "p" ? "q" : "p") + label + "=",
+      ),
   )
+    .replace(
+      /\b(demand|supply|d|s)\s*(?:is|:|=)\s*(?=[+\d.-][\d.+*/ -]*([pq])\b)/gu,
+      (_, name, x) => (x === "p" ? "q" : "p") + name[0] + "=",
+    )
     .replace(/\.(?=\s|$)/gu, ";")
     .replace(/\b(and|with|where|supply|demand|price|quantity)\b/gu, ";$1");
   const equations = new Map<string, Pair[]>();
@@ -345,51 +353,71 @@ function market(nearbyText: string, y: "p" | "q") {
 }
 
 // Canonical axes for the two equations are (input, output), or (Q, P) in
-// market questions. Only the original problem determines the expected value.
+// market questions. The original problem takes priority over worked statements.
 function meeting(a: Pair, b: Pair): Pair | undefined {
   if (close(a[0], b[0])) return;
   const x = (b[1] - a[1]) / (a[0] - b[0]);
   const y = a[0] * x + a[1];
   if (Number.isFinite(x) && Number.isFinite(y)) return [x, y];
 }
-function cap(text: string) {
+function controlledPrice(text: string) {
   const m =
-    /(?:\b(?:price )?(?:ceiling|cap|maximum price)\b|价格上限|限价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
+    /(?:\b(?:price )?(?:ceiling|cap|maximum price|floor|minimum price)\b|价格上限|价格下限|限价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
       plain(text),
     );
   return m ? scalar(m[1]) : undefined;
 }
-function coords(text: string) {
-  const input = plain(
-    text.replace(/\\[td]?frac\{(-?\d+)\}\{(\d+)\}/gu, "$1/$2"),
-  );
-  const all: Pair[] = [];
+function report(text: string) {
+  return plain(text.replace(/\\[td]?frac\s*\{(-?\d+)\}\s*\{(\d+)\}/gu, "$1/$2"))
+    .replace(/\\(?:approx|simeq)(?![a-z])/gu, "≈")
+    .replace(/\s*\/\s*/gu, "/")
+    .replace(/\.(?=\s|$)/gu, " ");
+}
+
+type Reading = [string, string];
+function coords(input: string) {
+  const all: Reading[] = [];
   for (const m of input.matchAll(
     /\(\s*([+-]?[\d.]+(?:\/\d+)?)\s*,\s*([+-]?[\d.]+(?:\/\d+)?)\s*\)/gu,
   )) {
-    const x = scalar(m[1]),
-      y = scalar(m[2]);
-    if (x !== undefined && y !== undefined) all.push([x, y]);
+    if (scalar(m[1]) !== undefined && scalar(m[2]) !== undefined)
+      all.push([m[1], m[2]]);
   }
   return all;
 }
-function intersection(text: string) {
+
+// Accept two complete affine expressions with the same independent variable.
+// A surrounding sentence need not use y=, e.g. "Compare 6x+14 and 8x+4".
+function intersection(text: string, equationOnly = false) {
   const lines: Pair[] = [];
+  const variables = new Set<string>();
   for (const fragment of splitStudyMath(text)) {
     for (const s of plain(fragment.expression ?? fragment.raw).split(
-      /\s+and\s+|[,;:，。；：\n]|\.(?=\s|$)/gu,
+      /\b(?:and|versus|vs|with)\b|[与和及、,;:，。；：\n]|\.(?=\s|$)/gu,
     )) {
       const parts = s.trim().split("=");
-      if (parts.length !== 2) continue;
+      if (
+        parts.length > 2 ||
+        (equationOnly &&
+          (parts.length !== 2 || !parts.every((t) => model(t)?.x)))
+      )
+        continue;
       for (const side of parts) {
-        if (!/\d/u.test(side)) continue;
-        const line = model(side.trim());
-        if (line?.x && !lines.some((p) => same(line.line, p)))
-          lines.push(line.line);
+        const expr = side
+          .trim()
+          .replace(/^(?:[a-z]{2,}\s+|[\p{Script=Han}]\s*)+/u, "")
+          .replace(/(?:\s+[a-z]{2,}|\s*[\p{Script=Han}])+$/u, "");
+        if (!/\d/u.test(expr)) continue;
+        const line = model(expr);
+        if (!line?.x) continue;
+        variables.add(line.x);
+        if (!lines.some((p) => same(line.line, p))) lines.push(line.line);
       }
     }
   }
-  return lines.length === 2 ? meeting(lines[0], lines[1]) : undefined;
+  return lines.length === 2 && variables.size === 1
+    ? meeting(lines[0], lines[1])
+    : undefined;
 }
 function answerNumber(text: string) {
   const value = text
@@ -413,6 +441,60 @@ export function sameNumericOption(a: string, b: string) {
   );
 }
 type AnswerPart = { ask: string; answer: string; steps: { text: string }[] };
+
+// A rounded display has a tolerance of half a unit in the last printed
+// place, only when the question or response calls it approximate.
+function agrees(raw: string, expected: number, context: string) {
+  const n = scalar(raw);
+  if (n === undefined) return;
+  if (close(n, expected)) return true;
+  if (
+    !/≈|approx|rounded|round to|nearest|decimal places?|d\.?p\.?\b|about|约|近似|四舍五入|小数/u.test(
+      context,
+    ) ||
+    !/^[+-]?\d+(?:\.\d+)?$/u.test(raw)
+  )
+    return false;
+  const precision =
+    /(\d|one|two|three|一|两|二|三)\s*(?:decimal places?|d\.?p\.?\b|位小数)/u.exec(
+      context,
+    )?.[1];
+  const places: Record<string, number> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    一: 1,
+    二: 2,
+    两: 2,
+    三: 3,
+  };
+  const digits = Math.max(
+    raw.split(".")[1]?.length ?? 0,
+    precision ? (places[precision] ?? Number(precision)) : 0,
+  );
+  return Math.abs(n - expected) <= 0.5 * 10 ** -digits + 1e-10;
+}
+
+// Read only complete numeric claims. In particular, y=8x+4 does not state y=8.
+function claims(text: string) {
+  const result = new Map<string, string>();
+  for (const m of text.matchAll(
+    /(?:\b([xyqp])(?:\^\(?\*\)?|\*)?\s*(?:[=:≈]|is\b)|\b(price|quantity|common cost|shortage|surplus|excess supply|excess demand)\b|(共同费用|共同成本|价格|数量|短缺量?|过剩量?))\s*(?:(?:is|of|equals?|为|是|[:=≈])\s*)?(?:(?:approximately|about|约为?|≈)\s*)?[£€¥]?\s*([+-]?\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z.]|\s*[+*/=-])/gu,
+  )) {
+    const key =
+      m[1] ??
+      (/price|价格/u.test(m[2] ?? m[3])
+        ? "p"
+        : /quantity|数量/u.test(m[2] ?? m[3])
+          ? "q"
+          : /cost|共同/u.test(m[2] ?? m[3])
+            ? "y"
+            : "gap");
+    if (!result.has(key)) result.set(key, m[4]);
+  }
+  return result;
+}
+
 export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
   if (
     /\b(?:except|false|not|shift|tax|revision|revised|changed)\b|不是|调整后|修订后|变化后/iu.test(
@@ -422,99 +504,199 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
     return true;
   const input = stem + "\n" + p.ask;
   const worked = p.steps.map((s) => s.text).join("\n");
-  const focus = plain(p.ask);
+  const question = plain(p.ask);
+  const focus =
+    /^(?:which (?:option|answer|pair|point|statement)|choose|select|选择|哪一)/u.test(
+      question,
+    ) &&
+    !/equilibrium|intersect|shortage|surplus|均衡|交点|过剩|短缺/u.test(
+      question,
+    )
+      ? plain(input)
+      : question;
   const equilibrium = /equilibrium|market.clear|clearing|均衡|出清/u.test(
     focus,
   );
   const crosses =
-    /intersection|intersect|break.even|cost the same|交点|相交/u.test(focus);
+    /intersect|crossing|break.even|cost the same|equal cost|meet|交点|相交|费用相等|成本相同/u.test(
+      focus,
+    );
   const shortage = /shortage|excess demand|短缺|供不应求/u.test(focus);
-  if (!equilibrium && !crosses && !shortage) return true;
+  const surplus =
+    !/consumer|producer|total|消费者|生产者/u.test(focus) &&
+    /surplus|excess supply|过剩|供过于求/u.test(focus);
+  if (!equilibrium && !crosses && !shortage && !surplus) return true;
   const lines = market(input, "p");
   const d = lines.get("d"),
     s = lines.get("s");
   const known = d?.length === 1 && s?.length === 1;
+  // In a narrative problem the worked equality can be the only explicit
+  // statement of both models. Never infer them from a collection of trials.
   const expected = known
     ? meeting(d[0], s[0])
     : crosses
-      ? intersection(input)
+      ? (intersection(input) ?? intersection(worked, true))
       : undefined;
-  const pairs = coords(p.answer),
-    derived = coords(worked);
-  if (equilibrium || crosses) {
-    const pq =
-      equilibrium && /\(\s*p\s*,\s*q\s*\)/u.test(plain(p.ask + " " + p.answer));
-    const accepts = (pair: Pair) =>
-      !expected || same(pq ? [pair[1], pair[0]] : pair, expected);
-    if (pairs.length === 1 && !accepts(pairs[0])) return false;
-    if (
-      derived.length === 1 &&
-      pairs.length === 1 &&
-      !same(derived[0], pairs[0]) &&
-      !shortage &&
-      !/trial|reject|wrong|instead|错误|尝试/iu.test(worked)
-    )
-      return false;
-    if (options.length && expected && pairs.length === 1) {
-      if (options.filter((o) => coords(o).some(accepts)).length !== 1)
-        return false;
-    }
-    if (expected && known) {
-      for (const match of plain(p.answer).matchAll(
-        /\b([qp])(?:\^\(?\*\)?|\*)?\s*=\s*([+-]?[\d.]+(?:\/\d+)?)(?![\d+*/-])/gu,
-      )) {
-        const value = scalar(match[2].replace(/\.$/u, ""));
-        if (
-          value !== undefined &&
-          !close(value, expected[match[1] === "q" ? 0 : 1]) &&
-          !shortage
-        )
-          return false;
-      }
-    }
-  }
-  let value: number | undefined;
-  if (shortage) {
-    const limit = cap(input);
+  const gap = shortage || surplus;
+  let value: number | undefined, target: string | undefined;
+  let difference: number | undefined;
+  if (gap) {
+    const limit =
+      controlledPrice(input) ??
+      scalar(
+        /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\bat p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?)/u.exec(
+          plain(input),
+        )?.[1] ?? "",
+      );
     if (known && limit !== undefined && expected) {
       const wanted = (limit - d[0][1]) / d[0][0],
         offered = (limit - s[0][1]) / s[0][0];
-      if (wanted >= 0 && offered >= 0) value = Math.max(0, wanted - offered);
+      if (wanted >= 0 && offered >= 0) difference = wanted - offered;
     } else {
-      const fixed = plain(input).replace(/q_?\(?([ds])\)?/gu, "q$1");
-      const a = /\bqd\s*=\s*(\d+)(?![\d.]*\d|\s*[+\-*/p])/u.exec(fixed);
-      const b = /\bqs\s*=\s*(\d+)(?![\d.]*\d|\s*[+\-*/p])/u.exec(fixed);
-      if (a && b) value = Math.max(0, Number(a[1]) - Number(b[1]));
+      const fixed = plain(input)
+        .replace(/q_?\(?([ds])\)?/gu, "q$1")
+        .replace(/quantity demanded (?:is|=)|需求量(?:为|是)/gu, "qd=")
+        .replace(/quantity supplied (?:is|=)|供[给应]量(?:为|是)/gu, "qs=");
+      const a = /\bqd\s*=\s*(\d+(?:\.\d+)?)(?![\d.]*\d|\s*[+\-*/p])/u.exec(
+        fixed,
+      );
+      const b = /\bqs\s*=\s*(\d+(?:\.\d+)?)(?![\d.]*\d|\s*[+\-*/p])/u.exec(
+        fixed,
+      );
+      if (a && b) difference = Number(a[1]) - Number(b[1]);
     }
+    if (difference !== undefined) {
+      target = "gap";
+      value =
+        shortage && surplus
+          ? Math.abs(difference)
+          : Math.max(0, shortage ? difference : -difference);
+      if (
+        equilibrium &&
+        !/shortage|excess demand|surplus|excess supply|短缺|过剩|供不应求/iu.test(
+          p.answer + " " + worked,
+        )
+      )
+        return false;
+    }
+  } else if (expected) {
+    const first = known
+      ? /quantity|volume|数量|均衡量|\bq\b/u.test(focus)
+      : /\bx\b|横坐标/u.test(focus);
+    const second = known
+      ? /price|价格|均衡价|\bp\b/u.test(focus)
+      : /\by\b|纵坐标/u.test(focus);
+    if (first !== second) {
+      target = known ? (first ? "q" : "p") : first ? "x" : "y";
+      value = expected[first ? 0 : 1];
+    }
+  }
+
+  const swapped = known ? /\(\s*p\s*,\s*q\s*\)/u : /\(\s*y\s*,\s*x\s*\)/u;
+  function match(raw: string) {
+    const text = report(raw),
+      context = focus + " " + text;
+    for (const m of text.matchAll(
+      /(?:^|[=:\s])([+-]?\d+\/\d+)\s*≈\s*([+-]?\d+(?:\.\d+)?)(?![\d.+*/-])/gu,
+    )) {
+      const exact = scalar(m[1]);
+      if (exact !== undefined && agrees(m[2], exact, context) === false)
+        return false;
+    }
+    const named = claims(text);
+    if (expected && (equilibrium || crosses)) {
+      const pairs = coords(text);
+      if (pairs.length === 1) {
+        const [x, y] = pairs[0];
+        const reverse = swapped.test(context);
+        return (
+          agrees(x, expected[reverse ? 1 : 0], context) &&
+          agrees(y, expected[reverse ? 0 : 1], context)
+        );
+      }
+      if (!gap) {
+        const a = named.get(known ? "q" : "x"),
+          b = named.get(known ? "p" : "y");
+        if (
+          (a && agrees(a, expected[0], context) === false) ||
+          (b && agrees(b, expected[1], context) === false)
+        )
+          return false;
+        if (a && b) return true;
+      }
+    }
+    if (value === undefined || !target) return;
     if (
-      value !== undefined &&
-      equilibrium &&
-      !/shortage|excess demand|短缺|供不应求/iu.test(p.answer + " " + worked)
+      target === "gap" &&
+      difference !== undefined &&
+      !/\b(?:not|no|instead)\b|并非|不是|没有/u.test(text)
+    ) {
+      const less = /shortage|excess demand|短缺|供不应求/u.test(text);
+      const more = /surplus|excess supply|过剩|供过于求/u.test(text);
+      if (less !== more) {
+        const claimed =
+          named.get("gap") ??
+          /([+-]?\d+(?:\.\d+)?(?:\/\d+)?)\s*[- ]?\s*(?:units?|个单位)?\s*(?:shortage|surplus|短缺|过剩)/u.exec(
+            text,
+          )?.[1];
+        const size = Math.max(0, less ? difference : -difference);
+        if (claimed) return agrees(claimed, size, context);
+        if (
+          /^(?:a |there is a )?(?:shortage|surplus|短缺|过剩)[ 。，]*$/u.test(
+            text,
+          )
+        )
+          return size > 0;
+      }
+    }
+    const name = named.get(target);
+    if (name) return agrees(name, value, context);
+    const scalarText = text
+      .trim()
+      .replace(/^([+-]?\d+\/\d+)\s*≈\s*[+-]?\d+(?:\.\d+)?$/u, "$1")
+      .replace(
+        /^(?:(?:the )?(?:answer|result) is |approximately |about |约为?|≈|答案为)\s*/u,
+        "",
+      )
+      .replace(
+        /\s*(?:credits?(?: per unit)?|units?|dollars?|元|个单位)\s*$/u,
+        "",
+      )
+      .trim();
+    return agrees(scalarText, value, context);
+  }
+  const verified = match(p.answer);
+  if (verified === false) return false;
+  if (options.length) {
+    const results = options.map(match);
+    const count = results.filter(Boolean).length;
+    if (count > 1 || (!count && results.every((v) => v === false)))
+      return false;
+    if (verified === true && count !== 1) return false;
+  }
+  const derived = coords(report(worked)),
+    answer = coords(report(p.answer));
+  if (
+    !gap &&
+    derived.length === 1 &&
+    answer.length === 1 &&
+    !/trial|reject|wrong|instead|错误|尝试/iu.test(worked)
+  ) {
+    if (
+      answer[0].some(
+        (n, i) =>
+          !agrees(n, scalar(derived[0][i])!, focus + " " + report(p.answer)) &&
+          !agrees(derived[0][i], scalar(n)!, focus + " " + report(worked)),
+      )
     )
       return false;
-  } else if (expected && equilibrium) {
-    const quantity = /quantity|volume|数量|均衡量/u.test(focus);
-    const price = /price|价格|均衡价/u.test(focus);
-    if (price !== quantity) value = expected[price ? 1 : 0];
   }
-  if (value === undefined) return true;
-  const number = answerNumber(p.answer);
-  if (number !== undefined && !close(number, value)) return false;
-  if (
-    options.length &&
-    number !== undefined &&
-    options.filter((o) => {
-      const v = answerNumber(o);
-      return v !== undefined && close(v, value!);
-    }).length !== 1
-  )
-    return false;
-  if (shortage) {
-    for (const m of plain(p.answer + "\n" + worked).matchAll(
-      /(?:shortage|excess demand|短缺)(?:\s+(?:is|of)|为|是)?\s*[:=]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?![\d+*/-])/gu,
-    )) {
-      const stated = scalar(m[1]);
-      if (stated !== undefined && !close(value, stated)) return false;
+  if (gap && value !== undefined) {
+    for (const step of p.steps) {
+      const text = report(step.text);
+      const stated = claims(text).get("gap");
+      if (stated && agrees(stated, value, text + " " + focus) === false)
+        return false;
     }
   }
   return true;

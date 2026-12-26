@@ -80,20 +80,13 @@ export async function typesetMath(input: unknown) {
       canvas.height = Math.ceil(zoom * h);
       const img = new Image();
       const xml = new XMLSerializer().serializeToString(el);
+      // WebKit may rasterise foreignObject at its unscaled CSS size when a
+      // smaller viewBox is stretched. Keep SVG units equal to canvas pixels
+      // and apply the supersampling transform inside the XHTML layer.
       const svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        canvas.width +
-        '" height="' +
-        canvas.height +
-        '" viewBox="0 0 ' +
-        w +
-        " " +
-        h +
-        '"><foreignObject width="' +
-        w +
-        '" height="' +
-        h +
-        '"><div xmlns="http://www.w3.org/1999/xhtml"><style><![CDATA[' +
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}">` +
+        `<foreignObject width="100%" height="100%">` +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;transform-origin:0 0;transform:scale(${zoom})"><style><![CDATA[` +
         css +
         "]]></style>" +
         xml +

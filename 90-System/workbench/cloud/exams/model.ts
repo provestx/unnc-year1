@@ -29,7 +29,7 @@ import { IntakeError } from "../../lib/intake/errors";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { Batch } from "../../lib/exams/contract";
 import { quoteExamFractions } from "./fractions";
-import { templates, type generation } from "./generate";
+import { templates, languageTemplates, type generation } from "./generate";
 
 export type ExamEnvironment = {
   DB: D1Database;
@@ -59,8 +59,12 @@ export async function executeExam(
   const provider = env.MODEL_PROVIDER ?? "deepseek";
   if (provider !== "openai" && provider !== "deepseek")
     throw new IntakeError("MODEL_DISABLED", 503);
+  const translating = work.templateId === "exam-language-v1";
   const authority = createReviewedModelProofAuthority(
-    await createConfiguredModelEvidenceRoot(templates, provider),
+    await createConfiguredModelEvidenceRoot(
+      translating ? languageTemplates : templates,
+      provider,
+    ),
   );
   const luna = provider === "openai" ? reviewedLunaPricing(authority) : null;
   const request = await prepareModelRequest(authority, {
@@ -75,7 +79,9 @@ export async function executeExam(
       text: work.source,
       originalSha256: await requestHash(batch.sources.map((s) => s.digest)),
     },
-    maxOutputTokens: 8192,
+    maxOutputTokens: translating
+      ? Math.min(8192, Math.max(512, work.source.length * 2))
+      : 8192,
   });
   const store = new D1BudgetStateStore(db);
   const guard = new RuntimePlatformBudgetGuard({

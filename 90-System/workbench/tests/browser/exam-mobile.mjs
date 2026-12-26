@@ -139,6 +139,39 @@ try {
       continue;
     }
     await confirm.waitFor();
+    // Stop with the button centred on the dock edge. After the scroll
+    // settles, its entire hit area should be available, with no new POST.
+    await confirm.evaluate(async (el) => {
+      window.scrollTo(0, 0);
+      await new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r)),
+      );
+      window.scrollBy(
+        0,
+        Math.round(el.getBoundingClientRect().bottom - innerHeight + 42),
+      );
+    });
+    await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector("form .exam-actions button");
+          if (!el) return false;
+          const b = el.getBoundingClientRect();
+          return b.bottom <= innerHeight - 60;
+        },
+        null,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
+    await settle();
+    const primary = await geometry(confirm);
+    console.log("Confirmation edge", width, primary);
+    check(
+      primary.visible && primary.height >= 44,
+      "Primary action clipped at " + width,
+      primary,
+    );
+    await snap("confirm-" + width);
     assert.equal(selectedPages.at(-1), 1, "Submission must retain last page");
     assert.deepEqual(calls.slice(start), ["create", "advance"]);
     assert.equal(

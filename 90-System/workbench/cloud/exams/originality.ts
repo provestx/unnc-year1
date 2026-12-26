@@ -110,6 +110,77 @@ function exercises(text: string) {
   return keys;
 }
 
+// Each stored part is the full compiled stem + " " + ask, without model
+// metadata. Match the visible numerical givens and the specific operation
+// emitted by numerical.ts. A template alone is not a repeated problem.
+function numericalKey(text: string): string | undefined {
+  const s = text
+    .replace(/²/gu, "^2")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[−－]/gu, "-")
+    .replace(/\\(?:left|right|cdot|times)\b|[×*]|\$|\s/gu, "")
+    .replace(/\^\{2\}/gu, "^2")
+    .replace(/\\(?:leq?|geq?)(?![a-z])/gu, (op) =>
+      op.startsWith("\\l") ? "≤" : "≥",
+    );
+  const points = /\((-?\d+),(-?\d+)\),\((-?\d+),(-?\d+)\)[.。](.+)$/u.exec(s);
+  if (points) {
+    const goal = points[5];
+    const target = /^(?:whatisthesignedslope|有符号斜率)/u.test(goal)
+      ? "slope"
+      : /^(?:determinetheequationoftheline|写出直线方程)/u.test(goal)
+        ? "equation"
+        : undefined;
+    if (target)
+      return JSON.stringify([
+        "line",
+        points[1] + "," + points[2],
+        points[3] + "," + points[4],
+        target,
+      ]);
+  }
+  const lines =
+    /ay=(-?\d+x[+-]\d+),by=(-?\d+x[+-]\d+)[.。](?:findtheintersection|求a和b的交点)/u.exec(
+      s,
+    );
+  if (lines) return JSON.stringify(["intersection", ...lines.slice(1).sort()]);
+  const curves =
+    /(?:demand|需求)p=(\d+-\d*q),(?:supply|供给)p=((?:\d+\+)?\d*q)[.。](.+)$/u.exec(
+      s,
+    );
+  if (curves) {
+    const goal = curves[3];
+    const cap =
+      /^(?:atapriceceilingof|在价格上限为)(\d+)[^?？。]{0,48}(?:shortage|短缺量)/u.exec(
+        goal,
+      );
+    const target = cap
+      ? "shortage:" + cap[1]
+      : /^(?:findtheequilibriumprice|求均衡价格)/u.test(goal)
+        ? "price"
+        : /^(?:findtheequilibriumquantity|求均衡数量)/u.test(goal)
+          ? "quantity"
+          : /^(?:findthemarketequilibrium|求市场均衡点)/u.test(goal)
+            ? "equilibrium"
+            : undefined;
+    if (target) return JSON.stringify(["market", curves[1], curves[2], target]);
+  }
+  const curve = /y=(-?\d+x\^2[+-]\d+x[+-]\d+)[.。](.+)$/u.exec(s);
+  if (curve) {
+    const goal = curve[2];
+    if (
+      /^(?:whichpointisthevertex|findthevertex|哪个点是顶点|求顶点)/u.test(goal)
+    )
+      return "vertex:" + curve[1];
+    const bound =
+      /^(?:findthelengthoftheintervalwhere|求满足该条件的区间长度,)y([≤≥]-?\d+)/u.exec(
+        goal,
+      );
+    if (bound) return "span:" + curve[1] + ":" + bound[1];
+  }
+}
+
 // Compare within local passages, never a union of words from an entire paper.
 // Overlapping passages also cover questions spanning a window boundary.
 const span = 48;
@@ -132,8 +203,11 @@ export function originality(
     }
   }
   const knownExercises = new Set<string>();
+  const knownModels = new Set<string>();
   function indexQuestion(text: string) {
     remember(terms(text));
+    const model = numericalKey(text);
+    if (model) knownModels.add(model);
     for (const key of exercises(text)) knownExercises.add(key);
   }
   for (const page of pages) if (page.role === "mock") indexQuestion(page.text);
@@ -175,11 +249,18 @@ export function originality(
   }
 
   return (question: Question): boolean => {
+    const models = question.parts.map(({ ask }) =>
+      numericalKey(question.stem + " " + ask),
+    );
+    if (models.some((k) => k && knownModels.has(k))) return false;
+    // The fixed prompts and shapes of compact questions are intentionally
+    // repeated. Fall back to the old checks for any unrecognised part.
+    const structured = models.every(Boolean);
     const stem = terms(question.stem);
     const context = [...new Set(stem)];
     const parts = question.parts.map(({ ask }) => terms(ask));
     const keys = new Set<string>();
-    if (substantial(context, 10)) {
+    if (!structured && substantial(context, 10)) {
       for (let i = 0; i < stem.length; i += span / 2) {
         const chunk = stem.slice(i, i + span / 2);
         if (similar(chunk)) return false;
@@ -191,7 +272,7 @@ export function originality(
         )
       )
         return false;
-    } else {
+    } else if (!structured) {
       for (const { ask } of question.parts) {
         for (const key of exercises(question.stem + " " + ask)) {
           if (knownExercises.has(key)) return false;
@@ -200,6 +281,7 @@ export function originality(
       }
     }
     // Commit only after every part has passed, including for retries.
+    for (const key of models) if (key) knownModels.add(key);
     for (const key of keys) knownExercises.add(key);
     for (const part of parts) remember([...stem, ...part]);
     return true;

@@ -9,12 +9,7 @@ const integer = z.number().int().min(-1000).max(1000);
 const recipe = z
   .object({
     topic: z.string().trim().min(1).max(140),
-    stem: z
-      .string()
-      .trim()
-      .min(1)
-      .max(600)
-      .regex(/^[^0-9=$<>]+$/u),
+    stem: z.string().trim().max(3000).optional(),
     refs: z.array(ref).min(1).max(8),
     model: z
       .object({
@@ -44,7 +39,7 @@ const recipe = z
 const invalid = (): never => {
   throw Error("Unsupported numerical model");
 };
-function fraction(n: number, d: number) {
+export function fraction(n: number, d: number) {
   if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d) || !d)
     return invalid();
   let x = Math.abs(n),
@@ -69,7 +64,17 @@ export function compileQuestion(
   section: Plan["sections"][number] | undefined,
 ) {
   if (!raw || typeof raw !== "object" || !("model" in raw)) return raw;
-  const { topic, stem, refs, model } = recipe.parse(raw);
+  const { topic, stem: description, refs, model } = recipe.parse(raw);
+  // Only the compiler supplies the data. Drop an entire factual sentence
+  // rather than leave a contradictory condition or unit after cutting a formula.
+  const first = description?.split(/(?<=[.!?。！？])\s+/u, 1)[0] ?? "";
+  const stem =
+    first.length <= 500 &&
+    !/[\p{N}=$<>?？]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|maximum|minimum|ceiling|increase|decrease|demand|supply|slope|intercept|answer|solve|find|calculate|select)\b|[零一二三四五六七八九十百千万]|供给|需求|限价|斜率|顶点/iu.test(
+      first,
+    )
+      ? first
+      : "";
   const {
     type,
     targets,
@@ -552,7 +557,7 @@ export function compileQuestion(
   return {
     topic,
     refs,
-    stem: stem + " " + givens,
+    stem: [stem, givens].filter(Boolean).join(" "),
     options,
     parts,
     chart,
