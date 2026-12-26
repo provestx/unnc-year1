@@ -1,0 +1,312 @@
+import type { z } from "zod";
+import { withLiveIdentityRead } from "../access/inflight-read";
+import { assertMaintenanceOpen } from "../access/release-maintenance";
+import { account, requestHash } from "../../lib/intake/primitives";
+import { IntakeError } from "../../lib/intake/errors";
+import type { TrustedPrincipal } from "../../lib/stage2-contracts";
+import {
+  schedule,
+  type readExam,
+  type writeExam,
+  type Batch,
+  type BatchSummary,
+  type Reading,
+} from "../../lib/exams/contract";
+import type { AccessIdentityPort } from "../access/identity";
+import { executeExam, mayRetry, type ExamEnvironment } from "./model";
+import { collect, preview } from "./sources";
+import { generation, project, validatePlan } from "./generate";
+
+const missing = (): never => {
+  throw new IntakeError("NOT_FOUND", 404);
+};
+const invalid = (): never => {
+  throw new IntakeError("INVALID_INPUT", 422);
+};
+const conflict = (): never => {
+  throw new IntakeError("REVISION_CONFLICT", 409);
+};
+const revision = () => crypto.randomUUID();
+
+export function examService(
+  env: ExamEnvironment,
+  identity: AccessIdentityPort,
+) {
+  const db = env.DB;
+  function session(actor: TrustedPrincipal) {
+    const owner = account(actor);
+    async function checks() {
+      await identity.revalidate(actor, "own:learning:grade");
+      const guards = await identity.transactionChecks(actor);
+      return {
+        sql: guards.map((g) => "(" + g.sql + ")=1").join(" AND "),
+        args: guards.flatMap((g) => g.bindings),
+      };
+    }
+    async function find(id: string): Promise<Batch | null> {
+      const row = await db
+        .prepare(
+          "SELECT payload FROM exam_batches WHERE owner_id=? AND batch_id=?",
+        )
+        .bind(owner, id)
+        .first<{ payload: string }>();
+      return row ? JSON.parse(row.payload) : null;
+    }
+    async function load(id: string): Promise<Batch> {
+      return (await find(id)) ?? missing();
+    }
+    async function change(
+      b: Batch,
+      patch: Partial<Batch>,
+      step?: { book: number; output: Reading },
+    ) {
+      const next = { ...b, ...patch, revision: revision() };
+      const guard = await checks();
+      const update = db
+        .prepare(
+          `UPDATE exam_batches SET payload=?,revision=? WHERE owner_id=? AND batch_id=? AND revision=? AND ${guard.sql}`,
+        )
+        .bind(
+          JSON.stringify(next),
+          next.revision,
+          owner,
+          b.id,
+          b.revision,
+          ...guard.args,
+        );
+      // A fresh nonce binds step insertion to this exact successful CAS.
+      const result = await db.batch([
+        update,
+        ...(step
+          ? [
+              db
+                .prepare(
+                  `INSERT INTO exam_steps(owner_id,batch_id,ordinal,book,output)
+       SELECT owner_id,batch_id,?,?,? FROM exam_batches WHERE owner_id=? AND batch_id=? AND revision=?`,
+                )
+                .bind(
+                  b.progress,
+                  step.book,
+                  JSON.stringify(step.output),
+                  owner,
+                  b.id,
+                  next.revision,
+                ),
+            ]
+          : []),
+      ]);
+      if (result[0].meta.changes !== 1) return load(b.id);
+      return next;
+    }
+    async function advance(b: Batch, recover: boolean) {
+      if (!recover) {
+        const attempt = {
+          id: revision(),
+          operation: revision(),
+          since: Date.now(),
+        };
+        b = await change(b, { state: "running", attempt, failure: undefined });
+        if (b.attempt?.id !== attempt.id) return b;
+      }
+      const authorize = async () => {
+        await collect(db, owner, b.input, b.sources);
+        await withLiveIdentityRead(async () => {
+          await assertMaintenanceOpen(db);
+          const fresh = await identity.revalidate(actor, "own:learning:grade");
+          if (
+            actor.kind !== "account" ||
+            fresh.grantRevision !== actor.grantRevision
+          )
+            throw new IntakeError("FORBIDDEN", 403);
+        });
+      };
+      const active = async () => {
+        await authorize();
+        if ((await load(b.id)).revision !== b.revision) conflict();
+      };
+      try {
+        const { pages } = await collect(db, owner, b.input, b.sources);
+        const rows = await db
+          .prepare(
+            `SELECT json_extract(q.value,'$.stem') AS stem,json_extract(p.value,'$.ask') AS ask
+         FROM exam_steps s,json_each(s.output,'$.questions') q,json_each(q.value,'$.parts') p
+         WHERE owner_id=? AND batch_id=? ORDER BY ordinal,q.key,p.key`,
+          )
+          .bind(owner, b.id)
+          .all<{ stem: string; ask: string }>();
+        const work = generation(
+          b,
+          pages,
+          rows.results.map((q) => q.stem + " " + q.ask),
+        );
+        const output = await executeExam(
+          env,
+          actor,
+          b,
+          work,
+          authorize,
+          active,
+          recover,
+        );
+        await active();
+        if (!work.unit && output.plan)
+          return await change(b, {
+            state: "confirm",
+            plan: output.plan,
+            evidence: output.evidence,
+            attempt: undefined,
+          });
+        if (!work.unit || !output.questions) return invalid();
+        const progress = b.progress + 1;
+        const next = schedule(b.input.mode, b.plan!, b.count)[progress];
+        return await change(
+          b,
+          {
+            state: next ? "queued" : "complete",
+            progress,
+            done: next ? next.book - 1 : b.count,
+            attempt: undefined,
+          },
+          { book: work.unit.book, output },
+        );
+      } catch (err) {
+        const latest = await load(b.id);
+        if (latest.revision !== b.revision) return latest;
+        const code = err instanceof Error && "code" in err ? err.code : null;
+        const failure =
+          code === "UNSAFE_OUTPUT"
+            ? "invalid"
+            : code === "SOURCE_UNAVAILABLE" || code === "NO_PAGE_TEXT"
+              ? "source"
+              : code === "USAGE_LIMIT"
+                ? "quota"
+                : "service";
+        const safe = await mayRetry(db, owner, b);
+        return change(b, { state: safe ? "failed" : "uncertain", failure });
+      }
+    }
+    async function write(cmd: z.infer<typeof writeExam>) {
+      if (cmd.action === "create") {
+        const { input, id } = cmd;
+        if (!(await find(id))) {
+          const { sources } = await collect(db, owner, input);
+          const batch: Batch = {
+            id,
+            input,
+            sources,
+            revision: revision(),
+            created: Date.now(),
+            state: "queued",
+            done: 0,
+            count: 0,
+            progress: 0,
+            total: 0,
+          };
+          const guard = await checks();
+          await db
+            .prepare(
+              `INSERT INTO exam_batches(owner_id,batch_id,course_id,created_at,revision,payload)
+           SELECT ?,?,?,?,?,? WHERE ${guard.sql} ON CONFLICT(owner_id,batch_id) DO NOTHING`,
+            )
+            .bind(
+              owner,
+              id,
+              input.courseId,
+              batch.created,
+              batch.revision,
+              JSON.stringify(batch),
+              ...guard.args,
+            )
+            .run();
+        }
+        const found = await load(id);
+        if ((await requestHash(found.input)) !== (await requestHash(input)))
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+        return found;
+      }
+      const b = await load(cmd.id);
+      // Duplicate delivery or an old tab observes current state, never dispatches
+      // the next step on the strength of a stale revision.
+      if (b.revision !== cmd.revision) return b;
+      if (
+        cmd.action === "cancel" &&
+        b.state !== "complete" &&
+        b.state !== "cancelled"
+      )
+        return change(b, { state: "cancelled" });
+      if (cmd.action === "confirm" && b.state === "confirm") {
+        validatePlan(cmd.plan, b.input.mode, true);
+        await collect(db, owner, b.input, b.sources);
+        const count =
+          b.input.mode === "notes" ? cmd.plan.topics.length : cmd.count;
+        const total = schedule(b.input.mode, cmd.plan, count).length;
+        return change(b, { state: "queued", plan: cmd.plan, count, total });
+      }
+      if (cmd.action === "retry" && b.state === "failed")
+        return change(b, {
+          state: "queued",
+          attempt: undefined,
+          failure: undefined,
+        });
+      if (cmd.action === "advance" && b.state === "queued")
+        return advance(b, false);
+      if (
+        cmd.action === "recover" &&
+        (b.state === "uncertain" ||
+          (b.state === "running" &&
+            b.attempt &&
+            Date.now() - b.attempt.since > 150000))
+      )
+        return advance(b, true);
+      return conflict();
+    }
+    async function read(q: z.infer<typeof readExam>) {
+      if (q.courseId) {
+        if (q.preview)
+          return {
+            preview: await preview(db, owner, q.courseId, q.preview, q.page),
+          };
+        const result = await db
+          .prepare(
+            `SELECT batch_id AS id,created_at AS created,json_extract(payload,'$.input.mode') AS mode,
+         json_extract(payload,'$.state') AS state,json_extract(payload,'$.count') AS count,json_extract(payload,'$.done') AS done
+         FROM exam_batches WHERE owner_id=? AND course_id=? ORDER BY created_at DESC LIMIT 100`,
+          )
+          .bind(owner, q.courseId)
+          .all<BatchSummary>();
+        return { list: result.results };
+      }
+      const batch = await load(q.id!);
+      await collect(db, owner, batch.input, batch.sources);
+      if (!q.book || !q.part) return { batch };
+      if (
+        q.book > batch.done ||
+        (["notes", "index"].includes(q.part) && batch.input.mode !== "notes")
+      )
+        return missing();
+      const rows = await db
+        .prepare(
+          "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book=? ORDER BY ordinal",
+        )
+        .bind(owner, batch.id, q.book)
+        .all<{ output: string }>();
+      if (!rows.results.length) return missing();
+      return {
+        reading: project(
+          rows.results.map((row) => JSON.parse(row.output)),
+          q.part,
+        ),
+      };
+    }
+    return {
+      read,
+      async write(cmd: z.infer<typeof writeExam>) {
+        const b = await write(cmd);
+        if (b.evidence) await collect(db, owner, b.input, b.sources);
+        return b;
+      },
+    };
+  }
+  return session;
+}
+export type ExamService = ReturnType<typeof examService>;

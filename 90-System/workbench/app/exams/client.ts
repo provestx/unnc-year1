@@ -1,0 +1,112 @@
+import {
+  CONTRACT_VERSION,
+  type CourseIdentity,
+} from "../../lib/stage2-contracts";
+import type { Batch, Reading, BatchSummary } from "../../lib/exams/contract";
+import type { OwnedMaterial } from "../../lib/materials/display";
+import {
+  PERSONAL_MATERIAL_FORMAT_HEADER,
+  PERSONAL_MATERIAL_FORMAT,
+} from "../../lib/materials/wire-format";
+
+export type Preview = {
+  text: string;
+  unit: string;
+  title: string;
+  page: number;
+  total: number;
+};
+type Result = {
+  batch: Batch;
+  list: BatchSummary[];
+  preview: Preview;
+  reading: Reading;
+};
+export const unitName = (unit: string, page: number) =>
+  unit === "document"
+    ? "文档第 " + page + " 段"
+    : unit === "slide"
+      ? "幻灯片 " + page
+      : unit === "image"
+        ? "图片 " + page
+        : "第 " + page + " 页";
+const errors: Record<string, string> = {
+  SOURCE_UNAVAILABLE: "资料已变更、撤回或不属于所选课程。请重新选择。",
+  NO_PAGE_TEXT: "所选范围缺少可读正文。请先完成识别或更换页码。",
+  INVALID_INPUT: "请检查题型、分值、页码和所选范围。",
+  AUTH_REQUIRED: "请重新登录。",
+  FORBIDDEN: "账号权限已变化，请重新登录。",
+  UNSAFE_OUTPUT: "请检查范围和题型，移除不支持的公式或链接。",
+  USAGE_LIMIT: "已达站内用量限制，请稍后继续。",
+};
+export function examClient(owner: string, csrf: string) {
+  async function send(path: string, body?: object) {
+    const r = await fetch("/api/local/v2/" + path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      method: body ? "POST" : "GET",
+      headers: body
+        ? { "Content-Type": "application/json", "X-Workbench-CSRF": csrf }
+        : {
+            [PERSONAL_MATERIAL_FORMAT_HEADER]: PERSONAL_MATERIAL_FORMAT,
+            "X-Workbench-Material-Details": "1",
+          },
+      body: body
+        ? JSON.stringify({ contractVersion: CONTRACT_VERSION, ...body })
+        : undefined,
+    });
+    const data = (await r.json()) as Result & {
+      contractVersion: string;
+      owner: string;
+      courses: CourseIdentity[];
+      materials: OwnedMaterial[];
+      error?: { code: string };
+    };
+    if (!r.ok)
+      throw new Error(
+        errors[data.error?.code ?? ""] ?? "暂时无法确认状态，请重新读取。",
+      );
+    if (
+      data.contractVersion !== CONTRACT_VERSION ||
+      (path.startsWith("exams") && data.owner !== owner)
+    )
+      throw new Error("账号已变化，请刷新页面。");
+    return data;
+  }
+  return {
+    async catalog() {
+      const { courses } = (await send("courses")) as {
+        courses: CourseIdentity[];
+      };
+      const materials: OwnedMaterial[] = [];
+      let before = "";
+      for (;;) {
+        const data = await send(
+          "materials/mine" + (before ? "?before=" + before : ""),
+        );
+        materials.push(...data.materials);
+        if (data.materials.length < 1000) break;
+        const last = data.materials.at(-1)!.materialVersionId;
+        if (last === before) break;
+        before = last;
+      }
+      return { courses, materials };
+    },
+    async get(params: Record<string, string | number>): Promise<Result> {
+      const query = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) query.set(k, String(v));
+      return send("exams?" + query);
+    },
+    async post(body: object): Promise<Batch> {
+      return (await send("exams", body)).batch;
+    },
+  };
+}
+export type Client = ReturnType<typeof examClient>;
+export const errorText = (err: unknown) =>
+  err instanceof Error &&
+  !(err instanceof TypeError) &&
+  !(err instanceof SyntaxError)
+    ? err.message
+    : "连接中断，请重新读取已保存的进度。";

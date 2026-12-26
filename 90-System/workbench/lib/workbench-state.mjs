@@ -63,6 +63,7 @@ export const locationDefaults = {
 };
 const views = [
   "study",
+  "exams",
   "monitor",
   "today",
   "tasks",
@@ -75,6 +76,7 @@ const views = [
   "admin",
 ];
 const paths = {
+  exams: "/exams",
   monitor: "/courses/monitor",
   today: "/",
   tasks: "/tasks",
@@ -292,6 +294,7 @@ const taskLocationKeys = [
 ];
 const pageLocationKeys = {
   study: ["view"],
+  exams: ["course"],
   monitor: ["course", "mid"],
   today: ["crdate", "crsid", "craid"],
   sync: [],

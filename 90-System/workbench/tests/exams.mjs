@@ -1,0 +1,523 @@
+// Generated practice content only. No account, provider or coursework required.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { after } from "node:test";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+
+const {
+  blueprint,
+  schedule,
+  score,
+  readExam,
+  writeExam,
+  CONTRACT_VERSION,
+  generation,
+  validatePlan,
+  parseIntakeModelJson,
+  project,
+} = await stage2Api(
+  { after },
+  {
+    additionalExports: `
+    export * from "./lib/exams/contract.ts";
+    export { parseIntakeModelJson } from "./cloud/model-response.ts";
+    export { CONTRACT_VERSION } from "./lib/stage2-contracts.ts";
+    export { generation, validatePlan, project } from "./cloud/exams/generate.ts";
+  `,
+  },
+);
+
+const courseId = randomUUID();
+const id = randomUUID();
+const revision = randomUUID();
+const mock = { role: "mock", versionId: randomUUID(), from: 3, to: 3 };
+const course = { role: "course", versionId: randomUUID(), from: 4, to: 8 };
+const input = { courseId, mode: "mock", sources: [mock, course] };
+const sample = "Calculate the rate of change of the river level in autumn.";
+const pages = [
+  { source: 1, role: "mock", page: 3, unit: "page", text: sample },
+  {
+    source: 2,
+    role: "course",
+    page: 4,
+    unit: "slide",
+    text: "Slope measures\n change in volume per unit time.",
+  },
+];
+const ref = { source: 2, page: 4, excerpt: "Slope measures change" };
+const choice = {
+  type: "Select one",
+  level: "foundation",
+  choice: true,
+  count: 1,
+  marks: 2,
+  instructions: "Choose the best rate.",
+};
+const written = {
+  type: "Analysis",
+  level: "stretch",
+  choice: false,
+  count: 1,
+  marks: 5,
+  instructions: "Show all calculations.",
+};
+const plan = {
+  topics: ["Rates"],
+  excluded: "Pressure",
+  unknown: "Unit conversions",
+  language: "English with Chinese explanations",
+  difficulty: "Mixed",
+  minutes: 17,
+  sections: [choice, written],
+};
+const notes = { ...plan, minutes: 0, sections: [] };
+const unsafe = { code: "UNSAFE_OUTPUT", status: 422 };
+function request(progress = 0, previous = [], selected = plan, mode = "mock") {
+  return generation(
+    { input: { ...input, mode }, progress, count: 1, plan: selected },
+    pages,
+    previous,
+  );
+}
+function proposal(mode = "mock") {
+  return generation(
+    { input: { ...input, mode }, progress: 0, count: 0 },
+    pages,
+    [],
+  );
+}
+
+test("requests bind a batch to a course, qualified sources and a revision", () => {
+  const command = { contractVersion: CONTRACT_VERSION, id };
+  const create = { ...command, action: "create", input };
+  assert.deepEqual(writeExam.parse(create), create);
+  for (const sources of [
+    [],
+    [course],
+    [mock, mock],
+    [{ ...mock, from: 4 }],
+    [{ ...mock, to: 2001 }],
+  ]) {
+    assert.equal(
+      writeExam.safeParse({ ...create, input: { ...input, sources } }).success,
+      false,
+    );
+  }
+  assert.equal(
+    writeExam.safeParse({
+      ...create,
+      input: { ...input, mode: "notes", sources: [mock] },
+    }).success,
+    false,
+  );
+  assert.equal(
+    writeExam.safeParse({ ...create, ownerId: randomUUID() }).success,
+    false,
+  );
+  const confirm = { ...command, action: "confirm", plan, revision, count: 12 };
+  assert.deepEqual(writeExam.parse(confirm), confirm);
+  for (const count of [0, 1.5, 13])
+    assert.equal(writeExam.safeParse({ ...confirm, count }).success, false);
+  for (const action of ["advance", "cancel", "retry", "recover"]) {
+    assert.equal(writeExam.safeParse({ ...command, action }).success, false);
+    assert.equal(
+      writeExam.safeParse({ ...command, action, revision }).success,
+      true,
+    );
+  }
+  assert.equal(readExam.parse({ id, book: "1", part: "sheet" }).book, 1);
+  for (const query of [
+    { id, courseId },
+    { id, part: "key" },
+    { id, book: 1 },
+    { id, book: 0, part: "key" },
+    { courseId, part: "paper", book: 1 },
+    { id, preview: mock.versionId },
+  ]) {
+    assert.equal(readExam.safeParse(query).success, false);
+  }
+});
+
+test("blueprint enforces topic and question limits and needs a time before confirmation", () => {
+  assert.deepEqual(blueprint.parse(plan), plan);
+  for (const override of [
+    { topics: [] },
+    { topics: ["Rates", " Rates "] },
+    { minutes: 601 },
+    {
+      sections: [
+        { ...choice, count: 60 },
+        { ...written, count: 21 },
+      ],
+    },
+    { sections: [{ ...written, marks: 0 }] },
+  ]) {
+    assert.equal(blueprint.safeParse({ ...plan, ...override }).success, false);
+  }
+  const untimed = { ...plan, minutes: 0 };
+  validatePlan(untimed, "mock");
+  assert.throws(() => validatePlan(untimed, "mock", true), unsafe);
+  assert.throws(() => validatePlan(notes, "mock"), unsafe);
+  assert.throws(() => validatePlan(plan, "notes"), unsafe);
+  assert.throws(
+    () => validatePlan({ ...notes, minutes: 50 }, "notes", true),
+    unsafe,
+  );
+  validatePlan(notes, "notes", true);
+});
+
+test("schedule preserves question order, partial segments, marks and separate volumes", () => {
+  const mixed = {
+    ...plan,
+    sections: [
+      { ...choice, count: 13 },
+      { ...written, count: 2 },
+    ],
+  };
+  assert.equal(score(mixed), 36);
+  const units = schedule("mock", mixed, 2);
+  assert.equal(units.length, 10);
+  for (const book of [1, 2]) {
+    const perBook = units.filter((u) => u.book === book);
+    assert.deepEqual(
+      perBook.map((u) => [u.section, u.start, u.size]),
+      [
+        [0, 0, 6],
+        [0, 6, 6],
+        [0, 12, 1],
+        [1, 0, 1],
+        [1, 1, 1],
+      ],
+    );
+  }
+  const chapters = schedule(
+    "notes",
+    { ...notes, topics: ["Rates", "Units"] },
+    10,
+  );
+  assert.deepEqual(
+    chapters.map((u) => [u.book, u.topic]),
+    [
+      [1, "Rates"],
+      [2, "Units"],
+    ],
+  );
+});
+
+test("topic proposals bind exact selected pages, never a model-supplied locator", () => {
+  const evidence = [{ topic: "Rates", ref }];
+  const { validate } = proposal();
+  assert.deepEqual(validate({ plan, evidence }).evidence[0].ref, {
+    ...ref,
+    unit: "slide",
+  });
+  for (const bad of [
+    { source: 1 },
+    { page: 5 },
+    { excerpt: "Unsupported claim" },
+    { unit: "page" },
+  ]) {
+    assert.throws(
+      () =>
+        validate({
+          plan,
+          evidence: [{ topic: "Rates", ref: { ...ref, ...bad } }],
+        }),
+      unsafe,
+    );
+  }
+  assert.throws(
+    () =>
+      validate({
+        plan: { ...plan, topics: ["Rates", "Units"] },
+        evidence: [...evidence, ...evidence],
+      }),
+    unsafe,
+  );
+  assert.throws(
+    () => validate({ plan: { ...plan, language: "<b>English</b>" }, evidence }),
+    unsafe,
+  );
+});
+
+const chart = {
+  title: "Sample tank readings",
+  x: "Elapsed time (s)",
+  y: "Volume (L)",
+  lines: [{ name: "Tank P", xs: [0, 2, 4], ys: [3, 7, 11] }],
+};
+const plotted = {
+  ...chart,
+  lines: [
+    {
+      name: "Tank P",
+      points: [
+        [0, 3],
+        [2, 7],
+        [4, 11],
+      ],
+    },
+  ],
+};
+const wire = (value) => parseIntakeModelJson(JSON.stringify(value));
+const select = {
+  stem: "A pump fills tank P at a constant rate.",
+  chart,
+  options: ["1 L/s", "2 L/s", "4 L/s"],
+  correct: 2,
+  refs: [ref],
+  parts: [
+    {
+      ask: "How fast is water entering the tank?",
+      marks: 2,
+      answer: "2 L/s",
+      steps: [
+        { text: "变化量为 $11-3=8$ L。", marks: 1 },
+        { text: "$\\frac{8}{4}=2$ L/s。", marks: 1 },
+      ],
+      review: "不要把初始水量算进增量。",
+    },
+  ],
+};
+const analysis = {
+  stem: "A vessel initially holds five litres and gains three litres every second.",
+  options: [],
+  refs: [ref],
+  parts: [
+    {
+      ask: "Write a volume function of time $t$.",
+      marks: 2,
+      answer: "$V(t)=5+3t$",
+      steps: [{ text: "初值为 5，斜率为 3。", marks: 2 }],
+      review: "保留初始值。",
+    },
+    {
+      ask: "When does the volume reach 17 litres?",
+      marks: 3,
+      answer: "4 seconds",
+      steps: [
+        { text: "Solve $5+3t=17$.", marks: 1 },
+        { text: "$t=(17-5)/3=4$.", marks: 2 },
+      ],
+      review: "检查时间单位。",
+    },
+  ],
+};
+const chapter = {
+  concepts: [
+    {
+      heading: "Rate",
+      body: "Divide change in volume by elapsed time.",
+      example: "Example: 6 L over 2 s gives 3 L/s.",
+      check: "With equal time, doubling the change doubles the rate.",
+      refs: [ref],
+      chart,
+    },
+  ],
+  index: [
+    {
+      kind: "formula",
+      name: "Mean rate",
+      detail: "$\\frac{\\Delta V}{\\Delta t}$ for nonzero elapsed time.",
+      refs: [ref],
+    },
+  ],
+  gaps: "No evidence for variable rates.",
+};
+const one = (q) => ({ questions: [q] });
+const handout = { ...one(analysis), chapter };
+const validateNotes = (data) => request(0, [], notes, "notes").validate(data);
+
+test("the model parser accepts charts at chapter depth and validation is repeatable", () => {
+  const lecture = validateNotes(wire(handout));
+  assert.deepEqual(lecture.chapter.concepts[0].chart, plotted);
+  const { validate } = request();
+  const response = wire(one(select));
+  assert.throws(
+    () => validate(one({ ...select, refs: [{ ...ref, page: 7 }] })),
+    unsafe,
+  );
+  const first = validate(response);
+  assert.deepEqual(first.questions[0].chart, plotted);
+  assert.deepEqual(validate(response), first);
+});
+
+test("paper and matching blank response sheet omit all key, review and source fields", () => {
+  const steps = [
+    request().validate(one(select)),
+    request(1).validate(one(analysis)),
+  ];
+  const paper = project(steps, "paper");
+  assert.deepEqual(
+    paper.questions,
+    [select, analysis].map(({ stem, chart, options, parts }) => ({
+      stem,
+      options,
+      ...(chart ? { chart: plotted } : {}),
+      parts: parts.map(({ ask, marks }) => ({ ask, marks })),
+    })),
+  );
+  assert.deepEqual(project(steps, "sheet"), {
+    questions: [
+      { stem: "", options: ["", "", ""], parts: [{ ask: "", marks: 2 }] },
+      {
+        stem: "",
+        options: [],
+        parts: [
+          { ask: "", marks: 2 },
+          { ask: "", marks: 3 },
+        ],
+      },
+    ],
+  });
+  const [mcq, long] = project(steps, "key").questions;
+  assert.deepEqual(mcq.parts, select.parts);
+  assert.deepEqual(long.parts, analysis.parts);
+  assert.deepEqual(long.refs, [{ ...ref, unit: "slide" }]);
+  const [[t0, v0], , [t1, v1]] = paper.questions[0].chart.lines[0].points;
+  assert.equal(mcq.options[mcq.correct - 1], `${(v1 - v0) / (t1 - t0)} L/s`);
+});
+
+test("rejects mismatched question types, choice index, duplicate options and marks", () => {
+  const part = select.parts[0];
+  for (const override of [
+    { options: ["1 L/s", "2 L/s", "１ l/S"] },
+    { options: ["1 L/s", "2 L/s"] },
+    { correct: 1 },
+    { correct: 4 },
+    { correct: undefined },
+    { parts: [part, part] },
+    { parts: [{ ...part, steps: part.steps.slice(1) }] },
+    { refs: [] },
+    { refs: [{ ...ref, page: 8 }] },
+    { solution: "2 L/s" },
+  ])
+    assert.throws(
+      () => request().validate(one({ ...select, ...override })),
+      unsafe,
+    );
+  assert.throws(() => request().validate(one(analysis)), unsafe);
+  assert.throws(
+    () => request(1).validate(one({ ...analysis, correct: 1 })),
+    unsafe,
+  );
+  assert.throws(
+    () =>
+      request(1).validate(one({ ...analysis, parts: analysis.parts.slice(1) })),
+    unsafe,
+  );
+  assert.throws(() => request(1).validate(handout), unsafe);
+  assert.throws(
+    () => request().validate({ questions: [select, select] }),
+    unsafe,
+  );
+});
+
+test("no solution labels in prompts, options, chart labels or axes", () => {
+  for (const override of [
+    { stem: "Answer: B" },
+    { options: ["1 L/s ✓", "2 L/s", "4 L/s"] },
+    { parts: [{ ...select.parts[0], ask: "答案是第二项" }] },
+    { chart: { ...chart, title: "Solution: B" } },
+    { chart: { ...chart, x: "Answer: B" } },
+    { chart: { ...chart, y: "答案是B" } },
+    {
+      chart: {
+        ...chart,
+        lines: [{ ...chart.lines[0], name: "Correct option is B" }],
+      },
+    },
+  ])
+    assert.throws(
+      () => request().validate(one({ ...select, ...override })),
+      unsafe,
+      JSON.stringify(override),
+    );
+});
+
+test("math delimiters, KaTeX errors, active content and invalid series fail closed", () => {
+  for (const stem of [
+    "$x+1",
+    "$\\frac{3}$",
+    "$\\badcommand{x}$",
+    "<svg></svg>",
+    "$\\href{https://example.org}{x}$",
+    "A\u202eB",
+  ]) {
+    assert.throws(
+      () => request().validate(one({ ...select, stem })),
+      unsafe,
+      stem,
+    );
+  }
+  const line = chart.lines[0];
+  for (const badLine of [
+    { xs: [0], ys: [0] },
+    { xs: [2, 2, 3] },
+    { xs: [1, 0, 2] },
+    { ys: [0, 1] },
+    { ys: [0, 1, Infinity] },
+    { ys: [0, 1, 1e8] },
+  ]) {
+    const bad = { ...chart, lines: [{ ...line, ...badLine }] };
+    assert.throws(
+      () => request().validate(one({ ...select, chart: bad })),
+      unsafe,
+    );
+  }
+  assert.throws(
+    () =>
+      request().validate(
+        one({ ...select, chart: { ...chart, lines: [line, line] } }),
+      ),
+    unsafe,
+  );
+});
+
+test("rejects copied source text, repeated prompts in one segment and prior books", () => {
+  assert.throws(
+    () => request().validate(one({ ...select, stem: sample.toUpperCase() })),
+    unsafe,
+  );
+  const earlier = select.stem + " " + select.parts[0].ask;
+  assert.throws(
+    () => request(0, [earlier.toUpperCase()]).validate(one(select)),
+    unsafe,
+  );
+  const pair = { ...plan, sections: [{ ...choice, count: 2 }] };
+  assert.throws(
+    () =>
+      request(0, [], pair).validate({
+        questions: [
+          select,
+          { ...select, stem: "  " + select.stem.toLowerCase() },
+        ],
+      }),
+    unsafe,
+  );
+});
+
+test("notes require course evidence and separate chapter, exercise and answer views", () => {
+  const reading = validateNotes(handout);
+  const lecture = project([reading], "notes");
+  assert.deepEqual(lecture.questions, []);
+  assert.equal(lecture.chapter.gaps, chapter.gaps);
+  assert.equal(lecture.chapter.concepts[0].refs[0].unit, "slide");
+  assert.equal(project([reading], "index").chapter.index[0].refs[0].page, 4);
+  assert.equal(project([reading], "paper").chapter, undefined);
+  assert.deepEqual(
+    project([reading], "key").questions[0].parts,
+    analysis.parts,
+  );
+  const mockOnly = { source: 1, page: 3, excerpt: "Calculate the rate" };
+  assert.throws(() => validateNotes(one(analysis)), unsafe);
+  for (const bad of [
+    { concepts: [{ ...chapter.concepts[0], refs: [mockOnly] }] },
+    { index: [{ ...chapter.index[0], refs: [{ ...ref, page: 6 }] }] },
+    { index: [{ ...chapter.index[0], detail: "$\\badcommand$" }] },
+  ])
+    assert.throws(
+      () => validateNotes({ ...handout, chapter: { ...chapter, ...bad } }),
+      unsafe,
+    );
+});

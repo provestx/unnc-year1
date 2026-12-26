@@ -70,6 +70,7 @@ import {
 } from "./production-owner-operations";
 
 export type Stage2Package = {
+  exams?:import("./exams/service").ExamService;
   largeUploadFormats?: import("./stage2-router").Stage2Adapters["largeUploadFormats"];
   largeUpload?: import("./stage2-router").Stage2Adapters["largeUpload"];
   largeUploadDispatch?: import("./stage2-router").Stage2Adapters["largeUploadDispatch"];

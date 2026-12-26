@@ -1,0 +1,425 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { FieldGroup, Field } from "@/components/ui/field";
+import { Plus, RotateCcw } from "lucide-react";
+import {
+  blueprint,
+  score,
+  type Batch,
+  type Plan,
+  type Reference,
+} from "../../lib/exams/contract";
+import { unitName } from "./client";
+export function Citations({
+  refs,
+  batch,
+}: {
+  refs: Reference[];
+  batch: Batch;
+}) {
+  return (
+    <div className="exam-citations">
+      {refs.map((r, i) => (
+        <details key={i}>
+          <summary>
+            {batch.sources[r.source - 1].title} · {unitName(r.unit, r.page)}
+          </summary>
+          <blockquote>{r.excerpt}</blockquote>
+        </details>
+      ))}
+    </div>
+  );
+}
+export function Scope({ batch }: { batch: Batch }) {
+  return (
+    <div className="exam-scope">
+      {batch.sources.map((s, i) => (
+        <div key={i}>
+          <strong>{s.title}</strong>
+          <p>
+            {s.used} / {s.total} 个来源页
+            {batch.input.sources[i].from
+              ? " · 从 " + batch.input.sources[i].from + " 开始"
+              : ""}
+            {s.partial ? " · 仅选取部分原文" : ""}
+            {s.missing ? " · " + s.missing + " 页缺少正文" : ""}
+          </p>
+        </div>
+      ))}
+      {batch.plan?.unknown && (
+        <p className="exam-warning">待核实 · {batch.plan.unknown}</p>
+      )}
+    </div>
+  );
+}
+const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
+export function Distribution({ plan }: { plan: Plan }) {
+  const total = score(plan);
+  return (
+    <div className="exam-distribution">
+      <strong>
+        {plan.sections.reduce((a, s) => a + s.count, 0)} 题　{total} 分　
+        {plan.minutes || "待定"} 分钟
+      </strong>
+      <div className="exam-bar" aria-hidden>
+        {plan.sections.map((s, i) => (
+          <span
+            key={i}
+            data-level={s.level}
+            style={{ flex: s.marks * s.count }}
+          />
+        ))}
+      </div>
+      <div className="exam-legend">
+        {Object.entries(levels).map(([k, v]) => (
+          <span key={k}>
+            <i data-level={k} />
+            {v}{" "}
+            {plan.sections.reduce(
+              (a, s) => a + (s.level === k ? s.count * s.marks : 0),
+              0,
+            )}{" "}
+            分
+          </span>
+        ))}
+      </div>
+      {plan.sections.map((s, i) => (
+        <div className="exam-weight" key={i}>
+          <span>
+            {s.type} × {s.count}
+          </span>
+          <meter
+            min={0}
+            max={total || 1}
+            value={s.marks * s.count}
+            aria-label={s.type}
+          />
+          <span>{Math.round((s.marks * s.count * 100) / (total || 1))}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+export function Blueprint({
+  batch,
+  busy,
+  confirm,
+}: {
+  batch: Batch;
+  busy: boolean;
+  confirm: (p: Plan, count: number) => void;
+}) {
+  const [plan, set] = useState(batch.plan!);
+  const [count, setCount] = useState(1);
+  const [topic, changeTopic] = useState("");
+  const [topics, allTopics] = useState(plan.topics);
+  const mock = batch.input.mode === "mock";
+  const valid =
+    blueprint.safeParse(plan).success &&
+    (!mock ||
+      (count >= 1 &&
+        count <= 12 &&
+        plan.minutes > 0 &&
+        plan.sections.length > 0));
+  const patch = (p: Partial<Plan>) => set({ ...plan, ...p });
+  function edit(index: number, changes: Partial<Plan["sections"][number]>) {
+    patch({
+      sections: plan.sections.map((s, i) =>
+        i === index ? { ...s, ...changes } : s,
+      ),
+    });
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && !busy) confirm(plan, count);
+      }}
+    >
+      <div className="exam-grid">
+        <aside>
+          <h2>确认范围 · {plan.topics.length} 个主题</h2>
+          <p>
+            已勾选的主题决定{mock ? "命题范围" : "讲义章节"}
+            。展开来源可核对原文。
+          </p>
+          <div className="exam-scroll">
+            {topics.map((t) => (
+              <div key={t} className="exam-item">
+                <label className="exam-check">
+                  <input
+                    type="checkbox"
+                    checked={plan.topics.includes(t)}
+                    onChange={(e) =>
+                      patch({
+                        topics: topics.filter((x) =>
+                          x === t ? e.target.checked : plan.topics.includes(x),
+                        ),
+                      })
+                    }
+                  />
+                  {t}
+                </label>
+                {batch.evidence?.find((e) => e.topic === t) ? (
+                  <Citations
+                    refs={batch.evidence
+                      .filter((e) => e.topic === t)
+                      .map((e) => e.ref)}
+                    batch={batch}
+                  />
+                ) : (
+                  <small>手动添加 · 未定位原文</small>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="exam-row">
+            <input
+              aria-label="补充主题"
+              value={topic}
+              maxLength={140}
+              placeholder="补充主题"
+              onChange={(e) => changeTopic(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !topic.trim() ||
+                topics.includes(topic.trim()) ||
+                topics.length >= 24
+              }
+              onClick={() => {
+                allTopics([...topics, topic.trim()]);
+                patch({ topics: [...plan.topics, topic.trim()] });
+                changeTopic("");
+              }}
+            >
+              添加
+            </Button>
+          </div>
+          <label>
+            不考范围
+            <textarea
+              value={plan.excluded}
+              maxLength={800}
+              placeholder="没有明确排除项"
+              onChange={(e) => patch({ excluded: e.target.value })}
+            />
+          </label>
+          <Scope batch={batch} />
+        </aside>
+        <section>
+          <div className="exam-row">
+            <h2>{mock ? "试卷蓝图" : "讲义安排"}</h2>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                set(batch.plan!);
+                allTopics(batch.plan!.topics);
+              }}
+            >
+              <RotateCcw />
+              还原建议
+            </Button>
+          </div>
+          {mock && <Distribution plan={plan} />}
+          <FieldGroup className="exam-fields">
+            {mock && (
+              <>
+                <Field>
+                  <label>
+                    套数
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={12}
+                      value={count || ""}
+                      onChange={(e) => setCount(+e.target.value)}
+                    />
+                  </label>
+                </Field>
+                <Field>
+                  <label>
+                    时长（分钟）
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={600}
+                      value={plan.minutes || ""}
+                      onChange={(e) => patch({ minutes: +e.target.value })}
+                    />
+                  </label>
+                </Field>
+              </>
+            )}
+            <Field>
+              <label>
+                语言
+                <input
+                  required
+                  list="exam-languages"
+                  value={plan.language}
+                  maxLength={140}
+                  onChange={(e) => patch({ language: e.target.value })}
+                />
+              </label>
+              <datalist id="exam-languages">
+                <option value="英文题目，中英双语解析与讲义" />
+                <option value="全英文" />
+                <option value="全中文" />
+              </datalist>
+            </Field>
+            <Field>
+              <label>
+                难度
+                <input
+                  required
+                  list="exam-levels"
+                  maxLength={140}
+                  value={plan.difficulty}
+                  onChange={(e) => patch({ difficulty: e.target.value })}
+                />
+              </label>
+              <datalist id="exam-levels">
+                <option value="基础巩固" />
+                <option value="与参考材料相近" />
+                <option value="进阶应用" />
+              </datalist>
+            </Field>
+          </FieldGroup>
+          {mock ? (
+            <>
+              {plan.sections.map((s, i) => (
+                <details className="exam-item" key={i}>
+                  <summary>
+                    {i + 1}　{s.type} · {s.count} 题 × {s.marks} 分 ·{" "}
+                    {levels[s.level]}
+                  </summary>
+                  <div className="exam-fields">
+                    <label>
+                      题型名称
+                      <input
+                        value={s.type}
+                        maxLength={140}
+                        onChange={(e) => edit(i, { type: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      作答形式
+                      <select
+                        value={s.choice ? "one" : "open"}
+                        onChange={(e) =>
+                          edit(i, { choice: e.target.value === "one" })
+                        }
+                      >
+                        <option value="one">单选</option>
+                        <option value="open">分步作答</option>
+                      </select>
+                    </label>
+                    <label>
+                      题数
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={s.count || ""}
+                        onChange={(e) => edit(i, { count: +e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      每题分值
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={s.marks || ""}
+                        onChange={(e) => edit(i, { marks: +e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      难度分组
+                      <select
+                        value={s.level}
+                        onChange={(e) =>
+                          edit(i, { level: e.target.value as typeof s.level })
+                        }
+                      >
+                        {Object.entries(levels).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      字数、图表与分问要求
+                      <textarea
+                        value={s.instructions}
+                        maxLength={300}
+                        onChange={(e) =>
+                          edit(i, { instructions: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() =>
+                      patch({
+                        sections: plan.sections.filter((_, n) => n !== i),
+                      })
+                    }
+                  >
+                    移除此题型
+                  </Button>
+                </details>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={plan.sections.length >= 20}
+                onClick={() =>
+                  patch({
+                    sections: [
+                      ...plan.sections,
+                      {
+                        type: "简答",
+                        choice: false,
+                        count: 1,
+                        marks: 5,
+                        level: "standard",
+                        instructions: "",
+                      },
+                    ],
+                  })
+                }
+              >
+                <Plus />
+                添加题型
+              </Button>
+            </>
+          ) : (
+            <p>
+              每个主题单独成章，含概念、示例、即时自测、独立习题和分步答案。按资料整理术语、公式与图表。
+            </p>
+          )}
+        </section>
+      </div>
+      <div className="exam-actions">
+        <small>
+          {!valid
+            ? "请核对范围与蓝图，单卷最多 80 题"
+            : "仅用于自主练习，不会创建待办或复习排期。"}
+        </small>
+        <Button type="submit" disabled={!valid || busy}>
+          确认生成 {mock ? count + " 套" : plan.topics.length + " 章"}
+        </Button>
+      </div>
+    </form>
+  );
+}
