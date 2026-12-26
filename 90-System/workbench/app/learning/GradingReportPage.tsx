@@ -70,6 +70,7 @@ import {
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
+import { hasConfirmedGrade } from "../../lib/learning/completion";
 import { reportProgress } from "../../lib/learning/report-progress";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
@@ -93,24 +94,7 @@ function formatTechnicalDetail(raw: string): string {
 }
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
-// Resolve the submitted attempt before withholding malformed results. Stripping
-// a grade earlier could make reportAnswer fall back to a previous success.
-export function displayOverview(report: GradingReport, operationId?: string) {
-  const overview = reportOverview(report, operationId);
-  const invalid = overview.rows.filter(
-    ({ answer }) => answer?.grade?.formatIssues?.length,
-  );
-  if (!invalid.length) return overview;
-  const invalidQuestions = new Set(
-    invalid.map(({ question }) => question.questionId),
-  );
-  return {
-    ...overview,
-    graded: overview.graded - invalid.length,
-    pending: overview.pending + invalid.length,
-    gaps: overview.gaps.filter((gap) => !invalidQuestions.has(gap.questionId)),
-  };
-}
+export const displayOverview = reportOverview;
 
 export function GradingAnswerFeedback({
   answer,
@@ -678,11 +662,7 @@ export function GradingReportPage({
       : reported;
   const currentAnswersGraded = Boolean(
     report?.questions.length &&
-    report.questions.every(
-      (q) =>
-        q.answers.at(-1)?.grade &&
-        !q.answers.at(-1)?.grade?.formatIssues?.length,
-    ),
+    report.questions.every((q) => hasConfirmedGrade(q.answers.at(-1))),
   );
   useFirstPracticeEvidence(accountId, "report", {
     sessionId,
@@ -1454,7 +1434,7 @@ export function GradingReportPage({
                           type="button"
                           key={question.questionId}
                           data-reviewed={confirmedCorrect}
-                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : answer?.grade ? "已批改" : answer ? "未批改" : "未作答"}`}
+                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : failedFor(answer) ? "待核对" : hasConfirmedGrade(answer) ? "已批改" : answer?.text.trim() ? "未批改" : "未作答"}`}
                           onClick={() => {
                             goToQuestion(
                               visibleQuestions.findIndex(

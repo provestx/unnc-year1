@@ -19,7 +19,7 @@ const { build, transform } = createRequire(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts";export {isGuidedUnknownAnswer} from "./lib/learning/domain.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
+      'export * from "./lib/learning/client.ts";export * from "./lib/learning/history-status.ts";export {learningContinuation} from "./lib/learning/continuation.ts";export {isGuidedUnknownAnswer} from "./lib/learning/domain.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -34,6 +34,9 @@ const {
   ConfirmedUnsentGrade,
   RejectedUnsentGrade,
   isGuidedUnknownAnswer,
+  learningAnswerCounts,
+  learningHistoryStatus,
+  learningContinuation,
   createLearningClient,
   practiceRemainingSchema,
   uuid,
@@ -265,6 +268,9 @@ function fixture(factory = privateFactory, drill = false) {
     retainedGrade: { current: null },
     unreadableGradeMarker: { current: null },
     isGuidedUnknownAnswer,
+    learningAnswerCounts,
+    learningHistoryStatus,
+    learningContinuation,
     RejectedUnsentGrade,
     csrfToken: "synthetic-refresh-token",
     refreshRequest: { current: null },
@@ -634,6 +640,7 @@ test("confirmed autosave retains trusted material summary and updates counts wit
     answeredQuestions: 1,
     dontKnowQuestions: 0,
     gradedQuestions: 0,
+    status: "awaiting_grade",
     totalQuestions: 1,
     hasFeedback: false,
     sourceAvailable: true,

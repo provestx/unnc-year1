@@ -11,6 +11,7 @@ const fixture = await startNativeFixture({
   usernames: ["know375", "know390", "know1280"],
   emptyAccounts: ["know375", "know390", "know1280"],
   questionCount: 4,
+  reviewSuggestions: true,
   gradeFault: "second-feedback-bounds",
 });
 const browser = await chromium.launch({
@@ -91,35 +92,41 @@ try {
       });
     };
     const goMenu = async (label, pathname) => {
-      if (width < 768) {
-        await page
-          .getByRole("button", { name: "切换导航", exact: true })
-          .click();
-        await page
-          .getByRole("button", { name: "关闭导航", exact: true })
-          .waitFor();
-      }
       await page
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true })
+        .getByRole("navigation", { name: "书桌主导航" })
+        .getByRole("button", { name: label, exact: true })
         .click();
       await page.waitForURL((url) => url.pathname === pathname);
-      if (width < 768)
-        await page
-          .getByRole("button", { name: "关闭导航", exact: true })
-          .waitFor({ state: "hidden" });
     };
     const goHistory = () => goMenu("练习记录", "/history");
     try {
       await fixture.login(page, `know${width}`);
+      await page.getByRole("button", { name: "暂停引导", exact: true }).click();
+      await page
+        .getByRole("button", { name: "恢复本轮引导", exact: true })
+        .waitFor();
       const source = await fixture.seedLearning(context);
       assert.equal(source.initial.questions.length, 4);
+      // The course picker appears when at least two courses exist.
+      const anotherCourse = await fixture.api(
+        context,
+        "/api/local/v2/courses",
+        {
+          operationId: crypto.randomUUID(),
+          name: "Synthetic Economics comparison",
+          code: "ECON2",
+          academicYear: "2026-2027",
+          term: "semester_1",
+        },
+      );
+      assert.equal(anotherCourse.status(), 200, await anotherCourse.text());
       const preparation = await fixture.openLearning(page, source, {
         start: false,
       });
       await preparation
         .getByRole("button", { name: "标准 5 题", exact: true })
         .click();
+      await preparation.locator(".learning-question-list > summary").click();
       await preparation
         .getByText("本轮 4 题 · 可用 4 题", { exact: true })
         .waitFor();
@@ -127,8 +134,7 @@ try {
         .getByRole("button", { name: "开始个人练习", exact: true })
         .click();
       await field(1).waitFor();
-      const pause = page.getByRole("button", { name: "暂停引导", exact: true });
-      if (await pause.isVisible()) await pause.click();
+
       const sid = new URL(page.url()).searchParams.get("psid");
       assert.ok(sid);
       const read = async () =>
@@ -179,8 +185,9 @@ try {
       assert.equal(
         await page
           .getByRole("button", { name: "开始 AI 批改", exact: true })
-          .count(),
-        0,
+          .isDisabled(),
+        true,
+        "the pinned grade action cannot submit a choice-only session",
       );
       await page
         .getByRole("link", { name: "查看本轮结果", exact: true })
@@ -203,6 +210,12 @@ try {
       await pages.getByRole("button", { name: "下一页" }).click();
       await page.locator("#report-question-3").waitFor();
       assert.equal(await choices.count(), 1);
+      if (width === 375)
+        await viewportShot(
+          "02-all-dont-know-last-question",
+          page.locator("#report-question-3"),
+        );
+
       await pages.getByRole("button", { name: "上一页" }).click();
       await page.locator("#report-question-0").waitFor();
       await page
@@ -230,11 +243,6 @@ try {
         .click();
       assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
       await shot("02-all-dont-know-result");
-      if (width === 375)
-        await viewportShot(
-          "02-all-dont-know-last-question",
-          page.locator("#report-question-3"),
-        );
       await page
         .getByRole("button", { name: "继续本轮作答", exact: true })
         .click();
@@ -300,13 +308,21 @@ try {
           (a) => a.questionId === source.initial.questions[1].questionId,
         );
       assert.equal(first.text, original1);
-      assert.ok(first.grade);
+      assert.equal(first.grade?.verdict, "correct");
+      assert.equal(first.grade.formatIssues?.length ?? 0, 0);
+      assert.equal(graded.job.validatedGrade.items[0].answerId, first.answerId);
       assert.equal(second.text, original2);
       assert.equal(second.grade, null);
       assert.equal(
         graded.job.validatedGrade.failures[0].answerId,
         second.answerId,
       );
+      const firstDetails = page.locator(
+        "#report-question-0 .report-feedback-details",
+      );
+      await firstDetails.waitFor();
+      if (!(await firstDetails.evaluate((el) => el.open)))
+        await firstDetails.locator("summary").first().click();
       await page
         .locator("#report-question-0")
         .getByText(original1, { exact: true })
@@ -319,9 +335,10 @@ try {
         .locator("#report-question-1")
         .getByText(original2, { exact: true })
         .waitFor();
+      assert.equal(graded.job.validatedGrade.failures[0].reason, "invalid");
       await page
-        .locator("#report-question-1")
-        .getByText("该题批改未完成，原答案已保留。", { exact: true })
+        .locator("#report-question-1 .report-feedback-details")
+        .getByText("反馈格式异常，成绩待核对。", { exact: true })
         .waitFor();
       await page
         .locator("#report-question-2")
@@ -329,7 +346,7 @@ try {
         .waitFor();
       await pages.getByRole("button", { name: "下一页" }).click();
       await page
-        .locator("#report-question-3")
+        .locator("#report-question-3 .report-answer")
         .getByText("未作答", { exact: true })
         .first()
         .waitFor();
@@ -358,12 +375,30 @@ try {
       assert.equal(history.summary.gradedQuestions, 1);
       assert.equal(history.summary.totalQuestions, 4);
       assert.equal(history.summary.status, "partial");
+      const {
+        answeredQuestions,
+        gradedQuestions,
+        dontKnowQuestions,
+        totalQuestions,
+      } = history.summary;
+      assert.equal(
+        answeredQuestions - gradedQuestions,
+        1,
+        "one written answer requires review",
+      );
+      assert.equal(
+        totalQuestions - answeredQuestions - dontKnowQuestions,
+        1,
+        "one genuinely unanswered question",
+      );
       await goHistory();
       const card = page.locator(".learning-history-card:visible");
       await card.waitFor();
       await card.getByText("部分已批改", { exact: true }).waitFor();
       await card.getByText("不会 1 题", { exact: true }).waitFor();
       await card.getByText("已批改 1 题", { exact: true }).waitFor();
+      await card.getByText("待核对 1 题", { exact: true }).waitFor();
+      await card.getByText("未作答 1 题", { exact: true }).waitFor();
       await shot("04-partial-history");
       const monitorData = (await api("learning/monitor")).monitor;
       fs.writeFileSync(
@@ -407,39 +442,59 @@ try {
         name: "掌握情况",
         exact: true,
       });
-      await monitor.locator(".monitor-evidence > li").first().waitFor();
+      // The dashboard now groups by material. Check its live recall totals
+      // against the API and inspect the individual answers in the same report.
+      const currentRow = monitor.locator(
+        '.mastery-table tr[data-current="true"]',
+      );
+      const checkDashboard = async () => {
+        const data = (await api("learning/dashboard")).dashboard;
+        const row = data.materials.find(
+          (entry) => entry.materialVersionId === source.materialVersionId,
+        );
+        assert.equal(row.courseId, material.courseId);
+        const recall = row.cells.find((cell) => cell.key === "recall");
+        assert.equal(recall.sessionId, sid);
+        assert.equal(recall.wrong, 0, "a rejected grade is not a wrong answer");
+        assert.ok(recall.unknown > 0);
+        await currentRow.getByText(row.title, { exact: true }).waitFor();
+        await currentRow
+          .locator('[data-label="回忆练习"]')
+          .getByText(
+            [
+              recall.attemptCount + "次",
+              ...(recall.accuracy == null
+                ? []
+                : ["作答" + recall.accuracy + "%"]),
+            ].join(" · "),
+            { exact: true },
+          )
+          .waitFor();
+      };
+      await checkDashboard();
       assert.equal(
         await page.locator(".first-use-guide:visible").count(),
         0,
         "shared guide is absent from the monitoring page",
       );
-      const pointRow = (n) =>
-        monitor.locator(".monitor-evidence > li").filter({
-          has: page.getByRole("heading", {
-            name: source.initial.questions[n - 1].prompt,
-            exact: true,
-          }),
-        });
-      await pointRow(1).getByText("本次答对", { exact: true }).waitFor();
-      await pointRow(2).getByText("该题批改未完成", { exact: true }).waitFor();
-      assert.match(
-        await pointRow(3).locator(".monitor-state").innerText(),
-        /不会/,
-      );
-      await pointRow(4).getByText("尚未练习", { exact: true }).waitFor();
       await viewportShot(
         "05-monitor-summary",
-        monitor.locator(".monitor-summary"),
+        monitor.locator(".mastery-overview"),
       );
-      await viewportShot("06-monitor-valid-feedback", pointRow(1));
-      await viewportShot("07-monitor-failed-answer", pointRow(2));
-      await viewportShot("08-monitor-dont-know", pointRow(3));
-      await viewportShot("09-monitor-unpracticed", pointRow(4));
-      const courseSelect = monitor.locator("#monitor-course-filter");
+      const courseSelect = monitor.getByRole("combobox", {
+        name: "切换课程",
+        exact: true,
+      });
       assert.equal(
         await courseSelect.isEnabled(),
         true,
         "the real course control remains usable in material scope",
+      );
+      await courseSelect.selectOption(material.courseId);
+      await page.waitForURL(
+        (url) =>
+          !url.searchParams.has("mid") &&
+          url.searchParams.get("course") === material.courseId,
       );
       await courseSelect.selectOption("");
       await page.waitForURL(
@@ -456,19 +511,53 @@ try {
           url.searchParams.get("course") === material.courseId,
       );
       await goHistory();
-      await goMenu("掌握情况", "/courses/monitor");
+      await goMenu("课程与资料", "/courses");
+      const masteryButton = page.getByRole("button", {
+        name: "掌握情况",
+        exact: true,
+      });
+      const moreCourseActions = page.getByRole("button", {
+        name: "更多课程操作",
+        exact: true,
+      });
+      await masteryButton
+        .or(moreCourseActions)
+        .filter({ visible: true })
+        .first()
+        .waitFor();
+      if (!(await masteryButton.isVisible())) await moreCourseActions.click();
+      await masteryButton.click();
+      await page.waitForURL((url) => url.pathname === "/courses/monitor");
+      await monitor.locator(".mastery-table tbody tr").first().waitFor();
       assert.equal(await page.locator(".first-use-guide:visible").count(), 0);
-      await monitor.locator(".monitor-evidence > li").first().waitFor();
       await viewportShot(
-        "10-monitor-course-switch",
+        "06-monitor-course-switch",
         monitor.locator(".monitor-toolbar"),
       );
-      await pointRow(1)
-        .getByRole("button", { name: "回看原题、原答与报告", exact: true })
+      await monitor
+        .getByRole("button", { name: "查看全部练习记录与报告", exact: true })
         .click();
+      await page.waitForURL((url) => url.pathname === "/history");
+      await card.locator(".learning-history-open").click();
+      await page.waitForURL(
+        (url) => url.pathname === "/practice/reports/" + sid,
+      );
       await page
         .getByRole("region", { name: "批改报告", exact: true })
         .waitFor();
+      const question = (index) => page.locator("#report-question-" + index);
+      await question(0).getByText("回答正确", { exact: true }).waitFor();
+      await question(1).getByText("待核对", { exact: true }).waitFor();
+      await question(2).getByText("已标记不会", { exact: true }).waitFor();
+      await viewportShot("07-valid-feedback", question(0));
+      await viewportShot("08-failed-answer", question(1));
+      await viewportShot("09-dont-know", question(2));
+      await pages.getByRole("button", { name: "下一页" }).click();
+      await question(3)
+        .locator(".report-answer")
+        .getByText("未作答", { exact: true })
+        .waitFor();
+      await viewportShot("10-unpracticed", question(3));
       await page
         .getByRole("button", { name: "继续本轮作答", exact: true })
         .click();
@@ -533,12 +622,8 @@ try {
           url.pathname === "/courses/monitor" &&
           url.searchParams.get("mid") === source.materialVersionId,
       );
-      await pointRow(1).locator(".monitor-state").waitFor();
-      assert.match(
-        await pointRow(1).locator(".monitor-state").innerText(),
-        /不会/,
-      );
-      await viewportShot("11-monitor-new-choice-over-old-grade", pointRow(1));
+      await checkDashboard();
+      await viewportShot("11-monitor-after-new-choice", currentRow);
       fs.writeFileSync(
         path.join(dir, `monitor-after-choice-${width}.json`),
         JSON.stringify(changedMonitor, null, 2),
@@ -587,7 +672,15 @@ try {
       fs.writeFileSync(
         path.join(dir, `failure-${width}.json`),
         JSON.stringify(
-          { message: failure.message, url: page.url(), pageErrors: errors },
+          {
+            message: failure.message,
+            url: page.url(),
+            pageErrors: errors,
+            view: await page
+              .locator("body")
+              .innerText()
+              .catch(() => ""),
+          },
           null,
           2,
         ),

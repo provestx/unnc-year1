@@ -3151,7 +3151,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             onResume={openNativePractice}
                             onReport={openGradingReport}
-                            onHistory={openHistory}
+                            onHistory={() => openHistory()}
                             onCourses={() => navigateRoot("courses")}
                           />
                         ) : (
@@ -3307,7 +3307,7 @@ function WorkbenchContent() {
                         onReport={(sessionId, answerId) =>
                           openGradingReport(sessionId, undefined, answerId)
                         }
-                        onHistory={openHistory}
+                        onHistory={() => openHistory()}
                         onOpenReview={(sessionId) =>
                           openNativePractice(
                             sessionId,
@@ -3426,7 +3426,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             onResume={openNativePractice}
                             onReport={openGradingReport}
-                            onHistory={openHistory}
+                            onHistory={() => openHistory()}
                             onCourses={() => navigate({ view: "courses" })}
                           />
                         ) : undefined
@@ -4009,7 +4009,7 @@ function WorkbenchContent() {
                       access={stage2}
                       csrfToken={accountSession?.csrfToken ?? null}
                       onPractice={() => navigate({ view: "practice" })}
-                      onHistory={openHistory}
+                      onHistory={() => openHistory()}
                     />
                   )}
                   {view === "admin" && (

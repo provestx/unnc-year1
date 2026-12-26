@@ -1,4 +1,28 @@
 import type { LearningSession } from "./domain";
+import { hasConfirmedGrade, latestAnswers } from "./completion";
+
+export function learningAnswerCounts(session: LearningSession) {
+  const latest = latestAnswers(session);
+  let answeredQuestions = 0,
+    dontKnowQuestions = 0,
+    gradedQuestions = 0;
+  for (const { questionId } of session.source.questions) {
+    const answer = latest.get(questionId);
+    if (answer?.kind === "dont_know") dontKnowQuestions++;
+    else if (answer?.text.trim()) {
+      answeredQuestions++;
+      if (hasConfirmedGrade(answer)) gradedQuestions++;
+    }
+  }
+  const totalQuestions = session.source.questions.length;
+  return {
+    answeredQuestions,
+    dontKnowQuestions,
+    gradedQuestions,
+    totalQuestions,
+    hasFeedback: totalQuestions > 0 && gradedQuestions === totalQuestions,
+  };
+}
 
 export const learningHistoryStatuses = [
   "awaiting_answers",
@@ -14,6 +38,14 @@ export const learningHistoryStatuses = [
   "not_known",
 ] as const;
 export type LearningHistoryStatus = (typeof learningHistoryStatuses)[number];
+
+export function pendingGradeLabel(status?: LearningHistoryStatus) {
+  return ["awaiting_grade", "awaiting_answers", "queued", "grading"].includes(
+    status ?? "",
+  )
+    ? "待批改"
+    : "待核对";
+}
 
 export const learningHistoryStatusLabels: Record<
   LearningHistoryStatus,
@@ -44,9 +76,7 @@ export function learningHistoryStatus(
     return "unknown";
   if (job?.state === "failed") return "failed";
   if (job?.state === "cancelled") return "cancelled";
-  const latest = new Map(
-    session.answers.map((answer) => [answer.questionId, answer]),
-  );
+  const latest = latestAnswers(session);
   const answers = session.source.questions.map((question) =>
     latest.get(question.questionId),
   );
@@ -56,16 +86,18 @@ export function learningHistoryStatus(
       (item) => latest.get(item.questionId)?.answerId === item.answerId,
     )
   )
-    return answers.some((answer) => answer?.grade) ? "partial" : "failed";
+    return answers.some(hasConfirmedGrade) ? "partial" : "failed";
   const allGraded =
     answers.length > 0 &&
-    answers.every((answer) => answer?.text.trim() && answer.grade);
+    answers.every((answer) => answer?.text.trim() && hasConfirmedGrade(answer));
   if (allGraded && job?.state === "complete")
     return session.guided?.state === "needs_correction"
       ? "needs_correction"
       : "graded";
   if (allGraded) return "unknown";
-  if (answers.some((answer) => answer?.grade)) return "partial";
+  if (answers.some(hasConfirmedGrade)) return "partial";
+  if (answers.some((answer) => answer?.grade?.formatIssues?.length))
+    return "unknown";
   if (
     answers.some((answer) => answer?.kind === "dont_know") &&
     !answers.some(

@@ -1,6 +1,7 @@
 import { sameReviewQuestion, type ReviewTaskLink } from "../review-task-link";
 import { prepareReviewTaskCompletion } from "../site-tasks";
 import { understandingHasExcerpt } from "../../lib/learning/understanding";
+import { hasConfirmedGrade } from "../../lib/learning/completion";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
@@ -1259,6 +1260,7 @@ export class PrivateLearningService {
     );
     if (
       !answer?.grade ||
+      !hasConfirmedGrade(answer) ||
       !question ||
       answer.grade.verdict === "correct" ||
       !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
@@ -1355,6 +1357,7 @@ export class PrivateLearningService {
           if (
             session.state !== "active" ||
             !answer?.grade ||
+            !hasConfirmedGrade(answer) ||
             !question ||
             answer.grade.verdict === "correct" ||
             !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
@@ -1999,11 +2002,13 @@ export class PrivateLearningService {
               );
               const pending = Boolean(
                 latest &&
-                !latest.answer.grade &&
+                !hasConfirmedGrade(latest.answer) &&
                 latest.answer.kind !== "dont_know" &&
                 !unanswered,
               );
-              const grade = latest?.answer.grade;
+              const grade = hasConfirmedGrade(latest?.answer)
+                ? latest.answer.grade
+                : null;
               return {
                 questionId: question.questionId,
                 prompt: question.prompt.slice(0, 180),
@@ -2021,7 +2026,11 @@ export class PrivateLearningService {
                 sessionId: latest?.session.sessionId ?? null,
                 answerId: latest?.answer.answerId ?? null,
                 reviewAnswerIds: records
-                  .filter((r) => r.answer.grade?.report?.review)
+                  .filter(
+                    (r) =>
+                      hasConfirmedGrade(r.answer) &&
+                      r.answer.grade?.report?.review,
+                  )
                   .map((r) => r.answer.answerId),
                 lastAt: latest?.answer.savedAt ?? null,
                 feedback: grade?.feedback.slice(0, 300) ?? null,

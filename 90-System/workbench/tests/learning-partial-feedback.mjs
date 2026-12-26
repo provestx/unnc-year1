@@ -223,15 +223,25 @@ test("SQLite distinguishes dont_know from text, switches choices and restores th
   assert.equal(persisted.answers[0].kind, "dont_know");
   assert.equal(persisted.answers[0].text, "");
   assert.equal(persisted.answers[0].grade, null);
+  const evidence = persisted.answers[0];
   current = await save(f, current, "SYN-Q1", "ACTUAL_NEW_ANSWER", "text");
   persisted = await f.service.readSession(f.alice, current.sessionId);
-  assert.equal(persisted.answers.length, 1);
-  assert.equal(persisted.answers[0].kind, "text");
-  assert.equal(persisted.answers[0].text, "ACTUAL_NEW_ANSWER");
+  // The first explicit choice can already be linked to a scheduled review.
+  // Only the new unsubmitted text is a replaceable draft.
+  assert.equal(persisted.answers.length, 2);
+  assert.deepEqual(persisted.answers[0], evidence);
+  assert.equal(persisted.answers.at(-1).kind, "text");
+  assert.equal(persisted.answers.at(-1).text, "ACTUAL_NEW_ANSWER");
   current = await save(f, current, "SYN-Q1", "", "dont_know");
   persisted = await f.service.readSession(f.alice, current.sessionId);
-  assert.equal(persisted.answers[0].kind, "dont_know");
-  assert.equal(persisted.answers[0].text, "");
+  assert.equal(persisted.answers.length, 2);
+  assert.deepEqual(persisted.answers[0], evidence);
+  assert.notEqual(persisted.answers.at(-1).answerId, evidence.answerId);
+  assert.equal(persisted.answers.at(-1).kind, "dont_know");
+  assert.equal(persisted.answers.at(-1).text, "");
+  const [summary] = await f.repository.historySummaries(persisted.ownerId, 50);
+  assert.equal(summary.dontKnowQuestions, 1);
+  assert.equal(summary.answeredQuestions, 0);
   assert.equal(f.counters.sends, 0);
 });
 test("all dont_know or empty responses never create a billable job or fake answered counts", async (t) => {

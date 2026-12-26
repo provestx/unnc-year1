@@ -101,7 +101,13 @@ import {
   type GradingReportCache,
 } from "../../lib/learning/report";
 import "./learning-records.css";
-import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
+import { learningContinuation } from "../../lib/learning/continuation";
+import {
+  learningAnswerCounts,
+  learningHistoryStatus,
+  learningHistoryStatusLabels,
+  pendingGradeLabel,
+} from "../../lib/learning/history-status";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
 import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
@@ -984,9 +990,6 @@ function BoundPrivateLearningPanel({
         } = result.session;
         setHistory((previous) => {
           const prior = previous.find((entry) => entry.sessionId === sessionId);
-          const latest = new Map(
-            result.session.answers.map((item) => [item.questionId, item]),
-          );
           // Keep verified display metadata during autosave; update progress
           // from this confirmed session without another history request.
           const summary =
@@ -994,19 +997,14 @@ function BoundPrivateLearningPanel({
             result.session.source.selection.materialVersionId
               ? {
                   ...prior.summary,
-                  answeredQuestions: result.session.source.questions.filter(
-                    (item) => latest.get(item.questionId)?.text.trim(),
-                  ).length,
-                  dontKnowQuestions: result.session.source.questions.filter(
-                    (item) => latest.get(item.questionId)?.kind === "dont_know",
-                  ).length,
-                  gradedQuestions: result.session.source.questions.filter(
-                    (item) => latest.get(item.questionId)?.grade,
-                  ).length,
-                  totalQuestions: result.session.source.questions.length,
-                  hasFeedback: result.session.source.questions.every((item) =>
-                    Boolean(latest.get(item.questionId)?.grade),
-                  ),
+                  ...learningAnswerCounts(result.session),
+                  status: learningHistoryStatus(result.session),
+                  ...(prior.summary.continuation
+                    ? {
+                        continuation: learningContinuation(result.session),
+                        jobOperationId: result.session.job?.operationId ?? null,
+                      }
+                    : {}),
                   readOnly: Boolean(result.session.readOnly),
                 }
               : undefined;
@@ -2274,8 +2272,31 @@ function BoundPrivateLearningPanel({
                     <span>不会 {entry.summary!.dontKnowQuestions} 题</span>
                   )}
                   {entry.summary?.gradedQuestions !== undefined && (
-                    <span>已批改 {entry.summary.gradedQuestions} 题</span>
+                    <>
+                      <span>已批改 {entry.summary.gradedQuestions} 题</span>
+                      {entry.summary.answeredQuestions >
+                        entry.summary.gradedQuestions && (
+                        <span>
+                          {pendingGradeLabel(entry.summary.status)}{" "}
+                          {entry.summary.answeredQuestions -
+                            entry.summary.gradedQuestions}{" "}
+                          题
+                        </span>
+                      )}
+                    </>
                   )}
+                  {entry.summary?.dontKnowQuestions !== undefined &&
+                    entry.summary.answeredQuestions +
+                      entry.summary.dontKnowQuestions <
+                      entry.summary.totalQuestions && (
+                      <span>
+                        未作答{" "}
+                        {entry.summary.totalQuestions -
+                          entry.summary.answeredQuestions -
+                          entry.summary.dontKnowQuestions}{" "}
+                        题
+                      </span>
+                    )}
                   <time dateTime={entry.updatedAt}>
                     更新于{" "}
                     {new Date(entry.updatedAt).toLocaleString("zh-CN", {

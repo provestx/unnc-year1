@@ -1,5 +1,11 @@
 import type { Answer, LearningSession } from "./domain";
 
+// Retain the original feedback for inspection, but never promote a format
+// warning to a confirmed verdict or silently fall back to an earlier answer.
+export function hasConfirmedGrade(answer?: Pick<Answer, "grade">) {
+  return Boolean(answer?.grade && !answer.grade.formatIssues?.length);
+}
+
 export function answerIsDontKnow(answer?: Pick<Answer, "kind"> | null) {
   return answer?.kind === "dont_know";
 }

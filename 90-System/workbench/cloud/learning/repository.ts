@@ -4,7 +4,10 @@ import { understandingContextSchema } from "../../lib/learning/understanding";
 import { ReviewPreferenceStore } from "./review-preferences";
 import type { ReviewPreferencesRequest } from "../../lib/learning/review-preferences";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
-import { learningHistoryStatus } from "../../lib/learning/history-status";
+import {
+  learningAnswerCounts,
+  learningHistoryStatus,
+} from "../../lib/learning/history-status";
 import { learningContinuation } from "../../lib/learning/continuation";
 import { timeLearning } from "./timing";
 import { z } from "zod";
@@ -1037,9 +1040,12 @@ export class D1LearningRepository implements LearningRepository {
             json_extract(a.value,'$.savedAt') AS saved_at,
             json_extract(a.value,'$.kind') AS kind,
             CASE WHEN length(trim(COALESCE(json_extract(a.value,'$.text'),'')))>0 THEN 1 ELSE 0 END AS has_text,
-            json_extract(a.value,'$.grade.verdict') AS verdict,
-            json_extract(a.value,'$.grade.report.review.generatedAt') AS review_generated_at,
-            json_extract(a.value,'$.grade.report.review.options') AS review_options
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.verdict') END AS verdict,
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.report.review.generatedAt') END AS review_generated_at,
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.report.review.options') END AS review_options
           FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
           WHERE s.owner_id=?
             AND json_extract(s.payload,'$.erased') IS NOT 1
@@ -1359,9 +1365,6 @@ export class D1LearningRepository implements LearningRepository {
         }
         const { sessionId, revision, state, createdAt, updatedAt, mode } =
           session;
-        const latest = new Map(
-          session.answers.map((answer) => [answer.questionId, answer]),
-        );
         return {
           entry: {
             sessionId,
@@ -1386,19 +1389,7 @@ export class D1LearningRepository implements LearningRepository {
           ...(session.mode === "understanding" && session.understanding
             ? { understandingQuestion: session.understanding.question }
             : {}),
-          answeredQuestions: session.source.questions.filter((question) =>
-            latest.get(question.questionId)?.text.trim(),
-          ).length,
-          dontKnowQuestions: session.source.questions.filter(
-            (question) => latest.get(question.questionId)?.kind === "dont_know",
-          ).length,
-          gradedQuestions: session.source.questions.filter((question) =>
-            Boolean(latest.get(question.questionId)?.grade),
-          ).length,
-          totalQuestions: session.source.questions.length,
-          hasFeedback: session.source.questions.every((question) =>
-            Boolean(latest.get(question.questionId)?.grade),
-          ),
+          ...learningAnswerCounts(session),
         };
       });
     } catch {
