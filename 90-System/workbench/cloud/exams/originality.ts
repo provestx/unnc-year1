@@ -1,3 +1,4 @@
+import { market } from "./linear";
 type Question = { stem: string; parts: { ask: string }[] };
 
 // The caller separately checks exact and number-masked equations. Here a
@@ -181,6 +182,20 @@ function numericalKey(text: string): string | undefined {
   }
 }
 
+// Restrict the exception to earlier exercises with two independently
+// recoverable schedules. Identical data, stock number swaps and source
+// papers still go through the normal duplicate checks.
+function schedules(text: string) {
+  if (!/demand|supply|需求|供给/iu.test(text)) return;
+  const lines = market(text, "p");
+  const d = lines.get("d"),
+    s = lines.get("s");
+  if (d?.length === 1 && s?.length === 1 && d[0][0] < 0 && s[0][0] > 0)
+    return JSON.stringify(
+      [...d[0], ...s[0]].map((v) => Number(v.toPrecision(10))),
+    );
+}
+
 // Compare within local passages, never a union of words from an entire paper.
 // Overlapping passages also cover questions spanning a window boundary.
 const span = 48;
@@ -189,11 +204,13 @@ export function originality(
   previous: string[],
 ) {
   const index = new Map<string, Set<string>[]>();
-  function remember(words: string[]) {
+  const modelsByPassage = new WeakMap<Set<string>, string>();
+  function remember(words: string[], schedulesKey?: string) {
     for (let start = 0; start < words.length; start += span / 2) {
       const window = words.slice(start, start + span);
       const phrases = pairs(window);
       const passage = new Set(window);
+      if (schedulesKey) modelsByPassage.set(passage, schedulesKey);
       for (const phrase of phrases) {
         const matches = index.get(phrase);
         if (matches) matches.push(passage);
@@ -204,16 +221,16 @@ export function originality(
   }
   const knownExercises = new Set<string>();
   const knownModels = new Set<string>();
-  function indexQuestion(text: string) {
-    remember(terms(text));
+  function indexQuestion(text: string, previous = false) {
+    remember(terms(text), previous ? schedules(text) : undefined);
     const model = numericalKey(text);
     if (model) knownModels.add(model);
     for (const key of exercises(text)) knownExercises.add(key);
   }
   for (const page of pages) if (page.role === "mock") indexQuestion(page.text);
-  for (const last of previous) indexQuestion(last);
+  for (const last of previous) indexQuestion(last, true);
 
-  function similar(words: string[], context?: string[]) {
+  function similar(words: string[], schedulesKey?: string, context?: string[]) {
     const keys = [...new Set(words)];
     if (!substantial(keys, 20)) return false;
     const phrases = pairs(words);
@@ -226,6 +243,8 @@ export function originality(
     }
     for (const [passage, count] of hits) {
       if (count < phrases.length * 0.4) continue;
+      const other = modelsByPassage.get(passage);
+      if (schedulesKey && other && schedulesKey !== other) continue;
       const shared = keys.filter((word) => passage.has(word)).length;
       if (shared < 3) continue;
       if (!context) {
@@ -256,6 +275,7 @@ export function originality(
     // The fixed prompts and shapes of compact questions are intentionally
     // repeated. Fall back to the old checks for any unrecognised part.
     const structured = models.every(Boolean);
+    const schedulesKey = schedules(question.stem);
     const stem = terms(question.stem);
     const context = [...new Set(stem)];
     const parts = question.parts.map(({ ask }) => terms(ask));
@@ -263,12 +283,12 @@ export function originality(
     if (!structured && substantial(context, 10)) {
       for (let i = 0; i < stem.length; i += span / 2) {
         const chunk = stem.slice(i, i + span / 2);
-        if (similar(chunk)) return false;
+        if (similar(chunk, schedulesKey)) return false;
       }
       if (
         stem.length < span / 2 &&
         parts.some((part) =>
-          similar([...stem, ...part].slice(0, span / 2), context),
+          similar([...stem, ...part].slice(0, span / 2), schedulesKey, context),
         )
       )
         return false;
@@ -283,7 +303,7 @@ export function originality(
     // Commit only after every part has passed, including for retries.
     for (const key of models) if (key) knownModels.add(key);
     for (const key of keys) knownExercises.add(key);
-    for (const part of parts) remember([...stem, ...part]);
+    for (const part of parts) remember([...stem, ...part], schedulesKey);
     return true;
   };
 }
