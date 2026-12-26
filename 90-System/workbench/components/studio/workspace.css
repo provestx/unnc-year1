@@ -1057,6 +1057,27 @@
   }
 }
 
+/* With another labeled course action, drop only decorative icons before
+   wrapping the toolbar. Search and disclosure keep their 44px icon targets. */
+@media (max-width: 370px) {
+  #workbench-main
+    .studio-catalog-shell
+    .course-toolbar-row:has(
+      > button[data-variant="outline"]:not(.catalog-queue)
+    ) {
+    & > button[data-variant="outline"] {
+      min-width: 44px;
+    }
+    & > .catalog-queue {
+      flex-basis: 72px;
+    }
+    & > button[data-variant="outline"] > svg,
+    & > .course-create-disclosure > button > svg {
+      display: none;
+    }
+  }
+}
+
 #workbench-main .studio-catalog-shell .course-browser-toolbar:only-child,
 #workbench-main
   .studio-catalog-shell:has(.course-picker-grid:empty):not(:has(.folio-search))
