@@ -40,6 +40,24 @@ export function ScanRecovery({
     region.current?.focus({ preventScroll: true });
     region.current?.scrollIntoView({ block: "center" });
     const controller = new AbortController();
+    // On reload the shell may restore an older scroll offset after its
+    // content resize. Keep the focused recovery visible until user input.
+    if (restored) {
+      const stop = () => window.removeEventListener("scroll", reveal);
+      function reveal() {
+        const target = region.current;
+        if (!target || document.activeElement !== target) return stop();
+        const box = target.getBoundingClientRect();
+        if (box.bottom < 64 || box.top > window.innerHeight - 70) {
+          stop();
+          target.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+      }
+      const signal = controller.signal;
+      window.addEventListener("scroll", reveal, { signal });
+      for (const event of ["pointerdown", "wheel", "keydown", "touchstart"])
+        window.addEventListener(event, stop, { once: true, signal });
+    }
     if (source.to === undefined) {
       client
         .get({ courseId, preview: versionId, page: from }, controller.signal)
@@ -54,7 +72,7 @@ export function ScanRecovery({
       controller.abort();
       task.current?.abort();
     };
-  }, [client, courseId, versionId, from, source.to]);
+  }, [client, courseId, versionId, from, source.to, restored]);
 
   async function scan() {
     if (task.current) return;
