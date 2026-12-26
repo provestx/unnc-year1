@@ -16,7 +16,7 @@ import {
 import type { AccessIdentityPort } from "../access/identity";
 import { executeExam, mayRetry, type ExamEnvironment } from "./model";
 import { collect, preview } from "./sources";
-import { scanPages, type ExamOcr } from "./ocr";
+import { coverage, scanPages, type ExamOcr } from "./ocr";
 import {
   generation,
   project,
@@ -332,6 +332,10 @@ export function examService(
     }
     async function read(q: z.infer<typeof readExam>) {
       if (q.courseId) {
+        if (q.coverage)
+          return {
+            coverage: await coverage(db, owner, q.courseId, q.coverage),
+          };
         if (q.preview)
           return {
             preview: await preview(db, owner, q.courseId, q.preview, q.page),

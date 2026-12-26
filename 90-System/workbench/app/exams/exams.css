@@ -166,6 +166,21 @@
   gap: 8px;
   margin: 4px 0;
 }
+.exam-space .exam-page-choice {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+.exam-space .exam-page-choice button {
+  flex: none;
+  padding-inline: 10px;
+}
+.exam-space .exam-page-choice small {
+  font-variant-numeric: tabular-nums;
+}
 .exam-space .exam-legend,
 .exam-space .exam-bar {
   display: flex;
