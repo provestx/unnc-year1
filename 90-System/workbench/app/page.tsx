@@ -2997,6 +2997,7 @@ function WorkbenchContent() {
                     today={view === "today"}
                     hidden={
                       (view === "tasks" && Boolean(location.troute)) ||
+                      view === "exams" ||
                       view === "report" ||
                       (view === "courses" && Boolean(location.course)) ||
                       (view === "monitor" &&

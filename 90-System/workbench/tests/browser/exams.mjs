@@ -112,6 +112,7 @@ try {
     .first()
     .waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(
     await page.getByRole("heading", { name: "考试", exact: true }).count(),
     1,

@@ -38,7 +38,7 @@ const states = {
   running: "正在生成",
   confirm: "待确认范围",
   complete: "已完成",
-  failed: "需要处理",
+  failed: "未完成",
   uncertain: "正在确认结果",
   cancelled: "已停止",
 };
@@ -613,6 +613,7 @@ export default function Exams({
               type="button"
               disabled={
                 busy ||
+                !!error ||
                 !selected.some((s) => s.role === required) ||
                 selected.some((s) => (s.from ?? 1) > (s.to ?? 2000))
               }
@@ -637,7 +638,7 @@ export default function Exams({
             <Blueprint
               key={batch.id}
               batch={batch}
-              busy={busy}
+              busy={busy || !!error}
               confirm={(plan, count) => {
                 pause(false);
                 return action(batch, "confirm", { plan, count });
@@ -657,7 +658,9 @@ export default function Exams({
                               (batch.done + 1) +
                               (batch.input.mode === "mock" ? " 套" : " 章")
                             : "正在分析范围与蓝图"
-                          : states[batch.state]}
+                          : batch.state === "failed" && batch.done
+                            ? "部分完成"
+                            : states[batch.state]}
                     </strong>
                     {batch.total > 0 && (
                       <span>
@@ -815,7 +818,8 @@ function History({
             </small>
           </span>
           <span>
-            {states[b.state]} {b.count ? b.done + "/" + b.count : ""}
+            {b.state === "failed" && b.done ? "部分完成" : states[b.state]}{" "}
+            {b.count ? b.done + "/" + b.count : ""}
           </span>
         </button>
       ))}
