@@ -1,21 +1,18 @@
 // Real local Worker, D1, R2 and browser; synthetic data, no external AI.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "../ui120-engine.mjs";
 import { startNativeFixture } from "./native-fixture.mjs";
 const f = await startNativeFixture({
   usernames: ["native_alice"],
   questionCount: 2,
   reviewSuggestions: true,
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-  args: ["--no-sandbox"],
-});
-const context = await browser.newContext({
+const browser = await launchBrowser();
+const page = await localPage(browser, {
   viewport: { width: 1280, height: 900 },
 });
-const page = await context.newPage();
+const context = page.context();
 const errors = [],
   external = [];
 page.on("pageerror", (error) => errors.push(error.message));
@@ -29,6 +26,44 @@ const api = async (route, body) => {
   assert.equal(result.status(), 200, await result.text());
   return result.json();
 };
+async function checkMobileLayout(selector) {
+  const original = page.viewportSize();
+  const target = page.locator(selector);
+  await target.waitFor();
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    const layout = await target.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      const links = [...el.querySelectorAll("button, a")];
+      return {
+        pageWidth: document.documentElement.scrollWidth,
+        right: bounds.right,
+        overflow: el.scrollWidth - el.clientWidth,
+        usable:
+          links.length > 0 &&
+          links.every((link) => {
+            const area = link.getBoundingClientRect();
+            return (
+              area.left >= bounds.left - 1 &&
+              area.right <= bounds.right + 1 &&
+              area.height >= 44
+            );
+          }),
+      };
+    });
+    assert.ok(
+      layout.pageWidth <= width && layout.right <= width,
+      JSON.stringify(layout),
+    );
+    assert.ok(layout.overflow <= 1 && layout.usable, JSON.stringify(layout));
+  }
+  await page.setViewportSize(original);
+}
 try {
   await f.login(page, "native_alice");
   const source = await f.seedLearning(context);
@@ -69,6 +104,16 @@ try {
     date: today,
   });
   const taskId = arrange.task.id;
+  await page.goto(f.url + "/tasks");
+  await page
+    .locator(".task-center-title")
+    .filter({ hasText: arrange.task.title })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "取消安排", exact: true })
+    .waitFor();
+  await checkMobileLayout(".task-quick-detail > .task-card-actions");
   await page.goto(f.url + "/tasks/" + taskId);
   await page
     .getByRole("heading", {
@@ -76,6 +121,7 @@ try {
       exact: true,
     })
     .waitFor();
+  await checkMobileLayout(".task-detail-summary .task-source-item");
   async function enter() {
     const response = page.waitForResponse(
       (r) =>
@@ -130,6 +176,25 @@ try {
       exact: true,
     })
     .waitFor();
+  const displayName =
+    "Accounting and Finance · 会计实务与财务报表分析 · " +
+    "UnbrokenLectureNotesForAdvancedAccountingAndFinance2026InternationalExamplesAndSummariesWithAppendix.docx";
+  await api("materials/name", {
+    operationId: randomUUID(),
+    materialVersionId: source.materialVersionId,
+    expectedRevision: null,
+    displayName,
+  });
+  await page.reload();
+  await page
+    .getByRole("heading", { name: "复测 · " + displayName, exact: true })
+    .waitFor();
+  await page
+    .locator(".task-detail-summary a")
+    .filter({ hasText: displayName })
+    .first()
+    .waitFor();
+  await checkMobileLayout(".task-detail-summary .task-source-item");
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(

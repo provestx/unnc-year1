@@ -367,6 +367,22 @@
     gap: 4px;
     font-size: 12px;
   }
+  .task-quick-detail > .review-schedule + .task-card-actions {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 8px;
+  }
+  .task-quick-detail > .review-schedule + .task-card-actions button {
+    min-height: 44px;
+    flex: 1 1 auto;
+    font-size: 14px;
+  }
+  .task-quick-detail
+    > .review-schedule
+    + .task-card-actions
+    button:first-child {
+    flex-basis: 100%;
+  }
   .task-view-switch {
     width: 100%;
   }

@@ -2978,12 +2978,35 @@ a.task-open-main:hover h4,
 }
 
 /* Review task details keep source identity separate from the question. */
-.task-detail-view:has(.review-task-context) .task-detail-heading h1 span {
-  display: block;
+.task-detail-view:has(.review-task-properties) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-detail-view:has(.review-task-properties) .task-detail-heading > div {
+  max-width: 100%;
+}
+.task-detail-view:has(.review-task-properties) .task-detail-heading h1 span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   max-width: min(100%, 48rem);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The linked material below the heading keeps the full filename readable. */
+.task-detail-view:has(.review-task-properties) .task-source-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.task-detail-view:has(.review-task-properties) .task-source-item a {
+  min-height: 44px;
+  padding-block: 8px;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .review-task-context {
   min-width: 0;

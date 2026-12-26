@@ -55,14 +55,21 @@ try {
       return route.continue();
     });
     const api = async (suffix) => {
-      const response = await fixture.api(
-        context,
-        "/api/local/v2/" + suffix,
-        undefined,
-        suffix === "learning/history"
-          ? { headers: { "X-Learning-History": "summary" } }
-          : {},
-      );
+      const get = () =>
+        fixture.api(
+          context,
+          "/api/local/v2/" + suffix,
+          undefined,
+          suffix === "learning/history"
+            ? { headers: { "X-Learning-History": "summary" } }
+            : {},
+        );
+      // A local keep-alive socket can close between two polling reads.
+      // Retry only a reset GET once. No POST or application error is replayed.
+      const response = await get().catch((error) => {
+        if (error.code !== "ECONNRESET") throw error;
+        return get();
+      });
       assert.equal(response.status(), 200, await response.text());
       return response.json();
     };
@@ -512,22 +519,16 @@ try {
       );
       await goHistory();
       await goMenu("课程与资料", "/courses");
-      const masteryButton = page.getByRole("button", {
-        name: "掌握情况",
-        exact: true,
-      });
-      const moreCourseActions = page.getByRole("button", {
-        name: "更多课程操作",
-        exact: true,
-      });
-      await masteryButton
-        .or(moreCourseActions)
-        .filter({ visible: true })
-        .first()
-        .waitFor();
-      if (!(await masteryButton.isVisible())) await moreCourseActions.click();
-      await masteryButton.click();
-      await page.waitForURL((url) => url.pathname === "/courses/monitor");
+      const extras = page.locator("details.course-actions");
+      await extras.locator("summary").first().click();
+      await extras
+        .getByRole("button", { name: "查看本课程掌握情况", exact: true })
+        .click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/courses/monitor" &&
+          url.searchParams.get("course") === material.courseId,
+      );
       await monitor.locator(".mastery-table tbody tr").first().waitFor();
       assert.equal(await page.locator(".first-use-guide:visible").count(), 0);
       await viewportShot(
@@ -673,7 +674,7 @@ try {
         path.join(dir, `failure-${width}.json`),
         JSON.stringify(
           {
-            message: failure.message,
+            message: failure.message.split("Call log:")[0],
             url: page.url(),
             pageErrors: errors,
             view: await page
