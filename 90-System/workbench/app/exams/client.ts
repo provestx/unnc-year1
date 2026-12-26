@@ -2,7 +2,13 @@ import {
   CONTRACT_VERSION,
   type CourseIdentity,
 } from "../../lib/stage2-contracts";
-import type { Batch, Reading, BatchSummary } from "../../lib/exams/contract";
+import type {
+  Batch,
+  Reading,
+  BatchSummary,
+  ScanExam,
+  ScanProgress,
+} from "../../lib/exams/contract";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
@@ -13,11 +19,13 @@ export type Preview = {
   text: string;
   unit: string;
   title: string;
+  pdf: boolean;
   page: number;
   total: number;
 };
 type Result = {
   batch: Batch;
+  scan: ScanProgress;
   list: BatchSummary[];
   preview: Preview;
   reading: Reading;
@@ -107,6 +115,12 @@ export function examClient(owner: string, csrf: string) {
       const query = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) query.set(k, String(v));
       return send("exams?" + query, undefined, signal);
+    },
+    async scan(
+      input: Omit<ScanExam, "contractVersion" | "action">,
+      signal: AbortSignal,
+    ) {
+      return (await send("exams", { action: "scan", ...input }, signal)).scan;
     },
     async post(body: object): Promise<Batch> {
       return (await send("exams", body)).batch;

@@ -44,6 +44,7 @@ export function Scope({ batch }: { batch: Batch }) {
             {batch.input.sources[i].from
               ? " · 从 " + batch.input.sources[i].from + " 开始"
               : ""}
+            {s.scan ? " · 含 OCR 识别文字，请核对原文" : ""}
             {s.partial ? " · 仅选取部分原文" : ""}
             {s.missing ? " · " + s.missing + " 页缺少正文" : ""}
           </p>

@@ -13,6 +13,9 @@ import { createTestSchema } from "./fixtures/test-schema.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const migration = "0026-exams.sql";
+const ocrMigration = "0027-exam-ocr-pages.sql";
+const releaseSql = (name) =>
+  fs.readFileSync(path.join(app, "drizzle/migrations", name), "utf8");
 const existing = [
   "auth_users",
   "course_catalog",
@@ -49,7 +52,13 @@ const catalog = (db) =>
 function check(db) {
   assert.deepEqual(
     catalog(db).map(({ name }) => name),
-    ["exam_attempts", "exam_batches", "exam_course", "exam_steps"],
+    [
+      "exam_attempts",
+      "exam_batches",
+      "exam_course",
+      "exam_ocr_pages",
+      "exam_steps",
+    ],
   );
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal(
@@ -60,7 +69,7 @@ function check(db) {
 
 test("native account setup includes the release SQL once, preserves historical profiles and enforces exam ownership", () => {
   const plan = createTestSchema({ profile: "native" });
-  assert.equal(plan.version, "0026");
+  assert.equal(plan.version, "0027");
   assert.equal(createTestSchema().version, "0015");
   assert.deepEqual(
     plan.files
@@ -96,10 +105,77 @@ test("native account setup includes the release SQL once, preserves historical p
       /CHECK/,
     );
     const before = rows(db, [...existing, ...added]);
-    db.exec(
-      fs.readFileSync(path.join(app, "drizzle/migrations", migration), "utf8"),
+    db.exec(releaseSql(migration));
+    db.exec(releaseSql(ocrMigration));
+    assert.deepEqual(rows(db, [...existing, ...added]), before);
+  } finally {
+    db.close();
+  }
+});
+
+test("upgrade from 0026 preserves exams and scopes OCR claims and results to an owner and source", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(createTestSchema().sql);
+    db.exec(accounts);
+    db.exec(releaseSql(migration));
+    addBatch(db);
+    const before = rows(db, [...existing, ...added]);
+    db.exec(releaseSql(ocrMigration));
+    assert.deepEqual(rows(db, [...existing, ...added]), before);
+    const insert = db.prepare(
+      "INSERT INTO exam_ocr_pages VALUES(?,?,?,?,?,?,?)",
+    );
+    const claim = ["a", "version", "original", 1, "operation", 100, null];
+    insert.run(...claim);
+    assert.throws(() => insert.run(...claim), /UNIQUE/);
+    assert.throws(
+      () => insert.run("unknown", ...claim.slice(1)),
+      /FOREIGN KEY/,
+    );
+    assert.throws(
+      () => insert.run("a", "unknown", ...claim.slice(2)),
+      /FOREIGN KEY/,
+    );
+    for (const page of [0, 1.5, 2001])
+      assert.throws(
+        () => insert.run("a", "version", "original", page, null, null, ""),
+        /CHECK/,
+      );
+    for (const invalid of [
+      [null, null, null],
+      ["lease", null, null],
+      [null, 100, null],
+      ["lease", 100, "text"],
+      [null, 100, ""],
+      ["lease", null, ""],
+    ])
+      assert.throws(
+        () => insert.run("a", "version", "original", 2, ...invalid),
+        /CHECK/,
+      );
+    insert.run("b", "version", "original", 1, null, null, "Bob");
+    insert.run("a", "version", "other", 1, null, null, "Other original");
+    insert.run("a", "version", "original", 2000, null, null, "");
+    const finish = db.prepare(
+      "UPDATE exam_ocr_pages SET lease=NULL, expires=NULL, content=? WHERE owner_id=? AND version_id='version' AND source_key='original' AND page=1 AND lease=?",
+    );
+    assert.equal(finish.run("wrong", "b", "operation").changes, 0);
+    assert.equal(finish.run("wrong", "a", "stale").changes, 0);
+    assert.equal(finish.run("Alice", "a", "operation").changes, 1);
+    assert.equal(finish.run("wrong", "a", "operation").changes, 0);
+    db.exec(releaseSql(ocrMigration));
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT content FROM exam_ocr_pages ORDER BY owner_id,source_key,page",
+        )
+        .all()
+        .map((row) => row.content),
+      ["Alice", "", "Other original", "Bob"],
     );
     assert.deepEqual(rows(db, [...existing, ...added]), before);
+    check(db);
   } finally {
     db.close();
   }
@@ -206,6 +282,7 @@ test("publish migrates an existing local account database before upload and skip
       const { migrations_dir } = d1_databases.find((d) => d.binding === "DB");
       assert.equal(migrations_dir, path.join(app, "drizzle/migrations"));
       assert.ok(fs.existsSync(path.join(migrations_dir, migration)));
+      assert.ok(fs.existsSync(path.join(migrations_dir, ocrMigration)));
       configure(migrations_dir);
       local(["migrations", "apply"]);
     },
@@ -215,6 +292,9 @@ test("publish migrates an existing local account database before upload and skip
         check(db);
         assert.deepEqual(rows(db, existing), before);
         addBatch(db);
+        db.exec(
+          "INSERT INTO exam_ocr_pages VALUES ('a','version','original',1,NULL,NULL,'retained')",
+        );
       });
       published = true;
       return "local-only";
@@ -225,13 +305,14 @@ test("publish migrates an existing local account database before upload and skip
   assert.ok(published);
   const readback = (db) => {
     check(db);
-    assert.equal(
+    assert.deepEqual(
       db
-        .prepare("SELECT COUNT(*) AS n FROM d1_migrations WHERE name=?")
-        .get(migration).n,
-      1,
+        .prepare("SELECT name FROM d1_migrations ORDER BY id")
+        .all()
+        .map((row) => row.name),
+      [migration, ocrMigration],
     );
-    return rows(db, [...existing, ...added, "d1_migrations"]);
+    return rows(db, [...existing, ...added, "exam_ocr_pages", "d1_migrations"]);
   };
   const first = inspect(readback);
   local(["migrations", "apply"]);

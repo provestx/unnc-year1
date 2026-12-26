@@ -29,6 +29,7 @@ import {
   type Client,
   type Preview,
 } from "./client";
+import { ScanRecovery } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
 import { Downloads } from "./Downloads";
 import "./exams.css";
@@ -156,6 +157,7 @@ export default function Exams({
   const [history, list] = useState<BatchSummary[]>();
   const [batch, setBatch] = useState<Batch>();
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [paused, pause] = useState(false);
   const [error, fail] = useState("");
   const [reload, refresh] = useState(0);
@@ -360,8 +362,15 @@ export default function Exams({
   );
   const selected = input.sources;
   const required = input.mode === "mock" ? "mock" : "course";
+  function changeSelection(next: Inputs) {
+    if (issue?.reason.startsWith("file-")) {
+      fail("");
+      setIssue(undefined);
+    }
+    select(next);
+  }
   const update = (id: string, patch: Partial<Inputs["sources"][number]>) =>
-    select({
+    changeSelection({
       ...input,
       sources: selected.map((s) =>
         s.versionId === id ? { ...s, ...patch } : s,
@@ -379,6 +388,22 @@ export default function Exams({
       : (history?.find((b) => b.id === readingId)?.titles[fileIndex] ??
         files.find((m) => m.materialVersionId === file)?.filename);
   const canAdjust = !!problem && problem[1] !== "missing" && !batch;
+  const canScan =
+    canAdjust &&
+    problem[1] === "empty" &&
+    files.some(
+      (m) => m.materialVersionId === file && /\.pdf$/i.test(m.filename),
+    );
+  function adjustRange() {
+    setIssue(undefined);
+    fail("");
+    filter("");
+    requestAnimationFrame(() =>
+      document
+        .getElementById(canAdjust ? "exam-range-" + file : "exam-form")
+        ?.focus(),
+    );
+  }
   const edit = issue && ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(issue.code);
   const missing = !!problem && !canAdjust;
   const message = problem
@@ -415,7 +440,7 @@ export default function Exams({
           <Button
             variant="outline"
             type="button"
-            disabled={!course}
+            disabled={!course || scanning}
             onClick={() => showLibrary(true)}
           >
             <FolderClock />
@@ -430,48 +455,58 @@ export default function Exams({
           </span>
         ))}
       </div>
-      {error && (
-        <div className="exam-warning" role="alert">
-          {message}{" "}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              fail("");
-              if (missing) return onCourses(course);
-              if (canAdjust || edit) {
-                filter("");
-                requestAnimationFrame(() =>
-                  document
-                    .getElementById(
-                      canAdjust ? "exam-range-" + file : "exam-form",
-                    )
-                    ?.focus(),
-                );
-              } else if (stopTarget.current) stop(stopTarget.current);
-              else if (issue?.code === "NOT_FOUND") reset();
-              else if (readTarget.current) void read(readTarget.current);
-              else refresh((n) => n + 1);
-            }}
-          >
-            {missing
-              ? "查看课程资料"
-              : canAdjust
-                ? "调整页码"
-                : edit
-                  ? "检查设置"
-                  : retryStop || !readingId
-                    ? "重试"
-                    : issue?.code === "NOT_FOUND"
-                      ? "返回选材"
-                      : "查看进度"}
-          </Button>
-        </div>
+      {error && canScan ? (
+        <ScanRecovery
+          key={JSON.stringify([course, selected[fileIndex]])}
+          client={client}
+          courseId={course}
+          source={selected[fileIndex]}
+          title={fileTitle ?? "所选资料"}
+          onBusy={setScanning}
+          adjust={adjustRange}
+          resume={create}
+        />
+      ) : (
+        error && (
+          <div className="exam-warning" role="alert">
+            {message}{" "}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                fail("");
+                if (missing) return onCourses(course);
+                if (canAdjust || edit) adjustRange();
+                else if (stopTarget.current) stop(stopTarget.current);
+                else if (issue?.code === "NOT_FOUND") reset();
+                else if (readTarget.current) void read(readTarget.current);
+                else refresh((n) => n + 1);
+              }}
+            >
+              {missing
+                ? "查看课程资料"
+                : canAdjust
+                  ? "调整页码"
+                  : edit
+                    ? "检查设置"
+                    : retryStop || !readingId
+                      ? "重试"
+                      : issue?.code === "NOT_FOUND"
+                        ? "返回选材"
+                        : "查看进度"}
+            </Button>
+          </div>
+        )
       )}
       {!catalog && !error ? (
         <ContentLoading label="正在读取课程…" rows={3} />
       ) : !batch && catalog ? (
-        <div className="exam-sheet" id="exam-form" tabIndex={-1}>
+        <div
+          className="exam-sheet"
+          id="exam-form"
+          tabIndex={-1}
+          inert={scanning}
+        >
           <div className="exam-row">
             <SegmentedControl
               label="生成内容"
@@ -546,7 +581,7 @@ export default function Exams({
                             checked={!!s}
                             disabled={!s && selected.length >= 12}
                             onChange={(e) =>
-                              select({
+                              changeSelection({
                                 ...input,
                                 sources: e.target.checked
                                   ? [
