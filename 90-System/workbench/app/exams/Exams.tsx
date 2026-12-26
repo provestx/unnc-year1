@@ -115,9 +115,8 @@ function PreviewSheet({
               下一页
             </Button>
           </div>
-          <p>
+          <p className="exam-source-text">
             {data.text || "此页尚无可读文本。"}
-            {data.text.length === 1500 ? "…" : ""}
           </p>
         </>
       ) : (

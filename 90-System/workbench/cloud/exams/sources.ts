@@ -47,7 +47,9 @@ export async function preview(
     title: s.title,
     page,
     unit: p.unit ?? s.unit,
-    text: p.text.slice(0, 1500),
+    // This explicit single-page preview stays with the owner. Only collect()
+    // limits the excerpts submitted to the model.
+    text: p.text,
     total: s.pages.length,
   };
 }
@@ -90,21 +92,34 @@ export async function collect(
     const present = range.filter((p) => p.text.trim());
     if (!present.length) unavailable("empty");
     const count = Math.min(present.length, Math.floor(limit / 250));
-    const size = Math.floor(limit / count);
-    let partial = count < present.length;
-    for (let i = 0; i < count; i++) {
+    // Spend short pages' unused allowance on longer ones, preserving
+    // the source order and never increasing the per-file prompt budget.
+    const chosen = Array.from({ length: count }, (_, i) => {
       const p =
         present[
           count === 1 ? 0 : Math.round((i * (present.length - 1)) / (count - 1))
         ];
-      const text = p.text.trim().replace(/\s+/g, " ");
+      return { p, text: p.text.trim().replace(/\s+/g, " ") };
+    });
+    let budget = limit,
+      size = limit;
+    for (const [i, len] of chosen
+      .map((c) => c.text.length)
+      .sort((a, b) => a - b)
+      .entries()) {
+      size = Math.floor(budget / (count - i));
+      if (len >= size) break;
+      budget -= len;
+    }
+    let partial = count < present.length;
+    for (const { p, text } of chosen) {
       if (text.length > size) partial = true;
       pages.push({
         source: index + 1,
         role: source.role,
         page: p.page,
         unit: p.unit ?? s.unit,
-        text: text.slice(0, size),
+        text: text.slice(0, size).replace(/[\ud800-\udbff]$/, ""),
       });
     }
     sources.push({

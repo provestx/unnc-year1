@@ -332,12 +332,17 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     }
 
     if (sheet && q.options.length) {
-      p.para(
-        id +
-          "       " +
-          q.options.map((_, n) => "[    ]  " + letter(n)).join("         "),
-        { mark: "[" + marks + "]", size: 12, gap: 15 },
-      );
+      p.label(id, 56, p.y, 44, 12, true);
+      for (const n of q.options.keys()) {
+        const x = 113 + 52 * n;
+        p.doc
+          .circle(x, p.y + 9, 5)
+          .lineWidth(0.7)
+          .stroke("#222222");
+        p.label(letter(n), x + 10, p.y, 28, 12);
+      }
+      p.label("[" + marks + "]", 487, p.y, 52, 11, true, "right");
+      p.gap(31);
       continue;
     }
     if (!sheet || q.parts.length > 1)
@@ -374,7 +379,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       p.para(prefix + r.ask, {
         indent: 16,
         mark: q.parts.length > 1 ? "[" + r.marks + "]" : "",
-        keep: q.options.length ? q.options.length * 21 : key ? 28 : 0,
+        keep: q.options.length ? q.options.length * 21 : key ? 95 : 0,
       });
       for (const [n, opt] of q.options.entries())
         p.para(letter(n) + ".    " + opt, { indent: 22, gap: 3 });

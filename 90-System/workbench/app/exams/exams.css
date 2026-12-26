@@ -279,6 +279,10 @@
   border-radius: 8px;
   margin: 12px 0;
 }
+.exam-space .exam-source-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .exam-space .exam-scope {
   font-size: 0.9rem;
   margin-top: 16px;
@@ -687,6 +691,21 @@
     line-height: 1.5;
     orphans: 3;
     widows: 3;
+  }
+  .exam-space .exam-document h3 {
+    margin: 12pt 0 6pt;
+  }
+  .exam-space .exam-document h4 {
+    margin: 8pt 0 4pt;
+  }
+  .exam-space .exam-document figure {
+    max-width: 104mm;
+    margin-block: 7pt;
+  }
+  .exam-space .exam-document footer {
+    font-size: 9pt;
+    margin-top: 7pt;
+    break-before: avoid;
   }
   .exam-space .exam-document .exam-cover {
     break-after: page;
