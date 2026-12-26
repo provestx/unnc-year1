@@ -1,3 +1,4 @@
+import { documentPlan } from "./paper-plan";
 import { withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
@@ -293,7 +294,7 @@ export function DocumentPage({
   course: string;
 }) {
   const { questions, chapter, overview, formulae } = reading;
-  const plan = batch.plan!,
+  const plan = documentPlan(batch, part),
     mock = batch.input.mode === "mock";
   const sections = mock
     ? plan.sections.flatMap((s) => Array.from({ length: s.count }, () => s))

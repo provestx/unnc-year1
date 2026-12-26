@@ -20,6 +20,55 @@ export function groundedFormula(
   const lang = examLanguage(language);
   const label = (en: string, zh: string) =>
     lang === "en" ? en : lang === "zh" ? zh : en + " / " + zh;
+  // A point-slope formula mentions slope but teaches a different result.
+  // Require the actual identity in the selected source before rebuilding it.
+  const compact = source.replace(/[\s_{}$]/gu, "").replace(/−/gu, "-");
+  if (
+    /y=mx\+c/iu.test(compact) &&
+    /c=y1-mx1/iu.test(compact) &&
+    /intercept|equation|point.slope|截距|方程/iu.test(name)
+  ) {
+    return {
+      kind: "formula",
+      name: label("Line and intercept", "直线方程与纵截距"),
+      detail:
+        "$y=mx+c$, $c=y_1-mx_1$.\n" +
+        label(
+          "For a line through $(x_1,y_1)$ with finite slope $m$, $c$ is the output at $x=0$.",
+          "已知直线过点 $(x_1,y_1)$，且斜率 $m$ 存在。纵截距 $c$ 为 $x=0$ 时的函数值。",
+        ),
+      refs,
+    };
+  }
+  if (
+    /complet(?:ed?|ing)[- ](?:the )?square|vertex|配方|顶点/iu.test(name) &&
+    /a\(x-h\)\^?2\+k|h=-b\/\(2a\)|completing the square|配方/iu.test(
+      source.replace(/−/gu, "-"),
+    )
+  ) {
+    const vertex = /vertex|顶点/iu.test(name);
+    return {
+      kind: "formula",
+      name: vertex
+        ? label("Vertex", "顶点")
+        : label("Completing the square", "配方法"),
+      detail:
+        (vertex
+          ? "$h=-\\frac{b}{2a}$, $k=f(h)$."
+          : "$f(x)=ax^2+bx+c=a(x-h)^2+k$.") +
+        "\n" +
+        (vertex
+          ? label(
+              "For $f(x)=ax^2+bx+c$ with $a\\ne0$, the vertex is $(h,k)$.",
+              "对二次函数 $f(x)=ax^2+bx+c$，当 $a\\ne0$ 时，顶点为 $(h,k)$。",
+            )
+          : label(
+              "With $a\\ne0$, use $h=-\\frac{b}{2a}$ and $k=f(h)$. The vertex is a maximum for $a<0$ and a minimum for $a>0$.",
+              "当 $a\\ne0$ 时，取 $h=-\\frac{b}{2a}$，$k=f(h)$。若 $a<0$ 则顶点为最高点，若 $a>0$ 则为最低点。",
+            )),
+      refs,
+    };
+  }
   if (
     goal &&
     (slope.test(source) || signs.test(source)) &&
@@ -84,7 +133,9 @@ export function groundedFormula(
       !/[?？]|\b(?:answer|solution|sample|example|worked|incorrect)\b|答案|解析|例题|错误|[=＝]\s*[-+−]?\d/iu.test(
         excerpt,
       ) &&
-      !/[=+*/−-]\s*$/u.test(excerpt),
+      !/(?:[=+*/−-]|\b(?:gives?|yields?|where|equals|with|and))\s*$/iu.test(
+        excerpt,
+      ),
   );
   if (!ref) return;
   return {

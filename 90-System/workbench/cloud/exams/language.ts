@@ -58,9 +58,32 @@ const contrasts: [RegExp, RegExp, RegExp, RegExp][] = [
 ];
 function compatible(source: string, target: string) {
   if (!sameClaims(source, target)) return false;
+  const inequality =
+    /\b(?:revers(?:e|ing)|flip(?:ping)?) (?:the )?inequality\b/iu;
+  const keepDirection =
+    /(?:不(?:要|应|能|可|得)?|未|没有|忘记|忘了|勿)(?:反转|改变|翻转|调转|颠倒)不等(?:号|式)(?:的?方向)?/u;
+  if (inequality.test(source)) {
+    const preserve =
+      /\b(?:without|not|never|avoid)\s+(?:revers(?:e|ing)|flip(?:ping)?) (?:the )?inequality\b/iu.test(
+        source,
+      );
+    if (
+      preserve &&
+      /(?:不得不|不能不|不要不)(?:改变|反转)不等(?:号|式)/u.test(target)
+    )
+      return false;
+    if (
+      preserve &&
+      /(?:反转|改变|翻转|调转|颠倒)不等(?:号|式)/u.test(target) &&
+      !keepDirection.test(target)
+    )
+      return false;
+    if (!preserve && keepDirection.test(target)) return false;
+  }
   const negated =
     /\b(?:no|not|never|without|cannot|neither|avoid)\b|n['’]t\b/iu.test(source);
   const denied =
+    keepDirection.test(target) ||
     /不(?:是|要|应|能|可|会|再|得|等于|成立|存在|正确|产生|增加|减少|上升|下降|足以|需要|计算|用)|并非|没有|无需|无须|切勿|禁止|避免|绝非|未能|并不|未出现/u.test(
       target.replace(
         /供不应求|不要忘记|不要忘了|不能忽略|不要忽略|不可忽略/gu,
@@ -90,6 +113,51 @@ function compatible(source: string, target: string) {
     if (a.test(source) !== x.test(target)) return false;
   }
   return true;
+}
+
+// Chinese often moves an "at" coordinate or a complete "from ... to"
+// interval before its measured value. Permit only intact labelled phrases
+// to move inside their own sentence. Unlabelled values keep their order.
+function alignedOrder(source: string, target: string) {
+  const ids = (s: string) =>
+    Array.from(s.matchAll(/\[\[(\d+)\]\]/gu), (m) => m[1]);
+  const order = ids(target);
+  if (order.every((id, i) => id === String(i + 1))) return true;
+  const markers = (s: string, zh: boolean) => {
+    const result = new Set<string>();
+    const span = zh
+      ? /从\s*(\[\[\d+\]\])\s*[\p{Script=Han}]{0,3}?\s*(?:到|至)\s*(\[\[\d+\]\])/gu
+      : /\bfrom\s*(\[\[\d+\]\])\s*(?:[a-z]+\s+)?to\s*(\[\[\d+\]\])/giu;
+    const location = zh
+      ? /(?:位于|在|当)\s*(\[\[\d+\]\])\s*(?:处|时)/gu
+      : /\bat\s*(\[\[\d+\]\])/giu;
+    for (const pattern of [span, location])
+      for (const match of s.matchAll(pattern))
+        result.add(match.slice(1).join(","));
+    return result;
+  };
+  const sections = (s: string) =>
+    s.split(/[.!?。！？\n]/u).filter((t) => ids(t).length);
+  const original = sections(source),
+    translated = sections(target);
+  return (
+    original.length === translated.length &&
+    original.every((sentence, i) => {
+      const other = translated[i];
+      const movable = markers(other, true);
+      const marked = new Set<string>();
+      for (const phrase of markers(sentence, false))
+        if (movable.has(phrase)) for (const id of ids(phrase)) marked.add(id);
+      const group = (s: string, isMarked: boolean) =>
+        ids(s)
+          .filter((k) => marked.has(k) === isMarked)
+          .join(",");
+      return (
+        group(sentence, true) === group(other, true) &&
+        group(sentence, false) === group(other, false)
+      );
+    })
+  );
 }
 
 export function translationTask(input: Reading) {
@@ -140,16 +208,19 @@ export function translationTask(input: Reading) {
           (/(?:负|(?<!修|校)正|(?:^|[^\u4e00-\u9fff])(?:加|减|乘)|除以)\s*\[\[/u.test(
             clean,
           ) &&
-            !/\b(?:negative|positive|add|subtract|multiply|divide|equal|equals|greater|less)\b/iu.test(
+            !/\b(?:negative|positive|add|subtract|multiply|divid(?:e|ing)|equal|equals|greater|less)\b/iu.test(
               snippet,
             )) ||
           !compatible(snippet, prose)
         )
           invalid();
-        let seen = 0;
+        const seen = new Set<number>();
         const restored = clean.replace(/\[\[(\d+)\]\]/gu, (_, id, offset) => {
-          if (id !== String(++seen) || seen > keep.length) invalid();
-          const original = keep[seen - 1];
+          const n = Number(id);
+          if (id !== String(n) || n < 1 || n > keep.length || seen.has(n))
+            invalid();
+          seen.add(n);
+          const original = keep[n - 1];
           const suffix = clean.slice(offset + id.length + 4).trimStart();
           if (
             /\d/u.test(original) &&
@@ -162,7 +233,8 @@ export function translationTask(input: Reading) {
             invalid();
           return original;
         });
-        if (seen !== keep.length) invalid();
+        if (seen.size !== keep.length || !alignedOrder(snippet, clean))
+          invalid();
         set(restored);
       },
     });

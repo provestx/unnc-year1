@@ -1,3 +1,4 @@
+import { documentPlan } from "./paper-plan";
 import { withChinese } from "../../lib/exams/language";
 import {
   score,
@@ -144,7 +145,7 @@ function plot(p: Paper, c: Chart) {
 }
 
 export async function makePdf({ batch, book, part, course, reading }: Edition) {
-  const plan = batch.plan!,
+  const plan = documentPlan(batch, part),
     mock = batch.input.mode === "mock",
     title = part === "paper" && !mock ? "独立练习" : titles[part];
   const ref = (mock ? "Mock paper " : "Topic ") + String(book).padStart(2, "0");
@@ -174,6 +175,16 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         r.name,
         r.detail,
         r.refs
+          .filter(
+            (v, i, items) =>
+              i ===
+              items.findIndex(
+                (t) =>
+                  t.source === v.source &&
+                  t.page === v.page &&
+                  t.unit === v.unit,
+              ),
+          )
           .map(
             (x) =>
               batch.sources[x.source - 1].title +
@@ -282,10 +293,17 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       p.heading(i + 1 + "   " + c.heading);
       p.para(withChinese(c.body, c.bodyZh));
       if (c.chart) plot(p, c.chart);
-      p.para("Worked example  /  例题", { bold: true, keep: 36 });
-      p.para(withChinese(c.example, c.exampleZh), { indent: 12 });
-      p.para("Quick check  /  即时自测与解析", { bold: true, keep: 36 });
-      p.para(withChinese(c.check, c.checkZh), { indent: 12 });
+      for (const [label, body] of [
+        ["Worked example  /  例题", withChinese(c.example, c.exampleZh)],
+        ["Quick check  /  即时自测与解析", withChinese(c.check, c.checkZh)],
+      ]) {
+        // Keep the heading with the same short paragraph that para()
+        // would otherwise move intact to the next page.
+        const opts = { indent: 12 };
+        const height = p.height(body, opts);
+        p.para(label, { bold: true, keep: height < 186 ? height : 64 });
+        p.para(body, opts);
+      }
       references(c.refs);
     }
     if (gaps) p.para("缺少依据    " + gaps, { size: 10 });

@@ -18,6 +18,9 @@ import {
 } from "./calculation";
 import { translationTask, translationPrompt } from "./language";
 import { completeMarketWork } from "./worked-market";
+import { teachingMarket } from "./teaching-market";
+import { sampleCurve } from "./curve";
+import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
 import { consistentDirection } from "./direction";
@@ -536,6 +539,15 @@ export function generation(
       validateText(data.chapter);
       validateText(data.formulae);
       for (const concept of data.chapter?.concepts ?? []) {
+        concept.example = teachingMarket(concept.example);
+        concept.check = teachingMarket(
+          slopeCheck(concept.example, concept.check),
+        );
+        if (concept.chart)
+          sampleCurve(
+            [concept.body, concept.example].join("\n"),
+            concept.chart,
+          );
         if (
           bilingual &&
           !paired([concept.body, concept.example, concept.check].join(" ")) &&
@@ -559,6 +571,8 @@ export function generation(
       }
       const prepareEntry = (item: z.infer<typeof entry>) => {
         const bound = cite(item);
+        if (data.chapter && bound.kind === "term")
+          bound.detail = teachingMarket(bound.detail);
         if (!data.chapter) {
           checkVisible(item.name);
           checkVisible(item.detail);
@@ -586,6 +600,8 @@ export function generation(
         const derived = compiled !== item;
         const q = question.parse(compiled);
         for (const p of q.parts) {
+          if (data.chapter && !q.options.length && !derived)
+            alignWorkedPrice(q.stem, p);
           if (p.strategy && !q.strategy) q.strategy = p.strategy;
           delete p.strategy;
         }
@@ -841,7 +857,12 @@ export function generation(
         chapter: {
           ...data.chapter,
           concepts: data.chapter.concepts.map(cite),
-          index: data.chapter.index.flatMap(prepareEntry),
+          index: formulaSheet([
+            {
+              questions: [],
+              formulae: data.chapter.index.flatMap(prepareEntry),
+            },
+          ]),
         },
       });
     } catch {

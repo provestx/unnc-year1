@@ -3413,3 +3413,186 @@ test("implicit line choices compare both sides up to scale and repair only the a
     );
   }
 });
+test("notes and index keep the full domain and sample the vertex and root of an explicit parabola", async (t) => {
+  const { sampleCurve } = await stage2Api(t, {
+    additionalExports: 'export { sampleCurve } from "./cloud/exams/curve.ts";',
+  });
+  const chart = {
+    title: "Graph of $g(x)=-2(x-1)^2+8$",
+    x: "x",
+    y: "g(x)",
+    lines: [
+      {
+        name: "g(x)",
+        points: [
+          [0, 6],
+          [1, 8],
+          [4, -10],
+        ],
+      },
+    ],
+  };
+  const before = structuredClone(chart);
+  sampleCurve("", chart);
+  const steps = [
+    {
+      questions: [],
+      chapter: { concepts: [{ chart, refs: [ref] }], index: [] },
+    },
+  ];
+  const notes = project(steps, "notes").chapter.concepts[0].chart;
+  const index = project(steps, "index").overview[0].figures[0].chart;
+  assert.deepEqual(notes, index);
+  const points = notes.lines[0].points;
+  assert.ok(points.length > 3 && points.length <= 16);
+  assert.deepEqual(points[0], [0, 6]);
+  assert.deepEqual(points.at(-1), [4, -10]);
+  assert.ok(points.some(([x, y]) => x === 1 && y === 8));
+  assert.ok(points.some(([x, y]) => x === 3 && y === 0));
+  for (const [i, [x, y]] of points.entries()) {
+    assert.equal(y, -2 * (x - 1) ** 2 + 8);
+    if (i) assert.ok(points[i - 1][0] < x);
+  }
+  for (const graph of [
+    { ...before, caption: "Piecewise linear graph through observed data." },
+    { ...before, title: "An unrelated series." },
+    { ...before, title: "$g(x)=x^2$" },
+  ]) {
+    const copy = structuredClone(graph);
+    sampleCurve("", copy);
+    assert.deepEqual(copy, graph);
+  }
+});
+
+test("translation permits moving anchored intervals and locations, preserving negation and endpoints", () => {
+  const source =
+    "The height is $12$ metres at $x=2$. Clearance is at least $4$ metres from $5$ to $9$ metres.";
+  const apply = (answer, zh) =>
+    translationTask({
+      questions: [{ options: [], parts: [{ answer }] }],
+    }).apply({ translations: [zh] }, () => {}).questions[0].parts[0].answerZh;
+  const moved =
+    "在[[2]]处的高度为[[1]]米。从[[4]]到[[5]]米的净空至少为[[3]]米。";
+  assert.equal(
+    apply(source, moved),
+    "在$x=2$处的高度为$12$米。从$5$到$9$米的净空至少为$4$米。",
+  );
+  for (const wrong of [
+    moved.replace("[[5]]", "[[4]]"),
+    moved.replace("[[4]]到[[5]]", "[[5]]到[[4]]"),
+    moved.replace("[[4]]", "[[6]]"),
+    moved.replace("[[2]]", ""),
+    moved + "９９９",
+  ])
+    assert.throws(() => apply(source, wrong), unsafe);
+  assert.throws(
+    () => apply("Price is $5$, sales are $7$.", "价格为[[2]]，销量为[[1]]。"),
+    unsafe,
+  );
+  const warning =
+    "A mistake is dividing by $-2$ without reversing the inequality.";
+  for (const phrase of ["不反转不等号", "不改变不等号方向"])
+    assert.ok(
+      apply(warning, "错误做法是除以[[1]]而" + phrase + "。").includes(phrase),
+    );
+  for (const wrong of [
+    "错误做法是除以[[1]]并反转不等号。",
+    "除以[[1]]时不得不改变不等号方向。",
+  ])
+    assert.throws(() => apply(warning, wrong), unsafe);
+  assert.throws(
+    () => apply("Reverse the inequality.", "不改变不等号方向。"),
+    unsafe,
+  );
+});
+
+test("teaching examples use equilibrium sales at a slack cap and reciprocal rates for inverted units", async (t) => {
+  const {
+    teachingMarket,
+    slopeCheck,
+    alignWorkedPrice,
+    groundedFormula,
+    originality,
+    documentPlan,
+  } = await stage2Api(t, {
+    additionalExports:
+      'export {teachingMarket} from "./cloud/exams/teaching-market.ts"; export {slopeCheck,alignWorkedPrice} from "./cloud/exams/teaching.ts";export {groundedFormula} from "./cloud/exams/formula.ts"; export {originality} from "./cloud/exams/originality.ts"; export {documentPlan} from "./app/exams/paper-plan.ts";',
+  });
+  const out = teachingMarket(
+    "$Q_d=36-3P$, $Q_s=2P-6$. A ceiling of 10 limits actual sales to 6. Lower the ceiling to 6. 最高价为10，求成交量。",
+  );
+  for (const s of [
+    "$P^*=8.4$",
+    "actual sales are $10.8$",
+    "实际成交量为 $10.8$",
+    "18-6=12",
+    "actual sales to $6$",
+  ])
+    assert.ok(out.includes(s), s);
+  assert.equal(teachingMarket(out), out);
+  const swap = slopeCheck(
+    "The points are (0,9) and (4,21).",
+    "If you obtained a slope of 4, you divided hours by credits. 若得到斜率为 4，可能把小时除以积分。",
+  );
+  assert.ok(
+    swap.includes("$m=3$") && swap.includes("$1/3$") && !swap.includes("4"),
+  );
+  const item = (name, excerpt) =>
+    groundedFormula(
+      { kind: "formula", name, detail: "...", refs: [{ ...ref, excerpt }] },
+      "English",
+    );
+  assert.match(
+    item("Equation from slope and point", "y=mx+c and c=y1-mx1.").detail,
+    /c=y_1-mx_1/u,
+  );
+  assert.match(
+    item(
+      "Completed-square form",
+      "For f(x)=ax^2+bx+c, completing the square gives",
+    ).detail,
+    /a\(x-h\)\^2\+k/u,
+  );
+  const old =
+    "A market has inverse demand $P=40-3Q$ and inverse supply $P=8+2Q$, with quantity in units per week and price in credits per unit.";
+  const next =
+    "A market has inverse demand $P=30-2Q$ and inverse supply $P=6+Q$, with quantity in units per week and price in credits per unit.";
+  const ask =
+    "Find the quantity demanded and the quantity supplied at the ceiling of 9 and the shortage.";
+  const history = [
+    old +
+      " State the quantity demanded and the quantity supplied at a price of 12 and explain the imbalance.",
+  ];
+  const check = originality([], history);
+  assert.ok(check({ stem: next, parts: [{ ask }] }));
+  assert.equal(check({ stem: next, parts: [{ ask }] }), false);
+  assert.equal(
+    originality(
+      [{ role: "mock", text: history[0] }],
+      [],
+    )({ stem: next, parts: [{ ask }] }),
+    false,
+  );
+  const part = {
+    answer: "Below the equilibrium price of 12 credits.",
+    steps: [{ text: "$P=14$." }],
+  };
+  alignWorkedPrice(next, part);
+  assert.equal(part.answer, "Below the equilibrium price of 14 credits.");
+  const instructions =
+    'Use the compact quadratic model with four integer parameters and targets "vertex" and "span". No custom scenario. Show working.';
+  const batch = {
+    input: { mode: "mock" },
+    plan: {
+      rules: [
+        "Write English questions; provide explanations and notes in English and Chinese.",
+        "Write your answers in English.",
+      ],
+      sections: [{ instructions }],
+    },
+  };
+  const view = documentPlan(batch, "paper");
+  assert.deepEqual(view.rules, ["Write your answers in English."]);
+  assert.equal(view.sections[0].instructions, "Show working.");
+  assert.equal(batch.plan.sections[0].instructions, instructions);
+});
