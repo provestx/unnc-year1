@@ -59,6 +59,7 @@ const line = (m: number, b: number) => m + "x" + plus(b);
 type Result = {
   ask: string;
   answers: (delta: number) => string;
+  verify: (delta: number) => string;
   steps: string[];
   review: string;
 };
@@ -85,8 +86,14 @@ export function compileQuestion(
     ? (sectionParts(section) ?? [section.marks])
     : targets.map(() => 3);
   if (marks.length !== targets.length) invalid();
-  const englishOnly = /english only|仅英文/iu.test(plan.language);
-  const chineseOnly = /chinese only|仅中文|全中文/iu.test(plan.language);
+  const englishOnly =
+    /english only|仅英文|全英文|^(?:English|英文|英语)$/iu.test(
+      plan.language.trim(),
+    );
+  const chineseOnly =
+    /chinese only|仅中文|全中文|^(?:Chinese|中文|汉语)$/iu.test(
+      plan.language.trim(),
+    );
   const local = (en: string, zh: string) => (chineseOnly ? zh : en);
   const both = (en: string, zh: string) =>
     englishOnly ? en : chineseOnly ? zh : en + "\n" + zh;
@@ -107,8 +114,10 @@ export function compileQuestion(
       Y = fraction(out, den);
     const u = market ? "Q" : "x",
       v = market ? "P" : "y";
-    const one = market ? a + "-" + b + "Q" : line(a, b),
-      two = market ? c + "+" + d + "Q" : line(c, d);
+    const demand = a + "-" + (b === 1 ? "" : b) + "Q";
+    const supply = (c ? c + "+" : "") + (d === 1 ? "" : d) + "Q";
+    const one = market ? demand : line(a, b),
+      two = market ? supply : line(c, d);
     const first = market ? local("Demand", "需求") : "A",
       second = market ? local("Supply", "供给") : "B";
     givens =
@@ -156,7 +165,25 @@ export function compileQuestion(
       "Check both equations and the order of the coordinates.",
       "将结果代回两式，核对坐标顺序。",
     );
+    const compare = (i: number) => {
+      const gap = (market ? -den : den) * i;
+      return (
+        (market
+          ? both(
+              "At this quantity, the gap between demand and supply prices is",
+              "在该数量下，需求价格与供给价格之差为",
+            )
+          : both(
+              "At this input, the difference between the two outputs is",
+              "代入该横坐标，两式的输出之差为",
+            )) +
+        " $" +
+        gap +
+        "$."
+      );
+    };
     const pair: Result = {
+      verify: compare,
       ask: market
         ? local("Find the market equilibrium (Q, P).", "求市场均衡点 (Q, P)。")
         : local(
@@ -176,6 +203,11 @@ export function compileQuestion(
       tasks.equilibrium = pair;
       tasks.price = {
         ...pair,
+        verify: (i) =>
+          both("At this price, excess demand is", "该价格下的超额需求为") +
+          " $" +
+          fraction(-i * den, b * d) +
+          "$.",
         ask: local("Find the equilibrium price.", "求均衡价格。"),
         answers: (i) => "$" + fraction(out + i * den, den) + "$",
       };
@@ -198,9 +230,24 @@ export function compileQuestion(
           ask: local(
             "At a price ceiling of " +
               cap +
-              ", calculate the shortage and explain the effect on trade.",
-            "在价格上限为 " + cap + " 时，求短缺量并解释对交易的影响。",
+              (choice
+                ? ", what is the shortage?"
+                : ", calculate the shortage and explain the effect on trade."),
+            "在价格上限为 " +
+              cap +
+              (choice
+                ? " 时，短缺量是多少？"
+                : " 时，求短缺量并解释对交易的影响。"),
           ),
+          verify: (i) =>
+            both("Adding this to supply gives", "供给量加上该数得到") +
+            " $" +
+            fraction(wanted + i * b, b) +
+            "$. " +
+            both("Demand is", "需求量为") +
+            " $" +
+            fraction(wanted, b) +
+            "$.",
           answers: (i) => "$" + fraction(delta + i * scale, scale) + "$",
           steps: [
             both(
@@ -274,6 +321,18 @@ export function compileQuestion(
       m +
       "$.";
     tasks.slope = {
+      verify: (i) =>
+        both(
+          "This slope implies a vertical change of",
+          "该斜率对应的纵坐标变化量为",
+        ) +
+        " $" +
+        (d - b + i * (c - a)) +
+        "$. " +
+        both("The actual change is", "实际变化量为") +
+        " $" +
+        (d - b) +
+        "$.",
       ask: local("What is the signed slope?", "有符号斜率是多少？"),
       answers: (i) => "$" + fraction(d - b + i * (c - a), c - a) + "$",
       steps: [
@@ -295,6 +354,17 @@ export function compileQuestion(
       ),
     };
     tasks.equation = {
+      verify: (i) =>
+        both("Substitute the second input.", "代入第二个点的横坐标。") +
+        " $x=" +
+        c +
+        ", y=" +
+        (d + i) +
+        "$. " +
+        both("The point requires", "题设要求") +
+        " $y=" +
+        d +
+        "$.",
       ask: local("Determine the equation of the line.", "写出直线方程。"),
       answers: (i) =>
         "$y=(" + m + ")x+(" + fraction(k + i * (c - a), c - a) + ")$",
@@ -339,9 +409,21 @@ export function compileQuestion(
     const square = "$y=" + a + "(x" + plus(-b) + ")^2" + plus(c) + "$";
     tasks.vertex = {
       ask: local(
-        "Find the vertex and identify the type of extremum.",
-        "求顶点并判断极值类型。",
+        choice
+          ? "Which point is the vertex?"
+          : "Find the vertex and identify the type of extremum.",
+        choice ? "哪个点是顶点？" : "求顶点并判断极值类型。",
       ),
+      verify: (i) =>
+        both(
+          "At the vertex the squared term must vanish.",
+          "顶点处的平方项应为零。",
+        ) +
+        " $(x" +
+        plus(-b) +
+        ")^2=" +
+        i * i +
+        "$.",
       answers: (i) => "$(" + (b + i) + "," + c + ")$",
       steps: [
         both("Complete the square.", "配方。") + " " + square + ".",
@@ -376,6 +458,18 @@ export function compileQuestion(
         "$y" +
         (a < 0 ? "\\ge " : "\\le ") +
         bound +
+        "$.",
+      verify: (i) =>
+        both(
+          "Starting at the left endpoint gives a right endpoint of",
+          "从左端点加上此长度，所得右端点为",
+        ) +
+        " $" +
+        (b + d + i) +
+        "$. " +
+        both("The boundary is", "实际边界为") +
+        " $" +
+        (b + d) +
         "$.",
       answers: (i) => "$" + (2 * d + i) + "$",
       steps: [
@@ -469,19 +563,7 @@ export function compileQuestion(
     ...(choice
       ? {
           correct,
-          eliminations: options.map(
-            (v, i) =>
-              v +
-              " " +
-              (i + 1 === correct
-                ? both("Matches the computed result.", "符合推导结果。")
-                : both(
-                    "The varying value differs from the derived result by " +
-                      deltas[i] +
-                      ".",
-                    "这一选项中的变化量与计算所得值相差 " + deltas[i] + "。",
-                  )),
-          ),
+          eliminations: options.map((v, i) => v + " " + task.verify(deltas[i])),
         }
       : {}),
   };

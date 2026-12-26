@@ -1880,6 +1880,16 @@ test("compact numerical questions produce paper, chart, choices and awards from 
       type === "market" ? { cap: 6 } : {},
     );
     const v = request().validate(one(item)).questions[0];
+    assert.doesNotMatch(
+      v.parts[0].ask,
+      /explain|identify the type|解释|判断极值/u,
+    );
+    assert.equal(v.eliminations.length, 4);
+    for (const [i, proof] of v.eliminations.entries()) {
+      assert.ok(proof.startsWith(v.options[i]));
+      assert.match(proof.slice(v.options[i].length), /\$.+?\$/u);
+      assert.match(proof, /\p{Script=Han}/u);
+    }
     assert.equal(v.options[v.correct - 1], answer);
     assert.equal(v.parts[0].answer, answer);
     assert.equal(v.options.length, 4);
@@ -1888,6 +1898,21 @@ test("compact numerical questions produce paper, chart, choices and awards from 
       v.parts[0].steps.reduce((a, b) => a + b.marks, 0),
       2,
     );
+  }
+  const capped = compact("market", [42, 1, 0, 1], ["shortage"], { cap: 13 });
+  const priceControl = request(0, [], {
+    ...plan,
+    language: "English",
+  }).validate(one(capped)).questions[0];
+  assert.doesNotMatch(JSON.stringify(priceControl), /\p{Script=Han}|1Q|0\+Q/u);
+  for (const [i, option] of priceControl.options.entries()) {
+    const quantity = 13 + Number(option.slice(1, -1));
+    assert.ok(
+      priceControl.eliminations[i].includes(
+        "$" + quantity + "$. Demand is $29$.",
+      ),
+    );
+    assert.equal(quantity === 29, i + 1 === priceControl.correct);
   }
   const selection = {
     ...plan,
