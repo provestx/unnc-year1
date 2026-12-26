@@ -367,19 +367,30 @@
     gap: 4px;
     font-size: 12px;
   }
-  .task-quick-detail > .review-schedule + .task-card-actions {
+  .task-quick-detail:has(> .review-schedule) {
+    padding: 16px;
+    gap: 12px;
+  }
+  .task-quick-detail:has(> .review-schedule) [data-slot="dialog-header"] {
+    text-align: left;
+    gap: 6px;
+  }
+  .task-quick-detail:has(> .review-schedule) [data-slot="dialog-title"] {
+    font-size: 17px;
+    line-height: 1.4;
+  }
+  .task-quick-detail:has(> .review-schedule) > .task-card-actions {
     flex-wrap: wrap;
     overflow: visible;
     gap: 8px;
   }
-  .task-quick-detail > .review-schedule + .task-card-actions button {
+  .task-quick-detail:has(> .review-schedule) > .task-card-actions button {
     min-height: 44px;
     flex: 1 1 auto;
     font-size: 14px;
   }
-  .task-quick-detail
-    > .review-schedule
-    + .task-card-actions
+  .task-quick-detail:has(> .review-schedule)
+    > .task-card-actions
     button:first-child {
     flex-basis: 100%;
   }

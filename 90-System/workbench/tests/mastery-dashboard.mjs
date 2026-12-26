@@ -70,14 +70,17 @@ const material = (overrides = {}) => ({
 
 test("dashboard copy names attempt accuracy 作答 and check coverage as X/Y", () => {
   assert.match(dashboardView, /作答\$\{cell\.accuracy\}%/);
-  assert.match(dashboardView, /\$\{Math\.min\(cell\.attemptCount, cell\.questionCount\)\}\/\$\{cell\.questionCount\}题/);
+  assert.match(
+    dashboardView,
+    /\$\{Math\.min\(cell\.attemptCount, cell\.questionCount\)\}\/\$\{cell\.questionCount\}题/,
+  );
   assert.doesNotMatch(
     dashboardView,
     /if \(cell\.questionCount != null\) bits\.push\(`\$\{cell\.questionCount\}题`\)/,
   );
 });
 
-test("aggregates attempt counts, accuracy, and overdue review dates", () => {
+test("aggregates attempts and accuracy without treating past review advice as a task", () => {
   const dashboard = projectMasteryDashboard({
     ownerId,
     materials: [material()],
@@ -113,12 +116,45 @@ test("aggregates attempt counts, accuracy, and overdue review dates", () => {
   assert.equal(check.attemptCount, 2);
   assert.equal(check.accuracy, null);
   assert.equal(check.status, "done");
-  assert.equal(review.nextDate, "2026-10-11");
-  assert.equal(review.overdue, true);
-  assert.equal(review.status, "overdue");
+  assert.equal(review.nextDate, null);
+  assert.equal(review.overdue, false);
+  assert.equal(review.status, "idle");
   assert.equal(dashboard.overview.overallAccuracy, 50);
-  assert.equal(dashboard.overview.overdueTaskCount >= 1, true);
+  assert.equal(dashboard.overview.overdueTaskCount, 0);
+  assert.equal(dashboard.overview.dueTodayCount, 0);
   assert.equal(dashboard.today, beijingDay(now));
+});
+
+test("mastery counts dated commitments per task and ignores other materials and advice", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material()],
+    facts: [
+      fact({
+        reviewGeneratedAt: "2026-10-01T00:00:00.000Z",
+        reviewAfterDays: 1,
+      }),
+      fact({
+        reviewGeneratedAt: "2026-10-12T00:00:00.000Z",
+        reviewAfterDays: 1,
+      }),
+    ],
+    reviewDates: new Map([
+      [materialA, ["2026-10-13", "2026-10-12", "2026-10-11", "2026-10-14"]],
+      [materialB, ["2026-10-10"]],
+    ]),
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const review = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "review",
+  );
+  assert.equal(review.nextDate, "2026-10-11");
+  assert.equal(review.status, "overdue");
+  assert.equal(review.overdue, true);
+  assert.equal(dashboard.overview.overdueTaskCount, 2);
+  assert.equal(dashboard.overview.dueTodayCount, 1);
 });
 
 test("empty library is an empty dashboard, not inferred zeros from other owners", () => {
@@ -240,7 +276,9 @@ test("drill dates stay out of 复习 and genuine recall reviews remain", () => {
   );
   assert.equal(followup.attemptCount, 1);
   assert.equal(review.attemptCount, 1);
-  assert.equal(review.nextDate, "2026-10-11");
+  assert.equal(review.nextDate, null);
+  assert.equal(review.status, "done");
+  assert.equal(dashboard.overview.dueTodayCount, 0);
   assert.equal(check.attemptCount, 1);
   assert.equal(check.questionCount, 4);
 });
@@ -333,6 +371,44 @@ test("readMasteryDashboard isolates alice from bob and keeps an empty library em
   );
 });
 
+test("a learning-only reader preserves progress without inferring a schedule and refuses a foreign task snapshot", async (t) => {
+  const f = await setup(t);
+  const library = [
+    { materialVersionId: materialA, filename: "Synthetic.pdf", courseId: null },
+  ];
+  const { receipt } = await queued(f);
+  await f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId);
+  const reader = (reviewTasks) =>
+    new code.PrivateLearningService({
+      ...f.dependencies,
+      reviewTasks,
+    }).readMasteryDashboard(f.alice, library);
+  const result = await reader(undefined);
+  assert.equal(result.reviewDatesUnavailable, true);
+  assert.equal(
+    result.materials[0].cells.find((c) => c.key === "recall").attemptCount,
+    1,
+  );
+  assert.equal(
+    result.materials[0].cells.find((c) => c.key === "review").nextDate,
+    null,
+  );
+  assert.equal(
+    (await reader(f.dependencies.reviewTasks)).reviewDatesUnavailable,
+    undefined,
+  );
+  await assert.rejects(
+    reader(() => f.dependencies.reviewTasks(f.bob)),
+    (e) => e.code === "FORBIDDEN",
+  );
+  await assert.rejects(
+    reader(async () => {
+      throw Error("synthetic read failure");
+    }),
+    /synthetic read failure/,
+  );
+});
+
 test("question-bank coverage reads committed intake questions without 0025", async (t) => {
   const f = await setup(t);
   f.sql.exec(`
@@ -346,25 +422,23 @@ test("question-bank coverage reads committed intake questions without 0025", asy
   `);
   const intakeId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const receiptId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  f.sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?)")
-    .run(
-      intakeId,
-      aliceId,
-      "committed",
-      JSON.stringify({
-        draft: {
-          value: {
-            recallQuestions: [
-              { questionId: "Q1" },
-              { questionId: "Q2" },
-              { questionId: "Q3" },
-              { questionId: "Q4" },
-            ],
-          },
+  f.sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?)").run(
+    intakeId,
+    aliceId,
+    "committed",
+    JSON.stringify({
+      draft: {
+        value: {
+          recallQuestions: [
+            { questionId: "Q1" },
+            { questionId: "Q2" },
+            { questionId: "Q3" },
+            { questionId: "Q4" },
+          ],
         },
-      }),
-    );
+      },
+    }),
+  );
   f.sql
     .prepare("INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)")
     .run(

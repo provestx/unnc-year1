@@ -26,6 +26,70 @@ test("a saved active draft can be resumed after opening another explicit round",
   assert.deepEqual(restored.answers, original.answers);
 });
 
+test("yesterday's unaccepted advice refreshes across Beijing midnight without a debt or task", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const session = await f.service.readSession(f.alice, saved.sessionId);
+  const answerId = session.answers.at(-1).answerId;
+  const before = await f.dependencies.reviewTasks(f.alice);
+  const get = async (route) => {
+    const response = await code.stage2Request(
+      new Request("https://synthetic.invalid/api/local/v2/learning/" + route),
+      {
+        identity: {
+          resolve: async () => f.alice,
+          authorize: (principal, route) =>
+            f.identity.revalidate(principal, route.capability),
+        },
+        learning: f.service,
+      },
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  // Clock begins at 08:00 in Beijing on the 13th. A "don't know"
+  // answer suggests the 14th, but that date has never been accepted.
+  f.advance((40 * 60 - 1) / 1440);
+  const plan = async () =>
+    (await get("review-plan?from=2026-10-13&to=2026-10-31")).reviewPlan.reviews;
+  assert.equal((await plan())[0].date, "2026-10-14");
+  f.advance(2 / 1440);
+  const rows = await plan();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].originalDate, "2026-10-14");
+  assert.equal(rows[0].deferred, false);
+  const query = "sessionId=" + session.sessionId;
+  const { result } = await get(
+    "review-result?" + query + "&answerId=" + answerId,
+  );
+  const { results } = await get("review-results?" + query);
+  assert.equal(result.state, "ready");
+  assert.deepEqual(
+    results.find((r) => r.answerId === answerId),
+    { answerId, ...result },
+  );
+  for (const item of [rows[0], result]) {
+    assert.equal(item.date, "2026-10-15");
+    assert.equal(item.scheduled, false);
+    assert.equal(item.deferReason, null);
+    assert.equal(item.scheduledDate, undefined);
+    assert.equal(item.taskId, undefined);
+  }
+  assert.deepEqual(await plan(), rows);
+  assert.deepEqual(await f.dependencies.reviewTasks(f.alice), before);
+  assert.deepEqual(
+    await f.service.readSession(f.alice, session.sessionId),
+    session,
+  );
+});
+
 test("ordinary deadline tasks do not consume review capacity", async (t) => {
   const f = await setup(t);
   const saved = await answered(f);
@@ -142,6 +206,15 @@ test("arranging a review shares date and completion with tasks and recovers its 
         identity: { ...adapters.identity, resolve: async () => actor },
       },
     );
+  const dashboard = async (actor = f.alice) => {
+    const board = await f.service.readMasteryDashboard(
+      actor,
+      await adapters.materialLibrary(),
+    );
+    const review = board.materials[0].cells.find((c) => c.key === "review");
+    return [review.nextDate, review.overdue, board.overview.overdueTaskCount];
+  };
+  assert.deepEqual(await dashboard(), [null, false, 0]);
   const absent = await readReceipt(f.alice);
   assert.equal(absent.status, 200);
   assert.deepEqual(await absent.json(), { saved: false });
@@ -179,6 +252,7 @@ test("arranging a review shares date and completion with tasks and recovers its 
   );
   plan = await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
   assert.equal(plan.reviews[0].date, "2026-10-19");
+  assert.deepEqual(await dashboard(), ["2026-10-19", false, 0]);
   assert.equal(
     (await f.service.readReviewResult(f.alice, session.sessionId, answerId))
       .date,
@@ -204,6 +278,16 @@ test("arranging a review shares date and completion with tasks and recovers its 
   assert.equal(overduePlan.reviews[0].date, "2026-10-13");
   assert.equal(overduePlan.reviews[0].scheduledDate, "2026-10-12");
   assert.equal(overduePlan.reviews[0].deferReason, "overdue");
+  const late = await f.service.readReviewResult(
+    f.alice,
+    session.sessionId,
+    answerId,
+  );
+  assert.equal(late.scheduled, true);
+  assert.equal(late.scheduledDate, "2026-10-12");
+  assert.equal(late.deferReason, "overdue");
+  assert.deepEqual(await dashboard(), ["2026-10-12", true, 1]);
+  assert.deepEqual(await dashboard(f.bob), [null, false, 0]);
   const undated = await code.saveSiteTask(
     env,
     data,
@@ -226,6 +310,7 @@ test("arranging a review shares date and completion with tasks and recovers its 
       .questionIds,
     ["SYN-Q1"],
   );
+  assert.deepEqual(await dashboard(), [null, false, 0]);
   const completed = await code.saveSiteTask(
     env,
     data,

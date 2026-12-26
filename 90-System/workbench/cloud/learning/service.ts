@@ -924,13 +924,10 @@ export class PrivateLearningService {
       while ((load.get(day) ?? 0) >= capacity) day = addDay(day);
       load.set(day, (load.get(day) ?? 0) + 1);
       item.date = day;
-      item.deferred = day > item.originalDate;
-      item.deferReason =
-        day > initialDay
-          ? "capacity"
-          : item.originalDate < today
-            ? "overdue"
-            : null;
+      // Suggestions refresh with the Beijing day. Only a saved task has a
+      // deadline. Retain the evidence date for ranking and spacing history.
+      item.deferred = day > initialDay;
+      item.deferReason = item.deferred ? "capacity" : null;
     }
     const inRange = activeCandidates.filter(
       (item) => internal || (item.date >= from && item.date <= to),
@@ -2068,7 +2065,7 @@ export class PrivateLearningService {
       !this.deps.repository.dashboardQuestionCounts
     )
       throw new LearningError("UNAVAILABLE", 503);
-    const [answerRows, library, questionRows] = await Promise.all([
+    const [answerRows, library, questionRows, snapshot] = await Promise.all([
       Promise.resolve().then(() =>
         this.deps.repository.dashboardAnswerFacts!(ownerId),
       ),
@@ -2078,7 +2075,10 @@ export class PrivateLearningService {
       Promise.resolve().then(() =>
         this.deps.repository.dashboardQuestionCounts!(ownerId),
       ),
+      this.deps.reviewTasks?.(principal),
     ]);
+    if (snapshot && snapshot.state.ownerId !== ownerId)
+      throw new LearningError("FORBIDDEN", 403);
     if (answerRows.facts.some((fact) => fact.ownerId !== ownerId))
       throw new LearningError("FORBIDDEN", 403, false, false, {
         reason: "session-owner-mismatch",
@@ -2097,9 +2097,40 @@ export class PrivateLearningService {
         questionCount: questionCount.get(material.materialVersionId) ?? null,
       }));
     const allowed = new Set(chosen.map((row) => row.materialVersionId));
+    // A grade's review options are suggestions. Only a live, dated task
+    // supplies a deadline, including edits made since accepting it.
+    const reviewDates = new Map<string, string[]>();
+    const legacy = new Map(
+      answerRows.facts
+        .filter(
+          (fact) =>
+            fact.mode === "recall" &&
+            fact.reviewGeneratedAt &&
+            allowed.has(fact.materialVersionId),
+        )
+        .map((fact) => ["site_" + fact.answerId, fact]),
+    );
+    const verifyLegacy = this.legacyVerifier(principal, ownerId);
+    for (const task of snapshot?.state.tasks ?? []) {
+      if (task.archived || task.completed) continue;
+      const due = taskDuePresentation(task.due);
+      if (!due) continue;
+      let materialId = task.reviewLink?.materialVersionId;
+      if (!materialId) {
+        const fact = legacy.get(task.id ?? task.pageId ?? "");
+        if (!fact || !(await verifyLegacy(fact.sessionId, fact.answerId)))
+          continue;
+        materialId = fact.materialVersionId;
+      }
+      if (!allowed.has(materialId)) continue;
+      const dates = reviewDates.get(materialId) ?? [];
+      dates.push(due.date);
+      reviewDates.set(materialId, dates);
+    }
     await this.actor(principal);
     return projectMasteryDashboard({
       ownerId,
+      reviewDates: snapshot ? reviewDates : undefined,
       materials: chosen.sort((a, b) => a.title.localeCompare(b.title)),
       facts: answerRows.facts.filter((fact) =>
         allowed.has(fact.materialVersionId),

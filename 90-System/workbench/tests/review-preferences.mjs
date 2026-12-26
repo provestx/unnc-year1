@@ -195,6 +195,12 @@ test("review-plan uses saved limit for both time and item capacities", async (t)
   assert.equal(plan.reviews.filter((x) => x.date === "2026-10-13").length, 2);
   assert.equal(plan.reviews.filter((x) => x.date === "2026-10-14").length, 2);
   assert.equal(plan.reviews.filter((x) => x.date === "2026-10-15").length, 1);
+  for (const item of plan.reviews) {
+    const waiting = item.date > "2026-10-13";
+    assert.equal(item.scheduled, false);
+    assert.equal(item.deferred, waiting);
+    assert.equal(item.deferReason, waiting ? "capacity" : null);
+  }
 });
 
 test("review-plan interleaves sources, keeps one row per question, and isolates owners", async (t) => {

@@ -105,6 +105,7 @@ export const masteryOverviewSchema = z
 export const masteryDashboardSchema = z
   .object({
     overview: masteryOverviewSchema,
+    reviewDatesUnavailable: z.literal(true).optional(),
     materials: z.array(masteryMaterialRowSchema).max(100),
     factsLimited: z.boolean(),
     materialsLimited: z.boolean(),
@@ -167,18 +168,6 @@ function countsOf(facts: readonly DashboardAnswerFact[]) {
     lastAnsweredAt,
     sessionId,
   };
-}
-
-function nextReviewDate(facts: readonly DashboardAnswerFact[]): string | null {
-  const dates: string[] = [];
-  for (const fact of facts) {
-    if (!fact.reviewGeneratedAt || fact.reviewAfterDays == null) continue;
-    const local = new Date(Date.parse(fact.reviewGeneratedAt) + 8 * 3600000);
-    local.setUTCDate(local.getUTCDate() + fact.reviewAfterDays);
-    dates.push(local.toISOString().slice(0, 10));
-  }
-  dates.sort();
-  return dates[0] ?? null;
 }
 
 function cellStatus(input: {
@@ -246,11 +235,14 @@ export function projectMasteryDashboard(input: {
   ownerId: string;
   materials: readonly DashboardMaterialInput[];
   facts: readonly DashboardAnswerFact[];
+  reviewDates?: ReadonlyMap<string, readonly string[]>;
   factsLimited: boolean;
   materialsLimited: boolean;
   updatedAt: string;
 }): MasteryDashboard {
   const today = beijingDay(input.updatedAt);
+  let overdueTaskCount = 0;
+  let dueTodayCount = 0;
   const byMaterial = new Map<string, DashboardAnswerFact[]>();
   for (const fact of input.facts) {
     if (fact.ownerId !== input.ownerId) continue;
@@ -264,9 +256,15 @@ export function projectMasteryDashboard(input: {
     const followup = rows.filter((row) => row.mode === "drill");
     const review = rows.filter((row) => row.review && row.mode === "recall");
     const recall = rows.filter((row) => !row.review && row.mode === "recall");
-    const reviewSchedule = rows.filter(
-      (row) => row.mode !== "drill" && row.mode !== "understanding",
-    );
+    // Count tasks, not material cells. A material can have several active
+    // reviews, while its single cell shows only the earliest saved date.
+    let nextDate: string | null = null;
+    for (const date of input.reviewDates?.get(material.materialVersionId) ??
+      []) {
+      if (nextDate === null || date < nextDate) nextDate = date;
+      if (date < today) overdueTaskCount++;
+      else if (date === today) dueTodayCount++;
+    }
     const coveredQuestions = new Set(
       rows
         .filter(
@@ -289,9 +287,7 @@ export function projectMasteryDashboard(input: {
         done: bank != null && bank > 0 && coveredCount >= bank,
       }),
       taskCell("followup", followup, today),
-      taskCell("review", review, today, {
-        nextDate: nextReviewDate(reviewSchedule),
-      }),
+      taskCell("review", review, today, { nextDate }),
       taskCell("recall", recall, today),
       taskCell("questions", [], today, {
         questionCount: bank,
@@ -313,18 +309,12 @@ export function projectMasteryDashboard(input: {
       cells,
     };
   });
-  let overdueTaskCount = 0;
-  let dueTodayCount = 0;
   let notStartedMaterialCount = 0;
   for (const row of materials) {
     const practiced = row.cells.some(
       (cell) => cell.key !== "questions" && cell.attemptCount > 0,
     );
     if (!practiced) notStartedMaterialCount += 1;
-    for (const cell of row.cells) {
-      if (cell.status === "overdue") overdueTaskCount += 1;
-      if (cell.status === "today") dueTodayCount += 1;
-    }
   }
   let overallCorrect = 0;
   let overallGraded = 0;
@@ -335,6 +325,7 @@ export function projectMasteryDashboard(input: {
     if (fact.verdict === "correct") overallCorrect += 1;
   }
   return masteryDashboardSchema.parse({
+    ...(input.reviewDates ? {} : { reviewDatesUnavailable: true }),
     overview: {
       overdueTaskCount,
       overallAccuracy:

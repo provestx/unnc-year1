@@ -68,6 +68,10 @@ async function legacyFixture(t, forge = false, choice = 0) {
 }
 const plan = async (f) =>
   (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31")).reviews;
+async function dashboardReview(x) {
+  const board = await x.f.service.readMasteryDashboard(x.f.alice, x.library);
+  return board.materials[0].cells.find((cell) => cell.key === "review");
+}
 test("legacy options share one snapshot but recheck source before verification", async (t) => {
   const x = await legacyFixture(t, false, 1);
   const readSession = x.f.service.readSession.bind(x.f.service);
@@ -107,6 +111,7 @@ test("legacy recommendation requires exact immutable receipt and verified source
   );
   rows = await plan(x.f);
   assert.equal(rows[0].scheduledDate, "2026-10-20");
+  assert.equal((await dashboardReview(x)).nextDate, "2026-10-20");
   await assert.rejects(
     x.f.service.prepareReviewTask(
       x.f.alice,
@@ -136,6 +141,7 @@ test("same-id different task is explicitly uncertain, cannot start or create dup
     rows = await plan(x.f);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].legacyStatus, "uncertain");
+  assert.equal((await dashboardReview(x)).nextDate, null);
   assert.equal(rows[0].scheduled, false);
   assert.equal(rows[0].legacyTaskId, x.task.task.id);
   await assert.rejects(
@@ -259,6 +265,7 @@ test("verified legacy task completes atomically with new attempt while its origi
   );
   assert.deepEqual(await x.f.service.saveAnswer(x.f.alice, input), saved);
   const next = await plan(x.f);
+  assert.equal((await dashboardReview(x)).nextDate, null);
   assert.equal(next[0].legacyStatus, undefined);
   assert.notEqual(next[0].answerId, x.answer.answerId);
 });

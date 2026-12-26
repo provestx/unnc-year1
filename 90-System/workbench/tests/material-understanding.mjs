@@ -336,6 +336,13 @@ test("one understanding question can carry a response instruction through a save
     "Which quantity must stay fixed?\nUse the supplied example.",
     "哪一个条件必须固定？（请用自己的话回答）",
     "Which condition stays fixed? Format your answer: one sentence.",
+    "哪个量不变？1.5 倍时也请举例。",
+    "哪一项是正确答案？A. 输入量 B. 常数 C. 输出量。请说明理由。",
+    "答案是什么？请参考示例，用 $y=kx$ 说明。",
+    "正确答案是 A 还是 B？请用一句话说明理由。",
+    "Which answer is correct? Explain using the example, e.g. $x=2$.",
+    "Which quantity stays fixed in $y=kx$? Use $x=1$ and $x=2$ as examples.",
+    "哪个条件不变？请按此格式写出答案：选项和一句理由。",
     "What stays fixed?" + " ".repeat(571) + "Use a graph.",
     "  需要保持哪些条件？请参照图中的数字回答。\n",
   ]) {
@@ -372,6 +379,44 @@ test("one understanding question can carry a response instruction through a save
   }
 });
 
+test("an answer inside an understanding check is rejected without losing the original question or blocking a fresh attempt", async (t) => {
+  const requests = [];
+  const f = await fixture(t, {
+    send: async (request) => {
+      requests.push(structuredClone(request));
+      const result = output(request);
+      if (requests.length === 1)
+        result.items[0].nextPrompt = "哪个量不变？正确答案是常数。";
+      return { output: result, usage: { inputTokens: 10, outputTokens: 20 } };
+    },
+  });
+  const failed = await grade(f, await prepare(f), "UNSAFE_OUTPUT");
+  assert.equal(failed.job.state, "failed");
+  assert.equal(failed.job.delivery, "returned");
+  assert.equal(failed.understanding.checkPrompt, undefined);
+  assert.equal(failed.answers[0].grade, null);
+  assert.equal(failed.answers[0].text, help.question);
+  assert.equal(f.counters.settlements.at(-1).state, "reported");
+  assert.equal(requests.length, 1);
+  const explained = await grade(f, failed);
+  assert.equal(explained.sessionId, failed.sessionId);
+  assert.equal(explained.answers[0].answerId, failed.answers[0].answerId);
+  assert.equal(requests[1].understanding.checkPrompt, undefined);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(explained),
+    questionId,
+    answer: "The constant must stay fixed.",
+  });
+  const checked = await grade(f, saved);
+  assert.equal(requests.length, 3);
+  assert.equal(
+    requests[2].understanding.checkPrompt,
+    "What needs to stay fixed when the input doubles?",
+  );
+  assert.equal(checked.answers[1].grade.verdict, "correct");
+  assert.equal((await f.service.readFollowups(f.alice)).length, 0);
+});
+
 test("invented citations and malformed explanation are rejected after usage settlement", async (t) => {
   for (const mutate of [
     (r) => {
@@ -386,7 +431,18 @@ test("invented citations and malformed explanation are rejected after usage sett
       "请考虑原文中的条件。",
       "  ？ 请结合原文回答。",
       "Which quantity? Answer: the constant.",
+      "Which quantity? The answer is the constant.",
+      "Which quantity? Explain briefly. **Correct answer:** B.",
+      "Which quantity? A. Input B. Constant. Solution: B.",
+      "参考答案：常数。哪个量不变？",
+      "哪个量不变（答案为常数）？",
+      "哪个量不变？请先思考，答案：常数。",
+      "哪个量不变？A. 输入量 B. 常数（正确答案）",
+      "哪个量不变？【答\u200b案】常数。",
       "哪个量不变？\n提示：留意常数。",
+      "哪个量不变？1.给出数值。2.说明理由。",
+      "第一项是什么？（2）写出另一种方法。",
+      "1、写出变量。2、哪个量固定？",
       "哪个量不变？\n1. 写下数值。\n2. 再举一个例子。",
       "Which quantity?\u202eUse a graph.",
       "x".repeat(599) + "?a",

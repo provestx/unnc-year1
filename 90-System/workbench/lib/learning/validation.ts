@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { uuid } from "../stage2-contracts";
 import { reviewPlanSchema } from "./review";
 import {
   gradeSchema,
@@ -30,6 +29,37 @@ const unsafe = (value: string) =>
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e]/u.test(
     value,
   );
+// Inspect a copy at clause boundaries, including the question stem. A label
+// can be wrapped in Markdown or brackets. Keep ordinary phrases like "format
+// your answer:", equations, and unmarked answer choices intact.
+function revealsUnderstandingAnswer(prompt: string) {
+  const text = prompt.normalize("NFKC").replace(/[\p{Cf}*_`~]/gu, "");
+  if (/[(\[【]\s*(?:正确答案|correct answer)\s*[)\]】]/iu.test(text))
+    return true;
+  return text.split(/[?!。.;,、\r\n([【“‘"'—]/u).some((part) => {
+    const clause = part.trimStart();
+    if (
+      /^(?:本题)?(?:(?:参考|正确|标准)?答案|正确选项|答|解答|解析|要点|提示|hint|answer key|key points)\s*[:=\]】]/iu.test(
+        clause,
+      )
+    )
+      return true;
+    if (
+      /^(?:the\s+)?(?:(?:(?:correct|final|model|reference)\s+)?answer|solution|correct (?:option|choice))\s*(?:[:=\]】]|is\b(?!\s+either\b))/iu.test(
+        clause,
+      )
+    )
+      return true;
+    const claim =
+      /^(?:本题)?(?:(?:参考|正确|标准)?答案|正确选项)\s*(?:就是|是|为|应为)\s*/u.exec(
+        clause,
+      );
+    if (!claim) return false;
+    const value = clause.slice(claim[0].length);
+    return !!value && !/^(?:什么|哪|几|多少|否|不是)|还是/u.test(value);
+  });
+}
+
 // Only the explanation phase creates an assisted check. A response instruction
 // may follow its single question ("Why? Use the example."). Keep it verbatim
 // for display and grading. Never split multiple prompts or accept a solution
@@ -37,14 +67,18 @@ const unsafe = (value: string) =>
 function validUnderstandingCheck(prompt: string) {
   if (prompt.length > 600) return false;
   const [question, instruction, extra] = prompt.split(/[?？]/u);
+  // Numbered questions can run together in Chinese. Keep decimals such as
+  // 1.5 and references to equations within the explanation intact.
+  const numbered =
+    /(?:^|[。？！?!;；\n\r])\s*(?:\(\d{1,2}\)|\d{1,2}[.)、](?!\d))\s*(?=\p{L})/gu;
   return (
     instruction !== undefined &&
     extra === undefined &&
     /[\p{L}\p{N}]/u.test(question) &&
-    !/(?:^|[\r\n（(。])\s*(?:参考答案|答案|要点|提示|hint|answer|key points)\s*[:：]/iu.test(
-      instruction,
-    ) &&
-    !/(?:^|[\r\n])\s*(?:\d+[.)、](?=\s)|[①②③④⑤])/u.test(instruction)
+    !revealsUnderstandingAnswer(prompt) &&
+    (question.normalize("NFKC").match(numbered)?.length ?? 0) < 2 &&
+    !numbered.test(instruction.normalize("NFKC")) &&
+    !/(?:^|[\r\n。；])\s*[①②③④⑤]/u.test(instruction)
   );
 }
 function reject(

@@ -445,6 +445,11 @@ export function CourseMonitor({
               已显示近期练习；更早的历史可在“练习记录”中查看。
             </p>
           )}
+          {result.reviewDatesUnavailable && (
+            <p className="monitor-unavailable" role="status">
+              复习安排暂时无法核对，学习记录仍可查看。
+            </p>
+          )}
           <div className="mastery-overview" aria-label="课程总览">
             <div
               className={`mastery-stat-item${result.overview.overdueTaskCount > 0 ? " has-alert" : ""}`}
@@ -453,7 +458,11 @@ export function CourseMonitor({
                 <span>到期任务</span>
                 <Clock className="mastery-stat-icon" aria-hidden="true" />
               </div>
-              <strong>{result.overview.overdueTaskCount}</strong>
+              <strong>
+                {result.reviewDatesUnavailable
+                  ? "—"
+                  : result.overview.overdueTaskCount}
+              </strong>
             </div>
             <div className="mastery-stat-item is-primary">
               <div className="mastery-stat-header">
@@ -476,7 +485,11 @@ export function CourseMonitor({
                 <span>今天到期</span>
                 <Calendar className="mastery-stat-icon" aria-hidden="true" />
               </div>
-              <strong>{result.overview.dueTodayCount}</strong>
+              <strong>
+                {result.reviewDatesUnavailable
+                  ? "—"
+                  : result.overview.dueTodayCount}
+              </strong>
             </div>
             <div className="mastery-stat-item">
               <div className="mastery-stat-header">

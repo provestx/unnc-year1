@@ -263,7 +263,7 @@ try {
     .waitFor();
   await undatedReview.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.getByRole("button", { name: "开始复习", exact: true }).click();
-  await page.getByRole("region", { name: "到期复测作答页" }).waitFor();
+  await page.getByRole("region", { name: "间隔复测作答页" }).waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page
     .locator(".studio-nav-tab:visible")
@@ -554,7 +554,7 @@ try {
     });
     await taskStart.waitFor();
     await taskStart.click();
-    const retryPractice = page.getByRole("region", { name: "到期复测作答页" });
+    const retryPractice = page.getByRole("region", { name: "间隔复测作答页" });
     await retryPractice.waitFor();
     const autoComplete = page.waitForResponse(
       (response) =>

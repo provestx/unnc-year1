@@ -1175,9 +1175,17 @@ export function TodayCalendar({
                                 ? "已安排 · "
                                 : "建议，未添加待办 · "}
                               {item.reason}
-                              {item.deferred
-                                ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`
-                                : ""}
+                              {item.scheduled &&
+                              item.scheduledDate &&
+                              item.deferred
+                                ? ` · 原安排 ${item.scheduledDate}，已结转`
+                                : !item.scheduled &&
+                                    item.deferReason === "capacity"
+                                  ? " · 因每日安排较多，建议顺延"
+                                  : !item.scheduled &&
+                                      item.date > item.originalDate
+                                    ? " · 建议日期已更新"
+                                    : ""}
                             </span>
                           </span>
                           <span className="calendar-review-label">

@@ -47,7 +47,7 @@ const api = async (route, body) => {
   assert.equal(result.status(), 200, await result.text());
   return result.json();
 };
-async function checkMobileLayout(selector) {
+async function checkMobileLayout(selector, expectStart = false) {
   const original = page.viewportSize();
   const target = page.locator(selector);
   await target.waitFor();
@@ -58,6 +58,21 @@ async function checkMobileLayout(selector) {
   ]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => document.fonts.ready);
+    if (expectStart) {
+      const start = page.getByRole("button", { name: "开始复习", exact: true });
+      await start.waitFor();
+      const visible = await start.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        return (
+          rect.height >= 44 &&
+          [rect.top + 2, rect.bottom - 2].every((y) =>
+            button.contains(document.elementFromPoint(x, y)),
+          )
+        );
+      });
+      assert.ok(visible, "Review start visible without scrolling at " + width);
+    }
     const layout = await target.evaluate((el) => {
       const bounds = el.getBoundingClientRect();
       const links = [...el.querySelectorAll("button, a")];
@@ -135,7 +150,7 @@ try {
     .getByRole("dialog")
     .getByRole("button", { name: "取消安排", exact: true })
     .waitFor();
-  await checkMobileLayout(".task-quick-detail > .task-card-actions");
+  await checkMobileLayout(".task-quick-detail > .task-card-actions", true);
   await waitForReads();
   await page.goto(f.url + "/tasks/" + taskId);
   await page
@@ -144,7 +159,7 @@ try {
       exact: true,
     })
     .waitFor();
-  await checkMobileLayout(".task-detail-summary .task-source-item");
+  await checkMobileLayout(".task-detail-summary .task-source-item", true);
   async function enter() {
     const response = page.waitForResponse(
       (r) =>
@@ -155,11 +170,11 @@ try {
     const result = await response;
     assert.equal(result.status(), 200);
     await page
-      .getByRole("region", { name: "到期复测作答页" })
+      .getByRole("region", { name: "间隔复测作答页" })
       .getByLabel("第 1 题作答", { exact: true })
       .waitFor();
     await page
-      .getByRole("region", { name: "到期复测作答页" })
+      .getByRole("region", { name: "间隔复测作答页" })
       .getByText(source.initial.questions[0].prompt, { exact: true })
       .waitFor();
     const sessionId = new URL(page.url()).searchParams.get("psid");

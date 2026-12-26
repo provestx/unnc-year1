@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ControlIcon } from "../../components/control-icon";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
@@ -2163,7 +2164,14 @@ export function FirstUseGuide({
   );
   return (
     <>
-      {guide}
+      {location.view === "tasks" && location.troute && !shownSpotlight ? (
+        <details className="task-guide">
+          <DisclosureSummary>练习引导 · 第 {step}/7 步</DisclosureSummary>
+          {guide}
+        </details>
+      ) : (
+        guide
+      )}
       {typeof document !== "undefined" &&
         createPortal(
           <div className="paper-workbench first-practice-context-host">

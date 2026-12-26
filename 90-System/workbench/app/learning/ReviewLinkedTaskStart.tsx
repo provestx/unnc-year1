@@ -1,4 +1,5 @@
 "use client";
+import { useId } from "react";
 import { Play } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
@@ -19,18 +20,19 @@ export function ReviewLinkedTaskStart({
   answerId: string;
   onOpen: (sessionId: string) => void;
 }) {
+  const hint = useId();
   const { startReview, busy, error } = useStartReview({
     accountId,
     csrfToken,
     onOpen,
   });
   return (
-    <section className="review-schedule">
-      <h2>开始复习</h2>
-      <p>
-        打开题目和保存文字不会完成待办。成功提交新作答或保存“不会”后，本轮待办完成。下次复习由你安排。
-      </p>
+    <section
+      className="review-schedule review-task-start"
+      aria-label="本轮复习"
+    >
       <Button
+        aria-describedby={hint}
         disabled={busy}
         {...actionPendingProps(busy)}
         onClick={() => void startReview(sessionId, answerId)}
@@ -40,6 +42,9 @@ export function ReviewLinkedTaskStart({
           开始复习
         </ActionPendingLabel>
       </Button>
+      <p id={hint}>
+        打开或存草稿不算完成。提交作答或保存“不会”后完成本轮，下次由你安排。
+      </p>
       {error && <p role="alert">{error}</p>}
     </section>
   );

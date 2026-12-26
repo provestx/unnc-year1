@@ -338,7 +338,9 @@ export function ReviewSchedule({
                 ? `已安排复习：${result.scheduledDate}`
                 : "已有复习待办，未定日期"
               : `下次建议复习：${result.date}`}
-            {result.scheduled && result.deferReason === "overdue"
+            {result.scheduled &&
+            result.scheduledDate &&
+            result.deferReason === "overdue"
               ? ` · 已逾期，${result.date} 提醒，原日期不变`
               : !result.scheduled && result.deferReason === "capacity"
                 ? " · 因每日复习容量顺延，建议日期可能随情况变化"
@@ -627,9 +629,11 @@ export function ReviewOverview({
         {!failed && result?.state === "ready" && (
           <small>
             {result.reason}
-            {result.deferReason === "capacity"
+            {!result.scheduled && result.deferReason === "capacity"
               ? " · 当天已满，建议顺延"
-              : result.deferReason === "overdue"
+              : result.scheduled &&
+                  result.scheduledDate &&
+                  result.deferReason === "overdue"
                 ? " · 已逾期，原日期不变"
                 : ""}
           </small>

@@ -355,6 +355,7 @@ export function TasksView({
   function closeEditor() {
     if (!mayDiscardEditor()) return;
     setShow(false);
+    setError("");
     setEditing(null);
     setForm(blank);
     editorAttempt.current = null;
@@ -556,7 +557,9 @@ export function TasksView({
         throw new SaveError(
           typeof d.error === "string"
             ? d.error
-            : "保存失败，请核对权限或刷新后重试。",
+            : r.status >= 500
+              ? "保存结果尚未确认。内容已保留，请重试保存。"
+              : "保存失败，请核对权限或刷新后重试。",
           r.status >= 500,
         );
       const task = confirmedSiteTask(r.status, d, body, {
@@ -663,8 +666,9 @@ export function TasksView({
               (e instanceof Error && e.name === "AbortError"),
       );
       setError(
-        e instanceof Error && e.name === "AbortError"
-          ? "保存响应超时，结果尚未确认；请重试原内容，避免重复新建。"
+        e instanceof TypeError ||
+          (e instanceof Error && e.name === "AbortError")
+          ? "保存结果尚未确认。内容已保留，请重试保存。"
           : e instanceof Error
             ? e.message
             : "保存失败",
@@ -1255,7 +1259,7 @@ export function TasksView({
           网站任务读取失败：{data.taskSync.lastError}
         </p>
       )}
-      {error && (
+      {error && !show && (
         <p className="error-box" role="alert">
           {error}
         </p>
@@ -1764,20 +1768,48 @@ export function TasksView({
                 !quickTask.completed &&
                 (quickTask.archived
                   ? " · 恢复会重新加入待办"
-                  : " · 取消安排会保留作答，可在已归档中恢复")}
+                  : " · " +
+                    (taskDuePresentation(quickTask.due)?.display || "未定日"))}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
             <>
+              {quickTask.reviewLink &&
+                !quickTask.completed &&
+                !quickTask.archived &&
+                stage2Access?.csrfToken && (
+                  <ReviewLinkedTaskStart
+                    accountId={stage2Access.accountId}
+                    csrfToken={stage2Access.csrfToken}
+                    sessionId={quickTask.reviewLink.sessionId}
+                    answerId={quickTask.reviewLink.answerId}
+                    onOpen={(sessionId) => {
+                      if (closeQuick())
+                        navigate({
+                          view: "practice",
+                          mode: "recall",
+                          psid: sessionId,
+                          mid: "",
+                          pbsid: "",
+                          pbaid: "",
+                          pbinvalid: false,
+                        });
+                    }}
+                  />
+                )}
               <dl>
-                <div>
-                  <dt>截止</dt>
-                  <dd>
-                    {taskDuePresentation(quickTask.due)?.display ||
-                      quickTask.due ||
-                      "无截止日期"}
-                  </dd>
-                </div>
+                {(!quickTask.reviewLink ||
+                  quickTask.completed ||
+                  quickTask.archived) && (
+                  <div>
+                    <dt>截止</dt>
+                    <dd>
+                      {taskDuePresentation(quickTask.due)?.display ||
+                        quickTask.due ||
+                        "无截止日期"}
+                    </dd>
+                  </div>
+                )}
                 {quickTask.start && (
                   <div>
                     <dt>开始</dt>
@@ -1939,26 +1971,8 @@ export function TasksView({
               )}
               {quickTask.reviewLink &&
                 !quickTask.completed &&
-                !quickTask.archived &&
-                stage2Access?.csrfToken && (
-                  <ReviewLinkedTaskStart
-                    accountId={stage2Access.accountId}
-                    csrfToken={stage2Access.csrfToken}
-                    sessionId={quickTask.reviewLink.sessionId}
-                    answerId={quickTask.reviewLink.answerId}
-                    onOpen={(sessionId) => {
-                      if (closeQuick())
-                        navigate({
-                          view: "practice",
-                          mode: "recall",
-                          psid: sessionId,
-                          mid: "",
-                          pbsid: "",
-                          pbaid: "",
-                          pbinvalid: false,
-                        });
-                    }}
-                  />
+                !quickTask.archived && (
+                  <p>取消安排会保留作答，可在已归档中恢复。</p>
                 )}
               <div className="task-card-actions">
                 <Button
@@ -2168,8 +2182,8 @@ export function TasksView({
               按需事项
             </label>
           </fieldset>
-          {error && <p role="alert">{error}</p>}
           <div className="task-editor-footer">
+            {error && <p role="alert">{error}</p>}
             <Button
               type="button"
               variant="ghost"
@@ -2183,7 +2197,6 @@ export function TasksView({
               {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
             </Button>
           </div>
-          {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
     </section>

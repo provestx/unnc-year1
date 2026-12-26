@@ -117,6 +117,7 @@ try {
       buttons.map((button) => {
         const box = button.getBoundingClientRect();
         return {
+          label: button.getAttribute("aria-label") || button.innerText.trim(),
           left: box.left,
           right: box.right,
           top: Math.round(box.top),
@@ -125,7 +126,10 @@ try {
         };
       }),
     );
-  assert.equal(controls.length, 4);
+  assert.deepEqual(
+    controls.map(({ label }) => label),
+    ["新建课程", "考试", "处理队列", "搜索课程", "更多课程操作"],
+  );
   assert.equal(new Set(controls.map((button) => button.top)).size, 1);
   assert.ok(
     controls.every(

@@ -19,7 +19,6 @@ after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 const owner = randomUUID();
 const materialId = randomUUID();
-const courseId = randomUUID();
 const sessionId = randomUUID();
 
 const principal = {
@@ -60,12 +59,12 @@ const session = {
       {
         questionId: "Q1",
         prompt: "Question 1: What is heart failure?",
-        sources: [{ page: 1, excerptHash: "hash1" }],
+        sources: [{ page: 1, excerptHash: "1".repeat(64) }],
       },
       {
         questionId: "Q2",
         prompt: "Question 2: What are the primary causes?",
-        sources: [{ page: 2, excerptHash: "hash2" }],
+        sources: [{ page: 2, excerptHash: "2".repeat(64) }],
       },
     ],
   },
@@ -94,7 +93,7 @@ function TestHarness() {
         <button id="btn-initial" onClick={() => { setThemeMode('initial'); setAnswering(false); }}>切换初次练习</button>
         <button id="btn-review" onClick={() => { setThemeMode('review'); setAnswering(false); }}>切换复测模块</button>
         <button id="btn-recall" onClick={() => { setThemeMode('recall'); setAnswering(false); }}>切换常规练习</button>
-        <button id="btn-toggle-answer" onClick={() => setAnswering(!answering)}>进入/退 apparition 作答</button>
+        <button id="btn-toggle-answer" onClick={() => setAnswering(!answering)}>切换作答</button>
       </div>
 
       {answering ? (
@@ -173,16 +172,17 @@ const server = http.createServer((req, res) => {
       }),
     );
   }
-  if (req.url?.startsWith("/api/local/v2/materials/questions")) {
+  if (req.url?.startsWith("/api/local/v2/materials/initial-questions")) {
     res.setHeader("content-type", "application/json");
+    res.setHeader("X-Workbench-Read-Owner", owner);
+    res.setHeader("X-Workbench-Read-Grant", "test");
     return res.end(
       JSON.stringify({
-        contractVersion: "unnc-stage2-v1",
         questions: session.source.questions,
-        setId: randomUUID(),
-        revision: 1,
+        setId: session.source.selection.setId,
+        revision: "v1",
         materialVersionId: materialId,
-        provenance: "material_questions",
+        provenance: "existing_verified",
       }),
     );
   }
@@ -226,16 +226,15 @@ test(
     page.on("pageerror", (err) => console.log("[PAGEERROR]", err));
     await page.goto(origin);
 
-    // 1. Initial theme check
-    await page.waitForSelector(".practice-theme-banner.practice-theme-initial");
-    assert.equal(
-      (await page.getByText("初次练习 · 课件检测").count()) > 0,
-      true,
-    );
-    assert.equal(
-      (await page.getByText("本课件的首次学习检测").count()) > 0,
-      true,
-    );
+    // Theme information lives in the practice controls and disclosure.
+    const panel = page.getByRole("region", { name: "我的私人练习" });
+    await panel
+      .getByRole("button", { name: "开始初次练习", exact: true })
+      .waitFor({ timeout: 7000 });
+    await panel.locator("details.learning-secondary-details > summary").click();
+    await panel.getByText("本课件的首次学习检测").waitFor();
+    assert.match(await panel.innerText(), /复习建议由你确认后才加入待办/);
+    assert.doesNotMatch(await panel.innerText(), /自动加入后续间隔复习计划/);
     await page.screenshot({
       path: path.join(artifacts, "practice_theme_initial.png"),
       fullPage: true,
@@ -243,12 +242,11 @@ test(
 
     // 2. Switch to review theme
     await page.click("#btn-review");
-    await page.waitForSelector(".practice-theme-banner.practice-theme-review");
-    assert.equal(
-      (await page.getByText("复测模块 · 间隔复习").count()) > 0,
-      true,
-    );
-    assert.equal((await page.getByText("巩固复测").count()) > 0, true);
+    await panel
+      .getByRole("button", { name: "开始间隔复测", exact: true })
+      .waitFor();
+    await panel.getByText("巩固复测").waitFor();
+    assert.doesNotMatch(await panel.innerText(), /到期复测|已逾期/);
     await page.screenshot({
       path: path.join(artifacts, "practice_theme_review.png"),
       fullPage: true,
@@ -258,7 +256,7 @@ test(
     await page.click("#btn-toggle-answer");
     await page.waitForSelector(".recall-answer-page");
     assert.equal(
-      (await page.getByText("到期复测 · 间隔复习").count()) > 0,
+      (await page.getByRole("region", { name: "间隔复测作答页" }).count()) > 0,
       true,
     );
     assert.equal(
@@ -276,7 +274,7 @@ test(
     await page.click("#btn-toggle-answer");
     await page.waitForSelector(".recall-answer-page");
     assert.equal(
-      (await page.getByText("初次练习 · 课件检测").count()) > 0,
+      (await page.getByRole("region", { name: "初次练习作答页" }).count()) > 0,
       true,
     );
     assert.equal(

@@ -480,7 +480,7 @@ function WorkbenchContent() {
         url.pathname === "/api/local/v2/courses"
           ? ["courses:", "materials:", "tasks:", "learning:"]
           : url.pathname.includes("/tasks/")
-            ? ["tasks:", "courses:", "reports:"]
+            ? ["tasks:", "courses:", "reports:", "learning:dashboard:"]
             : url.pathname.includes("/intake/")
               ? [
                   "queue:",
