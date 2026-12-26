@@ -181,6 +181,48 @@ footer a:hover { color: var(--foreground); text-decoration: underline; }
 .hint { margin: 6px 0 0; font-size: 12px; color: var(--muted-foreground); }
 #formStatus { margin: 12px 0 0; overflow-wrap: anywhere; }
 #formStatus:empty { display: none; }
+.invite-share {
+  margin-bottom: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.invite-share textarea, .invite-form textarea {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #788898;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font: 16px/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  resize: vertical;
+}
+.invite-share textarea[readonly] { background: #edf3fa; }
+.invite-share textarea:focus, .invite-form textarea:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.invite-share button, .invite-form button, .invite-form input, .invite-list button { border-radius: 8px; }
+.invite-form input { font-size: 16px; border-color: #788898; }
+.invite-copy { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.invite-copy button { flex: 1 0 max-content; width: auto; margin: 0; padding-inline: 8px; box-shadow: none; }
+#copyToken, .invite-list button { background: var(--card); color: var(--primary); border-color: #788898; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  #copyToken:hover, .invite-list button:hover { background: #edf3fa; border-color: var(--primary); }
+}
+.invite-share .hint, .invite-form .hint { font-size: 13px; margin-top: 10px; }
+#inviteStatus { min-height: 3.3em; margin-bottom: 10px; }
+#inviteStatus:is([data-state="inactive"],[data-state="incorrect"],[data-state="failed"],[data-state="unavailable"]) { color: #b83b32; }
+#inviteStatus[data-state="accepted"] { color: #2d5c57; }
+#inviteActions button[value="issue"] { margin-top: 0; font-variant-numeric: tabular-nums; }
+#inviteActions button:disabled { opacity: 1; background: var(--muted); border-color: var(--border); color: var(--muted-foreground); }
+#inviteActions label { margin-top: 18px; }
+.invite-list { padding: 0; margin: 24px 0 0; list-style: none; }
+.invite-list li { padding-top: 16px; border-top: 1px solid var(--border); overflow-wrap: anywhere; font-size: 14px; }
+.invite-list li + li { margin-top: 16px; }
+.invite-list button { margin-top: 10px; }
 @media (max-width: 480px) {
   .site-header { padding: 14px 16px; }
   main { margin-top: 24px; padding: 22px 20px; }

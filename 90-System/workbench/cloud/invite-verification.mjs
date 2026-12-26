@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 // Pre-account invitation verification. The invite itself is the authority;
 // no account, password or session exists until the final registration batch.
 import { randomToken } from "./account-crypto.mjs";
+import { EmailDefinitelyNotSent } from "./email-delivery-errors.mjs";
 import {
   createEmailCode,
   emailCodeDigest,
@@ -9,6 +10,7 @@ import {
   registrationInviteDigest,
   inviteRecoveryProof,
 } from "./email-code-crypto.mjs";
+export class InactiveInvitation extends Error {}
 const unavailable = () => {
   throw Error("Invitation verification unavailable");
 };
@@ -25,11 +27,11 @@ const challenge = (inviteId, challengeId, code) => ({
 async function lookup(DB, secret, token, now) {
   const tokenDigest = await registrationInviteDigest(secret, token);
   const row = await DB.prepare(
-    `SELECT id,email,expires_at FROM registration_email_invites WHERE token_hash=? AND ${active}`,
+    `SELECT id,email,expires_at,verification_issued_at FROM registration_email_invites WHERE token_hash=? AND ${active}`,
   )
     .bind(tokenDigest, now, now)
     .first();
-  if (!row) unavailable();
+  if (!row) throw new InactiveInvitation();
   return { ...row, tokenDigest };
 }
 export async function issueInviteVerification(
@@ -37,8 +39,15 @@ export async function issueInviteVerification(
   { secret, send, token, now = Date.now() },
 ) {
   if (typeof send !== "function") unavailable();
-  const invite = await lookup(DB, secret, token, now),
-    code = createEmailCode(),
+  const invite = await lookup(DB, secret, token, now);
+  if (invite.verification_issued_at > now - 60000)
+    return {
+      state: "cooldown",
+      retryAfter: Math.ceil(
+        (invite.verification_issued_at + 60000 - now) / 1000,
+      ),
+    };
+  const code = createEmailCode(),
     id = crypto.randomUUID();
   const digest = await emailCodeDigest(secret, challenge(invite.id, id, code));
   const expires = Math.min(now + 600000, invite.expires_at);
@@ -61,7 +70,19 @@ export async function issueInviteVerification(
   try {
     await send({ email: invite.email, code, purpose: "bind-email" });
     return { state: "accepted" };
-  } catch {
+  } catch (error) {
+    // Only the trusted adapter can confirm non-delivery. Never clear a
+    // newer challenge or a proof committed while delivery was in flight.
+    if (error instanceof EmailDefinitelyNotSent) {
+      const cleared = await DB.prepare(
+        `UPDATE registration_email_invites SET verification_challenge_id=NULL,verification_code_digest=NULL,verification_issued_at=NULL,verification_expires_at=NULL
+         WHERE id=? AND verification_challenge_id=? AND verification_proof_digest IS NULL RETURNING id`,
+      )
+        .bind(invite.id, id)
+        .all();
+      if (cleared.success && cleared.results?.length === 1)
+        return { state: "failed" };
+    }
     return { state: "unknown" };
   }
 }

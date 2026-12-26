@@ -3,6 +3,7 @@ import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import { visitorPage } from "./visitor-page";
 import { modelProviderName } from "../lib/model-provider";
 import { authPageStyles } from "./auth-page-styles";
+import { emailIssueScript, inviteCopyScript } from "./email-page-scripts";
 import {
   isAppPage,
   isPublicPage,
@@ -47,6 +48,7 @@ import {
   confirmRegistrationVerification,
 } from "./registration-email-verification.mjs";
 import {
+  InactiveInvitation,
   issueInviteVerification,
   confirmInviteVerification,
 } from "./invite-verification.mjs";
@@ -896,18 +898,17 @@ async function resetPage(env: AccountEnv, request: Request) {
   response.headers.set("Set-Cookie", formCookie(env, request, csrfToken));
   return response;
 }
-function emailIssueScript(nonce: string) {
-  return `<script nonce="${nonce}">(()=>{const form=document.querySelector('form'),status=document.querySelector('[role=status]');const action=new URL(form.getAttribute('action')||location.pathname,location.href);const timed=async(url,options)=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const response=await fetch(url,{...options,signal:controller.signal}),body=await response.text();return {ok:response.ok,redirected:response.redirected,text:async()=>body};}finally{clearTimeout(timer);}};let busy=false,uncertain=false,until=0,tickId=0;const recovery=form.querySelector('[name=verificationRecoveryKey]');if(recovery){try{const key='unnc-registration-recovery-v1';let value=sessionStorage.getItem(key);if(!/^[a-f0-9]{64}$/.test(value||'')){value=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(key,value);}recovery.value=value;}catch{recovery.remove();}}const issue=form.querySelector('button[value=issue]'),issueLabel=issue?.textContent||'请求验证码',timerKey='unnc-email-cooldown:'+action.pathname;try{until=Math.min(Number(sessionStorage.getItem(timerKey))||0,Date.now()+60000);}catch{}const renderCooldown=()=>{if(!issue)return;const seconds=Math.max(0,Math.ceil((until-Date.now())/1000));issue.disabled=busy||seconds>0;issue.textContent=seconds?seconds+' 秒后可重发':issueLabel;if(seconds>0){clearTimeout(tickId);tickId=setTimeout(renderCooldown,250);}else{try{sessionStorage.removeItem(timerKey);}catch{}}};const startCooldown=()=>{until=Date.now()+60000;try{sessionStorage.setItem(timerKey,String(until));}catch{}renderCooldown();};renderCooldown();form.addEventListener('submit',async e=>{if(action.origin!==location.origin){e.preventDefault();status.textContent='请求地址不可用，请重新打开页面。';return;}const submitter=e.submitter,preauth=['/auth/email-recovery','/auth/registration-verification','/auth/invitation'].includes(action.pathname);if(submitter?.value!=='issue'){if(!uncertain||!preauth)return;e.preventDefault();if(busy)return;busy=true;status.textContent='正在恢复页面验证，请稍候。';try{const fresh=await timed(action.href,{credentials:'same-origin',cache:'no-store'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||fresh.redirected||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;uncertain=false;busy=false;if(submitter)form.requestSubmit(submitter);else form.requestSubmit();}catch{status.textContent='暂时无法恢复页面验证，填写内容仍保留，请稍后重试。';}finally{busy=false;}return;}e.preventDefault();if(busy||Date.now()<until)return;busy=true;let dispatched=false;const buttons=[...form.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);status.textContent='正在请求验证码，请稍候。';try{if(uncertain&&(action.pathname==='/auth/email-recovery'||action.pathname==='/auth/registration-verification'||action.pathname==='/auth/invitation')){const fresh=await timed(action.href,{credentials:'same-origin',cache:'no-store'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||fresh.redirected||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;}uncertain=false;const data=new URLSearchParams(new FormData(form));data.set('action','issue');dispatched=true;const response=await timed(action.href,{method:'POST',body:data,credentials:'same-origin'}),doc=new DOMParser().parseFromString(await response.text(),'text/html'),message=doc.querySelector('[role=status]'),csrf=doc.querySelector('[name=csrfToken]');if(response.redirected||!response.ok||!message?.textContent?.trim()){uncertain=true;startCooldown();status.textContent='请求未完成或结果未确认，请先检查邮箱，稍后再试。';}else{if(csrf)form.elements.csrfToken.value=csrf.value;const text=message.textContent.trim();if(!/^(验证码请求未完成|发送失败|请填写)/.test(text))startCooldown();status.textContent=text;}}catch{uncertain=true;if(dispatched)startCooldown();status.textContent='网络异常，发送结果未确认，请先检查邮箱，稍后再试。';}finally{busy=false;buttons.forEach(button=>button.disabled=false);renderCooldown();}});})();</script>`;
-}
 // Availability is controlled by server configuration, never HTTP input.
 function emailPage(
   body: string,
-  preserveIssueInput = false,
+  behavior: "issue" | "copy" | false = false,
   notifyVerified = false,
   title = "邮箱验证",
 ) {
-  const nonce = preserveIssueInput || notifyVerified ? randomToken() : "";
-  const script = preserveIssueInput ? emailIssueScript(nonce) : "";
+  const nonce = behavior || notifyVerified ? randomToken() : "";
+  const script = behavior
+    ? `<script nonce="${nonce}">${behavior === "issue" ? emailIssueScript : inviteCopyScript}</script>`
+    : "";
   const notification = notifyVerified
     ? `<script nonce="${nonce}">try{const channel=new BroadcastChannel('unnc-workbench-session-v1');channel.postMessage({type:'email-verified'});channel.close()}catch{}</script>`
     : "";
@@ -948,7 +949,7 @@ async function recoveryPage(
     <label>新密码<input type="password" name="password" autocomplete="new-password" maxlength="128"></label>
     <label>确认新密码<input type="password" name="confirmPassword" autocomplete="new-password" maxlength="128"></label>
     <button name="action" value="redeem">设置新密码</button></form><footer><a href="/auth/login">返回登录</a></footer>`,
-    true,
+    "issue",
     false,
     "找回密码",
   );
@@ -970,22 +971,35 @@ function bindingPage(
     <button name="action" value="issue">请求验证码</button>
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
     <button name="action" value="confirm">验证邮箱</button></form><footer><a href="/">返回工作台</a></footer>`,
-    true,
+    "issue",
     verified,
     "验证邮箱",
   );
 }
 // Invitation verification is completed before the registration form exists.
 // Tokens remain in POST bodies/URL fragments, never in query strings or logs.
+const invitationMessages = {
+  ready: "验证码将发送到邀请人指定的邮箱。",
+  incomplete: "邀请链接不完整。请粘贴完整链接或 64 位邀请码。",
+  inactive:
+    "验证码请求未完成。邀请无效或已失效，请核对链接或联系邀请人重新邀请。",
+  accepted: "请求已提交，请查看指定邮箱。若未收到，请检查垃圾邮件。",
+  unknown: "发送结果未确认，请先检查指定邮箱，稍后可重试。",
+  cooldown: "刚刚已请求过验证码，请先检查指定邮箱。",
+  failed: "发送失败，请重新发送验证码。",
+  unavailable: "验证码请求未完成，请稍后重试。",
+  limited: "尝试次数较多，请稍后再试。",
+  incorrect: "验证未完成，请核对验证码或稍后重试。",
+};
 async function inviteVerificationPage(
   env: AccountEnv,
   request: Request,
   token = "",
-  message = "",
+  state: keyof typeof invitationMessages = "ready",
+  retryAfter = 0,
 ) {
   await reserve(env, request, "form");
   const csrf = randomToken(),
-    nonce = randomToken(),
     now = Date.now();
   const results = await env.DB.batch([
     env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
@@ -997,11 +1011,30 @@ async function inviteVerificationPage(
   ]);
   if (results.some((result) => result.success !== true))
     throw new AuthError("服务暂时不可用", 503);
-  const response = resetHtml(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>验证邀请邮箱 · UNNCStudy</title><style>${authPageStyles}</style></head><body><header class="site-header"><a href="/">UNNCStudy</a></header><main><h1>验证邀请邮箱</h1><p role="status">${escape(message)}</p><form method="post" action="/auth/invitation"><input type="hidden" name="csrfToken" value="${csrf}"><input type="hidden" name="invitation" value="${escape(token)}"><input type="hidden" name="verificationRecoveryKey" value=""><button name="action" value="issue">向指定邮箱发送验证码</button><label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button name="action" value="verify">验证后设置密码</button></form><footer><a href="/auth/login">返回登录</a></footer></main><script nonce="${nonce}">(()=>{const raw=new URLSearchParams(location.hash.slice(1)).get('invite');if(raw){history.replaceState(null,'',location.pathname);if(/^[a-f0-9]{64}$/.test(raw))document.querySelector('[name=invitation]').value=raw;}})();</script>${emailIssueScript(nonce)}</body></html>`,
-    nonce,
+  const response = emailPage(
+    `<h1>验证邀请邮箱</h1>
+    <p id="inviteStatus" role="status" data-state="${state}" data-retry-after="${retryAfter}">${invitationMessages[state]}</p>
+    <noscript>请在支持 JavaScript 的浏览器中打开完整邀请链接。</noscript>
+    <form class="invite-form" method="post" action="/auth/invitation">
+      <input type="hidden" name="csrfToken" value="${csrf}">
+      <input type="hidden" name="invitation" value="${escape(token)}">
+      <input type="hidden" name="verificationRecoveryKey" value="">
+      <div id="inviteRecovery" hidden>
+        <label for="invitePaste">邀请链接或邀请码</label>
+        <textarea id="invitePaste" rows="3" maxlength="2048" placeholder="粘贴邀请人发来的内容" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="inviteHint"></textarea>
+        <p class="hint" id="inviteHint">如果微信里打开的链接不完整，请让邀请人单独复制邀请码发给你。</p>
+      </div>
+      <div id="inviteActions" hidden>
+        <button name="action" value="issue" formnovalidate>向指定邮箱发送验证码</button>
+        <label for="inviteCode">验证码</label>
+        <input id="inviteCode" name="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="输入 6 位验证码" autocomplete="one-time-code">
+        <button name="action" value="verify">验证后设置密码</button>
+      </div>
+    </form><footer><a href="/auth/login">返回登录</a></footer>`,
+    "issue",
+    false,
+    "验证邀请邮箱",
   );
-  response.headers.set("Referrer-Policy", "same-origin");
   response.headers.set("Set-Cookie", formCookie(env, request, csrf));
   return response;
 }
@@ -1016,10 +1049,13 @@ async function invitationRequest(env: AccountEnv, request: Request) {
   await consumeForm(env, request, form);
   const token = form.get("invitation") || "";
   if (!/^[a-f0-9]{64}$/.test(token))
-    return inviteVerificationPage(env, request, "", "邀请无效或已失效。");
+    return inviteVerificationPage(env, request, "", "incomplete");
+  const action = form.get("action");
+  if (action !== "issue" && action !== "verify")
+    throw new AuthError("请求格式无效");
   try {
     const key = await registrationInviteDigest(sender.secret, token);
-    if (form.get("action") === "issue") {
+    if (action === "issue") {
       await reserve(env, request, "email-issue", `invite:${key}`);
       const result = await issueInviteVerification(env.DB, {
         ...sender,
@@ -1029,34 +1065,38 @@ async function invitationRequest(env: AccountEnv, request: Request) {
         env,
         request,
         token,
-        result.state === "unknown"
-          ? "发送结果未确认，请稍后检查邮箱。"
-          : "请求已提交，请查看指定邮箱。",
+        result.state,
+        result.state === "cooldown"
+          ? result.retryAfter
+          : result.state === "failed"
+            ? 0
+            : 60,
       );
     }
-    if (form.get("action") === "verify") {
-      await reserve(env, request, "email-guess", `invite:${key}`);
-      const verified = await confirmInviteVerification(env.DB, {
-        secret: sender.secret,
-        token,
-        code: form.get("code") || "",
-        recoveryKey: form.get("verificationRecoveryKey") || undefined,
-      });
-      return authPage(env, request, true, "/", {
-        token,
-        proof: verified.proof,
-        email: verified.email,
-      });
-    }
-    throw new AuthError("请求格式无效");
-  } catch {
+    await reserve(env, request, "email-guess", `invite:${key}`);
+    const verified = await confirmInviteVerification(env.DB, {
+      secret: sender.secret,
+      token,
+      code: form.get("code") || "",
+      recoveryKey: form.get("verificationRecoveryKey") || undefined,
+    });
+    return authPage(env, request, true, "/", {
+      token,
+      proof: verified.proof,
+      email: verified.email,
+    });
+  } catch (error) {
+    if (error instanceof InactiveInvitation)
+      return inviteVerificationPage(env, request, "", "inactive");
     return inviteVerificationPage(
       env,
       request,
       token,
-      form.get("action") === "issue"
-        ? "验证码请求未完成，请稍后重试。"
-        : "验证未完成，请核对验证码或稍后重试。",
+      error instanceof AuthError && error.status === 429
+        ? "limited"
+        : action === "issue"
+          ? "unavailable"
+          : "incorrect",
     );
   }
 }
@@ -1081,7 +1121,7 @@ async function registrationVerificationPage(
     throw new AuthError("服务暂时不可用", 503);
   const response = emailPage(
     `<h1>验证学校邮箱</h1><p>请先验证 @nottingham.edu.cn 邮箱，验证通过后将进入账号设置与内测注册密码步骤。</p><p role="status">${escape(message)}</p><form method="post" action="/auth/registration-verification"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="verificationRecoveryKey" value=""><label>学校邮箱<input type="email" name="email" value="${escape(email)}" maxlength="254" required></label><button name="action" value="issue">请求验证码</button><label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button name="action" value="verify">验证后设置密码</button></form><footer><a href="/auth/login">返回登录</a></footer>`,
-    true,
+    "issue",
     false,
     "内测注册",
   );
@@ -1412,7 +1452,7 @@ async function localInviteRequest(
       )
         throw new AuthError("邀请未创建", 409);
       issued = raw;
-      notice = "邀请已创建，仅显示一次，请安全交给指定邮箱的使用者。";
+      notice = "邀请已创建，链接仅显示一次。请私发给受邀人。";
     } else if (action === "revoke") {
       const id = form.get("id") || "",
         revision = crypto.randomUUID();
@@ -1457,9 +1497,28 @@ async function localInviteRequest(
         `<li>${escape(item.email)} · ${item.revoked_at ? "已撤销" : item.claimed_at ? "已使用" : item.expires_at <= now ? "已过期" : "待使用"} · 有效期至 ${escape(new Date(item.expires_at).toISOString())}${!item.revoked_at && !item.claimed_at && item.expires_at > now ? `<form method="post"><input type="hidden" name="csrfToken" value="${csrf}"><input type="hidden" name="id" value="${escape(item.id)}"><button name="action" value="revoke">撤销</button></form>` : ""}</li>`,
     )
     .join("");
+  const origin = isolatedAccountMode(env)
+    ? new URL(request.url).origin
+    : "https://unncstudy.online";
+  const share = issued
+    ? `<section class="invite-share">
+        <label for="inviteLink">邀请链接</label>
+        <textarea id="inviteLink" rows="3" readonly wrap="soft" spellcheck="false" autocomplete="off">${escape(origin + "/auth/invitation#invite=" + issued)}</textarea>
+        <div class="invite-copy">
+          <button type="button" id="copyLink">复制邀请链接</button>
+          <button type="button" id="copyToken">复制邀请码</button>
+        </div>
+        <p class="hint" id="copyStatus" aria-live="polite">微信里链接不完整时，可单独发送邀请码。</p>
+      </section>`
+    : "";
   return emailPage(
-    `<h1>指定邮箱邀请</h1><p role="status">${escape(notice)}</p>${issued ? `<p>邀请链接（仅显示一次，请手动分享给指定邮箱的使用者）：<code>${escape((isolatedAccountMode(env) ? new URL(request.url).origin : "https://unncstudy.online") + "/auth/invitation#invite=" + issued)}</code></p>` : ""}<form method="post"><input type="hidden" name="csrfToken" value="${csrf}"><label>指定邮箱<input type="email" name="email" required maxlength="254"></label><label>有效期（天）<input type="number" name="validDays" min="1" max="30" value="7" required></label><button name="action" value="issue">创建单次邀请</button></form><ul>${list}</ul><footer><a href="/">返回工作台</a></footer>`,
-    false,
+    `<h1>指定邮箱邀请</h1><p role="status">${escape(notice)}</p>${share}
+    <form class="invite-form" method="post"><input type="hidden" name="csrfToken" value="${csrf}">
+      <label>指定邮箱<input type="email" name="email" required maxlength="254"></label>
+      <label>有效期（天）<input type="number" name="validDays" min="1" max="30" value="7" required></label>
+      <button name="action" value="issue">创建单次邀请</button>
+    </form><ul class="invite-list">${list}</ul><footer><a href="/">返回工作台</a></footer>`,
+    issued ? "copy" : false,
     false,
     "指定邮箱邀请",
   );

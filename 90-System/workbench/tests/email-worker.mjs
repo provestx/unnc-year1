@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { Miniflare, NoOpLog } from "miniflare";
 import { chromium } from "playwright";
+import { pdfjsCmapsPlugin } from "../build/pdfjs-cmaps-plugin.mjs";
 import { hashPassword, tokenHash } from "../cloud/account-crypto.mjs";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
@@ -17,6 +18,17 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
+// Bundle the same packed CMaps as production. The Node fallback needs
+// filesystem access that the isolated Worker does not have.
+const cmaps = pdfjsCmapsPlugin();
+const workerCmaps = {
+  name: cmaps.name,
+  setup(builder) {
+    builder.onLoad({ filter: /[/\\]pdfjs-cmaps\.ts$/ }, () => ({
+      contents: cmaps.load(cmaps.resolveId("./pdfjs-cmaps")),
+    }));
+  },
+};
 const bundle = path.join(temp, "worker.mjs");
 await build({
   stdin: {
@@ -29,6 +41,7 @@ export default { async fetch(request,env,ctx) { const url=new URL(request.url); 
     sourcefile: "local-mail-worker.mjs",
   },
   outfile: bundle,
+  plugins: [workerCmaps],
   bundle: true,
   platform: "neutral",
   format: "esm",
@@ -44,6 +57,7 @@ await build({
     sourcefile: "no-mock-local-worker.mjs",
   },
   outfile: noMockBundle,
+  plugins: [workerCmaps],
   bundle: true,
   platform: "neutral",
   format: "esm",
@@ -52,6 +66,73 @@ await build({
   logLevel: "silent",
 });
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+function invitationToken(response) {
+  const token = response.text.match(/#invite=([a-f0-9]{64})<\/textarea>/)?.[1];
+  assert.ok(token);
+  return token;
+}
+
+async function copyInvitation(page, origin) {
+  const box = page.getByRole("textbox", { name: "邀请链接", exact: true });
+  assert.equal(await box.isEditable(), false);
+  const address = await box.inputValue();
+  const url = new URL(address);
+  assert.equal(url.origin, origin);
+  assert.equal(url.pathname, "/auth/invitation");
+  assert.equal(url.search, "");
+  assert.match(url.hash, /^#invite=[a-f0-9]{64}$/);
+  assert.equal(address, url.href);
+  const code = url.hash.slice("#invite=".length);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.waitForFunction(() => {
+      const link = document.getElementById("inviteLink");
+      const main = document.querySelector("main");
+      return (
+        link.scrollWidth <= link.clientWidth &&
+        link.scrollHeight <= link.clientHeight + 1 &&
+        main.scrollWidth <= main.clientWidth
+      );
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  const linkButton = page.getByRole("button", { name: "复制邀请链接" });
+  const codeButton = page.getByRole("button", { name: "复制邀请码" });
+  await linkButton.click();
+  await page.getByText(/邀请链接已复制/).waitFor();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    address,
+  );
+  await codeButton.click();
+  await page.getByText(/邀请码已复制/).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
+  // An embedded browser can deny clipboard access. Keep the precise range
+  // selected for manual copy and never claim that a write succeeded.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("denied");
+    };
+  });
+  for (const [button, value] of [
+    [linkButton, address],
+    [codeButton, code],
+  ]) {
+    await button.click();
+    await page.getByText(/请手动复制/).waitFor();
+    assert.equal(
+      await box.evaluate((el) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      ),
+      value,
+    );
+  }
+  return url;
+}
 
 test("configured preview fails closed when the synthetic key or mock adapter is missing", async () => {
   for (const [worker, secret] of [
@@ -152,6 +233,15 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           .replace(/^\s*--.*$/gm, ""),
       );
     await apply(resetAccessSchema);
+    // Session reads now also join account_profiles and account_grant_state.
+    await apply(
+      fs
+        .readFileSync(
+          path.join(app, "cloud/migrations/0006-stage2-identity-audit.sql"),
+          "utf8",
+        )
+        .replace(/^\s*--.*$/gm, ""),
+    );
     const migration = fs
       .readFileSync(
         path.join(app, "cloud/migrations/0016-email-verification.sql"),
@@ -599,10 +689,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         await page.locator("[role=status]").innerText(),
         /邀请已创建/,
       );
-      const firstInvite = new URL(await page.locator("code").innerText());
-      assert.equal(firstInvite.origin, origin);
-      assert.equal(firstInvite.pathname, "/auth/invitation");
-      assert.match(firstInvite.hash, /^#invite=[a-f0-9]{64}$/);
+      const firstInvite = await copyInvitation(page, origin);
       await page.locator("button[value=revoke]").click();
       await page
         .locator("[role=status]")
@@ -620,10 +707,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         .locator("[role=status]")
         .filter({ hasText: "邀请已创建" })
         .waitFor();
-      const browserInvite = new URL(await page.locator("code").innerText());
-      assert.equal(browserInvite.origin, origin);
-      assert.equal(browserInvite.pathname, "/auth/invitation");
-      assert.match(browserInvite.hash, /^#invite=[a-f0-9]{64}$/);
+      const browserInvite = await copyInvitation(page, origin);
       await page.evaluate(async () => {
         const me = await (await fetch("/auth/me")).json();
         await fetch("/auth/logout", {
@@ -631,7 +715,61 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           headers: { "X-Workbench-CSRF": me.csrfToken },
         });
       });
-      await page.goto(browserInvite.href);
+      const send = page.locator("button[value=issue]");
+      const paste = page.getByLabel("邀请链接或邀请码");
+      const requests = [];
+      page.on("request", (request) => {
+        if (
+          request.method() === "POST" &&
+          request.url().includes("/auth/invitation")
+        )
+          requests.push(request.url());
+      });
+      await page.goto(firstInvite.href);
+      await send.click();
+      await page.getByText(/邀请无效或已失效/).waitFor();
+      assert.equal(await send.isVisible(), false);
+      assert.doesNotMatch(await page.locator("main").innerText(), /秒后可重发/);
+      await page.evaluate(() =>
+        sessionStorage.setItem(
+          "unnc-email-cooldown:/auth/invitation",
+          String(Date.now() + 60000),
+        ),
+      );
+      await page.goto(origin + "/auth/invitation?from=chat");
+      await paste.waitFor();
+      await paste.fill(
+        browserInvite.href.replace(origin, "https://other.invalid"),
+      );
+      assert.equal(await send.isVisible(), false);
+      await paste.fill(
+        browserInvite.href +
+          "&invite=" +
+          browserInvite.hash.slice("#invite=".length),
+      );
+      assert.equal(await send.isVisible(), false);
+      await paste.fill(browserInvite.href.slice(0, -1));
+      assert.equal(await send.isVisible(), false);
+      await paste.fill(browserInvite.href);
+      assert.equal(await send.isEnabled(), true);
+      const token = browserInvite.hash.slice("#invite=".length);
+      assert.equal(await page.locator("[name=invitation]").inputValue(), token);
+      await page.goto(
+        origin + "/auth/invitation?from=chat#invite=" + token.slice(0, 60),
+      );
+      await page.getByText(/邀请链接不完整/).waitFor();
+      assert.equal(await send.isVisible(), false);
+      assert.equal(await page.locator("[name=invitation]").inputValue(), "");
+      await paste.fill(token);
+      assert.equal(await send.isEnabled(), true);
+      assert.equal(page.url(), origin + "/auth/invitation");
+      assert.deepEqual(requests, [origin + "/auth/invitation"]);
+      // Another tab rotates the one-use form cookie. A rejected request
+      // must not start a countdown. One manual retry gets a fresh form.
+      await page.request.get(origin + "/auth/invitation");
+      await send.click();
+      await page.getByText(/本次未发送验证码/).waitFor();
+      assert.equal(await send.isEnabled(), true);
       await page.getByRole("button", { name: "向指定邮箱发送验证码" }).click();
       await page
         .locator("[role=status]")
@@ -651,6 +789,46 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         await new Promise((r) => setTimeout(r, 25));
       }
       assert.ok(inviteCode);
+      assert.equal(requests.length, 3);
+      assert.equal(await send.isDisabled(), true);
+      assert.match(await send.textContent(), /秒后可重发/);
+      await page
+        .locator("[name=code]")
+        .fill(inviteCode === "000000" ? "000001" : "000000");
+      await page.locator("[name=code]").press("Enter");
+      await page.getByText(/验证未完成/).waitFor();
+      await page.getByRole("button", { name: /秒后可重发/ }).waitFor();
+      const switchInvite = async (url) => {
+        const fresh = page.waitForResponse(
+          (r) =>
+            r.request().isNavigationRequest() &&
+            r.request().method() === "GET" &&
+            new URL(r.url()).pathname === "/auth/invitation",
+        );
+        await page.evaluate((hash) => {
+          location.hash = hash;
+        }, url.hash);
+        await fresh;
+        await page.waitForFunction(
+          (expected) =>
+            document.querySelector("[name=invitation]")?.value === expected,
+          url.hash.slice("#invite=".length),
+        );
+        assert.equal(await page.locator("[name=code]").inputValue(), "");
+      };
+      // A hash-only navigation from a verification POST should not replay it.
+      await switchInvite(firstInvite);
+      assert.equal(await send.isEnabled(), true);
+      await switchInvite(browserInvite);
+      await page.getByRole("button", { name: /秒后可重发/ }).waitFor();
+      assert.deepEqual(requests, Array(4).fill(origin + "/auth/invitation"));
+      assert.equal(
+        await page.evaluate(
+          (value) => JSON.stringify(sessionStorage).includes(value),
+          token,
+        ),
+        false,
+      );
       await page.locator("[name=code]").fill(inviteCode);
       await page.getByRole("button", { name: "验证后设置密码" }).click();
       await page
@@ -708,8 +886,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         email: "guest@synthetic.invalid",
       },
     });
-    const invite = created.text.match(/#invite=([a-f0-9]{64})<\/code>/)?.[1];
-    assert.ok(invite);
+    const invite = invitationToken(created);
     async function issueInvitationCode(token) {
       const p = await call("/auth/invitation");
       return call("/auth/invitation", {
@@ -718,8 +895,31 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         fields: { csrfToken: csrf(p), action: "issue", invitation: token },
       });
     }
+    const initialCount = JSON.parse(
+      (await call("/__synthetic_mail")).text,
+    ).length;
+    for (const invalid of ["", invite.slice(0, -1)]) {
+      const missing = await issueInvitationCode(invalid);
+      assert.match(
+        missing.text,
+        /data-state="incomplete" data-retry-after="0"/,
+      );
+    }
+    assert.equal(
+      JSON.parse((await call("/__synthetic_mail")).text).length,
+      initialCount,
+    );
     const issuedInvite = await issueInvitationCode(invite);
     assert.match(issuedInvite.text, /请求已提交/);
+    const duplicate = await issueInvitationCode(invite);
+    assert.match(
+      duplicate.text,
+      /data-state="cooldown" data-retry-after="[1-9]\d?"/,
+    );
+    assert.equal(
+      JSON.parse((await call("/__synthetic_mail")).text).length,
+      initialCount + 1,
+    );
     const invitationMail = JSON.parse(
       (await call("/__synthetic_mail")).text,
     ).find(
@@ -1048,10 +1248,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         email: "revoked@synthetic.invalid",
       },
     });
-    const revokedToken = another.text.match(
-      /#invite=([a-f0-9]{64})<\/code>/,
-    )?.[1];
-    assert.ok(revokedToken);
+    const revokedToken = invitationToken(another);
     const revokedRow = await DB.prepare(
       "SELECT id FROM registration_email_invites WHERE email=?",
     )
@@ -1069,6 +1266,10 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     assert.match(revoked.text, /邀请已撤销/);
     const rejectedRevoked = await issueInvitationCode(revokedToken);
     assert.match(rejectedRevoked.text, /验证码请求未完成/);
+    assert.match(
+      rejectedRevoked.text,
+      /data-state="inactive" data-retry-after="0"/,
+    );
     assert.equal(
       JSON.parse((await call("/__synthetic_mail")).text).some(
         (m) => m.email === "revoked@synthetic.invalid",
@@ -1094,10 +1295,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         email: "expired@synthetic.invalid",
       },
     });
-    const expiredToken = expiredInvite.text.match(
-      /#invite=([a-f0-9]{64})<\/code>/,
-    )?.[1];
-    assert.ok(expiredToken);
+    const expiredToken = invitationToken(expiredInvite);
     const earlier = Date.now() - 10000;
     await DB.prepare(
       "UPDATE registration_email_invites SET created_at=?,expires_at=? WHERE email=?",
@@ -1106,6 +1304,10 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       .run();
     const rejectedExpired = await issueInvitationCode(expiredToken);
     assert.match(rejectedExpired.text, /验证码请求未完成/);
+    assert.match(
+      rejectedExpired.text,
+      /data-state="inactive" data-retry-after="0"/,
+    );
     assert.equal(
       JSON.parse((await call("/__synthetic_mail")).text).some(
         (m) => m.email === "expired@synthetic.invalid",
@@ -1122,6 +1324,43 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       ).status,
       303,
     );
+    for (const outcome of ["failed", "unknown"]) {
+      const email = outcome + "@delivery.invalid";
+      const token = invitationToken(
+        await call("/auth/email-invites", {
+          method: "POST",
+          cookie: ownerSession,
+          fields: { csrfToken: csrf(ownerPage), action: "issue", email },
+        }),
+      );
+      const delivery = await issueInvitationCode(token);
+      const row = await DB.prepare(
+        "SELECT verification_challenge_id,verification_issued_at FROM registration_email_invites WHERE email=?",
+      )
+        .bind(email)
+        .first();
+      if (outcome === "failed") {
+        assert.match(delivery.text, /data-state="failed" data-retry-after="0"/);
+        assert.equal(row.verification_challenge_id, null);
+        assert.equal(row.verification_issued_at, null);
+        assert.match((await issueInvitationCode(token)).text, /发送失败/);
+      } else {
+        assert.match(
+          delivery.text,
+          /data-state="unknown" data-retry-after="60"/,
+        );
+        assert.ok(row.verification_challenge_id && row.verification_issued_at);
+        assert.match(
+          (await issueInvitationCode(token)).text,
+          /data-state="cooldown"/,
+        );
+      }
+      const messages = JSON.parse((await call("/__synthetic_mail")).text);
+      assert.equal(
+        messages.filter((message) => message.email === email).length,
+        outcome === "failed" ? 0 : 1,
+      );
+    }
   } finally {
     await runtime.dispose();
   }
