@@ -29,6 +29,7 @@ import {
   type Client,
   type Preview,
 } from "./client";
+import { PageChoice } from "./PageChoice";
 import { ScanRecovery } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
 import { Downloads } from "./Downloads";
@@ -150,6 +151,9 @@ export default function Exams({
     courseId: "",
     sources: [],
   });
+  const customRanges = useRef(
+    new Map<string, { from?: number; to?: number }>(),
+  );
   const [search, filter] = useState("");
   const [preview, inspect] = useState("");
   const previewTrigger = useRef<HTMLButtonElement>(null);
@@ -322,7 +326,7 @@ export default function Exams({
       const button = heading.current?.parentElement?.querySelector<HTMLElement>(
         ".exam-actions button, .exam-pack-actions > button",
       );
-      if (!button) return;
+      if (!button || button.matches(":disabled")) return;
       const edge =
         window.innerHeight -
         parseFloat(getComputedStyle(button).scrollMarginBottom);
@@ -367,9 +371,9 @@ export default function Exams({
       choose(batch.input.courseId);
     }
   }
-  function create() {
+  function create(selection = input) {
     pause(false);
-    const data = { ...input, courseId: course };
+    const data = { ...selection, courseId: course };
     const key = JSON.stringify(data);
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
     readTarget.current = op.current.id;
@@ -404,10 +408,29 @@ export default function Exams({
         s.versionId === id ? { ...s, ...patch } : s,
       ),
     });
+  function choosePages(source: Inputs["sources"][number], total?: number) {
+    const { versionId, from, to } = source;
+    if (total) {
+      customRanges.current.set(versionId, { from, to });
+      update(versionId, { allPages: true, from: 1, to: total });
+    } else {
+      const previous = customRanges.current.get(versionId);
+      update(versionId, {
+        allPages: undefined,
+        from: previous?.from,
+        to: previous?.to,
+      });
+      requestAnimationFrame(() =>
+        document.getElementById("exam-range-" + versionId)?.focus(),
+      );
+    }
+  }
   const title = catalog?.courses.find((c) => c.courseId === course)?.name ?? "";
   const waiting = paused && batch?.state === "queued";
   const working = batch && ["running", "queued"].includes(batch.state);
-  const problem = issue?.reason.match(/^file-(range|empty|missing)-(\d+)$/);
+  const problem = issue?.reason.match(
+    /^file-(range|empty|scan|missing)-(\d+)$/,
+  );
   const fileIndex = Number(problem?.[2]);
   const file = selected[fileIndex]?.versionId;
   const fileTitle =
@@ -418,7 +441,7 @@ export default function Exams({
   const canAdjust = !!problem && problem[1] !== "missing" && !batch;
   const canScan =
     canAdjust &&
-    problem[1] === "empty" &&
+    (problem[1] === "empty" || problem[1] === "scan") &&
     files.some(
       (m) => m.materialVersionId === file && /\.pdf$/i.test(m.filename),
     );
@@ -427,6 +450,8 @@ export default function Exams({
     setIssue(undefined);
     fail("");
     filter("");
+    if (canAdjust && selected[fileIndex]?.allPages)
+      return choosePages(selected[fileIndex]);
     requestAnimationFrame(() =>
       document
         .getElementById(canAdjust ? "exam-range-" + file : "exam-form")
@@ -502,7 +527,17 @@ export default function Exams({
             setScanning(value);
           }}
           adjust={adjustRange}
-          resume={create}
+          resume={() => create()}
+          useReadable={() => {
+            const next = {
+              ...input,
+              sources: selected.map((s, i) =>
+                i === fileIndex ? { ...s, allPages: undefined } : s,
+              ),
+            };
+            changeSelection(next);
+            create(next);
+          }}
         />
       ) : (
         error && (
@@ -661,28 +696,42 @@ export default function Exams({
                               </option>
                             ))}
                           </select>
-                          <input
-                            type="number"
-                            id={"exam-range-" + id}
-                            aria-label="起始页"
-                            placeholder="首页"
-                            min={1}
-                            max={2000}
-                            value={s.from ?? ""}
-                            onChange={(e) =>
-                              update(id, { from: +e.target.value || undefined })
-                            }
-                          />
-                          <input
-                            type="number"
-                            aria-label="末页"
-                            placeholder="末页"
-                            min={s.from ?? 1}
-                            max={2000}
-                            value={s.to ?? ""}
-                            onChange={(e) =>
-                              update(id, { to: +e.target.value || undefined })
-                            }
+                          {!s.allPages && (
+                            <>
+                              <input
+                                type="number"
+                                id={"exam-range-" + id}
+                                aria-label="起始页"
+                                placeholder="首页"
+                                min={1}
+                                max={2000}
+                                value={s.from ?? ""}
+                                onChange={(e) =>
+                                  update(id, {
+                                    from: +e.target.value || undefined,
+                                  })
+                                }
+                              />
+                              <input
+                                type="number"
+                                aria-label="末页"
+                                placeholder="末页"
+                                min={s.from ?? 1}
+                                max={2000}
+                                value={s.to ?? ""}
+                                onChange={(e) =>
+                                  update(id, {
+                                    to: +e.target.value || undefined,
+                                  })
+                                }
+                              />
+                            </>
+                          )}
+                          <PageChoice
+                            client={client}
+                            courseId={course}
+                            source={s}
+                            choose={(total) => choosePages(s, total)}
                           />
                         </div>
                       )}
@@ -709,7 +758,11 @@ export default function Exams({
               <small>
                 已选 {selected.length} / 12 份 ·{" "}
                 {selected.some((s) => s.role === required)
-                  ? "留空表示全部页"
+                  ? selected.every((s) => s.allPages)
+                    ? "全选 " +
+                      selected.reduce((n, s) => n + (s.to ?? 0), 0) +
+                      " 页"
+                    : "留空使用已有文字"
                   : "至少选一份" + roles[required]}
               </small>
               <Button
@@ -720,7 +773,7 @@ export default function Exams({
                   !selected.some((s) => s.role === required) ||
                   selected.some((s) => (s.from ?? 1) > (s.to ?? 2000))
                 }
-                onClick={create}
+                onClick={() => create()}
               >
                 分析范围与蓝图
               </Button>

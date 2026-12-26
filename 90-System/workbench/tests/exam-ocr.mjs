@@ -476,3 +476,73 @@ test("D1: unverifiable originals, malformed pages and cancellation release only 
   await assert.rejects(f.scan(), { code: "SOURCE_UNAVAILABLE" });
   assert.equal((await f.preview(1)).text, "Recovery succeeded");
 });
+
+function createAllPages(f, to) {
+  const input = f.input(1, to);
+  input.sources[0].allPages = true;
+  return f.own.write({
+    action: "create",
+    contractVersion,
+    id: randomUUID(),
+    input,
+  });
+}
+
+test("D1: whole-file selection requires coverage of every page, not text on every page", async (t) => {
+  const f = await fixture(t, ["text", "stroke", "vacuum"]);
+  const request = { courseId, coverage: f.versionId };
+  const coverage = async (checked, readable) =>
+    assert.deepEqual(await f.own.read(request), {
+      coverage: { total: 3, checked, readable },
+    });
+  await coverage(1, 1);
+  await assert.rejects(f.other.read(request), denied);
+  await assert.rejects(
+    f.own.read({ ...request, courseId: randomUUID() }),
+    denied,
+  );
+  const custom = await f.create();
+  assert.equal(custom.sources[0].missing, 2);
+  for (const to of [2, 4])
+    await assert.rejects(createAllPages(f, to), {
+      code: "SOURCE_UNAVAILABLE",
+      reason: "file-range-0",
+    });
+  const pending = () =>
+    assert.rejects(createAllPages(f), {
+      code: "SOURCE_UNAVAILABLE",
+      reason: "file-scan-0",
+    });
+  await pending();
+  assert.deepEqual(f.verified, []);
+  await f.scan(2, 2);
+  await coverage(2, 2);
+  await pending();
+  f.renderer.readText = async (_source, pages, _signal, save) => {
+    assert.deepEqual(pages, [3]);
+    await save({ page: 3, pageCount: 3, text: " " });
+  };
+  await f.scan();
+  await coverage(3, 2);
+  const complete = await createAllPages(f);
+  assert.equal(complete.sources[0].used, 2);
+  assert.deepEqual((await f.own.read({ id: custom.id })).batch, custom);
+  assert.deepEqual((await f.own.read({ id: complete.id })).batch, complete);
+});
+
+test("D1: a completely empty file stays unavailable after a blank scan", async (t) => {
+  const f = await fixture(t, ["vacuum"]);
+  const empty = () =>
+    assert.rejects(createAllPages(f), {
+      code: "SOURCE_UNAVAILABLE",
+      reason: "file-empty-0",
+    });
+  await empty();
+  f.renderer.readText = async (_source, _pages, _signal, save) =>
+    save({ page: 1, pageCount: 1, text: "" });
+  await f.scan();
+  assert.deepEqual(await f.own.read({ courseId, coverage: f.versionId }), {
+    coverage: { total: 1, checked: 1, readable: 0 },
+  });
+  await empty();
+});

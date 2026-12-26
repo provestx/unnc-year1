@@ -8,11 +8,13 @@ const source = z
   .object({
     versionId: uuid,
     role: z.enum(["mock", "course", "syllabus"]),
+    allPages: z.literal(true).optional(),
     from: z.number().int().min(1).max(2000).optional(),
     to: z.number().int().min(1).max(2000).optional(),
   })
   .strict()
-  .refine((s) => (s.from ?? 1) <= (s.to ?? 2000));
+  .refine((s) => (s.from ?? 1) <= (s.to ?? 2000))
+  .refine((s) => !s.allPages || (s.from === 1 && s.to !== undefined));
 const inputs = z
   .object({
     courseId: uuid,
@@ -67,6 +69,7 @@ export const printParts = [
 export const readExam = z
   .object({
     preview: uuid.optional(),
+    coverage: uuid.optional(),
     page: z.coerce.number().int().min(1).max(2000).optional(),
     courseId: uuid.optional(),
     id: uuid.optional(),
@@ -78,6 +81,7 @@ export const readExam = z
     (i) =>
       Boolean(i.id) !== Boolean(i.courseId) &&
       (!i.preview || Boolean(i.courseId)) &&
+      (!i.coverage || (Boolean(i.courseId) && !i.preview && !i.page)) &&
       Boolean(i.part) === Boolean(i.book) &&
       (!i.part || Boolean(i.id)),
   );

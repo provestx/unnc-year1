@@ -27,6 +27,7 @@ export type Preview = {
 type Result = {
   batch: Batch;
   scan: ScanProgress;
+  coverage: Omit<ScanProgress, "busy">;
   list: BatchSummary[];
   preview: Preview;
   reading: Reading;

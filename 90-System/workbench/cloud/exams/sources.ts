@@ -1,4 +1,4 @@
-import { examOriginal, scanIndex, scannedText } from "./ocr";
+import { examOriginal, pageStatus, scannedText } from "./ocr";
 import { requestHash } from "../../lib/intake/primitives";
 import { LearningError } from "../../lib/learning/domain";
 import { IntakeError } from "../../lib/intake/errors";
@@ -43,7 +43,7 @@ export async function collect(
   for (const [index, source] of input.sources.entries()) {
     // The reason only identifies the position within the user's own request.
     // Never echo or look up a filename belonging to another owner.
-    function unavailable(issue: "missing" | "range" | "empty"): never {
+    function unavailable(issue: "missing" | "range" | "empty" | "scan"): never {
       throw new LearningError(
         "SOURCE_UNAVAILABLE",
         issue === "missing" ? 403 : 409,
@@ -67,20 +67,27 @@ export async function collect(
         unavailable("missing");
       throw err;
     });
-    if ((source.to ?? source.from ?? 1) > s.pages.length) unavailable("range");
+    if (
+      (source.to ?? source.from ?? 1) > s.pages.length ||
+      (source.allPages && (source.from !== 1 || source.to !== s.pages.length))
+    )
+      unavailable("range");
     const range = s.pages.slice((source.from ?? 1) - 1, source.to);
     // Read existing packages against exactly their original page set. Later
     // scans, even of previously blank pages in this range, cannot alter it.
     const supplemental = new Set(frozen?.scan?.pages);
     if (!frozen && s.pdf && range.some((p) => !p.text.trim())) {
-      const index = await scanIndex(
+      const { index, pending, readable } = await pageStatus(
         db,
         s,
         source.from ?? 1,
         source.to ?? s.pages.length,
       );
+      // A partial cache must not silently turn an explicit whole-file
+      // selection into just the first successful scan window.
+      if (source.allPages && pending.length && readable) unavailable("scan");
       for (const p of range) {
-        if (!p.text.trim() && index.get(p.page)?.readable)
+        if (!p.text.trim() && index?.get(p.page)?.readable)
           supplemental.add(p.page);
       }
     }
@@ -88,7 +95,10 @@ export async function collect(
       (p) => p.text.trim() || supplemental.has(p.page),
     );
     if (!present.length) unavailable("empty");
-    const count = Math.min(present.length, Math.floor(limit / 250));
+    const count = Math.min(
+      present.length,
+      Math.floor(limit / (source.allPages ? 200 : 250)),
+    );
     // Spend short pages' unused allowance on longer ones, preserving
     // the source order and never increasing the per-file prompt budget.
     const chosenPages = Array.from(

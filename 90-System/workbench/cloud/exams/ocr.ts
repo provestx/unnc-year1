@@ -91,6 +91,46 @@ export async function scannedText(db: D1Database, s: Source, pages: number[]) {
   return text;
 }
 
+export async function pageStatus(
+  db: D1Database,
+  s: Source,
+  from: number,
+  to: number,
+) {
+  const range = s.pages.slice(from - 1, to);
+  const index =
+    s.pdf && range.some((p) => !p.text.trim())
+      ? await scanIndex(db, s, from, to)
+      : undefined;
+  const total = to - from + 1;
+  const pending: number[] = [];
+  let readable = 0;
+  for (const p of range) {
+    const row = index?.get(p.page);
+    if (p.text.trim() || row?.readable) readable++;
+    else if (!row?.done) pending.push(p.page);
+  }
+  const checked = total - pending.length;
+  return { index, total, checked, readable, pending };
+}
+
+// Read only counts. Selecting a file never initiates OCR or a model call.
+export async function coverage(
+  db: D1Database,
+  owner: string,
+  course: string,
+  version: string,
+) {
+  const s = await examOriginal(db, owner, course, version);
+  const { total, checked, readable } = await pageStatus(
+    db,
+    s,
+    1,
+    s.pages.length,
+  );
+  return { total, checked, readable };
+}
+
 type Guard = () => Promise<{ sql: string; args: (string | number | null)[] }>;
 export async function scanPages(
   db: D1Database,
@@ -105,16 +145,14 @@ export async function scanPages(
   const s = await examOriginal(db, owner, courseId, versionId);
   if (!s.pdf || to > s.pages.length)
     throw new IntakeError("INVALID_INPUT", 422);
-  const index = await scanIndex(db, s, from, to);
-  const total = to - from + 1;
-  const pending: number[] = [];
-  let readable = 0;
-  for (const p of s.pages.slice(from - 1, to)) {
-    const row = index.get(p.page);
-    if (p.text.trim() || row?.readable) readable++;
-    else if (!row?.done) pending.push(p.page);
-  }
-  const checked = total - pending.length;
+  const {
+    index,
+    total,
+    checked,
+    readable: initial,
+    pending,
+  } = await pageStatus(db, s, from, to);
+  let readable = initial;
   if (!pending.length) return { checked, readable, total, busy: false };
   if (!ocr?.renderer.readText) throw new IntakeError("UNAVAILABLE", 503, true);
   const now = Date.now();
@@ -122,7 +160,7 @@ export async function scanPages(
   // Reclaim only after the bounded renderer has timed out. Each completed
   // page (including a genuine blank) is immutable.
   const window = pending.slice(0, 4);
-  if (window.some((page) => (index.get(page)?.expires ?? 0) > now))
+  if (window.some((page) => (index?.get(page)?.expires ?? 0) > now))
     return { checked, readable, total, busy: true };
   const sourceChecks = privateOriginalSnapshotChecks(s.snapshot, {
     materialLifecycle: true,

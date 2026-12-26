@@ -105,12 +105,21 @@ test("requests bind a batch to a course, qualified sources and a revision", () =
   const command = { contractVersion: CONTRACT_VERSION, id };
   const create = { ...command, action: "create", input };
   assert.deepEqual(writeExam.parse(create), create);
+  const whole = { ...mock, from: 1, to: 128, allPages: true };
+  const all = { ...create, input: { ...input, sources: [whole] } };
+  assert.deepEqual(writeExam.parse(all), all);
+  assert.equal(
+    readExam.parse({ courseId, coverage: mock.versionId }).coverage,
+    mock.versionId,
+  );
   for (const sources of [
     [],
     [course],
     [mock, mock],
     [{ ...mock, from: 4 }],
     [{ ...mock, to: 2001 }],
+    [{ ...whole, from: 2 }],
+    [{ ...whole, to: undefined }],
   ]) {
     assert.equal(
       writeExam.safeParse({ ...create, input: { ...input, sources } }).success,
@@ -147,6 +156,9 @@ test("requests bind a batch to a course, qualified sources and a revision", () =
     { id, book: 0, part: "key" },
     { courseId, part: "paper", book: 1 },
     { id, preview: mock.versionId },
+    { id, coverage: mock.versionId },
+    { courseId, coverage: mock.versionId, preview: mock.versionId },
+    { courseId, coverage: mock.versionId, page: 1 },
   ]) {
     assert.equal(readExam.safeParse(query).success, false);
   }
