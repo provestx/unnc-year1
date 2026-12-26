@@ -656,7 +656,7 @@
 #workbench-main .course-toolbar-row > .course-create-disclosure > button {
   width: 100%;
 }
-@container (width < 16rem) {
+@container (width < 14rem) {
   #workbench-main
     .course-browser:not(.has-selection)
     .course-actions

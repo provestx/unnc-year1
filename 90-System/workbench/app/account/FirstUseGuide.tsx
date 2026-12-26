@@ -2016,7 +2016,17 @@ export function FirstUseGuide({
         </button>
       </section>
     );
-  if (historyState === "loading" || historyComplete) return null;
+  if (historyComplete) return null;
+  if (historyState === "loading")
+    return finished ? null : (
+      <div
+        className="guide-space"
+        data-intro={
+          active || (!choice && location.view === "today") || undefined
+        }
+        aria-hidden="true"
+      />
+    );
   if (choice?.status === "done" && !historyComplete && choice.sessionId)
     return (
       <section

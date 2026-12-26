@@ -748,6 +748,15 @@ export function TodayCalendar({
   );
   return (
     <section className="today-calendar today-surface" aria-label="学习日历">
+      {selected === today &&
+        !calendar?.provenance &&
+        (!calendar || calendar.coverage === "loading") && (
+          <div className="day-agenda agenda-loading" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
       {selected === today && calendar?.provenance && (
         <TodayAgenda
           rows={visibleItems}

@@ -42,8 +42,8 @@
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: var(--space-3) var(--space-5);
-  min-height: 64px;
-  padding: var(--space-1) 0 var(--space-3);
+  min-height: 78px;
+  padding: var(--space-4) 0;
   border-bottom: 3px double var(--academic-rule-double);
   isolation: isolate;
 }
@@ -53,11 +53,10 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 240px;
-  height: 58px;
-  background: url("../../app/ningbo-tower.svg?inline") right bottom / auto 56px
-    no-repeat;
-  opacity: 0.22;
+  width: min(42%, 320px);
+  height: 100%;
+  background: var(--campus-skyline) right bottom / contain no-repeat;
+  opacity: 0.42;
   pointer-events: none;
   z-index: -1;
 }
@@ -108,7 +107,8 @@
 
 @media (max-width: 768px) {
   .studio-masthead {
-    min-height: 50px;
+    min-height: 56px;
+    padding-top: var(--space-2);
     align-items: center;
     gap: var(--space-2) var(--space-3);
     padding-bottom: var(--space-2);
@@ -120,7 +120,7 @@
     opacity: 0.14;
   }
   .studio-masthead-title {
-    font-size: clamp(1.25rem, 5.2vw, 1.5rem);
+    font-size: var(--text-title);
   }
 }
 

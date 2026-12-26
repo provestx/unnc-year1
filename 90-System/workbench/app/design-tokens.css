@@ -22,6 +22,7 @@
   --academic-border: #dcd7cb;
   --academic-border-strong: #c6bfb0;
   --academic-border-subtle: #e9e4d8;
+  --academic-field: #788897;
   --academic-rule-double: #768393;
 
   /* 4. Brand & Companion Accents */
@@ -97,6 +98,7 @@
   --studio-wide-w: 1320px;
   --studio-reading-w: 780px;
   --studio-form-w: 680px;
+  --studio-panel-pad: clamp(14px, 1.7vw, 22px);
   --studio-gutter: clamp(16px, 2.8vw, 32px);
   --studio-bar-h: 58px;
   --studio-dock-h: 62px;

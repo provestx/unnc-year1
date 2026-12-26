@@ -21,7 +21,7 @@ body {
 .paper-workbench select,
 .paper-workbench textarea {
   background: var(--academic-surface);
-  border: 1px solid var(--academic-border-strong);
+  border: 1px solid var(--academic-field);
   border-radius: var(--radius-md);
   color: var(--academic-ink);
   box-shadow: none;
@@ -31,10 +31,16 @@ body {
     background-color var(--duration-hover) ease;
 }
 
+.paper-workbench :is(input, textarea)::placeholder {
+  color: var(--academic-muted);
+  opacity: 1;
+}
+.paper-workbench .material-directory-search:focus-within,
 .paper-workbench input:focus-visible,
 .paper-workbench select:focus-visible,
 .paper-workbench textarea:focus-visible {
-  outline: none;
+  outline: 2px solid var(--academic-ring);
+  outline-offset: 2px;
   border-color: var(--academic-primary);
   box-shadow: 0 0 0 3px var(--academic-ring-soft);
 }
@@ -56,13 +62,13 @@ body {
   flex-shrink: 0;
 }
 
-.paper-workbench .material-directory-search input {
+.paper-workbench .material-directory-search input[type="search"] {
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.paper-workbench .material-directory-search input:focus-visible {
+.paper-workbench .material-directory-search input[type="search"]:focus-visible {
   box-shadow: none;
 }
 

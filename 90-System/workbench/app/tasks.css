@@ -246,8 +246,8 @@
   padding: 18px 20px;
   margin-bottom: 20px;
   border-radius: 12px;
-  background: var(--primary, #173f38);
-  color: var(--primary-foreground, #fff);
+  background: var(--academic-ice);
+  color: var(--academic-ink);
 }
 .task-next > div:first-child {
   display: grid;
@@ -265,8 +265,8 @@
 }
 .task-next-label,
 .task-next-meta {
-  font-size: 12px;
-  opacity: 0.8;
+  color: var(--academic-muted);
+  font-size: var(--text-caption);
 }
 .task-next > button {
   flex-shrink: 0;
@@ -693,17 +693,17 @@
   flex-wrap: wrap;
   flex-shrink: 0;
 }
-.task-next-actions > button:first-child {
-  background: var(--card);
-  color: var(--primary);
+.task-next-actions > button {
+  color: var(--academic-primary);
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-ice-border);
 }
-.task-next-actions > button:not(:first-child) {
-  color: #fff;
-  background: rgb(255 255 255 / 22%);
-  border: 1px solid rgb(255 255 255 / 70%);
+.task-next-actions > button:hover {
+  border-color: var(--academic-primary);
 }
-.task-next-actions > button:not(:first-child):hover {
-  background: rgb(255 255 255 / 34%);
+.task-next-actions > .task-next-complete {
+  background: var(--academic-primary);
+  color: var(--primary-foreground);
 }
 .task-next-actions .task-remove,
 .task-card-actions .task-remove,

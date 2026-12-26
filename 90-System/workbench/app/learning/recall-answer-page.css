@@ -424,7 +424,6 @@
   padding-top: 20px;
 }
 
-.practice-workspace:has(.recall-answer-page) .page-heading,
 .stage2-workspace:has(.recall-answer-page) > .practice-material-picker,
 .stage2-workspace:has(.recall-answer-page) > [aria-label="补充回忆题"] {
   display: none;

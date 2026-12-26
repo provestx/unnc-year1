@@ -168,6 +168,51 @@ try {
   console.log(
     "Partial grading with response loss, original answer recovered and no automatic second grade",
   );
+
+  const queue = fixture.url + "/processing";
+  const upload = button("前往课程页上传资料");
+  const failRead = () =>
+    page.route(
+      "**/api/local/v2/intake/queue?*",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: {
+            contractVersion: "unnc-stage2-v1",
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: "synthetic-read",
+            },
+          },
+        }),
+      { times: 1 },
+    );
+  const error = page.locator(".processing-error");
+  for (const state of ["unread", "cached empty"]) {
+    await failRead();
+    if (state === "unread") await page.goto(queue);
+    else await button("刷新进度").click();
+    await error.waitFor();
+    assert.equal(
+      await page.locator(".processing-queue").getByRole("alert").count(),
+      1,
+    );
+    assert.equal(await upload.count(), 0);
+    assert.equal(await page.locator(".processing-empty").count(), 0);
+    assert.equal(
+      await page.locator(".processing-filter-strip").isVisible(),
+      false,
+    );
+    assert.equal(
+      await page.locator(".processing-queue").getByRole("button").count(),
+      1,
+    );
+    await button("刷新进度").click();
+    await upload.waitFor();
+    await error.waitFor({ state: "hidden" });
+    console.log(state, "queue, failed read, manual retry");
+  }
 } catch (error) {
   if (page) console.error((await page.locator("body").innerText()).slice(-900));
   throw error;

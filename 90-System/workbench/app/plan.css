@@ -14,8 +14,38 @@
 .plan-receipt {
   background: var(--academic-ice);
   padding: clamp(12px, 2vw, 22px);
-  border-inline-start: 3px solid var(--academic-primary);
-  border-radius: 10px;
+  border: 1px solid var(--academic-ice-border);
+  border-radius: var(--radius-lg);
+}
+.report-reading .plan-receipt {
+  margin: 0;
+  padding: var(--studio-panel-pad);
+  gap: 8px;
+  background: var(--academic-surface);
+  border-color: var(--academic-border);
+  box-shadow: var(--shadow-paper);
+}
+
+.report-reading .plan-receipt h3 {
+  margin: 0;
+  font-size: var(--text-section);
+}
+.report-reading .plan-receipt p {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 1.7;
+  color: var(--academic-muted);
+}
+
+.report-reading .plan-receipt summary {
+  min-height: 44px;
+  font-size: var(--text-ui);
+}
+
+.report-reading .plan-receipt > button {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
 }
 .plan-receipt button {
   justify-self: start;
@@ -25,18 +55,32 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.plan-receipt .plan-rows button {
+.report-reading .plan-rows button {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
   white-space: normal;
   text-align: start;
   min-height: 48px;
   background: var(--card);
-  padding: 12px;
-  gap: 4px 10px;
+  padding: 10px 4px;
+  gap: 3px;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-ui);
   border-bottom: 1px solid var(--border);
   color: var(--academic-ink);
+}
+.report-reading .plan-rows {
+  border-top: 1px solid var(--academic-border);
+}
+.report-reading .plan-rows button span {
+  color: var(--academic-primary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.report-reading .plan-rows button:is(:hover, :focus-visible) {
+  background: var(--academic-ice);
 }
 .plan-rows small {
   grid-column: 1/-1;
@@ -53,8 +97,8 @@
   color: var(--academic-primary);
 }
 @media (max-width: 540px) {
-  .plan-receipt .plan-rows button {
-    grid-template-columns: 1fr;
+  .report-reading .plan-rows {
+    max-height: min(30dvh, 12rem);
   }
   .task-origin-tools .studio-flow-choice {
     flex-wrap: wrap;

@@ -1337,6 +1337,7 @@ export function TasksView({
             <div className="task-next-actions">
               {!nextTask.reviewLink && (
                 <ActionControl
+                  className="task-next-complete"
                   pending={
                     pendingTask?.id === taskRouteId(nextTask) &&
                     pendingTask?.field === "completed"

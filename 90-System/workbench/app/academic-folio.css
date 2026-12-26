@@ -1,5 +1,7 @@
 /* Ink, paper and marginalia. Scope to the authenticated shell, not portalled editors. */
 .paper-workbench.academic-folio {
+  /* Resolve from the app stylesheet so Vite inlines the local SVG. */
+  --campus-skyline: url("./ningbo-tower.svg?inline");
   --workbench-dock-space: 0px;
   --atelier-paper: #faf8f1;
   --atelier-ink: #152f47;
@@ -42,9 +44,9 @@
 }
 .academic-folio .studio-topbar-inner,
 .academic-folio #workbench-main {
-  width: min(1180px, 100%);
+  width: min(calc(var(--studio-max-w) + 2 * var(--studio-gutter)), 100%);
   margin: 0 auto;
-  padding-inline: clamp(18px, 3vw, 32px);
+  padding-inline: var(--studio-gutter);
 }
 .academic-folio .studio-topbar-inner {
   min-height: 56px;
@@ -67,8 +69,8 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 40px;
-  font-size: 14.5px;
+  height: var(--studio-bar-h);
+  font-size: var(--text-ui);
   font-weight: 500;
   padding: 0 13px;
   box-shadow: none;
@@ -135,8 +137,7 @@
 }
 #workbench-main .folio-mast {
   margin-bottom: var(--space-4);
-  background: url("./ningbo-tower.svg?inline") right bottom / auto 64px
-    no-repeat;
+  background: var(--campus-skyline) right bottom / auto 64px no-repeat;
   border-bottom: 3px double var(--academic-rule-double);
   min-height: 70px;
   display: flex;
@@ -183,7 +184,6 @@
     .calendar-summary,
     .calendar-grid-panel,
     .task-controls,
-    .task-next,
     .task-group,
     .task-center-card,
     .course-layout,
@@ -230,7 +230,6 @@
 #workbench-main
   :is(
     .today-shelf-book,
-    .task-center-card,
     .course-picker-card,
     .material-library-list > li,
     .learning-history-card,
@@ -810,18 +809,6 @@
   color: var(--rubric);
   box-shadow: inset 0 -2px var(--rubric);
 }
-/* Open-Book Academic Planner Spread (Desktop >= 981px) + Lower Asymmetric Studio Desk */
-#workbench-main .today-calendar.today-surface {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  overflow: visible;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-}
-
 #workbench-main .today-calendar .calendar-month-heading {
   display: inline-flex;
   align-items: center;
@@ -829,15 +816,15 @@
   padding: 2px 6px;
   background: var(--academic-tint);
   border: 1px solid var(--academic-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
 }
 
 #workbench-main .today-calendar .calendar-month-heading button {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
+  width: 36px;
+  height: 40px;
+  border-radius: var(--radius-sm);
   font-size: 18px;
   line-height: 1;
   color: var(--academic-muted);
@@ -855,48 +842,6 @@
 @media (min-width: 981px) {
   .academic-folio.paper-workbench {
     --studio-chrome: 62px;
-  }
-
-  /* Full-width Open-Book Calendar Spread above a balanced 2-column Studio Desk */
-  #workbench-main .today-workspace.has-big-calendar {
-    display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.95fr);
-    gap: var(--space-7) clamp(24px, 3.8vw, 44px);
-    align-items: start;
-  }
-
-  #workbench-main .has-big-calendar .today-calendar-stage {
-    grid-column: 1 / -1;
-  }
-
-  #workbench-main .has-big-calendar .today-calendar.today-surface {
-    grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.95fr);
-    gap: 0;
-    background: var(--academic-surface);
-    border: 1px solid var(--academic-border);
-    border-top: 3px solid var(--academic-primary);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-paper);
-    overflow: hidden;
-  }
-
-  #workbench-main .has-big-calendar .today-calendar > .day-agenda {
-    grid-column: 1 / -1;
-    padding: 16px 24px 12px;
-    background: var(--academic-paper);
-    border-bottom: 1px solid var(--academic-border);
-  }
-
-  #workbench-main .has-big-calendar .today-calendar .calendar-grid-panel {
-    padding: 20px 24px 22px;
-    border: 0;
-  }
-
-  #workbench-main .has-big-calendar .today-calendar .calendar-summary {
-    padding: 20px 24px 22px;
-    border-top: 0;
-    border-left: 1px solid var(--academic-border);
-    background: #fcfaf4;
   }
 
   #workbench-main .has-big-calendar .today-primary-col {
@@ -922,33 +867,6 @@
   }
   #workbench-main .first-practice-guide > .first-practice-actions {
     grid-area: 1/2/5/3;
-  }
-
-  #workbench-main .course-browser:not(.has-selection) {
-    display: grid;
-    grid-template-columns: minmax(260px, 0.95fr) minmax(0, 1.95fr);
-    gap: clamp(24px, 4vw, 48px);
-    align-items: start;
-  }
-  #workbench-main .course-browser:not(.has-selection) .course-browser-toolbar {
-    display: block;
-    position: sticky;
-    top: calc(var(--studio-chrome, 0px) + 16px);
-  }
-  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
-    margin-top: 20px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  }
-  #workbench-main
-    .course-browser:not(.has-selection)
-    .course-toolbar-row
-    button {
-    width: 100%;
-    white-space: normal;
-  }
-  #workbench-main .course-layout {
-    border-left: 1px solid var(--academic-border);
-    padding-left: clamp(20px, 3.5vw, 40px);
   }
 }
 @media (max-width: 980px) {
@@ -1013,14 +931,6 @@
   padding-top: 6px;
   border: 0;
 }
-#workbench-main .course-browser:not(.has-selection):has(.course-layout:empty) {
-  grid-template-columns: 1fr;
-}
-@media (min-width: 981px) {
-  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
-    display: grid;
-  }
-}
 #workbench-main
   :is(
     .mastery-overview,
@@ -1076,10 +986,6 @@
   }
   #workbench-main .today-calendar .calendar-summary {
     padding-block: 10px;
-  }
-  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
   #workbench-main .course-toolbar-row button {
     white-space: normal;

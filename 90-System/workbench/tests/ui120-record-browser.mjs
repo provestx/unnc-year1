@@ -217,6 +217,19 @@ try {
   await question.getByText(/暂不根据本次反馈/).waitFor();
   const receipt = page.locator(".plan-rows button").first();
   await receipt.getByText("暂不根据本次反馈安排", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const spread = await question.evaluate((first) => {
+    const box = first.getBoundingClientRect();
+    const plan = document
+      .querySelector(".plan-receipt")
+      .getBoundingClientRect();
+    return (
+      plan.right <= box.left && box.top >= 0 && box.top + 100 <= innerHeight
+    );
+  });
+  assert.ok(spread, "first question starts alongside the review schedule");
+  await page.setViewportSize(viewport);
   assert.doesNotMatch(await receipt.innerText(), /已排期|建议 ·/);
   for (const expanded of [true, false, true]) {
     if (

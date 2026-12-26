@@ -14,6 +14,7 @@ import type { CourseIdentity } from "../../lib/stage2-contracts";
 export type QueueSortMode = "uploaded_desc" | "updated_desc" | "name_asc";
 
 export function QueueControlBar({
+  hidden,
   filter,
   onFilterChange,
   searchQuery,
@@ -34,6 +35,7 @@ export function QueueControlBar({
   allGroupsExpanded,
   onToggleAllGroups,
 }: {
+  hidden?: boolean;
   filter: string;
   onFilterChange: (value: string) => void;
   searchQuery: string;
@@ -63,7 +65,7 @@ export function QueueControlBar({
   const sortId = useId();
 
   return (
-    <div className="processing-filter-strip">
+    <div hidden={hidden} className="processing-filter-strip">
       <span className="processing-sr-only" role="status" aria-atomic="true">
         已读取 {totalCount} 份，显示 {visibleCount} 份，处理中 {runningCount}{" "}
         份。

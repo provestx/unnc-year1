@@ -100,6 +100,8 @@ try {
     .click();
   await button("保存任务").click();
   await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await contrast(".task-next-label");
+  await contrast(".task-next-actions > button:nth-child(2)");
   await page.getByText("练习复习", { exact: true }).first().click();
   assert.equal(
     await page.getByText("复习 · 带教材", { exact: true }).count(),
