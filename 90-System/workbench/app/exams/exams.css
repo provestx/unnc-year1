@@ -305,11 +305,12 @@
   background: white;
   padding: clamp(12px, 3vw, 44px);
   border: 1px solid var(--academic-border);
+  font-family: var(--font-study-serif);
   font-size: 17px;
   line-height: 1.75;
 }
 .exam-space .exam-document header {
-  border-bottom: 3px double var(--academic-primary);
+  border-bottom: 1px solid currentColor;
   margin-bottom: 20px;
   padding: 8px 0;
 }
@@ -339,7 +340,7 @@
   line-height: 1.4;
   font-size: 0.88em;
 }
-.exam-space .exam-document svg {
+.exam-space .exam-document figure > svg {
   width: 100%;
   height: auto;
   display: block;
@@ -355,13 +356,13 @@
   padding: 4px 10px;
   background: var(--academic-parchment);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .exam-space .exam-history:hover,
   .exam-space .exam-check:hover {
     background: var(--academic-ice);
   }
 }
-@media (max-width: 850px) {
+@media screen and (max-width: 850px) {
   .exam-space .exam-grid,
   .exam-space form .exam-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -380,7 +381,8 @@
     gap: 6px;
   }
   .exam-space .exam-reader > .studio-segmented button {
-    flex: auto;
+    flex: 1 1 4.5em;
+    padding-inline: 2px;
     font-size: 14px;
   }
   .exam-space .exam-sheet {
@@ -433,10 +435,215 @@
     display: none;
   }
 }
+.exam-space .exam-document .exam-cover {
+  padding: 1.5em 0;
+  border-bottom: 1px solid currentColor;
+}
+.exam-space .exam-cover header {
+  text-align: center;
+  padding: 0 0 1.25em;
+}
+.exam-space .exam-cover header h2 {
+  margin: 0.55em auto;
+  font-size: 1.75em;
+}
+.exam-space .exam-cover ul {
+  list-style: disc;
+  padding-inline-start: 1.3em;
+}
+.exam-space .exam-document table {
+  width: 100%;
+  border-collapse: collapse;
+  border-block: 1.5px solid currentColor;
+  margin-block: 1.25em;
+  font-size: 0.94em;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.exam-space .exam-document :is(th, td) {
+  vertical-align: top;
+  padding: 0.5em 0.25em;
+}
+.exam-space .exam-document thead,
+.exam-space .exam-quick th {
+  border-bottom: 1px solid currentColor;
+}
+.exam-space .exam-summary tfoot {
+  border-top: 1px solid var(--academic-field);
+  font-weight: bold;
+}
+.exam-space .exam-summary :is(th, td):not(:first-child) {
+  width: 13%;
+  text-align: right;
+  white-space: nowrap;
+}
+.exam-space .exam-summary th:last-child {
+  width: 24%;
+  white-space: normal;
+}
+.exam-space .exam-document .exam-quick {
+  text-align: center;
+  table-layout: fixed;
+}
+.exam-space .exam-quick caption {
+  font-weight: bold;
+  padding-bottom: 0.5em;
+  text-align: left;
+}
+.exam-space .exam-document .exam-terms {
+  table-layout: fixed;
+}
+.exam-space .exam-terms th:first-child {
+  width: 30%;
+}
+.exam-space .exam-terms small,
+.exam-space figcaption > span {
+  display: block;
+}
+.exam-space .exam-terms .exam-refs {
+  margin-top: 0.25em;
+  padding: 0;
+  background: transparent;
+}
+.exam-space .exam-identity,
+.exam-space .exam-bubbles,
+.exam-space .exam-option,
+.exam-space .exam-marked {
+  display: flex;
+  gap: 0.8em;
+}
+.exam-space .exam-bubbles,
+.exam-space .exam-identity {
+  flex-wrap: wrap;
+}
+.exam-space .exam-identity span {
+  display: flex;
+  flex: 1 1 10em;
+  gap: 0.5em;
+}
+.exam-space .exam-identity span::after {
+  content: "";
+  border-bottom: 1px solid currentColor;
+  flex: 1;
+}
+.exam-space .exam-question h4 {
+  font-size: 1em;
+}
+.exam-space .exam-marked > b,
+.exam-space .exam-option > b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.exam-space .exam-marked > b {
+  margin-left: auto;
+}
+.exam-space .exam-lines .exam-drawing {
+  border: 1px solid var(--academic-field);
+  height: 60mm;
+}
+.exam-space .exam-outline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
+  gap: 0 1.5em;
+}
+.exam-space .exam-outline a {
+  display: flex;
+  gap: 0.75em;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0.25em;
+  border-bottom: 1px solid var(--academic-border);
+  color: var(--academic-primary);
+  touch-action: manipulation;
+}
+.exam-space .exam-outline b {
+  flex: none;
+  color: var(--academic-rubric);
+}
+.exam-space .exam-document h3[id] {
+  scroll-margin-top: 78px;
+}
+@media screen and (max-width: 480px) {
+  .exam-space .exam-summary .exam-long-label {
+    display: none;
+  }
+  .exam-space .exam-document .exam-summary {
+    font-size: 0.84em;
+  }
+  .exam-space .exam-summary th:last-child {
+    width: 28%;
+  }
+  .exam-space .exam-reader > .studio-segmented {
+    display: grid;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .exam-space .exam-reader > .studio-segmented:has(:nth-child(5)) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .exam-space .exam-reader > .studio-segmented:has(:nth-child(5)) button {
+    grid-column: span 2;
+  }
+  .exam-space
+    .exam-reader
+    > .studio-segmented:has(:nth-child(5))
+    button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
 @media print {
-  @page {
+  .exam-space .exam-document .exam-choice-sheet {
+    display: grid;
+    grid-template-columns: 25mm 1fr;
+    gap: 2mm;
+    padding: 2mm 0;
+    break-inside: avoid;
+  }
+  .exam-space .exam-choice-sheet h3 {
+    grid-column: 1/-1;
+  }
+  .exam-space .exam-choice-sheet :is(h4, .exam-bubbles) {
+    margin: 0;
+  }
+  .exam-space .exam-lines div:not(.exam-drawing) {
+    height: 8mm;
+  }
+  .exam-space .exam-document :is(section, tfoot, .exam-outline a) {
+    border-color: #777;
+  }
+  .exam-space .exam-document .exam-option {
+    break-inside: avoid;
+  }
+  .exam-space
+    .exam-document
+    .exam-question:has(.exam-option):not(:has(.exam-refs)) {
+    break-inside: avoid;
+  }
+
+  @page exam {
     size: A4;
-    margin: 16mm;
+    margin: 19mm 18mm 18mm;
+    @top-left {
+      content: "UNNC Study";
+      font:
+        10pt Georgia,
+        serif;
+    }
+    @top-right {
+      content: "Practice material  /  Unofficial";
+      font:
+        italic 9pt Georgia,
+        serif;
+    }
+    @bottom-center {
+      content: counter(page) "   /   " counter(pages);
+      font:
+        10pt Georgia,
+        serif;
+    }
+  }
+  html:has(.exam-document) {
+    page: exam;
   }
   body:has(.exam-document) :is(*:has(.exam-document), .exam-document),
   html:has(.exam-document),
@@ -463,22 +670,66 @@
   .exam-space .exam-document,
   .exam-space .exam-document * {
     color: black !important;
-    background: white !important;
+    background-color: transparent !important;
   }
   .exam-space .exam-document {
-    font-size: 11pt;
-    line-height: 1.55;
+    font-size: 11.5pt;
+    line-height: 1.5;
+    orphans: 3;
+    widows: 3;
   }
-  .exam-space .exam-document :is(figure, .exam-lines, header, p, .exam-refs) {
+  .exam-space .exam-document .exam-cover {
+    break-after: page;
+    border: 0;
+    padding-block: 20mm 0;
+  }
+  .exam-space .exam-document .exam-refs {
+    padding: 0;
+    font-size: 9pt;
+  }
+  .exam-space
+    .exam-document
+    :is(
+      figure,
+      .exam-response,
+      header,
+      .exam-refs,
+      tr,
+      .exam-quick tbody,
+      .exam-marked,
+      .exam-bubbles,
+      .study-math
+    ) {
     break-inside: avoid;
   }
-  .exam-space .exam-document :is(h3, h4, .exam-ask) {
+  .exam-space
+    .exam-document
+    :is(h3, h4, .exam-ask, .exam-instructions, caption) {
     break-after: avoid;
+  }
+  .exam-space .exam-document thead {
+    display: table-header-group;
+  }
+  .exam-space .exam-document tfoot {
+    display: table-row-group;
+  }
+  .exam-space .exam-document .exam-outline a {
+    min-height: auto;
+  }
+  .exam-space .exam-document .exam-lines > div {
+    border-color: #777;
+  }
+  .exam-space .exam-document figure > svg > g[stroke] {
+    stroke: black;
   }
   .exam-space .exam-index + .exam-index {
     break-before: page;
   }
   .exam-space .exam-document .study-math {
     overflow: visible;
+  }
+  .exam-space .exam-document .katex-display > .katex {
+    width: auto;
+    white-space: normal;
   }
 }

@@ -1,6 +1,6 @@
 // Hand-written, disposable training data. Only native-worker-runtime imports this.
 export const lesson =
-  "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
+  "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let failedOnce = false;
 export async function examResponse({ pages, mode, unit, plan }) {
   const topics = [
@@ -26,6 +26,7 @@ export async function examResponse({ pages, mode, unit, plan }) {
         unknown: "样题未指定难度，建议先按基础与进阶分配。",
         language: "英文题目，中英双语解析与讲义",
         difficulty: "基础与应用",
+        rules: mode === "mock" ? ["Show all calculations."] : [],
         minutes: mode === "mock" ? 30 : 0,
         sections:
           mode === "mock"
@@ -56,6 +57,8 @@ export async function examResponse({ pages, mode, unit, plan }) {
   const rate = unit.book + 1;
   const chart = {
     title: "Production possibilities",
+    caption:
+      "Daily capacity at full employment. Each point denotes one feasible production mix.",
     x: "Lamps per day",
     y: "Kites per day",
     lines: [
@@ -75,6 +78,12 @@ export async function examResponse({ pages, mode, unit, plan }) {
           " kites at a constant rate.",
     options: ["1 kite", rate + " kites", rate * 2 + " kites"],
     correct: 2,
+    eliminations: [
+      "One is the increase in lamps. 混淆了两种产品。",
+      "The cost is the number of kites lost per lamp. 按每盏灯计算。",
+      "This is the cost for two lamps. 数量多算了一倍。",
+    ],
+    strategy: "先找出放弃的产品，再把损失量除以新增灯数，最后核对单位。",
     parts: [
       {
         ask: "What is the opportunity cost of one lamp?",
@@ -99,6 +108,7 @@ export async function examResponse({ pages, mode, unit, plan }) {
         : "A studio uses all its resources on the frontier shown in Figure " +
           unit.book +
           ".",
+    strategy: "确认坐标轴的单位。先计算斜率，再用两点产量差检验结果。",
     options: [],
     chart,
     refs: [slope],
@@ -118,7 +128,7 @@ export async function examResponse({ pages, mode, unit, plan }) {
           "Keep the order of the points consistent. 分子分母需保持相同方向。",
       },
       {
-        ask: "Interpret the trade-off if lamp output rises by two units.",
+        ask: "Sketch the frontier. Mark a two-lamp increase from zero and interpret the trade-off.",
         marks: 3,
         answer:
           "The studio gives up " +
@@ -127,7 +137,10 @@ export async function examResponse({ pages, mode, unit, plan }) {
           rate * 2 +
           " 只风筝。",
         steps: [
-          { text: "Take the absolute slope. 取斜率绝对值。", marks: 1 },
+          {
+            text: "Draw the segment joining the intercepts and mark the point at two lamps. 标明两盏灯处的产量。",
+            marks: 1,
+          },
           { text: "$2\\times" + rate + "=" + rate * 2 + "$ kites", marks: 2 },
         ],
         review: "State the units. 不要忽略单位。",
@@ -135,11 +148,25 @@ export async function examResponse({ pages, mode, unit, plan }) {
     ],
   };
   if (mode === "mock") {
+    choice.topic = topics[0];
+    written.topic = topics[1];
     if (!failedOnce && unit.book === 2 && unit.section === 0) {
       failedOnce = true;
       choice.options[0] = choice.options[1];
     }
     return {
+      formulae:
+        unit.section === 0
+          ? []
+          : [
+              {
+                kind: "formula",
+                name: "Slope · 斜率",
+                detail:
+                  "$m=\\frac{\\Delta y}{\\Delta x}$ for a linear frontier with $\\Delta x\\ne 0$.",
+                refs: [slope],
+              },
+            ],
       questions: [plan.sections[unit.section].choice ? choice : written],
     };
   }

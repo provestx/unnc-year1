@@ -14,6 +14,10 @@ const {
   generation,
   validatePlan,
   parseIntakeModelJson,
+  createConfiguredModelEvidenceRoot,
+  createReviewedModelProofAuthority,
+  previewTextModelBody,
+  templates,
   project,
 } = await stage2Api(
   { after },
@@ -22,7 +26,8 @@ const {
     export * from "./lib/exams/contract.ts";
     export { parseIntakeModelJson } from "./cloud/model-response.ts";
     export { CONTRACT_VERSION } from "./lib/stage2-contracts.ts";
-    export { generation, validatePlan, project } from "./cloud/exams/generate.ts";
+    export { createConfiguredModelEvidenceRoot, createReviewedModelProofAuthority, previewTextModelBody } from "./cloud/model-request-proof.ts";
+    export { generation, validatePlan, project, templates } from "./cloud/exams/generate.ts";
   `,
   },
 );
@@ -524,4 +529,270 @@ test("notes require course evidence and separate chapter, exercise and answer vi
       () => validateNotes({ ...handout, chapter: { ...chapter, ...bad } }),
       unsafe,
     );
+});
+
+test("offline DeepSeek envelope preserves the full material and plan prefix between segments", async () => {
+  const authority = createReviewedModelProofAuthority(
+    await createConfiguredModelEvidenceRoot(templates, "deepseek"),
+  );
+  function preview(work) {
+    const body = JSON.parse(
+      previewTextModelBody(authority, {
+        templateId: work.templateId,
+        purpose: "intake_draft",
+        maxOutputTokens: 8192,
+        text: work.source,
+        originalSha256: "2".repeat(64),
+      }),
+    );
+    const [system, user] = body.messages;
+    assert.equal(system.role, "system");
+    assert.equal(user.role, "user");
+    assert.equal(system.content.includes(sample), false);
+    const { source } = JSON.parse(user.content);
+    assert.deepEqual(Object.keys(JSON.parse(source)), [
+      "domain",
+      "mode",
+      "pages",
+      "plan",
+      "unit",
+      "previous",
+    ]);
+    assert.deepEqual(JSON.parse(source).pages, pages);
+    assert.deepEqual(JSON.parse(source).plan, plan);
+    const boundary = user.content.indexOf(',\\"unit\\":{');
+    assert.ok(boundary > 0);
+    return {
+      system,
+      prefix: user.content.slice(0, boundary),
+      unit: JSON.parse(source).unit,
+      history: JSON.parse(source).previous,
+    };
+  }
+  const first = preview(request());
+  const previous = Array.from(
+    { length: 75 },
+    (_, i) => i + " " + "x".repeat(170),
+  );
+  const next = preview(request(1, previous));
+  assert.deepEqual(first.system, next.system);
+  assert.equal(first.prefix, next.prefix);
+  assert.notDeepEqual(first.unit, next.unit);
+  assert.deepEqual(first.history, []);
+  assert.deepEqual(
+    next.history,
+    previous.slice(-60).map((s) => s.slice(0, 120)),
+  );
+});
+
+test("only restrained, non-repeating practice instructions can appear on the cover", () => {
+  const rules = ["Show all intermediate calculations."];
+  const confirmed = {
+    ...plan,
+    rules,
+    unknown: "No official exam time supplied.",
+  };
+  const parsed = proposal().validate({
+    plan: confirmed,
+    evidence: [{ topic: "Rates", ref }],
+  });
+  assert.deepEqual(parsed.plan, confirmed);
+  for (const bad of [Array(9).fill("Rule"), [""], ["x".repeat(201)]]) {
+    assert.equal(blueprint.safeParse({ ...plan, rules: bad }).success, false);
+  }
+  for (const bad of [
+    [...rules, rules[0].toUpperCase()],
+    ["Official exam paper"],
+    ["官方命题"],
+    ["Correct option: B"],
+    ["解析：选 B"],
+  ])
+    assert.throws(
+      () => validatePlan({ ...plan, rules: bad }, "mock", true),
+      unsafe,
+    );
+  assert.throws(
+    () =>
+      validatePlan(
+        { ...plan, sections: [{ ...choice, instructions: "答案是第二项" }] },
+        "mock",
+      ),
+    unsafe,
+  );
+});
+
+const enriched = {
+  ...select,
+  topic: "Rates",
+  strategy: "建议约五分钟。先找端点，再核对斜率的单位。",
+  eliminations: [
+    "Incorrect. Counting half the change gives one litre per second.",
+    "Correct. The volume rises by eight litres in four seconds.",
+    "Incorrect. The time interval is not the filling rate.",
+  ],
+  chart: {
+    ...chart,
+    caption: "Hypothetical volume (L) over elapsed time (s).",
+  },
+};
+const referenceSheet = chapter.index;
+test("strategy, topic, eliminations and formulae are private to their reading views", () => {
+  const steps = [
+    request().validate(wire({ ...one(enriched), formulae: referenceSheet })),
+    request(1).validate(wire({ ...one(analysis), formulae: referenceSheet })),
+  ];
+  const key = project(steps, "key");
+  const marked = key.questions[0];
+  assert.equal(marked.topic, enriched.topic);
+  assert.equal(marked.strategy, enriched.strategy);
+  assert.deepEqual(marked.eliminations, enriched.eliminations);
+  assert.deepEqual(project(steps, "review"), key);
+  for (const part of ["paper", "sheet"]) {
+    const reading = project(steps, part);
+    assert.equal(reading.formulae, undefined);
+    for (const field of [
+      "topic",
+      "strategy",
+      "eliminations",
+      "correct",
+      "refs",
+    ]) {
+      assert.equal(Object.hasOwn(reading.questions[0], field), false);
+    }
+  }
+  assert.equal(project(steps, "sheet").questions[0].chart, undefined);
+  assert.equal(
+    project(steps, "paper").questions[0].chart.caption,
+    enriched.chart.caption,
+  );
+  assert.equal(key.formulae, undefined);
+  assert.deepEqual(project(steps, "formula"), {
+    questions: [],
+    formulae: [{ ...referenceSheet[0], refs: [{ ...ref, unit: "slide" }] }],
+  });
+  assert.deepEqual(project([request().validate(one(select))], "formula"), {
+    questions: [],
+    formulae: [],
+  });
+});
+
+test("formulae need real pages, reject solution labels and preserve supporting references when merged", () => {
+  const entry = referenceSheet[0];
+  for (const bad of [
+    { ...entry, refs: [{ ...ref, source: 1 }] },
+    { ...entry, detail: "Solution: 2 L/s" },
+    { ...entry, detail: "$\\invalid$" },
+  ]) {
+    assert.throws(
+      () => request().validate({ ...one(select), formulae: [bad] }),
+      unsafe,
+    );
+  }
+  assert.throws(
+    () =>
+      request().validate({ ...one(select), formulae: Array(9).fill(entry) }),
+    unsafe,
+  );
+  assert.throws(
+    () => validateNotes({ ...handout, formulae: referenceSheet }),
+    unsafe,
+  );
+  const first = request().validate({ ...one(select), formulae: [entry] });
+  const second = request(1).validate({
+    ...one(analysis),
+    formulae: [
+      { ...entry, refs: [{ ...ref, excerpt: "volume per unit time" }] },
+    ],
+  });
+  const output = project([first, second], "formula");
+  assert.equal(output.formulae.length, 1);
+  assert.equal(output.formulae[0].refs.length, 2);
+  assert.equal(first.formulae[0].refs.length, 1);
+});
+
+test("rejects inconsistent eliminations, equivalent choices, out-of-scope topics and revealing captions", () => {
+  const [a, b, c] = enriched.eliminations;
+  for (const override of [
+    { eliminations: [a, b] },
+    { eliminations: [a, b, c, a] },
+    { eliminations: [a, b, a] },
+    { eliminations: [b, a, c] },
+    { eliminations: ["B. " + a, b, c] },
+    { options: ["1/2 L/s", "2 L/s", "0.50 L/s"] },
+    { options: ["$\\frac{1}{2}$", "2 L/s", "50%"] },
+    { options: ["A. 1 L/s", "2 L/s", "4 L/s"] },
+    { topic: "Pressure" },
+    { strategy: "   " },
+    { chart: { ...chart, caption: "Option B is correct." } },
+    { chart: { ...chart, caption: "答案：Ｂ" } },
+    { chart: { ...chart, caption: "$\\boxed{2}$" } },
+    { chart: { ...chart, caption: "x".repeat(301) } },
+  ]) {
+    assert.throws(
+      () => request().validate(one({ ...enriched, ...override })),
+      unsafe,
+      JSON.stringify(override),
+    );
+  }
+  assert.throws(
+    () => request(1).validate(one({ ...analysis, eliminations: [a, b, c] })),
+    unsafe,
+  );
+  const multi = { ...notes, topics: ["Rates", "Units"] };
+  assert.throws(
+    () =>
+      request(1, [], multi, "notes").validate({
+        ...handout,
+        questions: [enriched],
+      }),
+    unsafe,
+  );
+  const mockOnly = { source: 1, page: 3, excerpt: "Calculate the rate" };
+  assert.throws(
+    () =>
+      validateNotes({
+        ...handout,
+        questions: [{ ...enriched, refs: [mockOnly] }],
+      }),
+    unsafe,
+  );
+  assert.throws(
+    () =>
+      validateNotes({
+        ...handout,
+        chapter: {
+          ...chapter,
+          index: [{ ...referenceSheet[0], refs: [mockOnly] }],
+        },
+      }),
+    unsafe,
+  );
+});
+
+test("only explicit plotting tasks get a blank drawing area, with no prompt disclosure", () => {
+  const asks = [
+    "Sketch the changing volume.",
+    "Plot $V$ against $t$.",
+    "Draw a labelled graph.",
+    "画出图像。",
+    "Interpret the graph.",
+    "Draw a conclusion from the chart.",
+    "Do not sketch the curve.",
+    "无需绘制曲线。",
+  ];
+  const parts = asks.map((ask) => ({ ...analysis.parts[0], ask }));
+  const steps = [one({ ...analysis, parts })];
+  const sheet = project(steps, "sheet");
+  assert.deepEqual(
+    sheet.questions[0].parts,
+    asks.map((_, i) => ({
+      ask: "",
+      marks: 2,
+      ...(i < 4 ? { drawing: true } : {}),
+    })),
+  );
+  assert.deepEqual(
+    project(steps, "paper").questions[0].parts,
+    asks.map((ask) => ({ ask, marks: 2 })),
+  );
 });

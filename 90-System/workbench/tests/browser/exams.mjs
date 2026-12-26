@@ -9,7 +9,17 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-page.setDefaultTimeout(15000);
+page.setDefaultTimeout(18000);
+await page.addInitScript(() => {
+  const create = URL.createObjectURL.bind(URL);
+  window.pdfBlobs = new Map();
+  URL.createObjectURL = (file) => {
+    const url = create(file);
+    if (file instanceof Blob)
+      window.pdfBlobs.set(url, { size: file.size, type: file.type });
+    return url;
+  };
+});
 const out = process.env.EXAM_SAMPLES || f.temp;
 fs.mkdirSync(out, { recursive: true });
 const snap = async (name) => {
@@ -40,7 +50,16 @@ const pdf = async (name) => {
   await button("下载 PDF").click();
   const download = await wait;
   await download.saveAs(path.join(out, name + ".pdf"));
-  assert.ok(fs.statSync(path.join(out, name + ".pdf")).size > 10000);
+  const data = fs.readFileSync(path.join(out, name + ".pdf"));
+  assert.match(download.suggestedFilename(), /\p{Script=Han}.*\.pdf$/u);
+  assert.match(download.suggestedFilename(), / /);
+  assert.deepEqual(
+    await page.evaluate((url) => window.pdfBlobs.get(url), download.url()),
+    { size: data.length, type: "application/pdf" },
+  );
+  assert.equal(data.subarray(0, 5).toString(), "%PDF-");
+  assert.equal(data.subarray(-6).toString().trim(), "%%EOF");
+  assert.ok(data.length > 5000);
 };
 async function mobile(name) {
   for (const width of [390, 320]) {
@@ -161,9 +180,9 @@ try {
   await button("答题卡").click();
   await page.locator(".exam-lines").first().waitFor();
   await pdf("sheet");
-  await button("答案与复盘").click();
+  await button("分步答案").click();
   await view
-    .getByText(/分子分母/)
+    .getByText(/Read both intercepts/)
     .first()
     .waitFor();
   assert.equal(await view.locator(".study-math-fallback").count(), 0);
@@ -171,6 +190,15 @@ try {
   assert.equal(await view.locator("figure svg").count(), 1);
   await mobile("key");
   await pdf("key");
+  await button("中文复盘").click();
+  await view
+    .getByText(/分子分母/)
+    .first()
+    .waitFor();
+  await pdf("review");
+  await button("公式表").click();
+  await view.getByText(/Slope/).first().waitFor();
+  await pdf("formula");
   await page.getByLabel("阅读目录").selectOption("2");
   await view.getByText(/craft fair/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
@@ -178,12 +206,21 @@ try {
   await button("答题卡").click();
   await view.locator(".exam-lines").first().waitFor();
   await pdf("sheet2");
-  await button("答案与复盘").click();
+  await button("分步答案").click();
+  await view
+    .getByText(/Read both intercepts/)
+    .first()
+    .waitFor();
+  await pdf("key2");
+  await button("中文复盘").click();
   await view
     .getByText(/分子分母/)
     .first()
     .waitFor();
-  await pdf("key2");
+  await pdf("review2");
+  await button("公式表").click();
+  await view.getByText(/Slope/).first().waitFor();
+  await pdf("formula2");
   await button("返回选材").click();
   await button("考前讲义").click();
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
@@ -205,7 +242,7 @@ try {
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
   await pdf("exercise");
-  await button("答案与复盘").click();
+  await button("分步答案").click();
   await view
     .getByText(/错因复盘/)
     .first()
@@ -217,7 +254,7 @@ try {
   await button("独立练习").click();
   await view.getByText(/festival/).waitFor();
   await pdf("exercise2");
-  await button("答案与复盘").click();
+  await button("分步答案").click();
   await view
     .getByText(/分子分母/)
     .first()
@@ -231,6 +268,7 @@ try {
     .click();
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  await pdf("paper-refresh");
   const sends = () =>
     fs
       .readFileSync(path.join(f.temp, "worker.log"), "utf8")
