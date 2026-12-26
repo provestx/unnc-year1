@@ -11,9 +11,6 @@ import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   ChartColumn,
-  Ellipsis,
-  Search,
-  X,
   ExternalLink,
   FilterX,
   FolderOpen,
@@ -22,6 +19,9 @@ import {
   ListTodo,
   Plus,
   RefreshCw,
+  Ellipsis,
+  Search,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DebouncedSearchInput } from "@/components/debounced-search-input";
