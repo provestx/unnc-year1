@@ -42,11 +42,8 @@ export async function requireLargeUploadAvailability(
       : /\.(png|jpe?g)$/i.test(file.name)
         ? "image"
         : null;
-  if (
-    !kind ||
-    !status.success ||
-    status.data.accountId !== accountId ||
-    !status.data.largeUploadFormats[kind]
-  )
+  if (!kind || !status.success || status.data.accountId !== accountId)
     throw new IntakeClientError("UNAVAILABLE", true);
+  if (!status.data.largeUploadFormats[kind])
+    throw new IntakeClientError("UNAVAILABLE", true, null, "large_unavailable");
 }

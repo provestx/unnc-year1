@@ -1,7 +1,10 @@
 import { conditionalPrivateJson } from "./conditional-private-json";
 import { dispatchLargeUpload } from "./intake/large-upload-api";
 import type { LargeUploadService } from "./intake/large-upload-service";
-import { revalidatedPrivatePdf } from "./private-file-cache";
+import {
+  privateOriginalDownload,
+  revalidatedPrivatePdf,
+} from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
@@ -1338,7 +1341,10 @@ async function dispatch(
     const status = { ...result };
     if (status.failureDiagnostic === "recall_empty_settled")
       delete status.failureDiagnostic;
-    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V5)
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V5
+    )
       return json(status);
     if (
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
@@ -1812,8 +1818,12 @@ export async function stage2Request(
           );
           contentLength(request, requestLimit(request));
         }
-        let response = privateResponse(
-          await dispatch(request, url, principal, adapters, requestId),
+        const dispatched = await dispatch(
+          request,
+          url,
+          principal,
+          adapters,
+          requestId,
         );
         // Resolve/authorize may reuse one request-scoped session/authority
         // snapshot. Re-check live after payload IO before disclosing it.
@@ -1822,13 +1832,22 @@ export async function stage2Request(
             adapters.identity.authorize(principal, route),
           ),
         );
-        const conditionalPdf =
+        const conditionalOriginal =
           request.method === "GET" &&
           url.pathname.endsWith("/materials/original") &&
           principal.kind === "account" &&
-          response.status === 200 &&
-          response.headers.get("Content-Type")?.split(";")[0] ===
-            "application/pdf";
+          dispatched.status === 200;
+        let response: Response;
+        if (conditionalOriginal && principal.kind === "account") {
+          const scope = `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`;
+          response =
+            (await privateOriginalDownload(request, dispatched, scope)) ??
+            (await revalidatedPrivatePdf(
+              request,
+              privateResponse(dispatched),
+              scope,
+            ));
+        } else response = privateResponse(dispatched);
         const scopedRead =
           request.method === "GET" &&
           request.headers.get(READ_SCOPE_REQUEST) === "1" &&
@@ -1848,12 +1867,6 @@ export async function stage2Request(
             request,
             response,
             `${principal.accountId}:${principal.grantRevision}:${url.pathname}:${url.search}`,
-          );
-        if (conditionalPdf && principal.kind === "account")
-          response = await revalidatedPrivatePdf(
-            request,
-            response,
-            `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`,
           );
         if (scopedRead && principal.kind === "account") {
           const headers = new Headers(response.headers);

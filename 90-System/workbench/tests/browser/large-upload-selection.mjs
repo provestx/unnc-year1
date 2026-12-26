@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Real background upload store with synthetic files and local HTTP only.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -18,6 +19,21 @@ const account = "11111111-1111-4111-8111-111111111111",
 let server, browser;
 try {
   await build({
+    plugins: [
+      {
+        name: "pdfjs-cmaps",
+        setup(build) {
+          const plugin = pdfjsCmapsPlugin();
+          build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+            path: "pdfjs-cmaps",
+            namespace: "cmaps",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+            contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+          }));
+        },
+      },
+    ],
     stdin: {
       contents: `import{createRoot}from'react-dom/client';import{BackgroundIntakeUploadProvider,useBackgroundIntakeUploads}from'./hooks/use-background-intake-uploads';function Probe(){window.background=useBackgroundIntakeUploads();return null}createRoot(document.getElementById('root')).render(<BackgroundIntakeUploadProvider accountId='${account}' csrfToken='synthetic'><Probe/></BackgroundIntakeUploadProvider>);`,
       resolveDir: app,
@@ -178,64 +194,68 @@ try {
   }
   const scanFile = path.join(dir, "boundary-scan.pdf");
   syntheticPdf(scanFile, 20 * 1024 * 1024, false, true);
-  const scan = await browser.newPage();
-  let scanUploads = 0,
-    sentImages = false,
-    largeAttempts = 0;
-  await scan.route("**/api/local/v2/intake/large-*", (route) => {
-    largeAttempts++;
-    return route.abort();
-  });
-  await scan.route("**/api/local/v2/intake/upload", (route) => {
-    scanUploads++;
-    const bytes = route.request().postDataBuffer();
-    assert.ok(
-      bytes && bytes.includes(Buffer.from('filename="boundary-scan.pdf"')),
-    );
-    sentImages = bytes.includes(Buffer.from('name="image1"'));
-    return route.fulfill({
-      status: 415,
-      json: {
-        contractVersion: "unnc-stage2-v1",
-        error: {
-          code: "INVALID_INPUT",
-          retryable: false,
-          requestId: "synthetic",
-        },
-      },
+  // An explicit archive-only upload skips images. Exercise generation
+  // still attaches the bounded first image at the ordinary byte boundary.
+  for (const generateExercises of [false, true]) {
+    const scan = await browser.newPage();
+    let scanUploads = 0,
+      sentImages = false,
+      largeAttempts = 0;
+    await scan.route("**/api/local/v2/intake/large-*", (route) => {
+      largeAttempts++;
+      return route.abort();
     });
-  });
-  await scan.goto(origin);
-  await scan.waitForFunction(() => window.background?.available);
-  await scan.evaluate(() => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.id = "scan";
-    document.body.append(input);
-  });
-  await scan.locator("#scan").setInputFiles(scanFile);
-  await scan.evaluate(
-    (course) =>
-      window.background.start({
-        file: document.querySelector("#scan").files[0],
-        courseId: course,
-        generateExercises: false,
-      }),
-    course,
-  );
-  await scan.waitForFunction(
-    () => window.background.entries.some((entry) => entry.phase === "failed"),
-    null,
-    { timeout: 30000 },
-  );
-  assert.equal(scanUploads, 1);
-  assert.equal(sentImages, true);
-  assert.equal(largeAttempts, 0);
-  assert.equal(
-    await scan.evaluate(() => window.background.entries[0].originalOnly),
-    false,
-  );
-  await scan.close();
+    await scan.route("**/api/local/v2/intake/upload", (route) => {
+      scanUploads++;
+      const bytes = route.request().postDataBuffer();
+      assert.ok(
+        bytes && bytes.includes(Buffer.from('filename="boundary-scan.pdf"')),
+      );
+      sentImages = bytes.includes(Buffer.from('name="image1"'));
+      return route.fulfill({
+        status: 415,
+        json: {
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "INVALID_INPUT",
+            retryable: false,
+            requestId: "synthetic",
+          },
+        },
+      });
+    });
+    await scan.goto(origin);
+    await scan.waitForFunction(() => window.background?.available);
+    await scan.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.id = "scan";
+      document.body.append(input);
+    });
+    await scan.locator("#scan").setInputFiles(scanFile);
+    await scan.evaluate(
+      ({ course, generateExercises }) =>
+        window.background.start({
+          file: document.querySelector("#scan").files[0],
+          courseId: course,
+          generateExercises,
+        }),
+      { course, generateExercises },
+    );
+    await scan.waitForFunction(
+      () => window.background.entries.some((entry) => entry.phase === "failed"),
+      null,
+      { timeout: 30000 },
+    );
+    assert.equal(scanUploads, 1);
+    assert.equal(sentImages, generateExercises);
+    assert.equal(largeAttempts, 0);
+    assert.equal(
+      await scan.evaluate(() => window.background.entries[0].originalOnly),
+      !generateExercises,
+    );
+    await scan.close();
+  }
   console.log(
     "PASS large format selection reaches staged upload only when enabled",
   );

@@ -100,7 +100,11 @@ async function createRangeSession(
     return bytes;
   };
   const prefix = await read(0, Math.min(65536, source.byteLength));
-  if (new TextDecoder("ascii").decode(prefix.subarray(0, 5)) !== "%PDF-")
+  // Some exporters prepend a UTF-8 BOM or blank lines. Within PDF.js's
+  // initial header window accept only those bytes before the signature.
+  // Keep every original byte and offset intact for PDF.js and the R2 proof.
+  const header = new TextDecoder().decode(prefix.subarray(0, 1024));
+  if (!/^[ \t\r\n\f]*%PDF-/.test(header))
     throw new IntakeError("INVALID_INPUT", 415);
   let pdfjs: typeof import("pdfjs-dist/legacy/build/pdf.mjs");
   try {

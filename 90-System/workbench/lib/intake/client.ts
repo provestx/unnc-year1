@@ -198,6 +198,7 @@ export type UploadInputIssue =
   | "filename"
   | "empty"
   | "file_size"
+  | "large_unavailable"
   | "image_size"
   | "course"
   | "scan_images"

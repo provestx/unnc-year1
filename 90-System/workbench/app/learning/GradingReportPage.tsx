@@ -775,6 +775,15 @@ export function GradingReportPage({
         !failedFor(answer),
     ).length,
   };
+  const choiceOnly = Boolean(
+    state === "ready" &&
+    report &&
+    !report.jobState &&
+    responseCounts?.dontKnow &&
+    !overview?.graded &&
+    !responseCounts.pending &&
+    !responseCounts.failed,
+  );
   const canStartFollowup = (
     question: { prompt: string },
     answer: Answer | undefined,
@@ -996,7 +1005,11 @@ export function GradingReportPage({
               <div className="report-status-main">
                 <div className="report-status-heading">
                   <h3>
-                    {state === "failed" ? "批改状态读取中断" : progress.title}
+                    {state === "failed"
+                      ? "批改状态读取中断"
+                      : choiceOnly
+                        ? "本轮选择已保存"
+                        : progress.title}
                   </h3>
                   {progress.active && state !== "failed" && (
                     <span className="report-status-motion" aria-hidden="true" />
@@ -1004,7 +1017,9 @@ export function GradingReportPage({
                 </div>
                 {overview && (
                   <p className="report-summary-count">
-                    已批改 {overview.graded} / {report!.questions.length} 题
+                    {choiceOnly
+                      ? "本轮没有提交 AI 批改"
+                      : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
                     {responseCounts?.failed
                       ? ` · 批改未完成 ${responseCounts.failed} 题`
                       : ""}
@@ -1020,13 +1035,14 @@ export function GradingReportPage({
                     {report!.state === "archived" ? " · 已归档" : ""}
                   </p>
                 )}
-                {(state === "failed" || progress.phase !== "complete") && (
-                  <p className="report-status-detail">
-                    {state === "failed"
-                      ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
-                      : progress.detail}
-                  </p>
-                )}
+                {!choiceOnly &&
+                  (state === "failed" || progress.phase !== "complete") && (
+                    <p className="report-status-detail">
+                      {state === "failed"
+                        ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
+                        : progress.detail}
+                    </p>
+                  )}
                 {state === "loading" && (
                   <p className="report-status-detail">
                     {report
@@ -1204,6 +1220,7 @@ export function GradingReportPage({
                         </>
                       )}
                     {!progress.active &&
+                      !choiceOnly &&
                       state !== "failed" &&
                       progress.phase !== "complete" && (
                         <button
@@ -1265,7 +1282,7 @@ export function GradingReportPage({
                   </div>
                 ) : null}
               </div>
-              {overview && responseCounts && report && (
+              {!choiceOnly && overview && responseCounts && report && (
                 <StudioMetricBar
                   className="studio-flow-results"
                   columns={3}
@@ -1437,7 +1454,7 @@ export function GradingReportPage({
                           type="button"
                           key={question.questionId}
                           data-reviewed={confirmedCorrect}
-                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.grade ? "已批改" : answer ? "未批改" : "未作答"}`}
+                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : answer?.grade ? "已批改" : answer ? "未批改" : "未作答"}`}
                           onClick={() => {
                             goToQuestion(
                               visibleQuestions.findIndex(
@@ -1514,13 +1531,15 @@ export function GradingReportPage({
                             >
                               {confirmedCorrect
                                 ? "回答正确"
-                                : failedFor(answer)
-                                  ? "待核对"
-                                  : answer?.grade
-                                    ? "已批改"
-                                    : answer
-                                      ? "未批改"
-                                      : "未作答"}
+                                : answer?.kind === "dont_know"
+                                  ? "已标记不会"
+                                  : failedFor(answer)
+                                    ? "待核对"
+                                    : answer?.grade
+                                      ? "已批改"
+                                      : answer
+                                        ? "未批改"
+                                        : "未作答"}
                             </StatusPill>
                           </h3>
                           {visibleQuestions.length > 1 && (
@@ -1623,7 +1642,7 @@ export function GradingReportPage({
                                 ))}
                             {answer?.kind === "dont_know" && (
                               <p>
-                                可以先查看原资料，再返回练习继续作答；本题尚未批改。
+                                “不会”已记录，无需等待批改。可以查看原资料后再练。
                               </p>
                             )}
                           </section>

@@ -227,3 +227,29 @@ test("exactly 20 MiB ordinary PDF has only a 512 KiB derived-image allowance", a
     budget + 1,
   );
 });
+
+test("stored PDFs retain their historical 100 MB reading limit without increasing the ordinary or derived upload budget", async () => {
+  const pages = [
+    { png: new Blob(["page"], { type: "image/png" }), jpeg: null },
+  ];
+  const signal = new AbortController().signal;
+  for (const size of [90_000_001, 100_000_000]) {
+    assert.throws(() => selectPreparedPdfImages(size, pages), {
+      code: "INVALID_INPUT",
+    });
+    const rendered = await fitPreparedPdfImages(
+      size,
+      async () => pages,
+      signal,
+      3,
+      true,
+      true,
+    );
+    assert.equal(rendered[0].name, "page-3.png");
+    assert.equal(rendered[0].size, 4);
+  }
+  await assert.rejects(
+    fitPreparedPdfImages(100_000_001, async () => pages, signal, 3, true, true),
+    { code: "INVALID_INPUT" },
+  );
+});

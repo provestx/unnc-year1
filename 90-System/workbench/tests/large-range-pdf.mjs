@@ -220,6 +220,35 @@ test("range PDF candidate rejects invalid sources and cancellation", async () =>
   );
 });
 
+test("range PDF keeps recoverable BOM and whitespace prefixes but rejects arbitrary leading data", async (t) => {
+  const parse = (prefix, pdf = mixedPdfPages(1)) => {
+    const bytes = Buffer.concat([Buffer.from(prefix), pdf]);
+    const source = {
+      byteLength: bytes.length,
+      serverSha256: "a".repeat(64),
+      async read(offset, length) {
+        return new Uint8Array(bytes.subarray(offset, offset + length));
+      },
+    };
+    t.after(() => closeLargePdfRangeSession(source));
+    return extractLargePdfRangeText(
+      source,
+      "课程.PDF",
+      new AbortController().signal,
+    );
+  };
+  for (const prefix of ["\r\n ", "\uFEFF", "\uFEFF\t\n"]) {
+    const result = await parse(prefix);
+    assert.match(result.document.pages[0].text, /Synthetic source text/);
+    assert.equal(result.visualVerificationRequired, true);
+  }
+  for (const prefix of ["PK\x03\x04", "<html>", "\x00", " ".repeat(1024)])
+    await assert.rejects(parse(prefix), { code: "INVALID_INPUT", status: 415 });
+  await assert.rejects(parse("\uFEFF", Buffer.from("%PDF-1.4\n%%EOF\n")), {
+    code: "INVALID_INPUT",
+  });
+});
+
 test("PDF.js transfer preserves the header across consecutive parse windows", async (t) => {
   const bytes = mixedPdfPages(9, 256 * 1024);
   let headerReads = 0;

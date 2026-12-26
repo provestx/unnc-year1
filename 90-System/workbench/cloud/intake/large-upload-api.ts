@@ -62,16 +62,23 @@ async function boundedBody(
     }
     if (length !== null && Number(length) !== total)
       throw new IntakeError("INVALID_INPUT");
-    return output.slice(0, total);
+    // The service takes its own immutable copy before hashing and writing.
+    return output.subarray(0, total);
   } finally {
     reader.releaseLock();
   }
 }
+function mediaType(request: Request) {
+  // MIME type and subtype are case-insensitive. Keep the upload protocol's
+  // exact allowlist independent of the original file's reported type.
+  return request.headers
+    .get("content-type")
+    ?.split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+}
 async function jsonBody(request: Request): Promise<unknown> {
-  if (
-    request.headers.get("content-type")?.split(";")[0].trim() !==
-    "application/json"
-  )
+  if (mediaType(request) !== "application/json")
     throw new IntakeError("INVALID_INPUT", 415);
   try {
     return JSON.parse(
@@ -144,10 +151,7 @@ export async function dispatchLargeUpload(
     );
   }
   if (url.pathname.endsWith("/large-part")) {
-    if (
-      request.headers.get("content-type")?.split(";")[0].trim() !==
-      "application/octet-stream"
-    )
+    if (mediaType(request) !== "application/octet-stream")
       throw new IntakeError("INVALID_INPUT", 415);
     const operationId = checked(
       uuid,

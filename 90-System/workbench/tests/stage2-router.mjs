@@ -538,7 +538,7 @@ test("multipart fields reject client hash and pass bytes only after mutation gua
     assert.equal(f.calls.mutation, 1);
   }
 });
-test("automatic upload intent is all-or-none and never accepts caller authority", async () => {
+test("automatic upload intent defaults to text extraction and never accepts caller authority", async () => {
   const courseId = "44444444-4444-4444-8444-444444444444";
   const automatic = {
     processingMode: "automatic",
@@ -547,10 +547,22 @@ test("automatic upload intent is all-or-none and never accepts caller authority"
   };
   for (const [fields, expected] of [
     [{}, undefined],
-    [automatic, false],
-    [{ ...automatic, generateExercises: "true" }, true],
+    [automatic, { courseId, generateExercises: false }],
+    [
+      { ...automatic, generateExercises: "true" },
+      { courseId, generateExercises: true },
+    ],
+    [
+      { processingMode: "automatic", courseId },
+      { courseId, generateExercises: false, extractText: true },
+    ],
+    [
+      { ...automatic, extractText: "true" },
+      { courseId, generateExercises: false, extractText: true },
+    ],
     [{ courseId, generateExercises: "false" }, "invalid"],
-    [{ processingMode: "automatic", courseId }, "invalid"],
+    [{ processingMode: "automatic" }, "invalid"],
+    [{ ...automatic, extractText: "false" }, "invalid"],
     [{ ...automatic, courseId: "not-a-course" }, "invalid"],
     [{ ...automatic, generateExercises: "FALSE" }, "invalid"],
     [{ ...automatic, ownerId: id }, "invalid"],
@@ -560,12 +572,7 @@ test("automatic upload intent is all-or-none and never accepts caller authority"
       f.calls.service++;
       assert.equal(principal, f.principal);
       assert.equal(input.filename, "课件.pdf");
-      assert.deepEqual(
-        input.autoProcess,
-        expected === undefined
-          ? undefined
-          : { courseId, generateExercises: expected },
-      );
+      assert.deepEqual(input.autoProcess, expected);
       return { marker: "SYNTHETIC_ONLY" };
     };
     const form = new FormData();

@@ -19,6 +19,7 @@ export function ordinaryCombinedLimit(
 
 // New uploads use decimal 90 MB; existing records keep their prior limits.
 export const MAX_NEW_UPLOAD_BYTES = 90_000_000;
+export const MAX_EXISTING_UPLOAD_BYTES = 100_000_000;
 
 export function requiresLargeUpload(
   file: Pick<File, "name" | "size">,

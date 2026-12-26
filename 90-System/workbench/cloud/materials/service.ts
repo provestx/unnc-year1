@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { verifiedOriginalResponse } from "../private-file-cache";
 import {
   sha256,
   uuid,
@@ -9,12 +10,7 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
-import {
-  account,
-  bytesHash,
-  privateResponse,
-  validId,
-} from "../../lib/intake/primitives";
+import { account, bytesHash, validId } from "../../lib/intake/primitives";
 import { validateCourseIdentity } from "../../lib/materials/courses";
 import type { PersonalOriginal } from "../../lib/materials/display";
 import type {
@@ -74,6 +70,44 @@ const receiptSchema = z
     revokedAt: instant.nullable(),
   })
   .strict();
+// Reads are idempotent and bound to one immutable object version. Retry only
+// a failed read, never a failed proof, permission denial or a cancelled stream.
+async function storageRead<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+  timeout = 15_000,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    const timer = setTimeout(stop, timeout);
+    try {
+      return await Promise.race([
+        read(controller.signal),
+        new Promise<never>((_, reject) =>
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new IntakeError("UNAVAILABLE", 503, true)),
+            { once: true },
+          ),
+        ),
+      ]);
+    } catch (error) {
+      if (
+        attempt ||
+        signal?.aborted ||
+        (error instanceof IntakeError && error.code !== "UNAVAILABLE")
+      )
+        throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+}
+
 export class MaterialService {
   readonly bodyReader: BodyReaderPort;
   constructor(
@@ -217,65 +251,58 @@ export class MaterialService {
   private async readOriginal(original: StoredOriginal): Promise<Response> {
     if (this.largeStorage) {
       const isolation = largeOriginalIsolation(original.original);
-      const length = await this.largeStorage.originalLength(
-        original.original.ownerId,
-        original.original.originalId,
-        isolation.isolated,
+      const storage = this.largeStorage;
+      const length = await storageRead(() =>
+        storage.originalLength(
+          original.original.ownerId,
+          original.original.originalId,
+          isolation.isolated,
+        ),
       );
       if (length === null) throw new IntakeError("RECLAIMED", 410);
       if (
+        isolation.isolated ||
         length > 20 * 1024 * 1024 ||
         (length > 8 * 1024 * 1024 &&
           ["image/png", "image/jpeg"].includes(original.mediaType))
       ) {
-        const storage = this.largeStorage,
-          source = {
-            ownerId: original.original.ownerId,
-            originalId: original.original.originalId,
-            byteLength: length,
-            serverSha256: original.original.serverSha256,
-            ...isolation,
-          };
-        const proof = await storage.verifyOriginal(source);
+        const source = {
+          ownerId: original.original.ownerId,
+          originalId: original.original.originalId,
+          byteLength: length,
+          serverSha256: original.original.serverSha256,
+          ...isolation,
+        };
+        const proof = await storageRead(
+          (signal) => storage.verifyOriginal(source, signal),
+          undefined,
+          45_000,
+        );
         if (!proof) throw new IntakeError("UNAVAILABLE", 503);
-        let offset = 0;
-        const abort = new AbortController();
-        const body = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            if (offset === length) return controller.close();
-            try {
-              const bytes = await storage.readOriginalRange(
-                source,
-                proof,
-                offset,
-                Math.min(1024 * 1024, length - offset),
-                abort.signal,
-              );
-              offset += bytes.length;
-              controller.enqueue(bytes);
-            } catch (error) {
-              controller.error(error);
-            }
+        return verifiedOriginalResponse(
+          {
+            size: length,
+            seekable: true,
+            sha256: source.serverSha256,
+            read: (offset, count, signal) =>
+              storageRead(
+                (attempt) =>
+                  storage.readOriginalRange(
+                    source,
+                    proof,
+                    offset,
+                    count,
+                    attempt,
+                  ),
+                signal,
+              ),
           },
-          cancel() {
-            abort.abort();
-          },
-        });
-        return new Response(body, {
-          headers: {
-            "Content-Type": original.mediaType,
-            "Content-Length": String(length),
-            "Cache-Control": "private, no-store",
-            Vary: "Cookie",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox; default-src 'none'",
-            "Content-Disposition": "inline",
-          },
-        });
+          original.mediaType,
+        );
       }
     }
-    const storedBytes = await this.storage.get(
-      original.original.privateStorageKey,
+    const storedBytes = await storageRead(() =>
+      this.storage.get(original.original.privateStorageKey),
     );
     if (!storedBytes) throw new IntakeError("RECLAIMED", 410);
     if (
@@ -287,7 +314,15 @@ export class MaterialService {
     const bytes = Uint8Array.from(storedBytes);
     if ((await bytesHash(bytes)) !== original.original.serverSha256)
       throw new IntakeError("UNAVAILABLE", 503);
-    return privateResponse(bytes, original.mediaType);
+    return verifiedOriginalResponse(
+      {
+        size: bytes.byteLength,
+        seekable: false,
+        sha256: original.original.serverSha256,
+        read: async (offset, count) => bytes.subarray(offset, offset + count),
+      },
+      original.mediaType,
+    );
   }
 
   private async describe(

@@ -192,10 +192,19 @@ try {
         .getByText("不会（已保存选择）", { exact: true })
         .first()
         .waitFor();
+      const pages = page.getByRole("navigation", { name: "报告题目翻页" });
+      const choices = page.getByText("不会（已保存选择）", { exact: true });
+      await page.getByText("本轮选择已保存", { exact: true }).waitFor();
       assert.equal(
-        await page.getByText("不会（已保存选择）", { exact: true }).count(),
-        4,
+        await page.getByRole("button", { name: "重新读取批改状态" }).count(),
+        0,
       );
+      assert.equal(await choices.count(), 3);
+      await pages.getByRole("button", { name: "下一页" }).click();
+      await page.locator("#report-question-3").waitFor();
+      assert.equal(await choices.count(), 1);
+      await pages.getByRole("button", { name: "上一页" }).click();
+      await page.locator("#report-question-0").waitFor();
       await page
         .getByRole("button", { name: "恢复本轮引导", exact: true })
         .click();
@@ -318,10 +327,14 @@ try {
         .locator("#report-question-2")
         .getByText("不会（已保存选择）", { exact: true })
         .waitFor();
+      await pages.getByRole("button", { name: "下一页" }).click();
       await page
         .locator("#report-question-3")
         .getByText("未作答", { exact: true })
+        .first()
         .waitFor();
+      await pages.getByRole("button", { name: "上一页" }).click();
+      await page.locator("#report-question-0").waitFor();
       assert.match(
         await page.locator(".report-summary-count").innerText(),
         /已批改 1 \/ 4 题.*批改未完成 1 题.*不会 1 题.*未作答 1 题/,

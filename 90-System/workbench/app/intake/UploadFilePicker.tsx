@@ -13,6 +13,8 @@ import {
 import "./upload-entry.css";
 
 function selectionError(file: File, largeUploads: boolean) {
+  if (/\.ppt$/i.test(file.name))
+    return "这是旧版 PowerPoint 文件。请用 PowerPoint 或 WPS 另存为 .pptx，或导出为 PDF 后再选择。仅改后缀无法转换格式。";
   if (!/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name))
     return "格式不支持。请选择 PDF、PPTX、DOCX、PNG 或 JPEG 文件。";
   if (file.name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(file.name))
@@ -98,7 +100,11 @@ export function UploadFilePicker({
           type="file"
           accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
           aria-label={file ? "更换文件" : "选择文件"}
-          aria-describedby={descriptionId}
+          aria-describedby={
+            issue
+              ? descriptionId + " " + descriptionId + "-error"
+              : descriptionId
+          }
           disabled={disabled}
           onChange={(event) => {
             const next = event.currentTarget.files?.[0];
@@ -144,26 +150,6 @@ export function UploadFilePicker({
             </>
           )}
         </div>
-        {issue && (
-          <p className="intake-error" role="alert">
-            {issue}
-            {file && (
-              <>
-                未更换文件。
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setIssue("");
-                    inputRef.current?.focus();
-                  }}
-                >
-                  继续使用原文件
-                </button>
-              </>
-            )}
-          </p>
-        )}
       </div>
       {file && !disabled && (
         <button
@@ -180,6 +166,30 @@ export function UploadFilePicker({
           <X size={16} aria-hidden="true" />
           移除文件
         </button>
+      )}
+      {issue && (
+        <p
+          id={descriptionId + "-error"}
+          className="intake-error upload-selection-issue"
+          role="alert"
+        >
+          {issue}
+          {file && (
+            <>
+              未更换文件。
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  setIssue("");
+                  inputRef.current?.focus();
+                }}
+              >
+                继续使用原文件
+              </button>
+            </>
+          )}
+        </p>
       )}
     </div>
   );

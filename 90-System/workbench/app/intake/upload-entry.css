@@ -209,7 +209,9 @@
   border-radius: 10px;
   background: var(--muted);
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .practice-upload-card .intake-upload-ready > .intake-generation-option:hover {
@@ -217,7 +219,10 @@
   background: color-mix(in srgb, var(--primary) 3%, var(--muted));
 }
 
-.practice-upload-card .intake-upload-ready > .intake-generation-option input[type="checkbox"] {
+.practice-upload-card
+  .intake-upload-ready
+  > .intake-generation-option
+  input[type="checkbox"] {
   flex-shrink: 0;
   width: 17px;
   height: 17px;
@@ -226,7 +231,10 @@
   cursor: pointer;
 }
 
-.practice-upload-card .intake-upload-ready > .intake-generation-option .intake-generation-text {
+.practice-upload-card
+  .intake-upload-ready
+  > .intake-generation-option
+  .intake-generation-text {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -349,4 +357,15 @@
   align-items: center;
   gap: 6px;
   color: var(--primary);
+}
+
+.upload-file-picker > .upload-selection-issue {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.upload-file-picker > .upload-selection-issue button {
+  min-height: 44px;
 }

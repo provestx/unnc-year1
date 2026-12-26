@@ -373,7 +373,10 @@ export class LargeUploadService {
   private async finishState(
     state: LargeUploadState,
   ): Promise<LargeUploadState> {
-    if (state.state === "complete" || state.state === "failed") return state;
+    // A late retry can arrive after another tab has already published this
+    // operation. Its staging object may be gone. Return the durable receipt
+    // without attempting to complete, verify or publish it a second time.
+    if (["complete", "published", "failed"].includes(state.state)) return state;
     if (state.state === "unknown") {
       const count = Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES);
       if (
