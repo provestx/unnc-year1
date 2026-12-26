@@ -360,7 +360,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       : q.options.map((opt, n) => {
           // Plain numbers and coordinates need no rasterized TeX.
           const value = opt.replace(
-            /^\$([+−-]?\d+(?:\.\d+)?|\(\s*[+−-]?\d+(?:\.\d+)?\s*,\s*[+−-]?\d+(?:\.\d+)?\s*\))\$$/u,
+            /^\$([+−-]?\d+(?:[./]\d+)?|\(\s*[+−-]?\d+(?:[./]\d+)?\s*,\s*[+−-]?\d+(?:[./]\d+)?\s*\))\$$/u,
             "$1",
           );
           const text = letter(n) + ".    " + value;
