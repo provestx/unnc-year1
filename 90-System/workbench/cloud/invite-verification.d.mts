@@ -3,10 +3,14 @@ type Mail = (message: {
   code: string;
   purpose: string;
 }) => Promise<void>;
+export class InactiveInvitation extends Error {}
 export function issueInviteVerification(
   db: D1Database,
   args: { secret: string; send: Mail; token: string; now?: number },
-): Promise<{ state: "accepted" | "unknown" }>;
+): Promise<
+  | { state: "accepted" | "unknown" | "failed" }
+  | { state: "cooldown"; retryAfter: number }
+>;
 export function confirmInviteVerification(
   db: D1Database,
   args: {
