@@ -117,7 +117,7 @@ function model(text: string) {
     };
 }
 
-function points(text: string, output?: string) {
+function points(text: string, output?: string, input?: string) {
   const coords: Pair[] = [];
   const add = (x: string, y: string) => {
     const a = scalar(x),
@@ -133,11 +133,16 @@ function points(text: string, output?: string) {
     /\(\s*([+-]?[\d.]+(?:\/\d+)?)\s*,\s*([+-]?[\d.]+(?:\/\d+)?)\s*\)/gu,
   ))
     add(m[1], m[2]);
+  if (coords.length && output && input && output !== input) {
+    const order = /\(\s*([a-z])\s*,\s*([a-z])\s*\)/u.exec(text);
+    if (order?.[1] === output && order[2] === input)
+      for (const p of coords) [p[0], p[1]] = [p[1], p[0]];
+  }
   if (!coords.length) {
     for (const m of text.matchAll(
-      /\b[a-z]\(\s*([+-]?\d+(?:\.\d+)?)\s*\)\s*=\s*([+-]?\d+(?:\.\d+)?)/gu,
+      /\b([a-z])\(\s*([+-]?\d+(?:\.\d+)?)\s*\)\s*=\s*([+-]?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)(?!\d|\s*[+*/-])/gu,
     ))
-      add(m[1], m[2]);
+      if (!output || m[1] === output) add(m[2], m[3]);
   }
   if (!coords.length && output) {
     const values = [
@@ -188,7 +193,7 @@ export function checkLinearChoice(
     return true;
   const chosen = choices[correct - 1];
   if (!slope && !choices.some((c) => c?.x)) return true;
-  const given = points(text, chosen?.y);
+  const given = points(text, chosen?.y, chosen?.x);
   // Some stems describe the measurements only in prose. Even without
   // extracting the givens we can test the selected equation against a
   // single explicit model derived in the marking steps. Do not infer a
@@ -210,7 +215,13 @@ export function checkLinearChoice(
         const n = scalar(m[1].split("=").pop()!);
         if (n !== undefined && !close(n, given[0])) return false;
       }
-      const line = model(expr);
+      const line =
+        model(expr) ??
+        model(
+          expr.match(
+            /(?:^|[^a-z])([a-z](?:\([a-z]\))?\s*=\s*[-+\d.*/()a-z ]+?)(?=[.,;，。；]|$)/u,
+          )?.[1] ?? "",
+        );
       if (line?.x && line.y && line.y === chosen?.y && line.x === chosen.x) {
         if (given && !same(line.line, given)) return false;
         if (!derived.some((d) => same(d, line.line))) derived.push(line.line);
@@ -266,6 +277,23 @@ export function checkLinearChart(nearbyText: string, chart: Chart): boolean {
     /shift|new curve|平移|曲线移动|曲线变动/iu.test(nearbyText)
   )
     return true;
+  const equations = market(nearbyText, y);
+  for (const series of chart.lines) {
+    const name = kind(series.name);
+    const lines = name && equations.get(name);
+    if (
+      !lines ||
+      lines.length !== 1 ||
+      chart.lines.filter((l) => kind(l.name) === name).length !== 1
+    )
+      continue;
+    const [[m, b]] = lines;
+    if (series.points.some(([x, y]) => !close(m * x + b, y))) return false;
+  }
+  return true;
+}
+
+function market(nearbyText: string, y: "p" | "q") {
   const labelled = splitStudyMath(nearbyText)
     .map((p) =>
       p.expression
@@ -294,26 +322,200 @@ export function checkLinearChart(nearbyText: string, chart: Chart): boolean {
       );
     const name =
       m[2] ?? /[qp]([ds])/u.exec(rhs)?.[1] ?? (label && kind(label[0]));
-    if (!name) continue;
+
     const pair = affine(rhs.replace(/([qp])[ds]/gu, "$1"), input);
     if (!pair || !pair[0]) continue;
+    const id =
+      name ||
+      (/\b(?:market|supply|demand|equilibrium|ceiling)\b|市场|需求|供给|均衡|限价/u.test(
+        text,
+      )
+        ? pair[0] < 0
+          ? "d"
+          : "s"
+        : undefined);
+    if (!id) continue;
     // Convert to chart coordinates once.
     const line: Pair = dep === y ? pair : [1 / pair[0], -pair[1] / pair[0]];
-    const seen = equations.get(name) ?? [];
+    const seen = equations.get(id) ?? [];
     if (!seen.some((p) => same(p, line))) seen.push(line);
-    equations.set(name, seen);
+    equations.set(id, seen);
   }
-  for (const series of chart.lines) {
-    const name = kind(series.name);
-    const lines = name && equations.get(name);
-    if (
-      !lines ||
-      lines.length !== 1 ||
-      chart.lines.filter((l) => kind(l.name) === name).length !== 1
+  return equations;
+}
+
+// Canonical axes for the two equations are (input, output), or (Q, P) in
+// market questions. Only the original problem determines the expected value.
+function meeting(a: Pair, b: Pair): Pair | undefined {
+  if (close(a[0], b[0])) return;
+  const x = (b[1] - a[1]) / (a[0] - b[0]);
+  const y = a[0] * x + a[1];
+  if (Number.isFinite(x) && Number.isFinite(y)) return [x, y];
+}
+function cap(text: string) {
+  const m =
+    /(?:\b(?:price )?(?:ceiling|cap|maximum price)\b|价格上限|限价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
+      plain(text),
+    );
+  return m ? scalar(m[1]) : undefined;
+}
+function coords(text: string) {
+  const input = plain(
+    text.replace(/\\[td]?frac\{(-?\d+)\}\{(\d+)\}/gu, "$1/$2"),
+  );
+  const all: Pair[] = [];
+  for (const m of input.matchAll(
+    /\(\s*([+-]?[\d.]+(?:\/\d+)?)\s*,\s*([+-]?[\d.]+(?:\/\d+)?)\s*\)/gu,
+  )) {
+    const x = scalar(m[1]),
+      y = scalar(m[2]);
+    if (x !== undefined && y !== undefined) all.push([x, y]);
+  }
+  return all;
+}
+function intersection(text: string) {
+  const lines: Pair[] = [];
+  for (const fragment of splitStudyMath(text)) {
+    for (const s of plain(fragment.expression ?? fragment.raw).split(
+      /\s+and\s+|[,;:，。；：\n]|\.(?=\s|$)/gu,
+    )) {
+      const parts = s.trim().split("=");
+      if (parts.length !== 2) continue;
+      for (const side of parts) {
+        if (!/\d/u.test(side)) continue;
+        const line = model(side.trim());
+        if (line?.x && !lines.some((p) => same(line.line, p)))
+          lines.push(line.line);
+      }
+    }
+  }
+  return lines.length === 2 ? meeting(lines[0], lines[1]) : undefined;
+}
+function answerNumber(text: string) {
+  const value = text
+    .trim()
+    .replace(
+      /\s+(?:credits?(?:\s+per\s+unit)?|units?|元|个单位)(?:[.]|。)?$/iu,
+      "",
+    );
+  return scalar(
+    value.replace(/^\s*(?:[pq]|price|quantity|shortage)\s*[:=]\s*/iu, ""),
+  );
+}
+export function sameNumericOption(a: string, b: string) {
+  const x = answerNumber(a),
+    y = answerNumber(b);
+  return (
+    x !== undefined &&
+    y !== undefined &&
+    close(x, y) &&
+    (scalar(a) !== undefined || scalar(b) !== undefined)
+  );
+}
+type AnswerPart = { ask: string; answer: string; steps: { text: string }[] };
+export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
+  if (
+    /\b(?:except|false|not|shift|tax|revision|revised|changed)\b|不是|调整后|修订后|变化后/iu.test(
+      p.ask,
     )
-      continue;
-    const [[m, b]] = lines;
-    if (series.points.some(([x, y]) => !close(m * x + b, y))) return false;
+  )
+    return true;
+  const input = stem + "\n" + p.ask;
+  const worked = p.steps.map((s) => s.text).join("\n");
+  const focus = plain(p.ask);
+  const equilibrium = /equilibrium|market.clear|clearing|均衡|出清/u.test(
+    focus,
+  );
+  const crosses =
+    /intersection|intersect|break.even|cost the same|交点|相交/u.test(focus);
+  const shortage = /shortage|excess demand|短缺|供不应求/u.test(focus);
+  if (!equilibrium && !crosses && !shortage) return true;
+  const lines = market(input, "p");
+  const d = lines.get("d"),
+    s = lines.get("s");
+  const known = d?.length === 1 && s?.length === 1;
+  const expected = known
+    ? meeting(d[0], s[0])
+    : crosses
+      ? intersection(input)
+      : undefined;
+  const pairs = coords(p.answer),
+    derived = coords(worked);
+  if (equilibrium || crosses) {
+    const pq =
+      equilibrium && /\(\s*p\s*,\s*q\s*\)/u.test(plain(p.ask + " " + p.answer));
+    const accepts = (pair: Pair) =>
+      !expected || same(pq ? [pair[1], pair[0]] : pair, expected);
+    if (pairs.length === 1 && !accepts(pairs[0])) return false;
+    if (
+      derived.length === 1 &&
+      pairs.length === 1 &&
+      !same(derived[0], pairs[0]) &&
+      !shortage &&
+      !/trial|reject|wrong|instead|错误|尝试/iu.test(worked)
+    )
+      return false;
+    if (options.length && expected && pairs.length === 1) {
+      if (options.filter((o) => coords(o).some(accepts)).length !== 1)
+        return false;
+    }
+    if (expected && known) {
+      for (const match of plain(p.answer).matchAll(
+        /\b([qp])(?:\^\(?\*\)?|\*)?\s*=\s*([+-]?[\d.]+(?:\/\d+)?)(?![\d+*/-])/gu,
+      )) {
+        const value = scalar(match[2].replace(/\.$/u, ""));
+        if (
+          value !== undefined &&
+          !close(value, expected[match[1] === "q" ? 0 : 1]) &&
+          !shortage
+        )
+          return false;
+      }
+    }
+  }
+  let value: number | undefined;
+  if (shortage) {
+    const limit = cap(input);
+    if (known && limit !== undefined && expected) {
+      const wanted = (limit - d[0][1]) / d[0][0],
+        offered = (limit - s[0][1]) / s[0][0];
+      if (wanted >= 0 && offered >= 0) value = Math.max(0, wanted - offered);
+    } else {
+      const fixed = plain(input).replace(/q_?\(?([ds])\)?/gu, "q$1");
+      const a = /\bqd\s*=\s*(\d+)(?![\d.]*\d|\s*[+\-*/p])/u.exec(fixed);
+      const b = /\bqs\s*=\s*(\d+)(?![\d.]*\d|\s*[+\-*/p])/u.exec(fixed);
+      if (a && b) value = Math.max(0, Number(a[1]) - Number(b[1]));
+    }
+    if (
+      value !== undefined &&
+      equilibrium &&
+      !/shortage|excess demand|短缺|供不应求/iu.test(p.answer + " " + worked)
+    )
+      return false;
+  } else if (expected && equilibrium) {
+    const quantity = /quantity|volume|数量|均衡量/u.test(focus);
+    const price = /price|价格|均衡价/u.test(focus);
+    if (price !== quantity) value = expected[price ? 1 : 0];
+  }
+  if (value === undefined) return true;
+  const number = answerNumber(p.answer);
+  if (number !== undefined && !close(number, value)) return false;
+  if (
+    options.length &&
+    number !== undefined &&
+    options.filter((o) => {
+      const v = answerNumber(o);
+      return v !== undefined && close(v, value!);
+    }).length !== 1
+  )
+    return false;
+  if (shortage) {
+    for (const m of plain(p.answer + "\n" + worked).matchAll(
+      /(?:shortage|excess demand|短缺)(?:\s+(?:is|of)|为|是)?\s*[:=]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?![\d+*/-])/gu,
+    )) {
+      const stated = scalar(m[1]);
+      if (stated !== undefined && !close(value, stated)) return false;
+    }
   }
   return true;
 }

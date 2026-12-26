@@ -2,6 +2,8 @@
 /// <reference types="vite/client" />
 import { unzlibSync } from "fflate";
 import PDFDocument from "pdfkit/js/pdfkit.standalone";
+import checks from "@fontsource/noto-serif-sc/files/noto-serif-sc-87-400-normal.woff?url";
+import triangles from "@fontsource/noto-serif-sc/files/noto-serif-sc-105-400-normal.woff?url";
 import units from "@fontsource/noto-serif-sc/files/noto-serif-sc-107-400-normal.woff?url";
 import accents from "@fontsource/noto-serif-sc/files/noto-serif-sc-91-400-normal.woff?url";
 import symbols from "@fontsource/noto-sans-math/files/noto-sans-math-math-400-normal.woff?url";
@@ -32,6 +34,7 @@ type Word = {
   img?: Equation;
   actual?: string;
   shift?: number;
+  fraction?: [number, number];
   h: number;
 };
 type Row = { words: Word[]; w: number; h: number; center: boolean };
@@ -81,14 +84,17 @@ export async function createPaper(
   title: string,
   header: string,
 ) {
-  const [roman, heavy, math, unitFont, extra, equations] = await Promise.all([
-    localFont(regular),
-    localFont(bold),
-    localFont(symbols),
-    localFont(units),
-    localFont(accents),
-    typesetMath(input),
-  ]);
+  const [roman, heavy, math, unitFont, extra, tick, pointer, equations] =
+    await Promise.all([
+      localFont(regular),
+      localFont(bold),
+      localFont(symbols),
+      localFont(units),
+      localFont(accents),
+      localFont(checks),
+      localFont(triangles),
+      typesetMath(input),
+    ]);
   const doc = new PDFDocument({
     size: "A4",
     autoFirstPage: false,
@@ -105,6 +111,8 @@ export async function createPaper(
   doc.registerFont("Symbols", math);
   doc.registerFont("Units", unitFont);
   doc.registerFont("Extra", extra);
+  doc.registerFont("Check", tick);
+  doc.registerFont("Triangle", pointer);
   const chunks: BlobPart[] = [];
   const content = new Promise<Blob>((resolve, reject) => {
     doc.on("data", (chunk: Uint8Array) => chunks.push(new Uint8Array(chunk)));
@@ -177,15 +185,52 @@ export class Paper {
         if (/^\s$/u.test(t)) t = " ";
         else if (/\p{Cf}|[\ufe0e\ufe0f]/u.test(t)) return;
         else if (!this.supports(font, t)) {
-          const fallback = ["Symbols", "Units", "Extra"].find((name) =>
-            this.supports(name, t),
-          );
+          const faces = [
+            font,
+            "Symbols",
+            "Units",
+            "Extra",
+            "Check",
+            "Triangle",
+          ];
+          const fallback = faces
+            .slice(1)
+            .find((name) => this.supports(name, t));
           if (fallback) font = fallback;
           else {
             actual = t;
-            if (/[₀-₉₊₋₌₍₎⁰⁴-⁹⁺⁻⁼⁽⁾]/u.test(t)) {
-              shift = /[₀-₎]/u.test(t) ? 0.23 : -0.35;
-              t = t.normalize("NFKC");
+            const plain = t.normalize("NFKC");
+            const sub = /[₀-ₜᵢ-ᵪⱼ]/u.test(t);
+            const script = sub || /[⁰-ⁿᴬ-ᵡᶛ-ᶿʰ-ʸˠ-ˤ]/u.test(t);
+            const face =
+              script &&
+              plain !== t &&
+              Array.from(plain).length === 1 &&
+              faces.find((name) => this.supports(name, plain));
+            if (face) {
+              font = face;
+              shift = sub ? 0.23 : -0.35;
+              t = plain;
+            } else if (/^\d⁄\d+$/u.test(plain)) {
+              // The bundled faces lack several vulgar fractions. Keep the
+              // numerator, fraction bar and denominator together as one run.
+              const [a, b] = plain.split("⁄");
+              const face = this.doc.font(font);
+              const first = face.fontSize(size * 0.7).widthOfString(a);
+              const second = first + face.fontSize(size).widthOfString("/");
+              const w = second + face.fontSize(size * 0.7).widthOfString(b);
+              add({
+                font,
+                text: a + "/" + b,
+                w,
+                h: size * 1.5,
+                actual,
+                fraction: [first, second],
+              });
+              return;
+            } else if (/[✗✘]/u.test(t)) {
+              add({ font, text: t, w: size * 0.84, h: size * 1.5, actual });
+              return;
             } else {
               // Preserve a rare unsupported scalar explicitly instead of
               // silently emitting glyph zero (or a misleading blank).
@@ -251,19 +296,44 @@ export class Paper {
         this.doc.endMarkedContent();
       } else if (w.text !== " ") {
         if (w.actual) this.doc.markContent("Span", { actual: w.actual });
-        this.doc
-          .font(w.font)
-          .fontSize(w.shift ? size * 0.72 : size)
-          .fillColor(color)
-          .text(
-            w.text,
-            cursor,
-            y + row.h / 2 + size * (0.33 + (w.shift ?? 0)),
-            {
+        const baseline = y + row.h / 2 + size * 0.33;
+        const write = (
+          text: string,
+          offset: number,
+          scale: number,
+          shift: number,
+        ) =>
+          this.doc
+            .font(w.font)
+            .fontSize(size * scale)
+            .fillColor(color)
+            .text(text, cursor + offset, baseline + size * shift, {
               lineBreak: false,
               baseline: "alphabetic",
-            },
-          );
+            });
+        if (w.text === "✗" || w.text === "✘") {
+          // Anchor ActualText to a selectable space, since PDF readers
+          // skip replacement text on paths without any text operators.
+          write(" ", 0, 1, 0);
+          // Ballot cross with unequal hand-drawn strokes, distinct from ×.
+          this.doc
+            .save()
+            .translate(cursor, baseline)
+            .scale(size)
+            .lineCap("round")
+            .lineWidth(w.text === "✘" ? 0.15 : 0.105)
+            .moveTo(0.17, -0.6)
+            .bezierCurveTo(0.38, -0.52, 0.38, -0.18, 0.65, -0.04)
+            .moveTo(0.71, -0.74)
+            .bezierCurveTo(0.48, -0.63, 0.33, -0.3, 0.1, -0.04)
+            .stroke(color)
+            .restore();
+        } else if (w.fraction) {
+          const [a, b] = w.text.split("/");
+          write(a, 0, 0.7, -0.33);
+          write("/", w.fraction[0], 1, 0);
+          write(b, w.fraction[1], 0.7, 0);
+        } else write(w.text, 0, w.shift ? 0.72 : 1, w.shift ?? 0);
         if (w.actual) this.doc.endMarkedContent();
       }
       cursor += w.w;
@@ -295,6 +365,11 @@ export class Paper {
       y,
       size,
     );
+  }
+  height(value: string, s: Style = {}): number {
+    const max = width - (s.indent ?? 0) - (s.right ?? (s.mark ? 55 : 0));
+    const rows = this.words(value, s.size ?? 11.5, !!s.bold, max);
+    return rows.length ? rows.reduce((v, r) => v + r.h, 0) + (s.gap ?? 6) : 0;
   }
   para(value: string, s: Style = {}) {
     const x = left + (s.indent ?? 0),

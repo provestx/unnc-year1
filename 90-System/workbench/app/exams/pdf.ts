@@ -31,7 +31,30 @@ const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
 const letter = (i: number) => String.fromCharCode(65 + i);
 const sub = (index: number) => "(" + String.fromCharCode(97 + index) + ")";
 const total = (q: Question) => q.parts.reduce((s, p) => s + p.marks, 0);
-const number = (v: number) => String(+v.toPrecision(7));
+// Keep both endpoints exactly as supplied. Round an interior tick only
+// within one thousandth of the span. Some spans have <5 distinct doubles.
+function ticks(min: number, max: number) {
+  const span = max - min;
+  const values = [min];
+  for (const f of [0.25, 0.5, 0.75]) {
+    const raw = min + span * f;
+    if (raw <= values[values.length - 1] || raw >= max) continue;
+    let v = raw;
+    for (let digits = 1; digits <= 17; digits++) {
+      const rounded = Number(raw.toPrecision(digits));
+      if (
+        Math.abs(rounded - raw) <= span / 1000 &&
+        rounded > values[values.length - 1] &&
+        rounded < max
+      ) {
+        v = rounded;
+        break;
+      }
+    }
+    values.push(v);
+  }
+  return [...values, max];
+}
 
 function plot(p: Paper, c: Chart) {
   const doc = p.doc,
@@ -47,16 +70,33 @@ function plot(p: Paper, c: Chart) {
   p.need(275 + 18 * c.lines.length);
   p.para(c.title, { bold: true, center: true, size: 11, gap: 4, keep: 235 });
   p.para(c.y, { size: 9, indent: 48, gap: 4 });
+  const xt = ticks(minX, maxX),
+    yt = ticks(minY, maxY);
+  const width = (v: number) =>
+    doc.font("SC").fontSize(8.5).widthOfString(String(v));
+  const left = Math.max(128, 64 + Math.max(...yt.map(width))),
+    right = 468;
   const base = p.y + 152,
-    x = (v: number) => 128 + ((v - minX) / (maxX - minX)) * 340,
+    x = (v: number) => left + ((v - minX) / (maxX - minX)) * (right - left),
     y = (v: number) => base - ((v - minY) / (maxY - minY)) * 146;
   doc.save();
-  for (let i = 0; i <= 4; i++) {
-    const yy = minY + ((maxY - minY) * i) / 4,
-      xx = minX + ((maxX - minX) * i) / 4;
-    p.rule(y(yy), 340, 128, 0.25, "#c8c8c8");
-    p.label(number(yy), 65, y(yy) - 6, 55, 8.5, false, "right");
-    p.label(number(xx), x(xx) - 30, base + 4, 60, 8.5, false, "center");
+  for (const yy of yt) {
+    p.rule(y(yy), right - left, left, 0.25, "#c8c8c8");
+    p.label(String(yy), 56, y(yy) - 6, left - 64, 8.5, false, "right");
+  }
+  // Reserve the last label before placing interior labels so even the
+  // narrowest axis retains both ends at a readable size.
+  let occupied = 0;
+  const finalStart = right - width(maxX) / 2;
+  for (const xx of xt) {
+    const half = width(xx) / 2 + 1;
+    if (
+      xx !== maxX &&
+      (x(xx) - half < occupied || x(xx) + half + 7 > finalStart)
+    )
+      continue;
+    p.label(String(xx), x(xx) - half, base + 4, 2 * half, 8.5, false, "center");
+    occupied = x(xx) + half + 7;
     doc
       .lineWidth(0.45)
       .moveTo(x(xx), base)
@@ -65,8 +105,8 @@ function plot(p: Paper, c: Chart) {
   }
   doc
     .lineWidth(0.8)
-    .moveTo(128, p.y)
-    .lineTo(128, base)
+    .moveTo(left, p.y)
+    .lineTo(left, base)
     .lineTo(475, base)
     .stroke("#111111");
   const colors = ["#16395b", "#984717", "#364939", "#4f3b61"];
@@ -307,13 +347,30 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     const header = mock
       ? sections[i] !== sections[i - 1]
       : !i || !!q.options.length !== !!reading.questions[i - 1].options.length;
+    const optionStyle = { indent: 22, gap: 3 };
+    const options = sheet
+      ? []
+      : q.options.map((opt, n) => {
+          const text = letter(n) + ".    " + opt;
+          return { text, height: p.height(text, optionStyle) };
+        });
+    // Keep short sets intact. On longer questions reserve enough for
+    // the first two alternatives while allowing a break before the last pair.
+    const optionHeight = options.reduce((n, o) => n + o.height, 0);
+    const keepOptions =
+      optionHeight <= 240
+        ? optionHeight
+        : Math.min(
+            320,
+            options[0].height + (options.length >= 4 ? options[1].height : 0),
+          );
     const space = sheet
       ? q.options.length
         ? 44
         : 230
       : q.chart
         ? 360
-        : 98 + 20 * q.options.length;
+        : 98 + keepOptions;
     p.need(space + (header ? 56 : 0));
     if (mock && header) {
       p.heading(
@@ -379,10 +436,17 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       p.para(prefix + r.ask, {
         indent: 16,
         mark: q.parts.length > 1 ? "[" + r.marks + "]" : "",
-        keep: q.options.length ? q.options.length * 21 : key ? 95 : 0,
+        keep: options.length ? keepOptions : key ? 95 : 0,
       });
-      for (const [n, opt] of q.options.entries())
-        p.para(letter(n) + ".    " + opt, { indent: 22, gap: 3 });
+      for (const [n, opt] of options.entries()) {
+        // Never leave the final option on its own if the last pair fits
+        // on a fresh page. Oversized options retain normal row pagination.
+        const pair =
+          n === options.length - 2 ? opt.height + options[n + 1].height : 0;
+        const block = pair && pair <= 712 ? pair : opt.height;
+        if (block <= 712) p.need(block);
+        p.para(opt.text, optionStyle);
+      }
       if (key) {
         p.para(
           (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +

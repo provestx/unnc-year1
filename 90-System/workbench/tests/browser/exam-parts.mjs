@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { startNativeFixture } from "./native-fixture.mjs";
 
 const f = await startNativeFixture({
@@ -100,6 +101,11 @@ try {
       const merged = result("failed");
       await button("重试").click();
       const step = (await partial).batch;
+      assert.equal(
+        step.state,
+        "queued",
+        "Retry must replace the invalid answer and missing choice at [1,2]",
+      );
       assert.equal(step.progress, 1);
       const rejected = (await merged).batch;
       assert.equal(rejected.progress, 1);
@@ -123,6 +129,17 @@ try {
   assert.match(answers[0].stem, /workshop/);
   assert.match(answers[1].stem, /painter/);
   assert.match(answers[2].stem, /bakery/);
+  const trays = answers[1];
+  assert.match(trays.stem, /2x=10/);
+  assert.deepEqual(
+    trays.options.filter((o) => 2 * Number(o) === 10),
+    ["5"],
+  );
+  assert.equal(trays.parts[0].answer, "5");
+  assert.deepEqual(
+    trays.parts[0].steps.map((step) => step.text.match(/\$([^$]+)\$$/)?.[1]),
+    ["x=5", "2(5)=10"],
+  );
   const slope = (7 - 19) / (6 - 2);
   const expected = "$m=" + slope + "$";
   assert.deepEqual(
@@ -132,7 +149,7 @@ try {
   assert.ok(answers[2].parts[0].steps.at(-1).text.includes("=" + slope + "$"));
   assert.deepEqual(
     answers.slice(0, 3).map((q) => q.options[q.correct - 1]),
-    ["2 kites", "30 credits", expected],
+    ["2 kites", "5", expected],
   );
   for (const [i, q] of answers.entries()) {
     for (const p of q.parts)
@@ -170,6 +187,40 @@ try {
     const download = page.waitForEvent("download");
     await button("下载" + label + " PDF").click();
     await (await download).saveAs(path.join(out, "parts-" + part + ".pdf"));
+  }
+  // Read the downloaded file, not the browser preview. Display equations
+  // are embedded images next to searchable bilingual scoring instructions.
+  const job = getDocument({
+    data: new Uint8Array(fs.readFileSync(path.join(out, "parts-key.pdf"))),
+    useSystemFonts: true,
+    verbosity: 0,
+  });
+  try {
+    const doc = await job.promise;
+    const body = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const text = (await page.getTextContent()).items
+        .map((t) => t.str ?? "")
+        .join("")
+        .replace(/\s+/gu, "");
+      const steps = text.match(/Dividebothsidesbytwo|Checkbysubstitution/g);
+      if (steps) {
+        const ops = await page.getOperatorList();
+        assert.ok(
+          ops.fnArray.filter((op) => op === OPS.paintImageXObject).length >=
+            steps.length,
+          "Missing typeset solution or substitution",
+        );
+      }
+      body.push(text);
+    }
+    assert.match(
+      body.join(""),
+      /painter.*B\.5Dividebothsidesbytwo.*Checkbysubstitution/,
+    );
+  } finally {
+    await job.destroy();
   }
   console.log(
     "320px · 2 + 2 + 2 + (4 + 6) preserved. 5 synthetic calls including plan. After each refresh, retry requested only the invalid and missing MCQs [1,2], then only the failed written question.",

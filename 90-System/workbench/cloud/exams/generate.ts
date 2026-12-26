@@ -10,7 +10,14 @@ import {
 } from "../../lib/exams/contract";
 import { matchesLayout, validLayout } from "../../lib/exams/parts";
 import { checkCalculations, checkWorkedAnswer, scalarKey } from "./calculation";
-import { checkLinearChoice, checkLinearChart } from "./linear";
+import { compileQuestion } from "./numerical";
+import { consistentDirection } from "./direction";
+import {
+  checkLinearChoice,
+  checkLinearChart,
+  checkRelations,
+  sameNumericOption,
+} from "./linear";
 import { citations, ref } from "./citations";
 import { originality } from "./originality";
 import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
@@ -40,13 +47,17 @@ Use 1–24 distinct teachable topics, one strongest supporting R per topic. In e
 For notes use sections=[], rules=[], minutes=0. For mock infer 1–20 sections in paper order. A section has exactly {type:string,level:"foundation"|"standard"|"stretch",choice:boolean,count:integer 1–60,marks:integer 1–300,instructions:string,partMarks?:integer[],optionCount?:integer}. Only single-answer multiple choice uses choice=true. Marks are PER question. Group only items of the same type, level, mark total and subpart layout. Split differing layouts into separate sections. For a written question with known subdivisions, partMarks must list each positive integer award IN ORDER and sum to marks, e.g. [4,6] for a 10-mark two-part question. Never merge or reverse these awards. For a choice section include optionCount (3–6) when known. Omit unsupported fields rather than guessing. Keep scores in structured fields, not repeated in prose. Use partMarks on written items only; omit it on choices. Use plain English task descriptions without TeX for the editable plan. Verify total questions (at most 80) and sum(count × marks) against the evidence. In instructions include any subpart, diagram, word-length or choice constraints within 300 characters. Use minutes 1–600, or 0 if unknown. Provide up to 8 distinct, source-backed rules for the practice cover (each at most 200 characters) e.g. applicable answer format or allowed aids. Use [] if unsupported. Never present these as official requirements.`;
 
 const writing = `Create only the assigned unit, under 6000 output tokens. In mock mode unit.size is the exact LENGTH of the questions array. Each Q is one complete question including ALL its options, parts and solution. Never treat optionCount, marks, topics, section.count or number of books as a request for more entries. Stop after the assigned count. No alternatives, drafts or discarded questions. For each quantitative task choose the exact answer and domain first, construct feasible original givens, then recompute independently from the final stem. Show substituted numbers and exact equalities in worked examples, quick checks and scoring steps. Never replace an exact fraction with a nearby integer. Check slopes with both coordinate differences, verify each stated equation at both points, plug extrema and endpoints back into the objective and test both sides of every intersection. For each reported optimum distinguish location from value. Confirm every graph coordinate numerically, and every choice against all constraints. If a check fails, fix the givens and recalculate before writing JSON. Use small exact values where helpful without lowering the requested reasoning level. Do not report an unverified alternative as correct. Respect the confirmed plan's topics, exclusions, difficulty, language, rules and section constraints. English stems, prompts and options are the default. Give worked explanations in English and Chinese and concise Chinese review guidance unless plan.language says otherwise. Teach and assess the same objectives using original examples, reasoning paths and values across books. Never paraphrase, translate, swap numbers in, or repeat a question from pages or previous. No solutions or hints in the paper, graph labels, captions, rules or formula sheet.
-Quality gate before emission:
-1. Write every choice's correct option FIRST in your reasoning, calculated from the final givens. For a line, determine slope and intercept and substitute both points into every option; keep exactly one passing option. If none passes replace a distractor with the computed result, then update correct (one-based), answer (exact option string), steps and eliminations together. Do not include your private checklist.
-2. For each chart identify the horizontal and vertical variables. Use at most 3–5 exact, easy points per straight line. Substitute EVERY (x,y) back into the equation for that series. For inverse axes solve for y first. Include the equilibrium on both market curves. Give each series a unique unambiguous name. Match equations, graph and example; do not mix different examples on one plot.
-3. Follow plan.language. If bilingual explanations are requested, give paired English and Chinese in EACH written prose answer and in EACH reasoning step, not just the lesson body. Example step {"text":"Divide by elapsed time.\\n用变化量除以经过的时间。","marks":1}. Keep plain numbers, exact equations and choice answers unchanged. Give a specific Chinese correction in every review. For bilingual notes provide paired explanation, worked example and explained quick check per concept. Prefer 1–3 deep concepts and 1–2 independent exercises to many abbreviated items.
+Choose the representation separately for EACH question, including exercises in notes:
+1. For a supported numerical task use COMPACT form instead of Q. Only choose it if it fulfils the topic, type, wording and part constraints. Return exactly {"topic":"exact plan topic","stem":"One ORIGINAL concrete context sentence without numbers, equations, instructions or answers.","refs":[R],"model":{"type":"...","values":[a,b,c,d],"targets":["..."]}}. Do NOT emit the questions' answers, choices, steps, marks or charts in this form: the application computes these, generates asks, draws figures, allocates marks, builds distinct options and checks solutions. Match targets one per part, in order. Choice has only one target. Use small integers, a fresh scenario for each book and one applicable model per item. These are the supported signatures:
+- line: two points (a,b),(c,d), a<c and b differs from d. Targets slope or equation.
+- lines: compare y=ax+b and y=cx+d, a differs from c. Choose parameters giving a feasible intersection. Target intersection.
+- quadratic: y=a(x-b)^2+c, a nonzero, d positive, all absolute values <=100. Targets vertex (location and type) and/or span (length within |a|d^2 of the extremum).
+- market: inverse demand P=a-bQ and supply P=c+dQ with a>c>=0 and b,d>0. Targets price or quantity at equilibrium, equilibrium (Q,P), or shortage. For shortage add "cap": an integer inside model, above c and below equilibrium price. All arrays use values [a,b,c,d]. No words or formulae in numbers.
+Use COMPACT also for a quantitative independent exercise when supported. Keep one exercise per chapter by default. For complex proofs, explicit essay length requirements, unsupported topics or tasks use standard Q with complete solutions. Never change a learning objective to force a compact task.
+2. Standard Q: compute from final givens. Check each option, the answer, every graph point and the final award. Distinguish solutions from values of expressions checked by substitution. Give each conclusion in both requested languages and attach refs directly to the question, strategy only to Q. For bilingual notes give paired explanation, worked example and explained quick check per concept. Use 1–3 deep concepts, one chart per relevant example and no more than two independent exercises. Keep all evidence tied to the correct original page.
 Output shapes:
-mock: {"questions":[Q],"formulae":[I]}
-notes: {"chapter":C,"questions":[Q]}
+mock: {"questions":[COMPACT or Q],"formulae":[I]}
+notes: {"chapter":C,"questions":[COMPACT or Q]}
 Q={topic:string,stem:string,options:string[],parts:[{ask:string,marks:integer,answer:string,steps:[{text:string,marks:integer}],review:string}],strategy:string,refs:[R],chart?:G,correct?:integer,eliminations?:string[]}
 I={kind:"term"|"formula"|"tool",name:string,detail:string,refs:[R]}
 C={concepts:[{heading:string,body:string,example:string,check:string,refs:[R],chart?:G}],index:[I],gaps:string}
@@ -56,7 +67,7 @@ For every Q give topic (copy one plan.topics title exactly), self-contained cont
 Single-answer choice: one part, 3–6 parallel, mutually exclusive options (≤600 characters each) without letters, numbering, ticks or hints. Solve independently, verify exactly one option including equivalent units, fractions and rounding, and vary the correct position. Set correct to its ONE-based index and answer to that option's EXACT text. Provide eliminations, one distinct explanation per option in the same order (≤600 characters each, no letter prefixes). Explain why the true option follows and the precise misconception or contradiction for each distractor. No other question may use correct or eliminations. For those questions options=[].
 Use G where needed for reasoning or teaching. Supply neutral caption (≤300 characters), quantities and units on both axes, named series with axis labels and series names ≤40 characters. Each of 1–4 distinct series has paired xs and ys arrays of equal length (2–16 finite numbers each, magnitude ≤10000000), x strictly increasing. Verify intercepts, slopes, intersections, units and all plotted points against the question, solution or example. Use exact coordinates where answers depend on them. Label synthetic illustrations as hypothetical. Omit charts that cannot be supported. Never emit SVG.
 Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. When partMarks is specified, parts must have exactly those marks in that order, one distinct ask and its own answer and rubric per award. When optionCount is specified, use exactly that many options. If unit.indices exists, generate only those zero-based positions in the listed order. Omit completed items. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
-Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Use a bilingual heading, then explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–4 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
+Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Use a bilingual heading, then explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–2 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
 
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
@@ -116,7 +127,7 @@ const marks = z.number().int().min(1).max(300);
 const question = z
   .object({
     topic: text.max(140).optional(),
-    strategy: text.max(600).optional(),
+    strategy: text.max(1200).optional(),
     eliminations: z.array(text.max(600)).min(3).max(6).optional(),
     stem: text,
     options: z.array(text.max(600)).max(6),
@@ -129,6 +140,7 @@ const question = z
             marks,
             answer: text,
             review: text,
+            strategy: text.max(1200).optional(),
             steps: z.array(z.object({ text, marks }).strict()).min(1).max(20),
           })
           .strict(),
@@ -237,7 +249,18 @@ const leak =
 const officialClaim =
   /\bofficial(?:ly approved)?\s+(?:exam(?:ination)?|paper|mark(?:ing)? scheme|answer key)\b|官方(?:认证|授权|发布|命题|试卷|真题|答案|评分标准)|必考原题|百分百命中/iu;
 function checkVisible(value?: string) {
-  if (value && leak.test(value.normalize("NFKC").replace(/\p{Cf}/gu, "")))
+  if (
+    value &&
+    leak.test(
+      value
+        .normalize("NFKC")
+        .replace(/\p{Cf}/gu, "")
+        .replace(
+          /\b(?:no (?:worked |written |full )?(?:answer|solution) is required|(?:a |the )?(?:worked |written )?(?:answer|solution) is (?:not required|optional))\b/giu,
+          "",
+        ),
+    )
+  )
     unsafe();
 }
 function validateText(value: unknown) {
@@ -251,7 +274,7 @@ function validateText(value: unknown) {
       value
         .normalize("NFKC")
         .replace(
-          /\b(?:(?:no|not|without|never)(?:\s+(?:an?|the|any|actual|real|an? actual|university|an? actual university))?|not (?:intended|meant) (?:as|to be)(?: an?)?)\s+official\b|\bnon[- ]official\b|(?:非|无|没有|并非|不是|不代表|不属于|未获|不构成|不能视为|并不表示|不等于|不涉及)(?:任何|学校|校方|大学|真实|实际|正式|的){0,3}官方/giu,
+          /\b(?:(?:no|not|without|never|rather than|instead of)(?:\s+(?:an?|the|any|actual|real|an? actual|university|an? actual university))?|not (?:intended|meant) (?:as|to be)(?: an?)?)\s+official\b|\bnon[- ]official\b|(?:非|无|没有|并非|不是|不代表|不属于|未获|不构成|不能视为|并不表示|不等于|不涉及)(?:任何|学校|校方|大学|真实|实际|正式|的){0,3}官方/giu,
           "",
         ),
     ) ||
@@ -480,7 +503,11 @@ export function generation(
       const original = originality(pages, previous);
       const validateQuestion = (item: unknown) => {
         validateText(item);
-        const q = question.parse(item);
+        const q = question.parse(compileQuestion(item, batch.plan!, section));
+        for (const p of q.parts) {
+          if (p.strategy && !q.strategy) q.strategy = p.strategy;
+          delete p.strategy;
+        }
         if (
           q.topic &&
           (section
@@ -497,7 +524,8 @@ export function generation(
             q.correct > q.options.length ||
             q.options.some((s) => optionLabel.test(s.normalize("NFKC"))) ||
             new Set(q.options.map(optionKey)).size !== q.options.length ||
-            q.parts[0].answer !== q.options[q.correct - 1]
+            (q.parts[0].answer !== q.options[q.correct - 1] &&
+              !sameNumericOption(q.parts[0].answer, q.options[q.correct - 1]))
           )
             unsafe();
           if (
@@ -510,6 +538,7 @@ export function generation(
             )
           )
             unsafe();
+          q.parts[0].answer = q.options[q.correct! - 1];
           validateEliminations(q);
         } else if (
           q.options.length ||
@@ -559,7 +588,13 @@ export function generation(
             )
               unsafe();
           }
-          if (!checkWorkedAnswer(p.answer, p.steps, p.ask)) unsafe();
+          if (
+            !checkRelations(q.stem, p, q.options) ||
+            !consistentDirection(p.answer, p.steps)
+          )
+            unsafe();
+          if (!checkWorkedAnswer(p.answer, p.steps, p.ask, q.stem, q.options))
+            unsafe();
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks) unsafe();
           const key = normal(q.stem + " " + p.ask);
           const pattern = scenario(q.stem + " " + p.ask);

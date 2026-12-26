@@ -147,7 +147,7 @@ function stress() {
       {
         heading: "Clearing price · 均衡价格",
         body: [
-          "x ≤ 5，x ≥ −3，x ≠ 0。符号表 ≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅ αβπΔ ℃‰",
+          "x ≤ 5，x ≥ −3，x ≠ 0。符号表 ≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅ αβπΔ ℃‰ xⁿ Aᵀ xᵢ aₙ ⅓ ▼ ✓ ✗",
           formula,
           ...Array.from(
             { length: 16 },
@@ -252,8 +252,10 @@ async function check(file, part) {
           assert.ok(body.includes(label), "Split chart " + label);
       }
       const ops = await page.getOperatorList();
+      let painted = "";
       for (const [i, op] of ops.fnArray.entries()) {
         if (op === OPS.showText) {
+          painted += ops.argsArray[i][0].map((g) => g.unicode ?? "").join("");
           assert.ok(
             ops.argsArray[i][0].every(
               (g) =>
@@ -280,6 +282,8 @@ async function check(file, part) {
         );
         equations++;
       }
+      // Check the text actually painted, independently of /ActualText.
+      if (!replay) assert.doesNotMatch(painted, /U\+[0-9A-F]{4,6}/u);
       // Font subsetting can leave extractable text but no visible glyphs.
       // The first six Chinese footer characters occupy x=56..107 pt.
       if (n === 1 || !replay) {
