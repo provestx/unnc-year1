@@ -1,5 +1,4 @@
-import { readPrivateOriginalSnapshot } from "../learning/private-source";
-import { readCompletedOcrSource } from "../learning/ocr-source";
+import { examOriginal, scanIndex, scannedText } from "./ocr";
 import { requestHash } from "../../lib/intake/primitives";
 import { LearningError } from "../../lib/learning/domain";
 import { IntakeError } from "../../lib/intake/errors";
@@ -7,33 +6,6 @@ import type { Batch, Inputs } from "../../lib/exams/contract";
 import type { Page } from "./generate";
 import { sourcePrefix } from "./citations";
 
-const denied = (): never => {
-  throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-};
-async function read(
-  db: D1Database,
-  owner: string,
-  courseId: string,
-  version: string,
-) {
-  const s = await readPrivateOriginalSnapshot(db, owner, version, {
-    materialLifecycle: true,
-  });
-  if (!s || s.version.courseId !== courseId) return denied();
-  const ocr = s.pages.some((p) => p.text.trim())
-    ? null
-    : await readCompletedOcrSource(db, s);
-  return {
-    title: s.title,
-    unit: s.version.sourceUnit ?? "page",
-    pages: ocr?.pages ?? s.pages,
-    digest: await requestHash({
-      version,
-      hash: s.version.serverSha256,
-      pages: ocr?.pages ?? s.pages,
-    }),
-  };
-}
 export async function preview(
   db: D1Database,
   owner: string,
@@ -41,16 +13,19 @@ export async function preview(
   id: string,
   page = 1,
 ) {
-  const s = await read(db, owner, course, id);
+  const s = await examOriginal(db, owner, course, id);
   const p = s.pages[page - 1];
   if (!p) throw new IntakeError("INVALID_INPUT", 422);
   return {
-    title: s.title,
+    title: s.snapshot.title,
     page,
-    unit: p.unit ?? s.unit,
+    unit: p.unit ?? s.snapshot.version.sourceUnit ?? "page",
     // This explicit single-page preview stays with the owner. Only collect()
     // limits the excerpts submitted to the model.
-    text: p.text,
+    text:
+      !p.text.trim() && s.pdf
+        ? ((await scannedText(db, s, [page])).get(page) ?? p.text)
+        : p.text,
     total: s.pages.length,
   };
 }
@@ -77,31 +52,71 @@ export async function collect(
         { reason: "file-" + issue + "-" + index },
       );
     }
-    const s = await read(db, owner, input.courseId, source.versionId).catch(
-      (err) => {
-        if (
-          (err instanceof IntakeError || err instanceof LearningError) &&
-          err.code === "SOURCE_UNAVAILABLE"
-        )
-          unavailable("missing");
-        throw err;
-      },
-    );
-    if (pinned && pinned[index].digest !== s.digest) unavailable("missing");
+    const frozen = pinned?.[index];
+    const s = await examOriginal(
+      db,
+      owner,
+      input.courseId,
+      source.versionId,
+      frozen?.scan?.archived,
+    ).catch((err) => {
+      if (
+        (err instanceof IntakeError || err instanceof LearningError) &&
+        err.code === "SOURCE_UNAVAILABLE"
+      )
+        unavailable("missing");
+      throw err;
+    });
     if ((source.to ?? source.from ?? 1) > s.pages.length) unavailable("range");
     const range = s.pages.slice((source.from ?? 1) - 1, source.to);
-    const present = range.filter((p) => p.text.trim());
+    // Read existing packages against exactly their original page set. Later
+    // scans, even of previously blank pages in this range, cannot alter it.
+    const supplemental = new Set(frozen?.scan?.pages);
+    if (!frozen && s.pdf && range.some((p) => !p.text.trim())) {
+      const index = await scanIndex(
+        db,
+        s,
+        source.from ?? 1,
+        source.to ?? s.pages.length,
+      );
+      for (const p of range) {
+        if (!p.text.trim() && index.get(p.page)?.readable)
+          supplemental.add(p.page);
+      }
+    }
+    const present = range.filter(
+      (p) => p.text.trim() || supplemental.has(p.page),
+    );
     if (!present.length) unavailable("empty");
     const count = Math.min(present.length, Math.floor(limit / 250));
     // Spend short pages' unused allowance on longer ones, preserving
     // the source order and never increasing the per-file prompt budget.
-    const chosen = Array.from({ length: count }, (_, i) => {
-      const p =
+    const chosenPages = Array.from(
+      { length: count },
+      (_, i) =>
         present[
           count === 1 ? 0 : Math.round((i * (present.length - 1)) / (count - 1))
-        ];
-      return { p, text: p.text.trim().replace(/\s+/g, " ") };
+        ],
+    );
+    const ids = chosenPages
+      .map((p) => p.page)
+      .filter((n) => supplemental.has(n));
+    const textByPage = await scannedText(db, s, ids);
+    if (ids.some((n) => !textByPage.get(n))) unavailable("missing");
+    const scan = supplemental.size
+      ? { pages: [...supplemental], archived: s.archived }
+      : undefined;
+    const digest = await requestHash({
+      version: source.versionId,
+      hash: s.snapshot.version.serverSha256,
+      pages: s.pages,
+      ...(scan ? { scan, text: ids.map((n) => textByPage.get(n)) } : {}),
     });
+    if (frozen && frozen.digest !== digest) unavailable("missing");
+    const chosen = chosenPages.map((p) => ({
+      p,
+      text: (textByPage.get(p.page) ?? p.text).trim().replace(/\s+/g, " "),
+    }));
     let budget = limit,
       size = limit;
     for (const [i, len] of chosen
@@ -123,14 +138,15 @@ export async function collect(
         source: index + 1,
         role: source.role,
         page: p.page,
-        unit: p.unit ?? s.unit,
+        unit: p.unit ?? s.snapshot.version.sourceUnit ?? "page",
         text: excerpt,
       });
     }
     if (!used) unavailable("empty");
     sources.push({
-      title: s.title,
-      digest: s.digest,
+      title: s.snapshot.title,
+      digest,
+      ...(scan ? { scan } : {}),
       used,
       total: range.length,
       missing: range.length - present.length,

@@ -2,7 +2,15 @@ import {
   CONTRACT_VERSION,
   type CourseIdentity,
 } from "../../lib/stage2-contracts";
-import type { Batch, Reading, BatchSummary } from "../../lib/exams/contract";
+import { writeExam } from "../../lib/exams/contract";
+import type {
+  Inputs,
+  Batch,
+  Reading,
+  BatchSummary,
+  ScanExam,
+  ScanProgress,
+} from "../../lib/exams/contract";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
@@ -18,6 +26,7 @@ export type Preview = {
 };
 type Result = {
   batch: Batch;
+  scan: ScanProgress;
   list: BatchSummary[];
   preview: Preview;
   reading: Reading;
@@ -81,7 +90,39 @@ export function examClient(owner: string, csrf: string) {
       throw new Error("账号已变化，请刷新页面。");
     return data;
   }
+  // Save the pending selection only in this tab. No OCR, filenames or
+  // credentials go into browser storage. Reload never starts a scan or model.
+  const draftKey = "exam-scan:" + owner;
   return {
+    saveSelection(id: string, input: Inputs, index: number) {
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({ id, input, index }));
+      } catch {}
+    },
+    pendingSelection() {
+      try {
+        const saved = sessionStorage.getItem(draftKey);
+        if (!saved) return;
+        const { id, input, index } = JSON.parse(saved);
+        const cmd = writeExam.parse({
+          contractVersion: CONTRACT_VERSION,
+          action: "create",
+          id,
+          input,
+        });
+        if (
+          cmd.action === "create" &&
+          Number.isInteger(index) &&
+          cmd.input.sources[index]
+        )
+          return { id: cmd.id, input: cmd.input, index: Number(index) };
+      } catch {}
+    },
+    forgetSelection() {
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {}
+    },
     async catalog() {
       const { courses } = (await send("courses")) as {
         courses: CourseIdentity[];
@@ -107,6 +148,12 @@ export function examClient(owner: string, csrf: string) {
       const query = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) query.set(k, String(v));
       return send("exams?" + query, undefined, signal);
+    },
+    async scan(
+      input: Omit<ScanExam, "contractVersion" | "action">,
+      signal: AbortSignal,
+    ) {
+      return (await send("exams", { action: "scan", ...input }, signal)).scan;
     },
     async post(body: object): Promise<Batch> {
       return (await send("exams", body)).batch;

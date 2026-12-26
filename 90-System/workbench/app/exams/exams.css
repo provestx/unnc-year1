@@ -992,3 +992,15 @@
     white-space: normal;
   }
 }
+
+.exam-space .exam-scan {
+  scroll-margin-block: 72px calc(88px + env(safe-area-inset-bottom));
+}
+.exam-space .exam-scan progress {
+  width: 100%;
+  accent-color: var(--academic-primary);
+}
+.exam-space .exam-scan .exam-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}

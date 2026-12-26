@@ -7,6 +7,7 @@ import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import {
   schedule,
   type readExam,
+  type ScanExam,
   type writeExam,
   type Batch,
   type BatchSummary,
@@ -15,6 +16,7 @@ import {
 import type { AccessIdentityPort } from "../access/identity";
 import { executeExam, mayRetry, type ExamEnvironment } from "./model";
 import { collect, preview } from "./sources";
+import { scanPages, type ExamOcr } from "./ocr";
 import {
   generation,
   project,
@@ -36,6 +38,7 @@ const revision = () => crypto.randomUUID();
 export function examService(
   env: ExamEnvironment,
   identity: AccessIdentityPort,
+  ocr?: ExamOcr,
 ) {
   const db = env.DB;
   function session(actor: TrustedPrincipal) {
@@ -377,6 +380,15 @@ export function examService(
     }
     return {
       read,
+      async scan(cmd: ScanExam, signal: AbortSignal) {
+        const guard = () =>
+          withLiveIdentityRead(async () => {
+            await assertMaintenanceOpen(db);
+            await identity.revalidate(actor, "own:uploads:write", signal);
+            return checks();
+          });
+        return scanPages(db, owner, cmd, ocr, guard, signal);
+      },
       async write(cmd: z.infer<typeof writeExam>) {
         const b = await write(cmd);
         if (b.evidence) await collect(db, owner, b.input, b.sources);

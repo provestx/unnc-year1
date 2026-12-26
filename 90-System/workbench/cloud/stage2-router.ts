@@ -1,4 +1,4 @@
-import { readExam, writeExam } from "../lib/exams/contract";
+import { readExam, scanExam, writeExam } from "../lib/exams/contract";
 import { conditionalPrivateJson } from "./conditional-private-json";
 import { dispatchLargeUpload } from "./intake/large-upload-api";
 import type { LargeUploadService } from "./intake/large-upload-service";
@@ -565,16 +565,18 @@ async function dispatch(
   const path = url.pathname;
   if (path === "/api/local/v2/exams") {
     const exams = requireAdapter(adapters.exams)(principal);
-    return json({
+    const response = {
       contractVersion: CONTRACT_VERSION,
       owner: principal.dataOwner,
-      ...(request.method === "GET"
-        ? await exams.read(query(url, readExam))
-        : {
-            batch: await exams.write(
-              parsed(writeExam, await readJson(request)),
-            ),
-          }),
+    };
+    if (request.method === "GET")
+      return json({ ...response, ...(await exams.read(query(url, readExam))) });
+    const cmd = parsed(writeExam.or(scanExam), await readJson(request));
+    return json({
+      ...response,
+      ...(cmd.action === "scan"
+        ? { scan: await exams.scan(cmd, request.signal) }
+        : { batch: await exams.write(cmd) }),
     });
   }
   if (path.startsWith("/api/local/v2/intake/large-"))

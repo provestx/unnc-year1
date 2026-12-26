@@ -278,7 +278,16 @@ export async function ensureConfiguredProductionRuntime(
             await assertMaintenanceOpen(env.DB);
           },
           provider: models.draftProvider,
-          exams: examService(env, ports.identity),
+          exams: examService(
+            env,
+            ports.identity,
+            largeUpload?.kind === "range"
+              ? {
+                  storage: largeUpload.largeOriginalStorage,
+                  renderer: largeUpload.largePdfRangeRenderer,
+                }
+              : undefined,
+          ),
           modelDomainPorts: models,
           learning: { model: models.learningModel },
           privateLearningSource,

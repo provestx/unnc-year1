@@ -13,6 +13,7 @@ const nativeFiles = [
   "cloud/migrations/0018-tutorial-completion.sql",
   "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
   "drizzle/migrations/0026-exams.sql",
+  "drizzle/migrations/0027-exam-ocr-pages.sql",
 ];
 const baseFiles = Object.freeze([
   "schema.sql",
@@ -113,7 +114,7 @@ export function createTestSchema({ profile = "current" } = {}) {
     profile,
     version:
       profile === "native"
-        ? "0026"
+        ? "0027"
         : profile === "before-0015"
           ? "0014"
           : TEST_SCHEMA_VERSION,

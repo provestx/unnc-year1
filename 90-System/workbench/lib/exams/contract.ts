@@ -81,6 +81,26 @@ export const readExam = z
       Boolean(i.part) === Boolean(i.book) &&
       (!i.part || Boolean(i.id)),
   );
+// Only a bounded source selection crosses the wire. Page text and storage
+// references are always resolved by the server.
+export const scanExam = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    action: z.literal("scan"),
+    courseId: uuid,
+    versionId: uuid,
+    from: z.number().int().min(1).max(2000),
+    to: z.number().int().min(1).max(2000),
+  })
+  .strict()
+  .refine((s) => s.from <= s.to);
+export type ScanExam = z.infer<typeof scanExam>;
+export type ScanProgress = {
+  checked: number;
+  readable: number;
+  total: number;
+  busy: boolean;
+};
 const command = { contractVersion: z.literal(CONTRACT_VERSION), id: uuid };
 export const writeExam = z.discriminatedUnion("action", [
   z.object({ ...command, action: z.literal("create"), input: inputs }).strict(),
@@ -120,6 +140,8 @@ export type Batch = {
   sources: {
     title: string;
     digest: string;
+    // Freeze the set of supplemental pages used at creation, never their text.
+    scan?: { pages: number[]; archived: boolean };
     used: number;
     total: number;
     missing: number;
