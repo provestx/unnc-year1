@@ -235,7 +235,9 @@ export async function startNativeFixture({
   async function seedLearning(context) {
     const courseResponse = await api(context, "/api/local/v2/courses", {
       operationId: crypto.randomUUID(),
-      name: "Native synthetic Economics " + crypto.randomUUID().slice(0, 8),
+      name: exams
+        ? "Economics · 合成样例"
+        : "Native synthetic Economics " + crypto.randomUUID().slice(0, 8),
       code: "ECON",
       academicYear: "2026-2027",
       term: "semester_1",
@@ -244,8 +246,9 @@ export async function startNativeFixture({
     const me = await (
       await context.request.get(worker.url + "/auth/me")
     ).json();
-    const filename =
-      "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx";
+    const filename = exams
+      ? "Opportunity cost.docx"
+      : "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx";
     let bytes = officeSample("docx");
     if (exams) {
       const { unzipSync, zipSync, strToU8, strFromU8 } = await import("fflate");

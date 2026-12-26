@@ -131,6 +131,11 @@ export async function downloadPdf(source: HTMLElement, name: string) {
       const rect = block.getBoundingClientRect();
       const top = rect.top - bounds.top;
       const max = height - margin * 2;
+      if (
+        block.matches(".exam-index + .exam-index > h3") &&
+        top > pages.at(-1)! + 1
+      )
+        pages.push(top);
       // Keep titles with the first illustration or lines of the question.
       let next = block.nextElementSibling;
       let keep = 0;

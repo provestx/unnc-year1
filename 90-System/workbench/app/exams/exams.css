@@ -243,6 +243,14 @@
 .exam-space .exam-document .study-text {
   overflow-wrap: anywhere;
 }
+.exam-space meter::-webkit-meter-optimum-value,
+.exam-space progress::-webkit-progress-value {
+  background: var(--academic-primary);
+}
+.exam-space meter::-webkit-meter-bar,
+.exam-space progress::-webkit-progress-bar {
+  background: var(--academic-border);
+}
 .exam-space .exam-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -466,6 +474,9 @@
   }
   .exam-space .exam-document :is(h3, h4, .exam-ask) {
     break-after: avoid;
+  }
+  .exam-space .exam-index + .exam-index {
+    break-before: page;
   }
   .exam-space .exam-document .study-math {
     overflow: visible;

@@ -76,7 +76,10 @@ export async function collect(
     }
     const s = await read(db, owner, input.courseId, source.versionId).catch(
       (err) => {
-        if (err instanceof IntakeError && err.code === "SOURCE_UNAVAILABLE")
+        if (
+          (err instanceof IntakeError || err instanceof LearningError) &&
+          err.code === "SOURCE_UNAVAILABLE"
+        )
           unavailable("missing");
         throw err;
       },

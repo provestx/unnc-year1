@@ -488,7 +488,8 @@ export default function Exams({
                 {input.mode === "mock"
                   ? "提取题型与分值，另编新题。"
                   : "按章节整理概念、例题和自测。"}
-                可另外勾选考纲，限定范围。
+                可另选考纲限定范围。所选页文本将交给 {provider}
+                ，长资料可能只读取节选。
               </p>
               {files.length > 4 && (
                 <input
@@ -598,10 +599,7 @@ export default function Exams({
             <aside>
               <h2>最近的考试包</h2>
               {historyContent(4)}
-              <p>
-                所选页的文本将交给 {provider}
-                。长资料可能只读取节选，请在下一步核对。仅供自主练习，非官方试卷。
-              </p>
+              <p>请在生成前核对资料和范围。仅供自主练习，非官方试卷。</p>
             </aside>
           </div>
           <div className="exam-actions">

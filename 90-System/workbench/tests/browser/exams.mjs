@@ -12,8 +12,16 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.setDefaultTimeout(15000);
 const out = process.env.EXAM_SAMPLES || f.temp;
 fs.mkdirSync(out, { recursive: true });
-const snap = async (name) =>
-  page.screenshot({ path: path.join(out, name + ".png"), fullPage: true });
+const snap = async (name) => {
+  const previous = page.viewportSize();
+  if (name === "blueprint")
+    await page.setViewportSize({ width: 1280, height: 1310 });
+  await page.screenshot({
+    path: path.join(out, name + ".png"),
+    fullPage: true,
+  });
+  if (name === "blueprint") await page.setViewportSize(previous);
+};
 const button = (name) =>
   page
     .getByRole("button", { name, exact: true })
@@ -51,6 +59,13 @@ async function mobile(name) {
     await page.screenshot({
       path: path.join(out, name + "-" + width + ".png"),
     });
+    if (await view.isVisible()) {
+      await view.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(200);
+      await page.screenshot({
+        path: path.join(out, name + "-detail-" + width + ".png"),
+      });
+    }
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -97,6 +112,10 @@ try {
     .first()
     .waitFor();
   await page.keyboard.press("Escape");
+  assert.equal(
+    await page.getByRole("heading", { name: "考试", exact: true }).count(),
+    1,
+  );
   await snap("selection");
   await mobile("selection");
   await page.getByLabel("末页").fill("8");
@@ -151,6 +170,19 @@ try {
   assert.equal(await view.locator("figure svg").count(), 1);
   await mobile("key");
   await pdf("key");
+  await page.getByLabel("阅读目录").selectOption("2");
+  await view.getByText(/craft fair/).waitFor();
+  assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  await pdf("paper2");
+  await button("答题卡").click();
+  await view.locator(".exam-lines").first().waitFor();
+  await pdf("sheet2");
+  await button("答案与复盘").click();
+  await view
+    .getByText(/分子分母/)
+    .first()
+    .waitFor();
+  await pdf("key2");
   await button("返回选材").click();
   await button("考前讲义").click();
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
@@ -171,6 +203,25 @@ try {
   await button("独立练习").click();
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  await pdf("exercise");
+  await button("答案与复盘").click();
+  await view
+    .getByText(/错因复盘/)
+    .first()
+    .waitFor();
+  await pdf("solution");
+  await page.getByLabel("阅读目录").selectOption("2");
+  await view.getByText(/直线边界/).waitFor();
+  await pdf("notes2");
+  await button("独立练习").click();
+  await view.getByText(/festival/).waitFor();
+  await pdf("exercise2");
+  await button("答案与复盘").click();
+  await view
+    .getByText(/分子分母/)
+    .first()
+    .waitFor();
+  await pdf("solution2");
   await page.reload();
   await button("考试库").click();
   await page
@@ -234,6 +285,15 @@ try {
     ).status(),
     404,
   );
+  for (const headers of [
+    { "X-Workbench-CSRF": "invalid" },
+    { Origin: "https://invalid.example" },
+  ]) {
+    const denied = await f.api(page.context(), "/api/local/v2/exams", create, {
+      headers,
+    });
+    assert.equal(denied.status(), 403);
+  }
   const same = await Promise.all([exam("", create), exam("", create)]);
   const [a, b] = await Promise.all(
     same.map(async (r) => (await r.json()).batch),
