@@ -1,3 +1,4 @@
+import { examLanguage } from "../../lib/exams/language";
 import { z } from "zod";
 import { sectionParts, type Plan } from "../../lib/exams/contract";
 import { ref } from "./citations";
@@ -91,14 +92,9 @@ export function compileQuestion(
     ? (sectionParts(section) ?? [section.marks])
     : targets.map(() => 3);
   if (marks.length !== targets.length) invalid();
-  const englishOnly =
-    /english only|仅英文|全英文|^(?:English|英文|英语)$/iu.test(
-      plan.language.trim(),
-    );
-  const chineseOnly =
-    /chinese only|仅中文|全中文|^(?:Chinese|中文|汉语)$/iu.test(
-      plan.language.trim(),
-    );
+  const language = examLanguage(plan.language);
+  const englishOnly = language === "en";
+  const chineseOnly = language === "zh";
   const local = (en: string, zh: string) => (chineseOnly ? zh : en);
   const both = (en: string, zh: string) =>
     englishOnly ? en : chineseOnly ? zh : en + "\n" + zh;

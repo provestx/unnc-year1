@@ -158,6 +158,7 @@ function consistent(a: Value, b: Value, approximate: boolean) {
 
 function arithmetic(fragment: string) {
   return fragment
+    .replace(/²/gu, "^2")
     .replace(/\\(?:left|right|boxed)\b|\\[,;! ]|&/gu, " ")
     .replace(/\\(?:dfrac|tfrac)(?![a-zA-Z])/gu, "\\frac")
     .replace(/\\frac\s*(\d)(\d)(?!\d)/gu, "\\frac{$1}{$2}")
@@ -375,6 +376,10 @@ function equations(text: string): Equation[] {
       const sides = piece
         .trim()
         .replace(
+          /^(?:find|give|determine|which is|what is)\s+(?:the )?(?:larger|greater|smaller|lesser|positive|negative)\s+(?:real )?(?:root|solution) of\s+/iu,
+          "",
+        )
+        .replace(
           /^(?:solve|find)\s+(?:for\s+)?[a-z]\s+(?:in|from|if|given|when)\s+(?:the equation\s+)?/iu,
           "",
         )
@@ -390,6 +395,7 @@ function equations(text: string): Equation[] {
         .split("=");
       if (
         sides.length === 2 &&
+        !/[<>]/u.test(sides[0]) &&
         sides.every((s) => s.trim() && s.length <= 512)
       ) {
         const { text: right, unit } = quantity(sides[1]);
@@ -484,6 +490,80 @@ function solution(
   return crosses(l) || crosses(h);
 }
 
+// The symmetry axis separates the two roots without having to solve the
+// equation. Restrict this shortcut to a complete quadratic and constant RHS.
+function rootAxis(eq: Equation, symbol: string) {
+  const expr = numeric(eq.right) ? eq.left : numeric(eq.left) ? eq.right : "";
+  const s = expr
+    .replace(/\s+/gu, "")
+    .split(symbol)
+    .join("@")
+    .replace(/\^\{2\}/gu, "^2");
+  const form =
+    /^([+-]?(?:\d+(?:\.\d+)?)?)\*?@\^2(?:([+-](?:\d+(?:\.\d+)?)?)\*?@)?(?:[+-]\d+(?:\.\d+)?)?$/u.exec(
+      s,
+    );
+  if (form) {
+    const coeff = (t: string) => (/^[+-]?$/u.test(t) ? t + "1" : t);
+    const a = coeff(form[1]),
+      b = coeff(form[2] ?? "0");
+    return numeric("(-(" + b + "))/(2*(" + a + "))");
+  }
+  const factors = /^\(@([+-]\d+(?:\.\d+)?)\)\*?\(@([+-]\d+(?:\.\d+)?)\)$/u.exec(
+    s,
+  );
+  if (factors) return numeric("(-(" + factors[1] + ")-(" + factors[2] + "))/2");
+}
+
+function rootBounds(text: string, symbol: string) {
+  const limits: { op: string; bound: Ratio }[] = [];
+  const add = (op: string, t: string) => {
+    const bound = numeric(t);
+    if (bound) limits.push({ op, bound });
+  };
+  const input = text
+    .replace(/\\(?:left|right|,)/gu, "")
+    .replace(/\\infty\b/gu, "∞")
+    .replace(/\\in\b/gu, "∈")
+    .replace(/\b([a-z])\s*∈/giu, (_, name) => (name === symbol ? "∈" : ""))
+    .replace(/\\leq?(?![a-z])|<=/gu, "≤")
+    .replace(/\\geq?(?![a-z])|>=/gu, "≥")
+    .replace(/[−－]/gu, "-")
+    .replace(/，/gu, ",");
+  const interval =
+    /(?:\b(?:in|on|interval)\b|∈|区间|在)\s*([[(])\s*(-∞|[+-]?\d+(?:\.\d+)?(?:\/\d+)?)\s*,\s*(\+?∞|[+-]?\d+(?:\.\d+)?(?:\/\d+)?)\s*([\])])/iu.exec(
+      input,
+    );
+  if (interval) {
+    add(interval[1] === "[" ? "≥" : ">", interval[2]);
+    add(interval[4] === "]" ? "≤" : "<", interval[3]);
+  }
+  for (const m of input.matchAll(
+    /\b([a-z])\s*([<>≤≥])\s*([+-]?\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z]|\.\d|\s*[+*/^-])/giu,
+  ))
+    if (m[1] === symbol) add(m[2], m[3]);
+  const reverse: Record<string, string> = {
+    "<": ">",
+    ">": "<",
+    "≤": "≥",
+    "≥": "≤",
+  };
+  for (const m of input.matchAll(
+    /(?:^|[\s,;，。])([+-]?\d+(?:\.\d+)?(?:\/\d+)?)\s*([<>≤≥])\s*([a-z])\b(?!\s*[+*/^-])/giu,
+  ))
+    if (m[3] === symbol) add(reverse[m[2]], m[1]);
+  return (value: Ratio) =>
+    limits.every(({ op, bound }) => {
+      const delta = value.n * bound.d - bound.n * value.d;
+      return op === ">"
+        ? delta > zero
+        : op === "<"
+          ? delta < zero
+          : op === "≥"
+            ? delta >= zero
+            : delta <= zero;
+    });
+}
 export function checkWorkedAnswer(
   answer: string,
   steps: { text: string }[],
@@ -492,6 +572,16 @@ export function checkWorkedAnswer(
   options: string[] = [],
 ): boolean {
   const task = arithmetic(unwrap(ask));
+  const scope = unwrap(ask) + "\n" + unwrap(stem);
+  const bigger =
+    /\b(?:larger|greater|largest|greatest|higher|bigger)\s+(?:of (?:the )?(?:two )?)?(?:real )?(?:roots?|solutions?)\b|(?:较大|最大)的?(?:实根|根|解)/iu.test(
+      scope,
+    );
+  const smaller =
+    /\b(?:smaller|lesser|smallest|least|lower)\s+(?:of (?:the )?(?:two )?)?(?:real )?(?:roots?|solutions?)\b|(?:较小|最小)的?(?:实根|根|解)/iu.test(
+      scope,
+    );
+  const ordered = bigger !== smaller;
   const complex =
     /\b(?:complex|imaginary|conjugate)\b|复数|虚部|虚数|(?:\d|\))\s*i\b/u.test(
       [task, stem, answer].join(" "),
@@ -506,7 +596,8 @@ export function checkWorkedAnswer(
   // Arithmetic checks always apply, including to the substitution itself.
   // Inverse questions and requests for any one root have different semantics.
   if (
-    /\b(?:not|except|incorrect|false|roots|solutions|possible values|convert)\b|不是|不正确|错误的|所有解|可能的值|任一解|换算/iu.test(
+    (!ordered && /\b(?:roots|solutions)\b/iu.test(task)) ||
+    /\b(?:not|except|incorrect|false|possible values|convert)\b|不是|不正确|错误的|所有解|可能的值|任一解|换算/iu.test(
       task,
     )
   )
@@ -533,11 +624,12 @@ export function checkWorkedAnswer(
     !goal &&
     given.length === 1 &&
     !/(?:\b(?:of|find|evaluate|calculate|what is)\s+|求\s*)[a-z]\s*(?:[+*/^−-]|[²³])/iu.test(
-      task,
+      task.replace(/\b(?:root|solution)\s+of\s+/giu, ""),
     ) &&
-    (/\b(?:solv\w*|solution|satisf\w*|root|unknown|value of|which value)\b|方程|求解|解为/iu.test(
-      task + " " + stem,
-    ) ||
+    (ordered ||
+      /\b(?:solv\w*|solution|satisf\w*|root|unknown|value of|which value)\b|方程|求解|解为|的根|求根|正根|负根/iu.test(
+        task + " " + stem,
+      ) ||
       /^(?:\s*|(?:choose|select|pick|which is)\s+(?:the\s+)?(?:correct\s+)?(?:option|answer|value)[.?]?|[a-z]\s*=\s*\?)$/iu.test(
         task,
       ))
@@ -615,16 +707,13 @@ export function checkWorkedAnswer(
   const constraints = given.filter((e) => variableOf(e, complex) === goal);
   if (constraints.length === 1) {
     const domain = task + " " + arithmetic(unwrap(stem));
-    const sign = [
-      ...domain.matchAll(/\b([a-z])\s*([<>])\s*0(?!\d|\.\d)/giu),
-    ].find((m) => m[1] === goal)?.[2];
+    const bounded = rootBounds(scope, goal);
+    const axis = ordered ? rootAxis(constraints[0], goal) : undefined;
     const positive =
-      sign === ">" ||
       /\bpositive\s+(?:real\s+)?(?:solution|root|value)\b|正根|正数/iu.test(
         domain,
       );
     const negative =
-      sign === "<" ||
       /\bnegative\s+(?:real\s+)?(?:solution|root|value)\b|负根|负数/iu.test(
         domain,
       );
@@ -632,10 +721,17 @@ export function checkWorkedAnswer(
       if (a.name && a.name !== goal) return;
       if (target.unit && a.unit && target.unit !== a.unit) return;
       if (!a.value.im) {
+        if (!bounded(a.value)) return false;
+        if (axis) {
+          const side = a.value.n * axis.d - axis.n * a.value.d;
+          if (bigger ? side < zero : side > zero) return false;
+        }
         if (positive && !negative && a.value.n <= zero) return false;
         if (negative && !positive && a.value.n >= zero) return false;
       }
-      return solution(constraints[0], goal, a, complex, exact, places);
+      const fits = solution(constraints[0], goal, a, complex, exact, places);
+      if (fits && ordered && !axis) return;
+      return fits;
     };
     if (test(target) === false) return false;
     // One named result does not prove uniqueness (e.g. x² = 25).

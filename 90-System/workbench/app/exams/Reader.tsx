@@ -1,3 +1,4 @@
+import { withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
 import {
@@ -341,16 +342,16 @@ export function DocumentPage({
                 {i + 1}　<Text>{c.heading}</Text>
               </h3>
               <p>
-                <Text>{c.body}</Text>
+                <Text>{withChinese(c.body, c.bodyZh)}</Text>
               </p>
               {c.chart && <Figure chart={c.chart} />}
               <h4>例题</h4>
               <p>
-                <Text>{c.example}</Text>
+                <Text>{withChinese(c.example, c.exampleZh)}</Text>
               </p>
               <h4>即时自测与解析</h4>
               <p>
-                <Text>{c.check}</Text>
+                <Text>{withChinese(c.check, c.checkZh)}</Text>
               </p>
               <Sources items={c.refs} batch={batch} />
             </section>
@@ -501,13 +502,13 @@ export function DocumentPage({
                           参考答案{"　"}
                           {q.correct ? letter(q.correct - 1) + ". " : ""}
                         </b>
-                        <Text>{p.answer}</Text>
+                        <Text>{withChinese(p.answer, p.answerZh)}</Text>
                       </p>
                       {p.steps?.map((s, k) => (
                         <p className="exam-marked" key={k}>
                           <span>
                             <b>{k + 1}. </b>
-                            <Text>{s.text}</Text>
+                            <Text>{withChinese(s.text, s.textZh)}</Text>
                           </span>
                           <b>({s.marks})</b>
                         </p>
@@ -517,7 +518,7 @@ export function DocumentPage({
                   {(review || (key && !mock)) && p.review && (
                     <p>
                       <b>错因复盘　</b>
-                      <Text>{p.review}</Text>
+                      <Text>{withChinese(p.review, p.reviewZh)}</Text>
                     </p>
                   )}
                 </div>

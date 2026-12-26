@@ -1,5 +1,5 @@
-// Real Worker and storage. The synthetic translator fails once and then
-// receives only the missing text, including a protected number placeholder.
+// Real Worker and storage. The synthetic translator rejects two altered replies and then
+// receives only missing prose, with immutable number placeholders.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -42,6 +42,13 @@ try {
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).tap();
   await button("分析范围与蓝图").tap();
   await page.getByLabel("难度", { exact: true }).first().fill("双语补译");
+  const notice = page.getByText(/缺少中文解析时/u);
+  await notice.waitFor();
+  const capture = async (file) => {
+    await button("确认生成 2 章").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(out, file) });
+  };
+  await capture("bilingual.png");
   await button("确认生成 2 章").tap();
   await button("重试").waitFor();
   assert.deepEqual(
@@ -61,6 +68,16 @@ try {
   await page.reload();
   await page.locator(".exam-history").first().tap();
   await button("重试").tap();
+  await page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/v2/exams") &&
+      r.request().method() === "POST" &&
+      r.request().postDataJSON().action === "advance",
+  );
+  await button("重试").waitFor();
+  assert.equal(advances.at(-1).state, "failed");
+  assert.equal((await f.api(page.context(), api)).status(), 404);
+  await button("重试").tap();
   await page
     .locator(".exam-progress")
     .getByText("已完成", { exact: true })
@@ -75,19 +92,58 @@ try {
   const key = (await (await f.api(page.context(), api)).json()).reading;
   assert.equal(
     key.questions[0].parts[0].steps[0].text,
-    "Measure the 2 kites forgone.\n计算放弃的 2 只风筝。",
+    "Measure the 2 kites forgone.",
   );
+  assert.equal(
+    key.questions[0].parts[0].steps[0].textZh,
+    "计算放弃的 2 只风筝。",
+  );
+  assert.doesNotMatch(JSON.stringify(key), /999|９９９|获得的/);
   assert.equal(
     fs
       .readFileSync(path.join(f.temp, "worker.log"), "utf8")
       .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1,
-    5,
+    6,
   );
   const download = page.waitForEvent("download");
   await button("下载分步答案 PDF").tap();
   await (await download).saveAs(path.join(out, "language-key.pdf"));
   console.log(
-    "Two chapters, one invalid translation, refresh, one targeted translation retry and download. Five synthetic sends including planning. Original text and number preserved.",
+    "Two chapters, extra fullwidth digits and reversed meaning rejected. Six synthetic sends including plan and two deliberate translation-only retries. Original text, award and number preserved.",
+  );
+  const before = advances.length;
+  await page.goto(f.url + "/exams");
+  await button("考前讲义").tap();
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).tap();
+  await button("分析范围与蓝图").tap();
+  await page.getByLabel("难度", { exact: true }).first().fill("英文偏好");
+  await page.getByLabel("语言", { exact: true }).fill("只用英文，不要双语");
+  assert.equal(await notice.count(), 0);
+  await capture("english-only.png");
+  await button("确认生成 2 章").tap();
+  await page
+    .locator(".exam-progress")
+    .getByText("已完成", { exact: true })
+    .waitFor();
+  assert.deepEqual(
+    advances.slice(before).map((b) => [b.state, b.progress, !!b.translating]),
+    [
+      ["confirm", 0, false],
+      ["queued", 1, false],
+      ["complete", 2, false],
+    ],
+  );
+  assert.equal(
+    fs
+      .readFileSync(path.join(f.temp, "worker.log"), "utf8")
+      .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1,
+    9,
+  );
+  const english = page.waitForEvent("download");
+  await button("下载分步答案 PDF").tap();
+  await (await english).saveAs(path.join(out, "english-key.pdf"));
+  console.log(
+    "Explicit English with negated bilingual: plan and two chapters only. No translation requested.",
   );
   failed = false;
 } finally {

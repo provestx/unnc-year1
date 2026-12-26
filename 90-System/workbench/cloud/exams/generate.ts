@@ -1,3 +1,4 @@
+import { examLanguage } from "../../lib/exams/language";
 import { z } from "zod";
 import {
   blueprint,
@@ -56,7 +57,7 @@ Choose the representation separately for EACH question, including exercises in n
 - quadratic: y=a(x-b)^2+c, a nonzero, d positive, all absolute values <=100. Targets vertex (location and type) and/or span (length within |a|d^2 of the extremum).
 - market: inverse demand P=a-bQ and supply P=c+dQ with a>c>=0 and b,d>0. Targets price or quantity at equilibrium, equilibrium (Q,P), or shortage. For shortage add "cap": an integer inside model, above c and below equilibrium price. All arrays use values [a,b,c,d]. No words or formulae in numbers.
 Use COMPACT also for a quantitative independent exercise when supported. Keep one exercise per chapter by default. For complex proofs, explicit essay length requirements, unsupported topics or tasks use standard Q with complete solutions. Never change a learning objective to force a compact task.
-2. Standard Q: compute from final givens. Check each option, the answer, every graph point and the final award. Distinguish solutions from values of expressions checked by substitution. Give each conclusion in both requested languages and attach refs directly to the question, strategy only to Q. Every bilingual written answer and EACH award step must contain English followed by Chinese in the same string. Translate all explanation, not merely strategy and review. Remove trial calculations, self-corrections and abandoned alternatives from the final draft. For bilingual notes give paired explanation, worked example and explained quick check per concept. Use 1–3 deep concepts, one chart per relevant example and no more than two independent exercises. Keep all evidence tied to the correct original page.
+2. Standard Q: compute from final givens. Check each option, the answer, every graph point and the final award. Distinguish solutions from values of expressions checked by substitution. Give each conclusion in the requested language(s) and attach refs directly to the question, strategy only to Q. Every bilingual written answer and EACH award step must contain English followed by Chinese in the same string. Translate all explanation, not merely strategy and review. Remove trial calculations, self-corrections and abandoned alternatives from the final draft. For bilingual notes give paired explanation, worked example and explained quick check per concept. Use 1–3 deep concepts, one chart per relevant example and no more than two independent exercises. Keep all evidence tied to the correct original page.
 Output shapes:
 mock: {"questions":[COMPACT or Q],"formulae":[I]}
 notes: {"chapter":C,"questions":[COMPACT or Q]}
@@ -65,11 +66,11 @@ I={kind:"term"|"formula"|"tool",name:string,detail:string,refs:[R]}
 C={concepts:[{heading:string,body:string,example:string,check:string,refs:[R],chart?:G}],index:[I],gaps:string}
 G={title:string,x:string,y:string,caption:string,lines:[{name:string,xs:(number|string)[],ys:(number|string)[]}]}
 Use only these keys. Omit absent optional fields, never null. R objects contain source, page and line integers only. For hypothetical points in G, title and caption must not disclose requested results. In notes include a graph when supported by the source and part of the learning goal. In a graph problem requiring a graph, include G in that question. Nonempty text up to 3000 characters unless a shorter limit is specified. Names and headings up to 160.
-For every Q give topic (copy one plan.topics title exactly), self-contained context in stem and 1–15 distinct tasks in parts, one ask per actual subquestion. Do not include question numbers or marks in the text. Reference the underlying method, not a solved example. Use positive integer marks. Sum 1–20 non-overlapping step awards to each part's marks. State the answer with units and precision. Each step must demonstrate the calculation or argument earning its marks. Derive results, state assumptions and domain restrictions, check by substitution or an independent calculation and round only at the end. For written analysis give claim, supporting reasoning, relevant evidence and evaluation criteria when needed. For each part give a specific misconception and corrective check in review. Include a Chinese strategy (≤600 characters) on how to start, approach, check and allocate time for this question. Time suggestions must be estimates proportional to marks, never exam rules.
+For every Q give topic (copy one plan.topics title exactly), self-contained context in stem and 1–15 distinct tasks in parts, one ask per actual subquestion. Do not include question numbers or marks in the text. Reference the underlying method, not a solved example. Use positive integer marks. Sum 1–20 non-overlapping step awards to each part's marks. State the answer with units and precision. Each step must demonstrate the calculation or argument earning its marks. Derive results, state assumptions and domain restrictions, check by substitution or an independent calculation and round only at the end. For written analysis give claim, supporting reasoning, relevant evidence and evaluation criteria when needed. For each part give a specific misconception and corrective check in review. Include a strategy in the confirmed language (Chinese for bilingual plans) (≤600 characters) on how to start, approach, check and allocate time for this question. Time suggestions must be estimates proportional to marks, never exam rules.
 Single-answer choice: one part, 3–6 parallel, mutually exclusive options (≤600 characters each) without letters, numbering, ticks or hints. Solve independently, verify exactly one option including equivalent units, fractions and rounding, and vary the correct position. Set correct to its ONE-based index and answer to that option's EXACT text. Provide eliminations, one distinct explanation per option in the same order (≤600 characters each, no letter prefixes). Explain why the true option follows and the precise misconception or contradiction for each distractor. No other question may use correct or eliminations. For those questions options=[].
 Use G where needed for reasoning or teaching. Supply neutral caption (≤300 characters), quantities and units on both axes, named series with axis labels and series names ≤40 characters. Each of 1–4 distinct series has paired xs and ys arrays of equal length (2–16 finite numbers each, magnitude ≤10000000), x strictly increasing. Verify intercepts, slopes, intersections, units and all plotted points against the question, solution or example. Use exact coordinates where answers depend on them. Label synthetic illustrations as hypothetical. Omit charts that cannot be supported. Never emit SVG.
 Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. When partMarks is specified, parts must have exactly those marks in that order, one distinct ask and its own answer and rubric per award. When optionCount is specified, use exactly that many options. If unit.indices exists, generate only those zero-based positions in the listed order. Omit completed items. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
-Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Use a bilingual heading, then explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–2 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
+Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Follow plan.language throughout, including headings. For bilingual plans explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–2 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
 
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
@@ -516,10 +517,7 @@ export function generation(
           : !data.chapter || data.formulae || data.questions.length > 4
       )
         unsafe();
-      const bilingual =
-        /bilingual|english\s*(?:and|[+&/])\s*chinese|chinese\s*(?:and|[+&/])\s*english|双语|中英|英中/iu.test(
-          batch.plan!.language,
-        );
+      const bilingual = examLanguage(batch.plan!.language) === "bilingual";
       const chinese = (s: string) => /\p{Script=Han}/u.test(s);
       const english = (s: string) => /[a-z]{2,}/iu.test(s);
       const prose = (s: string) =>
@@ -633,14 +631,6 @@ export function generation(
         exposed.forEach(checkVisible);
         const current = new Set<string>();
         for (const p of q.parts) {
-          if (
-            bilingual &&
-            !choice &&
-            !derived &&
-            !chinese(p.answer) &&
-            checkRelations(q.stem, p, q.options)
-          )
-            completeMarketWork(q.stem, p);
           if (bilingual) {
             const answer = prose(p.answer);
             const steps = p.steps.map((s) => prose(s.text)).join(" ");
@@ -716,6 +706,10 @@ export function generation(
       }
       const questions = slots.filter((q): q is Question => q !== null);
       const finish = (doc: Reading) => {
+        if (bilingual)
+          for (const q of doc.questions)
+            if (!q.options.length)
+              for (const p of q.parts) completeMarketWork(q.stem, p);
         if (keepValid && bilingual && translationTask(doc))
           return { questions: [], pending: { slots: [], language: doc } };
         return doc;

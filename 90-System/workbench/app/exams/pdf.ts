@@ -1,3 +1,4 @@
+import { withChinese } from "../../lib/exams/language";
 import {
   score,
   type Batch,
@@ -279,12 +280,12 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     );
     for (const [i, c] of concepts.entries()) {
       p.heading(i + 1 + "   " + c.heading);
-      p.para(c.body);
+      p.para(withChinese(c.body, c.bodyZh));
       if (c.chart) plot(p, c.chart);
       p.para("Worked example  /  例题", { bold: true, keep: 36 });
-      p.para(c.example, { indent: 12 });
+      p.para(withChinese(c.example, c.exampleZh), { indent: 12 });
       p.para("Quick check  /  即时自测与解析", { bold: true, keep: 36 });
-      p.para(c.check, { indent: 12 });
+      p.para(withChinese(c.check, c.checkZh), { indent: 12 });
       references(c.refs);
     }
     if (gaps) p.para("缺少依据    " + gaps, { size: 10 });
@@ -338,7 +339,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         p.para(
           (q.parts.length > 1 ? sub(j) + "   " : "") +
             "易错点与改进    " +
-            r.review,
+            withChinese(r.review, r.reviewZh),
           { indent: 14 },
         );
       references(q.refs);
@@ -450,18 +451,21 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       if (key) {
         p.para(
           (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +
-            r.answer,
+            withChinese(r.answer, r.answerZh),
           { indent: 16, bold: true },
         );
         for (const step of r.steps ?? [])
-          p.para(step.text, {
+          p.para(withChinese(step.text, step.textZh), {
             indent: 28,
             size: 11,
             mark: "(" + step.marks + ")",
             gap: 4,
           });
         if (!mock && r.review)
-          p.para("错因复盘    " + r.review, { indent: 16, size: 10 });
+          p.para("错因复盘    " + withChinese(r.review, r.reviewZh), {
+            indent: 16,
+            size: 10,
+          });
       }
     }
     if (key) {

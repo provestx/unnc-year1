@@ -1,3 +1,4 @@
+import { examLanguage } from "../../lib/exams/language";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldGroup, Field } from "@/components/ui/field";
@@ -671,7 +672,9 @@ export function Blueprint({
                 ? mock
                   ? "请核对范围与蓝图，单卷最多 80 题"
                   : "请至少选择一个主题，填写语言与难度"
-                : "自主练习，不会添加待办或排期。"}
+                : examLanguage(plan.language) === "bilingual"
+                  ? "缺少中文解析时，会另请 AI 补译，计入用量。不会添加待办或排期。"
+                  : "自主练习，不会添加待办或排期。"}
         </small>
         <Button
           type="button"
