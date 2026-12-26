@@ -205,52 +205,45 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
       // Keep position 0, contradict the key at 1 and omit position 2.
       // Then try to replace the agreed 4 + 6 split with a single 10-mark answer.
       if (unit.section === 0) {
-        if (!unit.indices && unit.size === 3) {
-          const contradictory = {
-            ...choice,
-            stem: "Two identical stalls share ten trays equally.",
-            options: ["4", "5", "6"],
-            correct: 1,
-            eliminations: ["Too low.", "Half of ten.", "Too high."],
-            parts: [
-              {
-                ask: "Find the number of trays $x$ per stall.",
-                answer: "4",
-                marks: 2,
-                steps: [{ text: "$x=10/2=5$", marks: 2 }],
-                review: "核对两个摊位的总数。",
-              },
-            ],
-          };
-          return { questions: [choice, contradictory] };
-        }
-        if (unit.size !== 2 || JSON.stringify(unit.indices) !== "[1,2]")
+        const initial = !unit.indices && unit.size === 3;
+        if (
+          !initial &&
+          (unit.size !== 2 || JSON.stringify(unit.indices) !== "[1,2]")
+        )
           throw Error("Unexpected repair scope");
-        const extra = {
+        // Ten is the total verified by substitution, not the value of x.
+        // Keep both steps identical so only the selected answer changes.
+        const trays = {
           ...choice,
-          stem: "A painter chooses a mural instead of a commission worth thirty credits. No other offers exist.",
-          options: ["30 credits", "60 credits", "Zero credits"],
-          correct: 1,
+          stem: "A painter divides ten trays of paint equally between two stalls. With $x$ trays per stall, $2x=10$.",
+          options: ["10", "5", "20"],
+          correct: initial ? 1 : 2,
           eliminations: [
-            "The commission was forgone.",
-            "This doubles the lost fee.",
-            "The forgone alternative has value.",
+            "Ten is the total across both stalls. 这是两个摊位的总数。",
+            "Each stall receives half the total. 每个摊位分得一半。",
+            "This doubles the total. 错把总数乘以二。",
           ],
+          strategy: "先求每个摊位分到的数量，再代回原式核对总数。",
           parts: [
             {
-              ask: "How much income did the painter forgo?",
+              ask: "Find $x$.",
               marks: 2,
-              answer: "30 credits",
+              answer: initial ? "10" : "5",
               steps: [
                 {
-                  text: "Use the amount of the forgone commission. 按放弃的委托金额计算。",
-                  marks: 2,
+                  text: "Divide both sides by two. 两边同除以二。$x=5$",
+                  marks: 1,
+                },
+                {
+                  text: "Check by substitution. 代回原式验算。$2(5)=10$",
+                  marks: 1,
                 },
               ],
-              review: "考虑放弃的收入。",
+              review: "验算得到的是两个摊位的总数，不是每个摊位的数量。",
             },
           ],
         };
+        if (initial) return { questions: [choice, trays] };
         const gradient = {
           topic: topics[1],
           stem: "A bakery can produce either $(2,19)$ or $(6,7)$ batches of bread and pastries on its linear frontier.",
@@ -282,7 +275,7 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
             },
           ],
         };
-        return { questions: [extra, gradient] };
+        return { questions: [trays, gradient] };
       }
       if (!mergedOnce) {
         mergedOnce = true;

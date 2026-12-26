@@ -1574,3 +1574,352 @@ test("price controls leave labelled demand and supply equations in force", () =>
     assert.equal(checkLinearChart(area, wrong), false);
   }
 });
+test("renamed variables retain their relationships and the requested operation", async (t) => {
+  const { originality } = await stage2Api(t, {
+    additionalExports:
+      'export { originality } from "./cloud/exams/originality.ts";',
+  });
+  for (const [stem, ask, expected] of [
+    ["Given $2z+3z=20$.", "Find $z$.", false],
+    ["Given $2z+3w=20$.", "Find $z$.", true],
+    ["Given $2z+3z=20$.", "Graph this equation.", true],
+  ]) {
+    const sample = "Solve $3x+4x=35$.";
+    for (const check of [
+      originality([], [sample]),
+      originality([{ role: "mock", text: sample }], []),
+    ])
+      assert.equal(check({ stem, parts: [{ ask }] }), expected, stem + ask);
+  }
+});
+
+test("source budgets and numbered citations cannot change a signed amount or cite punctuation", async (t) => {
+  const { sourcePrefix, citations } = await stage2Api(t, {
+    additionalExports:
+      'export { sourcePrefix, citations } from "./cloud/exams/citations.ts";',
+  });
+  const header = "例".repeat(94);
+  const locator = { source: 1, page: 3 };
+  const source = (text) => citations([{ ...pages[0], text }]);
+  for (const amount of [
+    "−1,\n234.50%",
+    "负1 234.50%",
+    "- 1,234.\n50%",
+    "−1\n234.50%",
+  ]) {
+    const text = header + amount + "为课件所述年度变化。";
+    const canonical = amount.replace(/\s+/g, " ");
+    const normalized = text.replace(/\s+/g, " ");
+    for (let i = 1; i < canonical.length; i++)
+      assert.equal(sourcePrefix(normalized, header.length + i), header);
+    const { numbered, bind } = source(text);
+    const chunks = Object.values(numbered[0].lines);
+    assert.equal(chunks.join(""), text);
+    const index = chunks.findIndex((s) => s.includes(amount));
+    assert.ok(index >= 0, amount);
+    assert.ok(bind({ ...locator, line: index + 1 }).excerpt.includes(amount));
+    assert.equal(bind({ ...locator, excerpt: canonical }).excerpt, canonical);
+    for (const excerpt of [
+      "234.50%",
+      "234. 50%",
+      "50%为课件",
+      canonical.slice(1).trim(),
+    ])
+      assert.throws(() => bind({ ...locator, excerpt }), unsafe, excerpt);
+  }
+  const long = "a".repeat(101) + ".";
+  const { bind } = source(long);
+  assert.throws(() => bind({ ...locator, line: 2 }), unsafe);
+  assert.throws(
+    () => source("....").bind({ ...locator, excerpt: "...." }),
+    unsafe,
+  );
+  assert.equal(sourcePrefix("Intro nextWord", 9), "Intro");
+  const full = "材料".repeat(3417) + "。";
+  assert.equal(sourcePrefix(full, 6835), full);
+  assert.equal(Object.values(source(full).numbered[0].lines).join(""), full);
+});
+test("only comparable, unambiguous final economic conclusions contradict each other", async (t) => {
+  const { consistentDirection } = await stage2Api(t, {
+    additionalExports:
+      'export { consistentDirection } from "./cloud/exams/direction.ts";',
+  });
+  const check = (answer, step) => consistentDirection(answer, [{ text: step }]);
+  for (const [answer, step] of [
+    ["Quantity demanded rises.", "Thus quantity demanded falls."],
+    ["需求量上升。", "需求量下跌。"],
+    ["Quantity supplied decreases.", "供给量将增加。"],
+    ["A shortage of 20 units.", "This creates a surplus."],
+    ["市场短缺。", "Excess supply."],
+    ["Binding.", "Non-binding."],
+    ["The ceiling is non‑binding.", "价格上限有约束力。"],
+  ]) {
+    assert.equal(check(answer, step), false, answer);
+    assert.equal(check(step, answer), false, step);
+    assert.equal(check(answer, answer), true);
+  }
+  for (const [answer, step] of [
+    ["Quantity demanded rises.", "Supply falls."],
+    ["Demand rises.", "Quantity demanded falls."],
+    [
+      "Quantity demanded rises.",
+      "If the price increases, quantity demanded falls.",
+    ],
+    ["Demand rises.", "Demand falls in case B."],
+    ["需求量上升。", "需求量下降的说法是错误的。"],
+    ["Binding.", "It is not non-binding."],
+    ["The ceiling is binding.", "The floor is non-binding."],
+    ["A shortage.", "Consumer surplus rises."],
+    ["Demand rises.", "Aggregate demand falls."],
+    [
+      "Quantity demanded rises in market A.",
+      "Quantity demanded falls in market B.",
+    ],
+    ["A surplus.", "This eliminates the shortage."],
+    ["A surplus.", "A shortage?"],
+    ["A shortage.", "A surplus or a shortage is possible."],
+    ["A shortage.", "It was a surplus initially."],
+    ["Binding.", "The computed price is 8."],
+  ])
+    assert.equal(check(answer, step), true, step);
+  assert.equal(
+    consistentDirection("Demand rises.", [
+      { text: "Demand falls." },
+      { text: "Demand rises." },
+    ]),
+    true,
+  );
+});
+
+test("worked checks bind the requested value, never the last substitution", async (t) => {
+  const { checkWorkedAnswer: check } = await stage2Api(t, {
+    additionalExports:
+      'export {checkWorkedAnswer} from "./cloud/exams/calculation.ts";',
+  });
+  for (const [stem, ask, steps, yes, no] of [
+    [
+      "$2x=10$",
+      "Find $x$.",
+      ["$x=5$", "Check: $2(5)=10$."],
+      ["5", "$x=5$"],
+      ["10", "x=10"],
+    ],
+    ["$2x=10$", "Find $x$.", ["$x=4$"], [], ["4", "5"]],
+    ["$3(x-2)=x+8$", "Find $x$.", ["Isolate the unknown."], ["7"], ["6"]],
+    [
+      "$3x=14$",
+      "Find x exactly.",
+      ["$x=\\frac{14}{3}$", "$3\\cdot\\frac{14}{3}=14$"],
+      ["$14/3$", "$\\frac{28}{6}$"],
+      ["14", "4.67"],
+    ],
+    [
+      "$3x=14$",
+      "Find x to two decimal places.",
+      ["$x=14/3$"],
+      ["4.67"],
+      ["4.66"],
+    ],
+    ["$f(x)=3x+1$", "Find $f(2)$.", ["$f(2)=3(2)+1=7$", "$x=2$"], ["7"], ["2"]],
+    ["$f(x)=3x+1$", "Find $f(2)$.", ["$f(2)=8$"], [], ["8"]],
+    [
+      "$f(x)=3x+1$",
+      "Solve $f(x)=7$ for x.",
+      ["$x=2$", "$3(2)+1=7$"],
+      ["2"],
+      ["7"],
+    ],
+    ["$z=3+4i$", "Find $|z|$.", ["$|z|=5$", "$3^2+4^2=25$"], ["5"], ["25"]],
+    [
+      "$2z=6+4i$",
+      "Find $z$.",
+      ["$z=3+2i$", "$2(3+2i)=6+4i$"],
+      ["3+2i"],
+      ["6+4i"],
+    ],
+    [
+      "$z=3-4i$",
+      "Find the imaginary part of $z$.",
+      ["$\\Im(z)=-4$", "$\\Re(z)=3$"],
+      ["-4"],
+      ["3"],
+    ],
+    [
+      "$x+y=7$, $x-y=3$",
+      "Find y.",
+      ["$x=5$", "$y=2$", "$5+2=7$"],
+      ["2"],
+      ["7", "5"],
+    ],
+    ["$x=5$, $y=2$", "Calculate $x+y$.", ["$x+y=7$", "$y=2$"], ["7"], ["2"]],
+    ["$x^2=25$", "Give one root.", ["$x=5$", "$x=-5$"], ["5", "-5"], []],
+    ["$2x=10$", "Which choice is NOT a solution?", ["$x=5$"], ["4"], []],
+  ])
+    for (const [expected, answers] of [
+      [true, yes],
+      [false, no],
+    ])
+      for (const a of answers)
+        assert.equal(
+          check(
+            a,
+            steps.map((text) => ({ text })),
+            ask,
+            stem,
+          ),
+          expected,
+          [ask, a].join(" "),
+        );
+  assert.equal(
+    check("5", [{ text: "$x=5$" }], "Find x.", "$2x=10$", ["5", "x=10/2", "6"]),
+    false,
+  );
+});
+
+test("negated endorsement and solution instructions preserve the positive guards", () => {
+  const proposed = {
+    ...plan,
+    unknown: "Based on a specimen rather than an official examination.",
+    rules: ["No worked answer is required."],
+  };
+  validatePlan(proposed, "mock");
+  for (const rule of [
+    "No worked answer is required. The answer is B.",
+    "Official examination rules.",
+    "No worked answer is 3.",
+  ])
+    assert.throws(
+      () => validatePlan({ ...proposed, rules: [rule] }, "mock"),
+      unsafe,
+    );
+});
+test("recompute intersections, equilibrium and shortage from stated data", () => {
+  const q = (stem, ask, answer, work, options = []) => ({
+    stem,
+    options,
+    refs: [ref],
+    ...(options.length ? { correct: 1 } : {}),
+    parts: [
+      {
+        ask,
+        answer,
+        marks: options.length ? 2 : 5,
+        steps: [{ text: work, marks: options.length ? 2 : 5 }],
+        review: "核对输入值。",
+      },
+    ],
+  });
+  const market = "Demand $P=20-2Q$ and supply $P=4+Q$.",
+    goal = "Find the equilibrium (Q,P).";
+  const check = (question) =>
+    request(question.options.length ? 0 : 1).validate(one(question));
+  for (const faulty of [
+    q(market, goal, "$(5,10)$", "$(5,10)$"),
+    q(
+      market,
+      goal + " At a price ceiling of 6, explain the shortage.",
+      "$(16/3,28/3)$",
+      "$(16/3,28/3)$",
+    ),
+    q(
+      "Two tariffs have $A(x)=6x+14$ and $B(x)=8x+4$.",
+      "Find the intersection.",
+      "$(6,50)$",
+      "$(5,44)$",
+    ),
+    q(
+      "Demand $Q_d=50-2P$, supply $Q_s=8+P$. A price ceiling of 9 applies.",
+      "Find the shortage.",
+      "18",
+      "$32-17=15$",
+      ["18", "13", "8", "5"],
+    ),
+    q(
+      "At this price, $Q_d=32$ and $Q_s=17$.",
+      "Find the shortage.",
+      "13",
+      "$32-17=15$",
+      ["13", "18", "8", "5"],
+    ),
+  ])
+    assert.throws(() => check(faulty), unsafe, faulty.stem);
+  check(q(market, goal, "$(16/3,28/3)$", "$(16/3,28/3)$"));
+  const verified = check(
+    q(
+      "Demand $P=27-Q$ and supply $P=3+Q$.",
+      "Find the equilibrium price.",
+      "15 credits per unit",
+      "$P=15$",
+      ["15", "14", "8", "5"],
+    ),
+  );
+  assert.equal(verified.questions[0].parts[0].answer, "15");
+});
+test("compact numerical questions produce paper, chart, choices and awards from the same inputs", () => {
+  const compact = (type, values, targets, extra = {}) => ({
+    topic: plan.topics[0],
+    stem: "A village co-operative is planning its next delivery.",
+    refs: [ref],
+    model: { type, values, targets, ...extra },
+  });
+  const market = { type: "market", values: [20, 2, 4, 1] };
+  const rows = [
+    ["line", [0, 3, 8, 27], ["equation"], "$y=(3)x+(3)$"],
+    ["line", [1, 0, 4, 14], ["slope"], "$14/3$"],
+    ["market", [27, 1, 3, 1], ["price"], "$15$"],
+    ["market", [27, 1, 3, 1], ["quantity"], "$12$"],
+    ["market", [20, 2, 4, 1], ["shortage"], "$5$"],
+    ["lines", [6, 14, 8, 4], ["intersection"], "$(5,44)$"],
+    ["quadratic", [-2, 3, 10, 2], ["vertex"], "$(3,10)$"],
+  ];
+  for (const [type, values, targets, answer] of rows) {
+    const item = compact(
+      type,
+      values,
+      targets,
+      type === "market" ? { cap: 6 } : {},
+    );
+    const v = request().validate(one(item)).questions[0];
+    assert.equal(v.options[v.correct - 1], answer);
+    assert.equal(v.parts[0].answer, answer);
+    assert.equal(v.options.length, 4);
+    assert.equal(new Set(v.options).size, 4);
+    assert.equal(
+      v.parts[0].steps.reduce((a, b) => a + b.marks, 0),
+      2,
+    );
+  }
+  const selection = {
+    ...plan,
+    language: "English with bilingual explanations",
+    sections: [{ ...written, marks: 8, partMarks: [4, 4] }],
+  };
+  for (const [item, expected] of [
+    [
+      compact(market.type, market.values, ["equilibrium", "shortage"], {
+        cap: 6,
+      }),
+      ["$(16/3,28/3)$", "$5$"],
+    ],
+    [
+      compact("quadratic", [-2, 3, 10, 2], ["vertex", "span"]),
+      ["$(3,10)$", "$4$"],
+    ],
+  ]) {
+    const doc = request(0, [], selection).validate(one(item));
+    const q = doc.questions[0];
+    assert.deepEqual(
+      q.parts.map((p) => p.answer),
+      expected,
+    );
+    assert.deepEqual(
+      q.parts.map((p) => p.marks),
+      [4, 4],
+    );
+    assert.ok(q.chart?.lines.length);
+    assert.doesNotMatch(
+      JSON.stringify(project([doc], "paper")),
+      /"answer"|"steps"|"model"/,
+    );
+  }
+});

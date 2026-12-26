@@ -77,7 +77,7 @@ function exercises(text: string) {
       /\b(?:calculate|compute|evaluate|find|determine|what|value)\b|求|算/u.test(
         segment,
       );
-    // Keep variable names, signs, powers and grouping. Do not treat page
+    // Keep variable relationships, signs, powers and grouping. Do not treat page
     // numbers, isolated givens, units or a generic identity as a problem.
     const pieces = segment
       .replace(/[a-z]{2,}/gu, "|")
@@ -94,9 +94,16 @@ function exercises(text: string) {
       const operation =
         task ?? (expression.includes("=") ? "solve" : "evaluate");
       if (!task && !evaluation && !expression.includes("=")) continue;
-      const shape = expression.replace(/\d+(?:\.\d+)?/gu, (s, i) =>
-        expression[i - 1] === "^" ? s : "#",
-      );
+      // Rename variables in first-use order. Reusing a variable must
+      // remain distinct from introducing a second independent variable.
+      const variables = new Map<string, number>();
+      const shape = expression.replace(/[a-z]|\d+(?:\.\d+)?/gu, (s, i) => {
+        if (/^[a-z]$/u.test(s)) {
+          if (!variables.has(s)) variables.set(s, variables.size);
+          return "@" + variables.get(s);
+        }
+        return expression[i - 1] === "^" ? s : "#";
+      });
       keys.add(operation + ":" + shape);
     }
   }

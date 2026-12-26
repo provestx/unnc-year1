@@ -18,7 +18,7 @@ function blockedCuts(text: string) {
   for (const token of [
     /(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu,
     /(?=(\p{L}['’‐‑-]\p{L}))/gu,
-    /(?:[+−﹣－±负-]\s*)?(?:[$£€¥￥]\s*)?(?:\p{Nd}+(?:[.,，．]\p{Nd}+)*|[.．]\p{Nd}+)(?:[eE][+−-]?\p{Nd}+)?(?:\s*[%％‰])?/gu,
+    /(?:[+−﹣－±负-]\s*)?(?:[$£€¥￥]\s*)?(?:\p{Nd}+(?:\s*[.,，．]\s*\p{Nd}+|\s+\p{Nd}{3}(?!\p{Nd}))*|[.．]\p{Nd}+)(?:[eE][+−-]?\p{Nd}+)?(?:\s*[%％‰])?/gu,
     /[+−﹣－±-]\s*[\p{L}\p{N}]/gu,
     /[\u{10000}-\u{10ffff}]/gu,
   ]) {
@@ -28,6 +28,16 @@ function blockedCuts(text: string) {
     }
   }
   return blocked;
+}
+
+// Never turn the beginning of a longer word or amount into an apparently
+// complete token at the prompt boundary. Inspect the uncut page first.
+export function sourcePrefix(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const blocked = blockedCuts(text);
+  let end = limit;
+  while (end && blocked[end]) end--;
+  return text.slice(0, end).trimEnd();
 }
 
 // Keep the wire format lossless, even for one unbroken token longer than
@@ -115,6 +125,9 @@ export function citations(pages: Page[]) {
       const text = pages[i].text.replace(/\s+/g, " ");
       excerpt = quoteFrom(text, quote);
     }
+    // Trimming an overlong token may leave only a period or a list marker.
+    // Count actual characters rather than punctuation or UTF-16 code units.
+    if (!/[\p{L}\p{N}][\s\S]*[\p{L}\p{N}]/u.test(excerpt)) return reject();
     return { source: page.source, page: page.page, unit: page.unit, excerpt };
   }
   return { numbered, bind };

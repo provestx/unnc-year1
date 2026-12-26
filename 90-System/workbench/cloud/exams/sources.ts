@@ -5,6 +5,7 @@ import { LearningError } from "../../lib/learning/domain";
 import { IntakeError } from "../../lib/intake/errors";
 import type { Batch, Inputs } from "../../lib/exams/contract";
 import type { Page } from "./generate";
+import { sourcePrefix } from "./citations";
 
 const denied = (): never => {
   throw new IntakeError("SOURCE_UNAVAILABLE", 403);
@@ -112,20 +113,25 @@ export async function collect(
       budget -= len;
     }
     let partial = count < present.length;
+    let used = 0;
     for (const { p, text } of chosen) {
       if (text.length > size) partial = true;
+      const excerpt = sourcePrefix(text, size);
+      if (!excerpt) continue;
+      used++;
       pages.push({
         source: index + 1,
         role: source.role,
         page: p.page,
         unit: p.unit ?? s.unit,
-        text: text.slice(0, size).replace(/[\ud800-\udbff]$/, ""),
+        text: excerpt,
       });
     }
+    if (!used) unavailable("empty");
     sources.push({
       title: s.title,
       digest: s.digest,
-      used: count,
+      used,
       total: range.length,
       missing: range.length - present.length,
       partial,
