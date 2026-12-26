@@ -404,13 +404,20 @@ export class Paper {
   table(head: string[], data: string[][], ratios: number[]) {
     const col = ratios.map((r) => r * width),
       size = 10;
-    const row = (cells: string[], header = false) => {
+    const measure = (cells: string[], header = false) => {
       const layout = cells.map((cell, i) =>
         this.words(cell, size, header, col[i] - 10),
       );
       const height =
         Math.max(...layout.map((a) => a.reduce((v, r) => v + r.h, 0))) + 10;
-      if (!header && height < 620 && this.y + height > bottom) {
+      return { cells, layout, height };
+    };
+    const heading = measure(head, true);
+    const row = (
+      { cells, layout, height }: ReturnType<typeof measure>,
+      keep = 0,
+    ) => {
+      if (cells !== head && height <= 620 && this.y + height + keep > bottom) {
         this.newPage();
         start();
       }
@@ -431,12 +438,28 @@ export class Paper {
     };
     const start = () => {
       this.rule(this.y, width, left, 1);
-      row(head, true);
+      row(heading);
       this.rule(this.y, width, left, 0.4);
     };
-    this.need(68);
+    // Keep a short table intact, or at least keep the final two rows
+    // together under their repeated header when they fit on one page.
+    const rows = data.map((cells) => measure(cells));
+    const total = rows.reduce((h, r) => h + r.height, heading.height);
+    const pair =
+      rows.length >= 2 ? rows.at(-1)!.height + rows.at(-2)!.height : 0;
+    this.need(
+      total <= 285
+        ? total
+        : Math.min(bottom - top, heading.height + (rows[0]?.height ?? 0)),
+    );
     start();
-    for (const cells of data) row(cells);
+    for (const [i, r] of rows.entries())
+      row(
+        r,
+        i === rows.length - 2 && pair + heading.height <= bottom - top
+          ? rows[i + 1].height
+          : 0,
+      );
     this.rule(this.y, width, left, 1);
     this.gap(14);
   }

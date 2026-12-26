@@ -279,6 +279,38 @@ export default function Exams({
       heading.current?.scrollIntoView({ block: "start" });
     }
   }, [step]);
+  // The mobile dock is outside the scrolling page. When a downward
+  // scroll ends with only part of the primary action above the dock,
+  // reveal its bottom edge. Never shift an input during a tap or typing.
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 850px)").matches) return;
+    let last = window.scrollY;
+    function reveal() {
+      const down = window.scrollY > last;
+      last = window.scrollY;
+      if (
+        !down ||
+        document.activeElement?.matches("input,textarea,select") ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      const button = heading.current?.parentElement?.querySelector<HTMLElement>(
+        ".exam-actions button, .exam-pack-actions > button",
+      );
+      if (!button) return;
+      const edge =
+        window.innerHeight -
+        parseFloat(getComputedStyle(button).scrollMarginBottom);
+      const box = button.getBoundingClientRect();
+      if (box.top < edge + 16 && box.bottom > edge)
+        window.scrollBy({
+          top: Math.ceil(box.bottom - edge),
+          behavior: "instant",
+        });
+    }
+    document.addEventListener("scrollend", reveal);
+    return () => document.removeEventListener("scrollend", reveal);
+  }, [step]);
   function stop(b: Batch) {
     stopTarget.current = b;
     void run(async () => {
@@ -660,11 +692,13 @@ export default function Exams({
                       {waiting
                         ? "已保存进度"
                         : working
-                          ? batch.plan
-                            ? "正在生成第 " +
-                              (batch.done + 1) +
-                              (batch.input.mode === "mock" ? " 套" : " 章")
-                            : "正在分析范围与蓝图"
+                          ? batch.translating
+                            ? "正在补全中文解析"
+                            : batch.plan
+                              ? "正在生成第 " +
+                                (batch.done + 1) +
+                                (batch.input.mode === "mock" ? " 套" : " 章")
+                              : "正在分析范围与蓝图"
                           : batch.state === "failed" && batch.done
                             ? "部分完成"
                             : states[batch.state]}

@@ -141,7 +141,7 @@ export function examService(
           )
           .bind(owner, b.id, b.progress)
           .all<{ stem: string; ask: string }>();
-        const partial = b.plan?.sections.some((s) => s.choice && s.count > 1)
+        const partial = b.plan
           ? await db
               .prepare(
                 "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND ordinal=?",
@@ -178,6 +178,13 @@ export function examService(
           });
         if (!work.unit || !output.questions) return invalid();
         if (output.pending) {
+          if ("language" in output.pending) {
+            return await change(
+              b,
+              { state: "queued", translating: true, attempt: undefined },
+              { book: work.unit.book, output },
+            );
+          }
           // A settled partial response is saved at the current ordinal. Only
           // a deliberate retry can fill the missing positions.
           return await change(
@@ -193,6 +200,7 @@ export function examService(
           {
             state: next ? "queued" : "complete",
             progress,
+            translating: undefined,
             done: next ? next.book - 1 : b.count,
             ...(b.formulaBooks &&
             "formulae" in output &&

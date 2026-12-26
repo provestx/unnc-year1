@@ -10,6 +10,8 @@ import {
 } from "../../lib/exams/contract";
 import { matchesLayout, validLayout } from "../../lib/exams/parts";
 import { checkCalculations, checkWorkedAnswer, scalarKey } from "./calculation";
+import { translationTask, translationPrompt } from "./language";
+import { completeMarketWork } from "./worked-market";
 import { compileQuestion } from "./numerical";
 import { consistentDirection } from "./direction";
 import {
@@ -48,13 +50,13 @@ For notes use sections=[], rules=[], minutes=0. For mock infer 1–20 sections i
 
 const writing = `Create only the assigned unit, under 6000 output tokens. In mock mode unit.size is the exact LENGTH of the questions array. Each Q is one complete question including ALL its options, parts and solution. Never treat optionCount, marks, topics, section.count or number of books as a request for more entries. Stop after the assigned count. No alternatives, drafts or discarded questions. For each quantitative task choose the exact answer and domain first, construct feasible original givens, then recompute independently from the final stem. Show substituted numbers and exact equalities in worked examples, quick checks and scoring steps. Never replace an exact fraction with a nearby integer. Check slopes with both coordinate differences, verify each stated equation at both points, plug extrema and endpoints back into the objective and test both sides of every intersection. For each reported optimum distinguish location from value. Confirm every graph coordinate numerically, and every choice against all constraints. If a check fails, fix the givens and recalculate before writing JSON. Use small exact values where helpful without lowering the requested reasoning level. Do not report an unverified alternative as correct. Respect the confirmed plan's topics, exclusions, difficulty, language, rules and section constraints. English stems, prompts and options are the default. Give worked explanations in English and Chinese and concise Chinese review guidance unless plan.language says otherwise. Teach and assess the same objectives using original examples, reasoning paths and values across books. Never paraphrase, translate, swap numbers in, or repeat a question from pages or previous. No solutions or hints in the paper, graph labels, captions, rules or formula sheet.
 Choose the representation separately for EACH question, including exercises in notes:
-1. For a supported numerical task use COMPACT form instead of Q. Only choose it if it fulfils the topic, type, wording and part constraints. Return exactly {"topic":"exact plan topic","stem":"One ORIGINAL concrete context sentence without numbers, equations, instructions or answers.","refs":[R],"model":{"type":"...","values":[a,b,c,d],"targets":["..."]}}. Do NOT emit the questions' answers, choices, steps, marks or charts in this form: the application computes these, generates asks, draws figures, allocates marks, builds distinct options and checks solutions. Match targets one per part, in order. Choice has only one target. Use small integers, a fresh scenario for each book and one applicable model per item. These are the supported signatures:
+1. For a supported numerical task use COMPACT form instead of Q. Only choose it if it fulfils the topic, type, wording and part constraints. Return exactly {"topic":"exact plan topic","stem":"One ORIGINAL concrete context sentence without numbers, equations, instructions or answers.","refs":[R],"model":{"type":"...","values":[a,b,c,d],"targets":["..."]}}. In COMPACT, omit stem entirely if a formula-free context is difficult. The application alone writes the data and all equations. Do NOT emit the questions' answers, choices, steps, marks or charts in this form: the application computes these, generates asks, draws figures, allocates marks, builds distinct options and checks solutions. Match targets one per part, in order. Choice has only one target. Use small integers, a fresh scenario for each book and one applicable model per item. These are the supported signatures:
 - line: two points (a,b),(c,d), a<c and b differs from d. Targets slope or equation.
 - lines: compare y=ax+b and y=cx+d, a differs from c. Choose parameters giving a feasible intersection. Target intersection.
 - quadratic: y=a(x-b)^2+c, a nonzero, d positive, all absolute values <=100. Targets vertex (location and type) and/or span (length within |a|d^2 of the extremum).
 - market: inverse demand P=a-bQ and supply P=c+dQ with a>c>=0 and b,d>0. Targets price or quantity at equilibrium, equilibrium (Q,P), or shortage. For shortage add "cap": an integer inside model, above c and below equilibrium price. All arrays use values [a,b,c,d]. No words or formulae in numbers.
 Use COMPACT also for a quantitative independent exercise when supported. Keep one exercise per chapter by default. For complex proofs, explicit essay length requirements, unsupported topics or tasks use standard Q with complete solutions. Never change a learning objective to force a compact task.
-2. Standard Q: compute from final givens. Check each option, the answer, every graph point and the final award. Distinguish solutions from values of expressions checked by substitution. Give each conclusion in both requested languages and attach refs directly to the question, strategy only to Q. For bilingual notes give paired explanation, worked example and explained quick check per concept. Use 1–3 deep concepts, one chart per relevant example and no more than two independent exercises. Keep all evidence tied to the correct original page.
+2. Standard Q: compute from final givens. Check each option, the answer, every graph point and the final award. Distinguish solutions from values of expressions checked by substitution. Give each conclusion in both requested languages and attach refs directly to the question, strategy only to Q. Every bilingual written answer and EACH award step must contain English followed by Chinese in the same string. Translate all explanation, not merely strategy and review. Remove trial calculations, self-corrections and abandoned alternatives from the final draft. For bilingual notes give paired explanation, worked example and explained quick check per concept. Use 1–3 deep concepts, one chart per relevant example and no more than two independent exercises. Keep all evidence tied to the correct original page.
 Output shapes:
 mock: {"questions":[COMPACT or Q],"formulae":[I]}
 notes: {"chapter":C,"questions":[COMPACT or Q]}
@@ -72,6 +74,12 @@ Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concept
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
   { id: "exam-unit-v1", purpose: "intake_draft", text: common + writing },
+];
+// Translation has its own immutable operation template and never
+// receives the student's pages. Keep the two exam catalogues separate.
+export const languageTemplates: ModelTemplate[] = [
+  templates[1],
+  { id: "exam-language-v1", purpose: "intake_draft", text: translationPrompt },
 ];
 const unsafe = (): never => {
   throw new IntakeError("UNSAFE_OUTPUT", 422);
@@ -274,6 +282,10 @@ function validateText(value: unknown) {
       value
         .normalize("NFKC")
         .replace(
+          /\b(?:does|do|did|can|will|could|should|would)\s+not\s+(?:establish|represent|constitute|define|set|confirm|determine|specify|imply|provide|reflect|predict|describe|indicate|contain)\s+(?:(?:the|an?|any|actual|real|university)\s+){0,3}official\b/giu,
+          "",
+        )
+        .replace(
           /\b(?:(?:no|not|without|never|rather than|instead of)(?:\s+(?:an?|the|any|actual|real|an? actual|university|an? actual university))?|not (?:intended|meant) (?:as|to be)(?: an?)?)\s+official\b|\bnon[- ]official\b|(?:非|无|没有|并非|不是|不代表|不属于|未获|不构成|不能视为|并不表示|不等于|不涉及)(?:任何|学校|校方|大学|真实|实际|正式|的){0,3}官方/giu,
           "",
         ),
@@ -317,6 +329,7 @@ export function validatePlan(
 // batch response or include them in the next provider prompt.
 export type PendingChoices = {
   slots: (Question | null)[];
+  language?: Reading;
   formulae?: Reading["formulae"];
 };
 export function generation(
@@ -329,6 +342,33 @@ export function generation(
   const target = batch.plan
     ? schedule(mode, batch.plan, batch.count)[batch.progress]
     : undefined;
+  if (pending?.language) {
+    const draft = pending.language;
+    const task = translationTask(draft);
+    if (!target || !task || pending.slots.length) return unsafe();
+    return {
+      unit: target,
+      templateId: "exam-language-v1",
+      source: JSON.stringify({
+        domain: "unnc-exams-v1",
+        mode,
+        snippets: task.snippets,
+      }),
+      validate(raw: unknown): Reading & {
+        pending?: undefined;
+        plan?: undefined;
+        evidence?: undefined;
+      } {
+        try {
+          const next = translationTask(draft)!.apply(raw, validateText);
+          validateText(next);
+          return next;
+        } catch {
+          return unsafe();
+        }
+      },
+    };
+  }
   if (
     pending &&
     (!target ||
@@ -393,7 +433,21 @@ export function generation(
       unsafe();
     return { ...value, refs: references };
   };
-  function validate(raw: unknown, keepValid = false) {
+  function validate(
+    raw: unknown,
+    keepValid = false,
+  ):
+    | (Reading & {
+        pending?: PendingChoices;
+        plan?: undefined;
+        evidence?: undefined;
+      })
+    | {
+        plan: Plan;
+        evidence: Batch["evidence"];
+        questions?: undefined;
+        pending?: undefined;
+      } {
     const seen = new Set(previous.map(scenario));
     try {
       if (!unit) {
@@ -479,7 +533,8 @@ export function generation(
       for (const concept of data.chapter?.concepts ?? []) {
         if (
           bilingual &&
-          !paired([concept.body, concept.example, concept.check].join(" "))
+          !paired([concept.body, concept.example, concept.check].join(" ")) &&
+          (!keepValid || !english(prose(concept.body)))
         )
           unsafe();
         if (
@@ -503,7 +558,9 @@ export function generation(
       const original = originality(pages, previous);
       const validateQuestion = (item: unknown) => {
         validateText(item);
-        const q = question.parse(compileQuestion(item, batch.plan!, section));
+        const compiled = compileQuestion(item, batch.plan!, section);
+        const derived = compiled !== item;
+        const q = question.parse(compiled);
         for (const p of q.parts) {
           if (p.strategy && !q.strategy) q.strategy = p.strategy;
           delete p.strategy;
@@ -576,15 +633,27 @@ export function generation(
         exposed.forEach(checkVisible);
         const current = new Set<string>();
         for (const p of q.parts) {
+          if (
+            bilingual &&
+            !choice &&
+            !derived &&
+            !chinese(p.answer) &&
+            checkRelations(q.stem, p, q.options)
+          )
+            completeMarketWork(q.stem, p);
           if (bilingual) {
             const answer = prose(p.answer);
             const steps = p.steps.map((s) => prose(s.text)).join(" ");
             if (
-              !chinese(p.review) ||
+              (!chinese(p.review) &&
+                (!keepValid || !english(prose(p.review)))) ||
               (!choice &&
                 (chinese(answer) || /[a-z]{2,} [a-z]{2,}/iu.test(answer)) &&
-                !paired(answer)) ||
-              ((chinese(steps) || english(steps)) && !paired(steps))
+                !paired(answer) &&
+                (!keepValid || chinese(answer))) ||
+              ((chinese(steps) || english(steps)) &&
+                !paired(steps) &&
+                (!keepValid || chinese(steps)))
             )
               unsafe();
           }
@@ -599,15 +668,16 @@ export function generation(
           const key = normal(q.stem + " " + p.ask);
           const pattern = scenario(q.stem + " " + p.ask);
           if (
-            seen.has(pattern) ||
             current.has(pattern) ||
-            (pattern.length >= 16 &&
-              examples.some((m) => m.includes(pattern))) ||
-            [q.stem, p.ask].some(
-              (t) =>
-                normal(t).length >= 16 &&
-                material.some((m) => m.includes(normal(t))),
-            ) ||
+            (!derived &&
+              (seen.has(pattern) ||
+                (pattern.length >= 16 &&
+                  examples.some((m) => m.includes(pattern))) ||
+                [q.stem, p.ask].some(
+                  (t) =>
+                    normal(t).length >= 16 &&
+                    material.some((m) => m.includes(normal(t))),
+                ))) ||
             material.some((m) => m.includes(key))
           )
             unsafe();
@@ -645,6 +715,11 @@ export function generation(
         }
       }
       const questions = slots.filter((q): q is Question => q !== null);
+      const finish = (doc: Reading) => {
+        if (keepValid && bilingual && translationTask(doc))
+          return { questions: [], pending: { slots: [], language: doc } };
+        return doc;
+      };
       if (!data.chapter) {
         const added = data.formulae?.map((item) => {
           checkVisible(item.name);
@@ -670,21 +745,26 @@ export function generation(
             pending: { slots, ...(formulae ? { formulae } : {}) },
           };
         }
-        return { questions, ...(formulae ? { formulae } : {}) };
+        return finish({ questions, ...(formulae ? { formulae } : {}) });
       }
-      return {
+      return finish({
         questions,
         chapter: {
           ...data.chapter,
           concepts: data.chapter.concepts.map(cite),
           index: data.chapter.index.map(cite),
         },
-      };
+      });
     } catch {
       return unsafe();
     }
   }
-  return { source, templateId: templates[unit ? 1 : 0].id, unit, validate };
+  return {
+    source,
+    templateId: unit ? "exam-unit-v1" : "exam-plan-v1",
+    unit,
+    validate,
+  };
 }
 function drawingRequested(ask: string) {
   const instruction = ask.replace(

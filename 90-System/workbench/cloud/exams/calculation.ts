@@ -192,7 +192,62 @@ export function scalarKey(text: string): string | undefined {
   return String(value.n / a) + "/" + String(value.d / a);
 }
 
-type Assignment = { name: string; value: Value; approximate: boolean };
+type Assignment = {
+  name: string;
+  value: Value;
+  approximate: boolean;
+  unit?: string;
+};
+
+// Only peel an unambiguous terminal unit. Never compare quantities in
+// different units as though their displayed magnitudes were interchangeable.
+function quantity(raw: string) {
+  const label = raw
+    .trim()
+    .replace(/\s*[(（]([^()（）]{1,50})[)）]$/u, (raw, note: string) =>
+      placesIn(note) === undefined ? raw : "",
+    )
+    .replace(/\\(?:mathrm|text)\{\s*([^{}]+?)\s*\}$/u, " $1");
+  const suffix =
+    /(?:\s+|(?<=\d)(?=kg|km|cm|mm|units?|元|米|千克))((?:km|kg|cm|mm|m|g|L|s|h|min|metres?|meters?|kilograms?|litres?|seconds?|minutes?|hours?|units?|credits?|dollars?|元|米|千克)(?:(?:\/|\s+per\s+)(?:h|s|min|day|week|unit))?)$/u.exec(
+      label,
+    );
+  return {
+    text: suffix ? label.slice(0, suffix.index).trim() : label,
+    unit: suffix?.[1],
+  };
+}
+function sameQuantity(a: Assignment, b: Assignment) {
+  if (!a.unit || !b.unit || a.unit === b.unit)
+    return exactSame(a.value, b.value);
+  // Convert only compatible dimensions, using integer factors throughout.
+  for (const units of [
+    { kg: 1000, g: 1 },
+    { km: 1000000, m: 1000, cm: 10, mm: 1 },
+    { h: 3600, min: 60, s: 1 },
+  ] as Record<string, number>[]) {
+    const x = units[a.unit],
+      y = units[b.unit];
+    if (x && y)
+      return exactSame(
+        { ...a.value, d: a.value.d * BigInt(y) },
+        { ...b.value, d: b.value.d * BigInt(x) },
+      );
+  }
+  return false;
+}
+function placesIn(task: string) {
+  const found =
+    /\b(\d{1,2}|zero|one|two|three|four|five|six)\s*(?:decimal\s+places?|d\.?\s*p\.?)\b|(?:保留|精确到小数点后)\s*([0-9零一二两三四五六])\s*位(?:小数)?/iu.exec(
+      task,
+    );
+  if (!found) return;
+  const amount = (found[1] ?? found[2]).toLowerCase();
+  if (/^\d+$/u.test(amount)) return Number(amount);
+  return found[2]
+    ? "零一二三四五六".indexOf(amount.replace("两", "二"))
+    : ["zero", "one", "two", "three", "four", "five", "six"].indexOf(amount);
+}
 // Identify what an equality asserts. A substituted identity such as
 // 2(5)=10 has no named subject and cannot be evidence that x is 10.
 function subject(label: string) {
@@ -239,10 +294,8 @@ function inspect(
         "",
       );
       const last = chain.length - 1;
-      chain[last] = chain[last].replace(
-        /\s+(?:km|kg|cm|mm|m|g|L|s|litres?|seconds?|minutes?|hours?|units?)(?:\/(?:h|s|min|day))?\s*$/u,
-        "",
-      );
+      const tail = quantity(chain[last]);
+      chain[last] = tail.text;
       const name = subject(chain[0]);
       let left = numeric(chain[0], undefined, complex);
       let assigned = false;
@@ -256,6 +309,7 @@ function inspect(
             name,
             value: right,
             approximate: chain[1] === "≈",
+            unit: tail.unit,
           });
         }
         left = right;
@@ -279,7 +333,7 @@ function conclusion(text: string, complex: boolean) {
     .trim();
   const prefix =
     /^(?:(?:the\s+)?(?:final\s+)?(?:answer|result|solution)(?:\s+is\b|\s*[:=：])|(?:答案|结果)(?:是|为|[:：])|(?:therefore|thus|hence|finally|so)\b[,\s]*|(?:所以|因此|故)[，,]?)\s*/iu;
-  const plain = sentence.replace(prefix, "");
+  const { text: plain, unit } = quantity(sentence.replace(prefix, ""));
   const approx = /^(?:≈|approximately\b|about\b|约为?)\s*/iu;
   const chain = plain.replace(approx, "").split(/([=≈])/u);
   const name = chain.length > 1 ? subject(chain[0]) : "";
@@ -292,6 +346,7 @@ function conclusion(text: string, complex: boolean) {
   return {
     name,
     value,
+    unit,
     approximate: approx.test(plain) || chain.includes("≈"),
   };
 }
@@ -307,7 +362,7 @@ function matches(source: Assignment, answer: Assignment) {
   );
 }
 
-type Equation = { left: string; right: string };
+type Equation = { left: string; right: string; unit?: string };
 
 // Use only complete stated equations. Ignore unsupported surrounding prose,
 // mixed units, multiple regimes and questions without a unique referent.
@@ -320,13 +375,26 @@ function equations(text: string): Equation[] {
       const sides = piece
         .trim()
         .replace(
+          /^(?:solve|find)\s+(?:for\s+)?[a-z]\s+(?:in|from|if|given|when)\s+(?:the equation\s+)?/iu,
+          "",
+        )
+        .replace(
           /^(?:(?:solve|given|consider|let|if|equation|the equation|solve the equation)\s+|已知|解方程|求解)\s*/iu,
+          "",
+        )
+        .replace(
+          /\s+(?:(?:rounded\s+)?to\s+(?:\d+|one|two|three|four|five|six)\s*(?:decimal\s+places?|d\.?p\.?))$/iu,
           "",
         )
         .replace(/\s+for\s+[a-z]$/iu, "")
         .split("=");
-      if (sides.length === 2 && sides.every((s) => s.trim() && s.length <= 512))
-        found.push({ left: sides[0].trim(), right: sides[1].trim() });
+      if (
+        sides.length === 2 &&
+        sides.every((s) => s.trim() && s.length <= 512)
+      ) {
+        const { text: right, unit } = quantity(sides[1]);
+        found.push({ left: sides[0].trim(), right, unit });
+      }
     }
   };
   let rest = "";
@@ -373,6 +441,49 @@ function exactSame(a: Ratio, b: Ratio) {
   return a.n * b.d === b.n * a.d && a.im * b.d === b.im * a.d;
 }
 
+// Verify the displayed answer itself, independently of any worked value.
+// A rounded scalar denotes a half-unit interval in the reported precision.
+// Bracket a root by evaluating both ends using the same bounded grammar.
+function solution(
+  eq: Equation,
+  symbol: string,
+  result: Assignment,
+  complex: boolean,
+  exact: boolean,
+  places?: number,
+) {
+  if (eq.unit && result.unit && eq.unit !== result.unit) return;
+  const residual = (value: Ratio) => {
+    const binding = { symbol, value };
+    const a = numeric(eq.left, binding, complex),
+      b = numeric(eq.right, binding, complex);
+    if (!a || !b) return;
+    if (a.im * b.d !== b.im * a.d) return false;
+    return a.n * b.d - b.n * a.d;
+  };
+  const v = result.value;
+  const r = residual(v);
+  if (r === undefined || r === false) return r;
+  if (!r) return true;
+  if (
+    exact ||
+    v.im ||
+    v.places === undefined ||
+    (!v.places && !result.approximate && places !== 0)
+  )
+    return false;
+  const scale =
+    BigInt(2) *
+    ten ** BigInt(Math.max(v.places, places ?? 0) + (v.percent ? 2 : 0));
+  const edge = (sign: bigint) =>
+    residual({ n: v.n * scale + sign * v.d, d: v.d * scale, im: zero });
+  const l = edge(-one),
+    h = edge(one);
+  if (typeof l !== "bigint" || typeof h !== "bigint") return;
+  const crosses = (v: bigint) => !v || v < zero !== r < zero;
+  return crosses(l) || crosses(h);
+}
+
 export function checkWorkedAnswer(
   answer: string,
   steps: { text: string }[],
@@ -395,9 +506,14 @@ export function checkWorkedAnswer(
   // Arithmetic checks always apply, including to the substitution itself.
   // Inverse questions and requests for any one root have different semantics.
   if (
-    /\b(?:not|except|incorrect|false|one root|one solution|possible solution|roots|solutions|possible values|convert)\b|不是|不正确|错误的|所有解|可能的值|任一解|换算/iu.test(
+    /\b(?:not|except|incorrect|false|roots|solutions|possible values|convert)\b|不是|不正确|错误的|所有解|可能的值|任一解|换算/iu.test(
       task,
     )
+  )
+    return true;
+  if (
+    !options.length &&
+    /\b(?:one root|one solution|possible solution)\b/iu.test(task)
   )
     return true;
 
@@ -416,9 +532,15 @@ export function checkWorkedAnswer(
   if (
     !goal &&
     given.length === 1 &&
-    /\b(?:solv\w*|solution|satisf\w*|root|unknown|value of|which value)\b|方程|求解|解为/iu.test(
+    !/(?:\b(?:of|find|evaluate|calculate|what is)\s+|求\s*)[a-z]\s*(?:[+*/^−-]|[²³])/iu.test(
+      task,
+    ) &&
+    (/\b(?:solv\w*|solution|satisf\w*|root|unknown|value of|which value)\b|方程|求解|解为/iu.test(
       task + " " + stem,
-    )
+    ) ||
+      /^(?:\s*|(?:choose|select|pick|which is)\s+(?:the\s+)?(?:correct\s+)?(?:option|answer|value)[.?]?|[a-z]\s*=\s*\?)$/iu.test(
+        task,
+      ))
   )
     goal = variableOf(given[0], complex) ?? "";
 
@@ -432,8 +554,10 @@ export function checkWorkedAnswer(
   if (goal && candidate?.name && goal !== candidate.name) return false;
   const name = goal || target.name;
   const exact = /\bexact(?:ly)?\b|精确值|准确值|分数形式/iu.test(task);
+  const places = placesIn(task) ?? placesIn(stem) ?? placesIn(answer);
   const agrees = (a: Assignment, b: Assignment) =>
-    exact ? exactSame(a.value, b.value) : matches(a, b);
+    (a.unit && b.unit && a.unit !== b.unit) ||
+    (exact ? exactSame(a.value, b.value) : matches(a, b));
   if (relevant.some((a) => !agrees(a, target))) return false;
   // A numerical answer can also be a labelled option, e.g. 5 and x=10/2.
   if (
@@ -442,9 +566,7 @@ export function checkWorkedAnswer(
       if (s === answer) return false;
       const alt = conclusion(s, complex);
       return (
-        alt &&
-        (!alt.name || alt.name === name) &&
-        exactSame(alt.value, target.value)
+        alt && (!alt.name || alt.name === name) && sameQuantity(alt, target)
       );
     })
   )
@@ -492,14 +614,44 @@ export function checkWorkedAnswer(
   if (!/^[a-z]$/iu.test(goal)) return true;
   const constraints = given.filter((e) => variableOf(e, complex) === goal);
   if (constraints.length === 1) {
-    const { left, right } = constraints[0];
-    const value = definite && !first.approximate ? first : target;
-    // A rounded display need not satisfy exact substitution.
-    if (!exact && (value.approximate || value.value.places)) return true;
-    const binding = { symbol: goal, value: value.value };
-    const a = numeric(left, binding, complex),
-      b = numeric(right, binding, complex);
-    if (a && b && !exactSame(a, b)) return false;
+    const domain = task + " " + arithmetic(unwrap(stem));
+    const sign = [
+      ...domain.matchAll(/\b([a-z])\s*([<>])\s*0(?!\d|\.\d)/giu),
+    ].find((m) => m[1] === goal)?.[2];
+    const positive =
+      sign === ">" ||
+      /\bpositive\s+(?:real\s+)?(?:solution|root|value)\b|正根|正数/iu.test(
+        domain,
+      );
+    const negative =
+      sign === "<" ||
+      /\bnegative\s+(?:real\s+)?(?:solution|root|value)\b|负根|负数/iu.test(
+        domain,
+      );
+    const test = (a: Assignment) => {
+      if (a.name && a.name !== goal) return;
+      if (target.unit && a.unit && target.unit !== a.unit) return;
+      if (!a.value.im) {
+        if (positive && !negative && a.value.n <= zero) return false;
+        if (negative && !positive && a.value.n >= zero) return false;
+      }
+      return solution(constraints[0], goal, a, complex, exact, places);
+    };
+    if (test(target) === false) return false;
+    // One named result does not prove uniqueness (e.g. x² = 25).
+    // Unknown prose options cannot be counted as another proven solution.
+    let viable = 0,
+      unknownOption = false;
+    for (const option of options) {
+      const alt = option === answer ? target : conclusion(option, complex);
+      const valid = alt && test(alt);
+      if (valid === undefined) unknownOption = true;
+      if (alt && valid) {
+        viable++;
+        if (viable > 1 || !sameQuantity(alt, target)) return false;
+      }
+    }
+    if (options.length && !unknownOption && !viable) return false;
   }
   return true;
 }

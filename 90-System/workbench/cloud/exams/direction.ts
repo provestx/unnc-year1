@@ -1,9 +1,13 @@
-// Only compare an explicit final conclusion. Earlier steps can describe a
-// different state, a counterfactual or the cause of the final movement.
+// A binding control and the resulting shortage are different assertions.
+// Keep both so each can be checked against its own final explanation.
 function conclusion(text: string) {
-  const claims = new Set<string>();
-  const add = (kind: string, positive: boolean) =>
-    claims.add(kind + (positive ? "+" : "-"));
+  const claims = new Map<string, boolean | undefined>();
+  function add(kind: string, positive: boolean) {
+    claims.set(
+      kind,
+      claims.has(kind) && claims.get(kind) !== positive ? undefined : positive,
+    );
+  }
   for (const m of text.matchAll(
     /\b(quantity demanded|quantity supplied|demand|supply)\s+(?:will\s+)?(rises?|increase[sd]?|grows?|falls?|decrease[sd]?|decline[sd]?|drops?)\b/gu,
   ))
@@ -21,19 +25,33 @@ function conclusion(text: string) {
   ))
     add(subjects[m[1]], /增加|上升|上涨|提高/u.test(m[2]));
 
-  if (/\bshortage\b|\bexcess demand\b|短缺|供不应求/u.test(text))
+  const market = text.replace(
+    /\b(?:consumer|producer|total|social|economic|trade|budget|welfare|fiscal|net|government|operating)(?:s['’]?|['’]s)?\s+surplus\b/gu,
+    "",
+  );
+  if (
+    /\bshortage\b|\bexcess demand\b|短缺|供不应求|超额需求|需求量?(?:超过|大于|高于)供[给应]量?/u.test(
+      market,
+    )
+  )
     add("market", true);
   if (
-    /(?:^|[.,:;。]\s*|\b(?:a|the|market|is|creates|causes|of|in) )surplus\b|\bexcess supply\b|过剩|供过于求/u.test(
-      text,
+    /\bsurplus\b|\bexcess supply\b|过剩|供过于求|超额供给|供[给应]量?(?:超过|大于|高于)需求/u.test(
+      market,
     )
   )
     add("market", false);
+  for (const m of market.matchAll(
+    /\b((?:quantity )?demand(?:ed)?|(?:quantity )?suppl(?:y|ied)) exceeds? (?:quantity )?(demand(?:ed)?|suppl(?:y|ied))\b/gu,
+  )) {
+    if (m[1].includes("demand") !== m[2].includes("demand"))
+      add("market", m[1].includes("demand"));
+  }
   for (const m of text.matchAll(/\b(non[- ]?)?binding\b/gu))
     add("binding", !m[1]);
   if (/有约束力|具有约束性/u.test(text)) add("binding", true);
   if (/无约束力|非约束性/u.test(text)) add("binding", false);
-  return claims.size === 1 ? [...claims][0] : undefined;
+  return claims;
 }
 
 export function consistentDirection(
@@ -43,9 +61,8 @@ export function consistentDirection(
   const normalize = (text: string) =>
     text.normalize("NFKC").toLowerCase().replace(/[‐‑–]/gu, "-").trim();
   const result = normalize(answer);
-  const last = normalize(steps.at(-1)?.text ?? "");
-  if (!last || !result) return true;
-  const both = result + " " + last;
+  const pending = conclusion(result);
+  if (!pending.size) return true;
   // Comparisons, discussion of distractors and named submarkets need
   // context beyond a single final step. Leave them to the full review.
   const ambiguous = [
@@ -54,13 +71,24 @@ export function consistentDirection(
     /\b(?:aggregate|individual|domestic|foreign|option|choice)\b|\b(?:market|good|firm|country) [a-z0-9]\b/u,
     /[?]|如果|若|可能|或者|或是|并不|不是|并非|没有|不会|不能|不具|不再|而非|错误|消除|原先|起初|随后|情形|情况|选项|市场[甲乙ab]|[甲乙]市场/u,
   ];
-  if (ambiguous.some((pattern) => pattern.test(both))) return true;
-  if (
-    /\bceiling\b|最高限价|价格上限/u.test(both) &&
-    /\bfloor\b|最低限价|价格下限/u.test(both)
-  )
-    return true;
-  const a = conclusion(result),
-    b = conclusion(last);
-  return !a || !b || a.slice(0, -1) !== b.slice(0, -1) || a === b;
+  for (let i = steps.length - 1; i >= 0 && pending.size; i--) {
+    const text = normalize(steps[i].text);
+    const both = result + " " + text;
+    const claims = conclusion(text);
+    for (const [key, value] of claims) {
+      if (!pending.has(key)) continue;
+      const expected = pending.get(key);
+      pending.delete(key);
+      if (value === undefined || expected === undefined || value === expected)
+        continue;
+      if (ambiguous.some((pattern) => pattern.test(both))) continue;
+      if (
+        /\bceiling\b|最高限价|价格上限/u.test(both) &&
+        /\bfloor\b|最低限价|价格下限/u.test(both)
+      )
+        continue;
+      return false;
+    }
+  }
+  return true;
 }

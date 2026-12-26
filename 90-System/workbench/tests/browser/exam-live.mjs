@@ -10,11 +10,17 @@ import { startNativeFixture } from "./native-fixture.mjs";
 import { examMaterials } from "./exam-live-materials.mjs";
 
 const {
-  values: { subject, mode, "api-only": apiOnly },
+  values: {
+    subject,
+    mode,
+    "api-only": apiOnly,
+    "language-steps": languageSteps,
+  },
 } = parseArgs({
   options: {
     subject: { type: "string" },
     mode: { type: "string" },
+    "language-steps": { type: "boolean", default: false },
     "api-only": { type: "boolean", default: false },
   },
 });
@@ -213,7 +219,8 @@ async function run(subject) {
     };
     // Allow one create, one confirmation and exactly one advance per scheduled step.
     const submitted = new Set();
-    let advances = 0;
+    let advances = 0,
+      permitted = maxCalls;
     await page.route("**/*", async (route) => {
       const request = route.request(),
         url = new URL(request.url());
@@ -227,7 +234,7 @@ async function run(subject) {
         if (
           !["advance", "confirm", "create"].includes(action) ||
           submitted.has(key) ||
-          (action === "advance" && ++advances > maxCalls)
+          (action === "advance" && ++advances > permitted)
         )
           return route.abort();
         submitted.add(key);
@@ -363,7 +370,20 @@ async function run(subject) {
     let next = advance();
     await button(mock ? "确认生成 2 套" : "确认生成 2 章").click();
     for (let i = 1; i < maxCalls; i++) {
-      const b = await next;
+      let b = await next;
+      if (b.translating) {
+        // Only an explicitly authorised, language-only continuation may
+        // add a provider request. Never retry a failed generation.
+        assert.ok(
+          languageSteps && permitted < maxCalls + 2,
+          "Language continuation not authorised or exhausted",
+        );
+        assert.equal(b.progress, i - 1);
+        assert.equal(b.state, "queued");
+        permitted++;
+        b = await advance();
+        assert.ok(!b.translating);
+      }
       assert.equal(b.total, maxCalls - 1);
       assert.equal(b.progress, i);
       assert.equal(b.state, i === maxCalls - 1 ? "complete" : "queued");
@@ -434,9 +454,16 @@ async function run(subject) {
       );
     assert.ok(result.documents.every((d) => !d.fallback));
     if (!mock) assert.equal(result.books[1].index.overview.length, 2);
-    assert.equal(usage(f).length, maxCalls);
+    assert.equal(usage(f).length, permitted);
     result.complete = true;
-    console.log(subject, mode, "completed", maxCalls, "provider requests", dir);
+    console.log(
+      subject,
+      mode,
+      "completed",
+      permitted,
+      "provider requests",
+      dir,
+    );
   } catch (e) {
     if (page)
       await page

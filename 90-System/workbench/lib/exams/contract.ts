@@ -130,6 +130,7 @@ export type Batch = {
   count: number;
   done: number;
   formulaBooks?: number[];
+  translating?: boolean;
   progress: number;
   total: number;
   attempt?: { id: string; operation: string; since: number };
