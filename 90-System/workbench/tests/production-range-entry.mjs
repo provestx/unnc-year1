@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { createHash } from "node:crypto";
+import { rangePdfAssetsPlugin } from "../build/range-pdf-assets-plugin.mjs";
 import { pathToFileURL } from "node:url";
 
 test("Worker range entry initializes once with real build assets and existing bindings", async (t) => {
@@ -15,6 +15,7 @@ test("Worker range entry initializes once with real build assets and existing bi
   const { build } = createRequire(require.resolve("wrangler/package.json"))(
     "esbuild",
   );
+  const assets = rangePdfAssetsPlugin();
   await build({
     entryPoints: [path.join(app, "cloud/production-range-entry.ts")],
     outfile: path.join(dir, "entry.mjs"),
@@ -37,7 +38,7 @@ test("Worker range entry initializes once with real build assets and existing bi
               args.path === "@cloudflare/playwright"
                 ? 'export async function launch(){throw Error("browser must not launch")}'
                 : args.path === "virtual:workbench-range-pdf-assets"
-                  ? `export function builtRangePdfAssets(){return {pdfModule:new Uint8Array([1]),pdfWorker:new Uint8Array([2]),pdfModuleSha256:"${createHash("sha256").update(Uint8Array.of(1)).digest("hex")}",pdfWorkerSha256:"${createHash("sha256").update(Uint8Array.of(2)).digest("hex")}"}}`
+                  ? assets.load(assets.resolveId(args.path))
                   : "export class DurableObject {}",
           }));
         },
@@ -57,6 +58,7 @@ test("Worker range entry initializes once with real build assets and existing bi
   assert.equal(first, second);
   assert.equal(first.bucket, env.MATERIAL_ORIGINALS);
   assert.equal(typeof first.pdfRenderer.render, "function");
+  assert.equal(typeof first.pdfRenderer.readText, "function");
   env.RANGE_BROWSER = {};
   await assert.rejects(
     entry.installedProductionRangeInfrastructure(env),

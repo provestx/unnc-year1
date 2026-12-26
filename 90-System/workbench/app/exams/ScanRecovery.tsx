@@ -9,6 +9,7 @@ export function ScanRecovery({
   courseId,
   source,
   title,
+  restored,
   onBusy,
   adjust,
   resume,
@@ -17,6 +18,7 @@ export function ScanRecovery({
   courseId: string;
   source: Inputs["sources"][number];
   title: string;
+  restored: boolean;
   onBusy: (value: boolean) => void;
   adjust: () => void;
   resume: () => void;
@@ -111,7 +113,9 @@ export function ScanRecovery({
       role="region"
       aria-label="扫描页文字识别"
     >
-      <strong>《{title}》所选页没有可读文字</strong>
+      <strong>
+        《{title}》{restored ? "已保留上次的选页" : "所选页没有可读文字"}
+      </strong>
       <p role="status" aria-live="polite">
         {running
           ? "正在识别" +
@@ -157,7 +161,7 @@ export function ScanRecovery({
             {!blank && (
               <Button type="button" disabled={!last && !notice} onClick={scan}>
                 <ScanText size={18} aria-hidden />
-                {notice ? "继续识别" : "识别所选页面文字"}
+                {notice || restored ? "继续识别" : "识别所选页面文字"}
               </Button>
             )}
             <Button type="button" variant="outline" onClick={adjust}>

@@ -22,7 +22,6 @@ export async function preview(
     unit: p.unit ?? s.snapshot.version.sourceUnit ?? "page",
     // This explicit single-page preview stays with the owner. Only collect()
     // limits the excerpts submitted to the model.
-    pdf: s.pdf,
     text:
       !p.text.trim() && s.pdf
         ? ((await scannedText(db, s, [page])).get(page) ?? p.text)
@@ -72,24 +71,19 @@ export async function collect(
     const range = s.pages.slice((source.from ?? 1) - 1, source.to);
     // Read existing packages against exactly their original page set. Later
     // scans, even of previously blank pages in this range, cannot alter it.
-    const supplemental = new Set(
-      frozen
-        ? frozen.scan?.pages
-        : s.pdf && range.some((p) => !p.text.trim())
-          ? [
-              ...(
-                await scanIndex(
-                  db,
-                  s,
-                  source.from ?? 1,
-                  source.to ?? s.pages.length,
-                )
-              ).values(),
-            ]
-              .filter((r) => r.readable && !s.pages[r.page - 1].text.trim())
-              .map((r) => r.page)
-          : [],
-    );
+    const supplemental = new Set(frozen?.scan?.pages);
+    if (!frozen && s.pdf && range.some((p) => !p.text.trim())) {
+      const index = await scanIndex(
+        db,
+        s,
+        source.from ?? 1,
+        source.to ?? s.pages.length,
+      );
+      for (const p of range) {
+        if (!p.text.trim() && index.get(p.page)?.readable)
+          supplemental.add(p.page);
+      }
+    }
     const present = range.filter(
       (p) => p.text.trim() || supplemental.has(p.page),
     );

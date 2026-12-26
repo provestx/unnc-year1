@@ -178,8 +178,31 @@ export default function Exams({
       .then((data) => {
         if (!open) return;
         load(data);
+        const requested = resolveMaterialCourseId(initialCourse, data.courses);
+        const pending = client.pendingSelection();
+        if (
+          pending &&
+          (!requested || requested === pending.input.courseId) &&
+          pending.input.sources.every((s) =>
+            data.materials.some(
+              (m) =>
+                m.courseId === pending.input.courseId &&
+                m.materialVersionId === s.versionId,
+            ),
+          )
+        ) {
+          choose(pending.input.courseId);
+          select(pending.input);
+          op.current = { key: JSON.stringify(pending.input), id: pending.id };
+          setReadingId(pending.id);
+          setIssue(
+            new ExamError("SOURCE_UNAVAILABLE", "file-empty-" + pending.index),
+          );
+          fail("resume-scan");
+          return;
+        }
         choose(
-          resolveMaterialCourseId(initialCourse, data.courses) ??
+          requested ??
             data.courses.find((c) =>
               data.materials.some((m) => m.courseId === c.courseId),
             )?.courseId ??
@@ -327,6 +350,7 @@ export default function Exams({
     });
   }
   function reset() {
+    client.forgetSelection();
     stopTarget.current = null;
     readTarget.current = "";
     setReadingId("");
@@ -350,9 +374,12 @@ export default function Exams({
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
     readTarget.current = op.current.id;
     setReadingId(op.current.id);
-    void run(() =>
-      client.post({ action: "create", input: data, id: op.current.id }),
-    );
+    const id = op.current.id;
+    void run(async () => {
+      const next = await client.post({ action: "create", input: data, id });
+      if (client.pendingSelection()?.id === id) client.forgetSelection();
+      return next;
+    });
   }
   const files = catalog?.materials.filter((m) => m.courseId === course) ?? [];
   const match = files.filter((m) =>
@@ -363,6 +390,7 @@ export default function Exams({
   const selected = input.sources;
   const required = input.mode === "mock" ? "mock" : "course";
   function changeSelection(next: Inputs) {
+    client.forgetSelection();
     if (issue?.reason.startsWith("file-")) {
       fail("");
       setIssue(undefined);
@@ -395,6 +423,7 @@ export default function Exams({
       (m) => m.materialVersionId === file && /\.pdf$/i.test(m.filename),
     );
   function adjustRange() {
+    client.forgetSelection();
     setIssue(undefined);
     fail("");
     filter("");
@@ -462,7 +491,16 @@ export default function Exams({
           courseId={course}
           source={selected[fileIndex]}
           title={fileTitle ?? "所选资料"}
-          onBusy={setScanning}
+          restored={error === "resume-scan"}
+          onBusy={(value) => {
+            if (value)
+              client.saveSelection(
+                op.current.id,
+                { ...input, courseId: course },
+                fileIndex,
+              );
+            setScanning(value);
+          }}
           adjust={adjustRange}
           resume={create}
         />

@@ -170,6 +170,18 @@ export async function scanPages(
     };
     const proof = await ocr.storage.verifyOriginal(original, signal);
     if (!proof) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    // Hash verification can stream a large original. Recheck authority and
+    // the exact receipt after that wait, before opening the OCR browser.
+    const access = await guard();
+    const active = await db
+      .prepare(
+        `SELECT count(*) AS n FROM exam_ocr_pages WHERE ${filter} AND lease=? AND expires>?
+       AND ${access.sql} AND ${where}`,
+      )
+      .bind(...s.key, lease, Date.now(), ...access.args, ...args)
+      .first<number>("n");
+    if (signal.aborted || active !== claimed.length)
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const source = verifiedLargeRangeSource(
       ocr.storage,
       original,
