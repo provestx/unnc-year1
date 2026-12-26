@@ -174,7 +174,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
           s.type,
           String(s.count),
           String(s.count * s.marks),
-          minutes + " min",
+          minutes ? minutes + " min" : "<1 min",
         ];
       }),
       [0.14, 0.34, 0.12, 0.14, 0.26],
@@ -289,7 +289,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
           "   /   " +
           marks +
           " 分   /   建议 " +
-          Math.round((plan.minutes * marks) / sum) +
+          (Math.round((plan.minutes * marks * 10) / sum) / 10 || "不足 0.1") +
           " 分钟",
         { size: 10 },
       );
@@ -304,7 +304,18 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       references(q.refs);
       continue;
     }
-    if (mock && sections[i] !== sections[i - 1]) {
+    const header = mock
+      ? sections[i] !== sections[i - 1]
+      : !i || !!q.options.length !== !!reading.questions[i - 1].options.length;
+    const space = sheet
+      ? q.options.length
+        ? 44
+        : 230
+      : q.chart
+        ? 360
+        : 98 + 20 * q.options.length;
+    p.need(space + (header ? 56 : 0));
+    if (mock && header) {
       p.heading(
         "Section " +
           letter(sections[i]) +
@@ -314,13 +325,12 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
           section.count * section.marks +
           " marks",
       );
-    } else if (
-      !mock &&
-      (!i || !!q.options.length !== !!reading.questions[i - 1].options.length)
-    ) {
+      if (paper && section.instructions)
+        p.para(section.instructions, { size: 10, keep: 40 });
+    } else if (!mock && header) {
       p.heading(q.options.length ? "Multiple choice" : "Written practice");
     }
-    p.need(sheet ? 70 : q.chart ? 354 : 90);
+
     if (sheet && q.options.length) {
       p.para(
         id +
@@ -330,21 +340,19 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       );
       continue;
     }
-    p.para(id + "    " + (sheet ? "" : q.stem), {
-      bold: true,
-      mark: "[" + marks + "]",
-      size: 12,
-      keep: 28,
-    });
+    if (!sheet || q.parts.length > 1)
+      p.para(id + "    " + (sheet ? "" : q.stem), {
+        bold: true,
+        mark: "[" + marks + "]",
+        size: 12,
+        keep: 28,
+      });
     if (!sheet && q.chart) plot(p, q.chart);
-    if (!sheet)
-      for (const [n, opt] of q.options.entries())
-        p.para(letter(n) + ".    " + opt, { indent: 22, gap: 3 });
     for (const [j, r] of q.parts.entries()) {
       const prefix = q.parts.length > 1 ? sub(j) + "   " : "";
       if (sheet) {
-        const n = Math.min(23, Math.max(4, r.marks + 2));
-        p.need(36 + (r.drawing ? 164 : n * 22));
+        const n = Math.min(r.drawing ? 5 : 23, Math.max(4, r.marks + 2));
+        p.need(40 + (r.drawing ? 160 : 0) + n * 22);
         p.para(id + "   " + prefix, {
           bold: true,
           mark: "[" + r.marks + "]",
@@ -355,19 +363,21 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         if (r.drawing) {
           p.doc.rect(66, p.y, 470, 150).lineWidth(0.5).stroke("#777777");
           p.gap(160);
-        } else
-          for (let line = 0; line < n; line++) {
-            p.gap(22);
-            p.rule(p.y, 470, 66, 0.4, "#878787");
-          }
+        }
+        for (let line = 0; line < n; line++) {
+          p.gap(22);
+          p.rule(p.y, 470, 66, 0.4, "#878787");
+        }
         p.gap(14);
         continue;
       }
       p.para(prefix + r.ask, {
         indent: 16,
         mark: q.parts.length > 1 ? "[" + r.marks + "]" : "",
-        keep: key ? 28 : 0,
+        keep: q.options.length ? q.options.length * 21 : key ? 28 : 0,
       });
+      for (const [n, opt] of q.options.entries())
+        p.para(letter(n) + ".    " + opt, { indent: 22, gap: 3 });
       if (key) {
         p.para(
           (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +

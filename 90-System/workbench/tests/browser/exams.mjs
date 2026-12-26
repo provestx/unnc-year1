@@ -97,6 +97,13 @@ async function mobile(name) {
 }
 let failed = true;
 const trace = [];
+const submissions = [];
+page.on("request", (request) => {
+  if (request.method() !== "POST" || !request.url().includes("/v2/exams"))
+    return;
+  const cmd = request.postDataJSON();
+  if (cmd.action === "confirm") submissions.push(cmd.plan.topics);
+});
 page.on("response", async (r) => {
   if (r.url().includes("/v2/exams")) {
     const body = await r.json().catch(() => ({}));
@@ -151,9 +158,50 @@ try {
   await page.getByLabel("套数", { exact: true }).fill("2");
   await snap("blueprint");
   await mobile("blueprint");
+  await page.setViewportSize({ width: 320, height: 810 });
+  const input = page.getByLabel("补充主题");
+  const manual = "Capacity and trade-offs · 产能";
+  await input.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await input.click();
+  await input.fill(manual);
+  assert.ok(await button("确认生成 2 套").isDisabled());
+  const geometry = await input.evaluate((el) => {
+    const a = el.getBoundingClientRect(),
+      b = document.querySelector("form .exam-actions").getBoundingClientRect();
+    return {
+      inputBottom: a.bottom,
+      actionTop: b.top,
+      visible: [a.top + 2, a.bottom - 2].every(
+        (y) => document.elementFromPoint(a.x + 8, y) === el,
+      ),
+    };
+  });
+  assert.ok(
+    geometry.visible && geometry.inputBottom < geometry.actionTop,
+    JSON.stringify(geometry),
+  );
+  await page.screenshot({ path: path.join(out, "topic-entry-320.png") });
+  await input.press("Enter");
+  await page.getByRole("checkbox", { name: manual }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  assert.ok(await page.getByRole("checkbox", { name: manual }).isChecked());
+  await input.press("Enter");
+  await page.getByLabel("套数", { exact: true }).press("Enter");
+  assert.equal(submissions.length, 0);
+  console.log(
+    "320px, draft + Enter + empty Enter + count Enter",
+    geometry,
+    "generation requests",
+    submissions.length,
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
   await button("确认生成 2 套").click();
   await view.waitFor();
   await button("重试").waitFor();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].filter((t) => t === manual).length, 1);
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   await snap("failure");
   await page.reload();

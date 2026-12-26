@@ -114,14 +114,29 @@ export function Blueprint({
   const [topic, changeTopic] = useState("");
   const [topics, allTopics] = useState(plan.topics);
   const mock = batch.input.mode === "mock";
+  const draft = topic.trim();
+  const full = plan.topics.length >= 24;
+  const duplicate = plan.topics.includes(draft);
+  const canAdd = !!draft && !duplicate && !full && !busy;
   const valid =
+    !draft &&
     blueprint.safeParse(plan).success &&
     (!mock ||
-      (count >= 1 &&
+      (Number.isInteger(count) &&
+        count >= 1 &&
         count <= 12 &&
         plan.minutes > 0 &&
         plan.sections.length > 0));
   const patch = (p: Partial<Plan>) => set({ ...plan, ...p });
+  function addTopic() {
+    if (!canAdd) return;
+    const next = topics.includes(draft) ? topics : [...topics, draft];
+    allTopics(next);
+    patch({
+      topics: next.filter((t) => t === draft || plan.topics.includes(t)),
+    });
+    changeTopic("");
+  }
   function edit(index: number, changes: Partial<Plan["sections"][number]>) {
     patch({
       sections: plan.sections.map((s, i) =>
@@ -130,15 +145,10 @@ export function Blueprint({
     });
   }
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid && !busy) confirm(plan, count);
-      }}
-    >
+    <form onSubmit={(e) => e.preventDefault()}>
       <div className="exam-grid">
         <aside>
-          <h2>确认范围 · {plan.topics.length} 个主题</h2>
+          <h2 aria-live="polite">确认范围 · {plan.topics.length} 个主题</h2>
           <p>
             已勾选的主题决定{mock ? "命题范围" : "讲义章节"}
             。展开来源可核对原文。
@@ -179,25 +189,37 @@ export function Blueprint({
               value={topic}
               maxLength={140}
               placeholder="补充主题"
+              enterKeyHint="done"
+              onKeyDown={(e) => {
+                if (
+                  e.key !== "Enter" ||
+                  e.nativeEvent.isComposing ||
+                  e.keyCode === 229
+                )
+                  return;
+                e.preventDefault();
+                addTopic();
+              }}
               onChange={(e) => changeTopic(e.target.value)}
             />
             <Button
               type="button"
               variant="outline"
-              disabled={
-                !topic.trim() ||
-                topics.includes(topic.trim()) ||
-                topics.length >= 24
-              }
-              onClick={() => {
-                allTopics([...topics, topic.trim()]);
-                patch({ topics: [...plan.topics, topic.trim()] });
-                changeTopic("");
-              }}
+              disabled={!canAdd}
+              onClick={addTopic}
             >
               添加
             </Button>
           </div>
+          {draft && (
+            <p role="status">
+              {duplicate
+                ? "这个主题已经选中，请清空输入框或填写其他主题。"
+                : full
+                  ? "最多选 24 个主题，可取消勾选后再添加。"
+                  : "按回车或点击添加，将这个主题纳入范围。"}
+            </p>
+          )}
           <label>
             不考范围
             <textarea
@@ -216,6 +238,7 @@ export function Blueprint({
               type="button"
               variant="ghost"
               onClick={() => {
+                changeTopic("");
                 set(batch.plan!);
                 allTopics(batch.plan!.topics);
               }}
@@ -428,11 +451,22 @@ export function Blueprint({
       </div>
       <div className="exam-actions">
         <small>
-          {!valid
-            ? "请核对范围与蓝图，单卷最多 80 题"
-            : "自主练习，不会添加待办或排期。"}
+          {draft
+            ? "请先添加主题或清空输入框"
+            : !valid
+              ? mock
+                ? "请核对范围与蓝图，单卷最多 80 题"
+                : "请至少选择一个主题，填写语言与难度"
+              : "自主练习，不会添加待办或排期。"}
         </small>
-        <Button type="submit" disabled={!valid || busy}>
+        <Button
+          type="button"
+          disabled={!valid || busy}
+          onClick={(e) => {
+            if (valid && !busy && e.currentTarget.form?.reportValidity())
+              confirm(plan, count);
+          }}
+        >
           确认生成 {mock ? count + " 套" : plan.topics.length + " 章"}
         </Button>
       </div>

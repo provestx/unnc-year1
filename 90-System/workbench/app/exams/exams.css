@@ -380,6 +380,16 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* The form can grow as topics are added. Keep the action in flow so
+     fields are never trapped behind a second bar above the mobile dock. */
+  .exam-space form .exam-actions,
+  .exam-space .exam-sheet:has(.exam-range :focus) .exam-actions {
+    position: static;
+    margin-bottom: max(var(--workbench-dock-space), 70px);
+  }
+  .exam-space :is(input, select, textarea, .exam-actions button) {
+    scroll-margin-block: 72px calc(88px + env(safe-area-inset-bottom));
+  }
   .exam-space .exam-reader > .studio-segmented button {
     flex: 1 1 4.5em;
     padding-inline: 2px;
