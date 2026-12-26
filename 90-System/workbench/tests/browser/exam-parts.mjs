@@ -26,13 +26,14 @@ const sent = () =>
   fs
     .readFileSync(path.join(f.temp, "worker.log"), "utf8")
     .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
-const result = () =>
+const result = (state) =>
   page
     .waitForResponse(
-      (r) =>
+      async (r) =>
         r.url().endsWith("/v2/exams") &&
         r.request().method() === "POST" &&
-        r.request().postDataJSON().action === "advance",
+        r.request().postDataJSON().action === "advance" &&
+        (!state || (await r.json()).batch?.state === state),
     )
     .then((r) => r.json());
 let failed = true;
@@ -95,9 +96,9 @@ try {
     await page.locator(".exam-history").first().click();
     await button("重试").waitFor();
     if (progress === 0) {
-      const partial = result();
+      const partial = result("queued");
+      const merged = result("failed");
       await button("重试").click();
-      const merged = result();
       const step = (await partial).batch;
       assert.equal(step.progress, 1);
       const rejected = (await merged).batch;
