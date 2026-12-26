@@ -460,12 +460,17 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         p.para(opt.text, optionStyle);
       }
       if (key) {
-        p.para(
-          (q.unverifiedParts?.includes(j) ? "计算结果待核对    " : "") +
+        if (q.unverifiedParts?.includes(j)) {
+          p.para("计算结果待核对，请结合题设复算以下步骤。", { indent: 16 });
+          if (!q.options.length)
+            p.para(withChinese(r.answer, r.answerZh), { indent: 16 });
+        } else {
+          p.para(
             (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +
-            withChinese(r.answer, r.answerZh),
-          { indent: 16, bold: true },
-        );
+              withChinese(r.answer, r.answerZh),
+            { indent: 16, bold: true },
+          );
+        }
         for (const step of r.steps ?? [])
           p.para(withChinese(step.text, step.textZh), {
             indent: 28,
@@ -481,7 +486,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       }
     }
     if (key) {
-      if (q.eliminations?.length)
+      if (!q.unverifiedParts?.includes(0) && q.eliminations?.length)
         p.table(
           ["Option", "Reasoning  /  选项辨析"],
           q.eliminations.map((reason, i) => [letter(i), reason]),

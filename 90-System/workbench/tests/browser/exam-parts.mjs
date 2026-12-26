@@ -181,6 +181,17 @@ try {
     .first()
     .waitFor();
   await button("返回文件").click();
+  await button("预览分步答案").click();
+  const notice = page
+    .locator(".exam-document")
+    .getByText(/计算结果待核对/)
+    .first();
+  await notice.waitFor();
+  assert.equal(await notice.locator("b,strong").count(), 0);
+  assert.doesNotMatch(await notice.innerText(), /B\.|2 kites/);
+  await notice.scrollIntoViewIfNeeded();
+  await snap("unverified-choice-320");
+  await button("返回文件").click();
   for (const [label, part] of [
     ["试卷", "paper"],
     ["答题卡", "sheet"],
@@ -219,6 +230,8 @@ try {
       body.push(text);
     }
     assert.match(body.join(""), /计算结果待核对/);
+    assert.doesNotMatch(body.join(""), /待核对B\.|待核对[^。]{0,28}2kites/);
+    assert.equal(body.join("").match(/B\.2kites/g)?.length, 1);
     assert.match(
       body.join(""),
       /painter.*B\.5Dividebothsidesbytwo.*Checkbysubstitution/,

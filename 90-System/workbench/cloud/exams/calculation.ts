@@ -4,7 +4,7 @@ import { splitStudyMath } from "../../lib/study-math";
 // units and out-of-budget expressions leave the operand unverified.
 // (n + im*i) / d. The imaginary unit is enabled only in complex problems.
 type Ratio = { n: bigint; d: bigint; im: bigint };
-type Binding = { symbol: string; value: Ratio };
+type Binding = { symbol: string; value: Ratio; derivative?: boolean };
 type Value = Ratio & { places?: number; percent: boolean };
 const zero = BigInt(0),
   one = BigInt(1),
@@ -43,7 +43,22 @@ function numeric(
   const source = input.trim();
   const tokens = source.match(/\d+(?:\.\d+)?|\.\d+|\\[a-zA-Z]+|[^\s]/gu) ?? [];
   if (!tokens.length || tokens.length > 128) return;
-  let cursor = 0;
+  let cursor = 0,
+    uses = 0;
+  // In real derivative mode the second numerator carries the tangent
+  // (dual numbers, ε² = 0). Never mix this with complex arithmetic.
+  const derivative = binding?.derivative;
+  if (derivative && complex) return;
+  const times = (a: Ratio, b: Ratio) =>
+    derivative
+      ? ratio(a.n * b.n, a.d * b.d, a.im * b.n + a.n * b.im)
+      : multiply(a, b);
+  function constant(read: () => Ratio) {
+    const before = uses;
+    const value = read();
+    if (derivative && uses !== before) return unknown();
+    return value;
+  }
   function take(t: string) {
     if (tokens[cursor] !== t) return false;
     cursor++;
@@ -51,7 +66,11 @@ function numeric(
   }
   function atom(): Ratio {
     const t = tokens[cursor++];
-    if (binding && t === binding.symbol) return binding.value;
+    if (binding && t === binding.symbol) {
+      uses++;
+      const v = binding.value;
+      return derivative ? ratio(v.n, v.d, v.d) : v;
+    }
     if (t === "i" && complex) return ratio(zero, one, one);
     if (t === "(" || t === "{") {
       const value = sum();
@@ -60,7 +79,7 @@ function numeric(
     }
     if (t === "\\frac") {
       const a = atom(),
-        b = atom();
+        b = constant(atom);
       return divide(a, b);
     }
     if (!t || !/^[\d.]/u.test(t) || t === "." || t.length > 40)
@@ -73,18 +92,18 @@ function numeric(
     if (!negative) take("+");
     let v = atom();
     if (take("^")) {
-      const e = atom();
+      const e = constant(atom);
       if (
         e.im ||
         e.d !== one ||
-        e.n < -ten ||
+        e.n < (derivative ? zero : -ten) ||
         e.n > ten ||
-        (!v.n && !v.im && !e.n)
+        (!v.n && (derivative || !v.im) && !e.n)
       )
         return unknown();
       const base = e.n < zero ? divide(ratio(one), v) : v;
       v = ratio(one);
-      for (let k = 0; k < Math.abs(Number(e.n)); k++) v = multiply(v, base);
+      for (let k = 0; k < Math.abs(Number(e.n)); k++) v = times(v, base);
     }
     if (take("%")) v = ratio(v.n, v.d * BigInt(100), v.im);
     return negative ? ratio(-v.n, v.d, -v.im) : v;
@@ -103,8 +122,8 @@ function numeric(
       const division = take("/");
       divided ||= division;
       if (!division) take("*");
-      const b = factor();
-      v = division ? divide(v, b) : multiply(v, b);
+      const b = division ? constant(factor) : factor();
+      v = division ? divide(v, b) : times(v, b);
     }
     return v;
   }
@@ -125,6 +144,7 @@ function numeric(
   try {
     const result = sum();
     if (cursor !== tokens.length) return;
+    if (derivative) return { ...ratio(result.im, result.d), percent: false };
     const literal = /^[+-]?(?:\d+|\d*\.(\d+))\s*(%?)$/u.exec(
       source.replace(/^\{(.*)\}$/u, "$1").trim(),
     );
@@ -158,6 +178,7 @@ function consistent(a: Value, b: Value, approximate: boolean) {
 
 function arithmetic(fragment: string) {
   return fragment
+    .replace(/(?:[′’]|\^\{\\prime\}|\^?\\prime\b)/gu, "'")
     .replace(/²/gu, "^2")
     .replace(/\\(?:left|right|boxed)\b|\\[,;! ]|&/gu, " ")
     .replace(/\\(?:dfrac|tfrac)(?![a-zA-Z])/gu, "\\frac")
@@ -260,7 +281,7 @@ function subject(label: string) {
     /^(?:[a-z](?:[+\-][a-z])?|\|[a-z]\|(?:\^2)?|(?:Re|Im)\([a-z]\))$/iu.test(s)
   )
     return s;
-  const call = /^([a-z])\((.{1,80})\)$/iu.exec(s);
+  const call = /^([a-z]'?)\((.{1,80})\)$/iu.exec(s);
   if (call) {
     const key = scalarKey(call[2]);
     if (key) return call[1] + "(" + key + ")";
@@ -419,6 +440,11 @@ function equations(text: string): Equation[] {
 }
 
 function requested(task: string, given: Equation[]) {
+  const derivative =
+    /(?:^|\b(?:find|evaluate|compute|calculate|determine|what is|value of)\s+|求出?|计算)\s*([a-z]\s*'\s*\([^()]{1,80}\))\s*(?:[.?。？]|$|保留|\b(?:to|given|if|for)\b)/iu.exec(
+      task,
+    );
+  if (derivative) return subject(derivative[1]);
   const component =
     /\b(real|imaginary)\s+(?:part|component)(?:\s+of\s+([a-z])\b)?/iu.exec(
       task,
@@ -445,6 +471,18 @@ function variableOf({ left, right }: Equation, complex: boolean) {
   );
   if (complex) variables.delete("i");
   if (variables.size === 1) return [...variables][0];
+}
+
+// Bare single-variable equations support a substitution check. A function
+// definition, multi-output relation or a named quantity is not such a task.
+function targetOnly(eq: Equation, complex: boolean) {
+  const s = variableOf(eq, complex);
+  return (
+    s &&
+    eq.left !== s &&
+    eq.right !== s &&
+    (numeric(eq.left) !== undefined || numeric(eq.right) !== undefined)
+  );
 }
 
 function exactSame(a: Ratio, b: Ratio) {
@@ -618,7 +656,15 @@ export function checkWorkedAnswer(
   options: string[] = [],
   onVerified?: () => void,
 ): boolean {
-  const task = arithmetic(unwrap(ask));
+  const prompt = arithmetic(unwrap(ask));
+  // Some models place the actual request in the stem and leave only a
+  // selection instruction in the part. Resolve this before finding a goal.
+  const generic =
+    options.length &&
+    /^(?:(?:choose|pick|select)\s+(?:(?:the|one|a|an|correct|best|single)\s+)*(?:answer|option|value)?|which (?:of (?:the )?(?:following|these) )?is correct|请选择(?:正确)?(?:选项|答案))[.?!。？]?$/iu.test(
+      prompt,
+    );
+  const task = generic ? arithmetic(unwrap(stem)) : prompt;
   const scope = unwrap(ask) + "\n" + unwrap(stem);
   const bigger =
     /\b(?:larger|greater|largest|greatest|higher|bigger)\s+(?:of (?:the )?(?:two )?)?(?:real )?(?:roots?|solutions?)\b|(?:较大|最大)的?(?:实根|根|解)/iu.test(
@@ -655,7 +701,15 @@ export function checkWorkedAnswer(
   )
     return true;
 
-  const given = [...equations(ask), ...equations(stem)];
+  const given = [...equations(ask), ...equations(stem)].filter(
+    (eq, i, all) =>
+      all.findIndex(
+        (other) =>
+          other.left === eq.left &&
+          other.right === eq.right &&
+          other.unit === eq.unit,
+      ) === i,
+  );
   let goal = requested(task, given);
   if (
     !goal &&
@@ -664,7 +718,12 @@ export function checkWorkedAnswer(
     const labels = splitStudyMath(ask)
       .flatMap((p) => (p.expression ? [subject(arithmetic(p.expression))] : []))
       .filter(Boolean);
-    if (labels.length === 1 && working.some((w) => w.name === labels[0]))
+    // A marked-up derivative can be just one term of a larger request.
+    if (
+      labels.length === 1 &&
+      !labels[0].includes("'") &&
+      working.some((w) => w.name === labels[0])
+    )
       goal = labels[0];
   }
   if (
@@ -674,6 +733,7 @@ export function checkWorkedAnswer(
       task.replace(/\b(?:root|solution)\s+of\s+/giu, ""),
     ) &&
     (ordered ||
+      (generic && targetOnly(given[0], complex)) ||
       /\b(?:solv\w*|solution|satisf\w*|root|unknown|value of|which value)\b|方程|求解|解为|的根|求根|正根|负根/iu.test(
         task + " " + stem,
       ) ||
@@ -700,12 +760,13 @@ export function checkWorkedAnswer(
   if (relevant.some((a) => !agrees(a, target))) return false;
   // A numerical answer can also be a labelled option, e.g. 5 and x=10/2.
   if (
-    name &&
     options.some((s) => {
       if (s === answer) return false;
       const alt = conclusion(s, complex);
       return (
-        alt && (!alt.name || alt.name === name) && sameQuantity(alt, target)
+        alt &&
+        (!alt.name || !name || alt.name === name) &&
+        sameQuantity(alt, target)
       );
     })
   )
@@ -768,18 +829,18 @@ export function checkWorkedAnswer(
   // A matching answer/step pair can still be wrong. Substitute into the
   // original equation or evaluate the requested function at its actual
   // argument, using only the bounded grammar above.
-  const fn = /^([a-z])\(([-\d]+\/\d+)\)$/iu.exec(goal);
+  const fn = /^([a-z])('?)\(([-\d]+\/\d+)\)$/iu.exec(goal);
   if (fn) {
     const defs = given.filter(
       (e) =>
         e.left.replace(/\s/gu, "").match(/^([a-z])\([a-z]\)$/iu)?.[1] === fn[1],
     );
-    const argument = numeric(fn[2]);
-    if (defs.length === 1 && argument) {
+    const argument = numeric(fn[3]);
+    if (defs.length === 1 && argument && !(fn[2] && defs[0].unit)) {
       const symbol = defs[0].left.replace(/\s/gu, "")[2];
       const value = numeric(
         defs[0].right,
-        { symbol, value: argument },
+        { symbol, value: argument, derivative: !!fn[2] },
         complex,
       );
       if (value) return against(value);
