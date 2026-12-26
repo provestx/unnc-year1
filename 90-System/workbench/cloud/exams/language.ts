@@ -14,6 +14,7 @@ function invalid(): never {
 // exact source typography (including Unicode minus) when restoring them.
 const unit =
   /(?:[fpnumkMGTμµ]?(?:Pa|Hz|N|J|W|V|A|F|C|L|m|g|s|K|Ω)|mmHg|mol|rad|mph|km|cm|°[CF]|%|‰)(?:[²³]|\/(?:s|h|min|m|kg|L)[²³]?)?(?![A-Za-z])/u;
+const leadingUnit = new RegExp("^[ \\t]*" + unit.source, "u");
 const token = new RegExp(
   String.raw`\[\[\d+\]\]|(?:[+−－–﹣±-]\s*)?(?:[£€¥]\s*)?(?:\p{Nd}+(?:[.,/]\p{Nd}+)*|[.]\p{Nd}+)(?:[eE][+−-]?\d+)?(?:[ \t]*${unit.source})?|[+−－±÷×=<>≤≥≠≈]`,
   "gu",
@@ -61,7 +62,10 @@ function compatible(source: string, target: string) {
     /\b(?:no|not|never|without|cannot|neither|avoid)\b|n['’]t\b/iu.test(source);
   const denied =
     /不(?:是|要|应|能|可|会|再|得|等于|成立|存在|正确|产生|增加|减少|上升|下降|足以|需要|计算|用)|并非|没有|无需|无须|切勿|禁止|避免|绝非|未能|并不|未出现/u.test(
-      target.replace(/供不应求/gu, ""),
+      target.replace(
+        /供不应求|不要忘记|不要忘了|不能忽略|不要忽略|不可忽略/gu,
+        "",
+      ),
     );
   if (
     !negated &&
@@ -74,7 +78,9 @@ function compatible(source: string, target: string) {
   if (
     negated &&
     !denied &&
-    !/无|非|勿|禁止|保持|避免|未/u.test(target) &&
+    !/无|非|勿|禁止|保持|避免|防止|未|不要忘|不要忽略|不可忽略|不能忽略/u.test(
+      target,
+    ) &&
     !/\b(?:no more|no less|not only)\b/iu.test(source)
   )
     return false;
@@ -96,9 +102,25 @@ export function translationTask(input: Reading) {
       keep.push(s);
       return "[[" + keep.length + "]]";
     };
-    const snippet = splitStudyMath(value)
-      .map((p) => (p.expression ? hold(p.raw) : p.raw.replace(token, hold)))
-      .join("");
+    const pieces = splitStudyMath(value);
+    // A formula and its following unit are one quantity even though
+    // the math renderer exposes them as two adjacent runs.
+    let snippet = "";
+    for (const [i, piece] of pieces.entries()) {
+      if (piece.expression) {
+        snippet += hold(piece.raw);
+        continue;
+      }
+      let raw = piece.raw;
+      if (i && pieces[i - 1].expression) {
+        const suffix = leadingUnit.exec(raw)?.[0];
+        if (suffix) {
+          keep[keep.length - 1] += suffix;
+          raw = raw.slice(suffix.length);
+        }
+      }
+      snippet += raw.replace(token, hold);
+    }
     if (
       !/[a-z]{2,}/iu.test(snippet) ||
       /^\s*\[\[\d+\]\]\s*[\p{L}]+(?:\/[\p{L}]+)?[.。]?\s*$/u.test(snippet)
@@ -115,7 +137,7 @@ export function translationTask(input: Reading) {
             prose,
           ) ||
           /[-–—﹣]\s*\[\[|\]\]\s*[-–—]/u.test(clean) ||
-          (/(?:负|正|(?:^|[^\u4e00-\u9fff])(?:加|减|乘)|除以|等于|大于|小于)\s*\[\[/u.test(
+          (/(?:负|(?<!修|校)正|(?:^|[^\u4e00-\u9fff])(?:加|减|乘)|除以)\s*\[\[/u.test(
             clean,
           ) &&
             !/\b(?:negative|positive|add|subtract|multiply|divide|equal|equals|greater|less)\b/iu.test(
@@ -132,7 +154,7 @@ export function translationTask(input: Reading) {
           if (
             /\d/u.test(original) &&
             unit.test(original) &&
-            (unit.exec(suffix)?.index === 0 ||
+            (leadingUnit.test(suffix) ||
               /^(?:千帕|帕斯卡|公斤|千克|千米|厘米|毫升|摄氏度|百分之)/u.test(
                 suffix,
               ))

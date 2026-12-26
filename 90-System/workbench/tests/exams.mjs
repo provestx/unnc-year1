@@ -2685,6 +2685,12 @@ test("translations preserve signed measures, original reviews, formulas and dire
       "计算获得的 [[1]] 只风筝。",
       "2",
     ],
+    [
+      "The gauge reads $-100$ kPa.",
+      "仪表示数为 [[1]]。",
+      "仪表示数为 [[1]] MPa。",
+      "$-100$ kPa",
+    ],
     ["The slope is negative.", "斜率为负。", "斜率为正。"],
     ["The market has a shortage.", "市场短缺。", "市场过剩。"],
     [
