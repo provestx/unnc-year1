@@ -152,7 +152,11 @@ try {
     );
     assert.equal(data.courses, undefined);
     await page.goto(f.url + "/tasks");
-    await page.getByLabel("任务完成状态", { exact: true }).selectOption("done");
+    const completion = page.getByLabel("任务完成状态", { exact: true });
+    await completion.waitFor({ state: "attached" });
+    if (!(await completion.isVisible()))
+      await page.getByRole("button", { name: /搜索与筛选/ }).click();
+    await completion.selectOption("done");
     await page
       .locator(".task-center-card")
       .filter({ hasText: title })

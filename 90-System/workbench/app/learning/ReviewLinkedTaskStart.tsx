@@ -28,7 +28,7 @@ export function ReviewLinkedTaskStart({
     <section className="review-schedule">
       <h2>开始复习</h2>
       <p>
-        使用对应资料中的题目独立作答。提交批改或选择不会后，本次安排自动完成。
+        打开题目和保存文字不会完成待办。成功提交新作答或保存“不会”后，本轮待办完成。下次复习由你安排。
       </p>
       <Button
         disabled={busy}

@@ -151,9 +151,15 @@ type RetryQuote = z.infer<typeof failedTextBatchRetryQuoteSchema>;
 // The wire format intentionally supports refused quotes. Never turn an
 // incomplete or inconsistent quote into a one-click dispatch.
 export function failedTextBatchRetryMode(quote: RetryQuote | null) {
-  if (!quote?.eligible || quote.refusal !== null || !quote.fingerprint ||
-      !quote.failedOperationId || quote.batchIndex === null ||
-      !quote.resumeKind || quote.captureRecoverable !== (quote.resumeKind === "capture"))
+  if (
+    !quote?.eligible ||
+    quote.refusal !== null ||
+    !quote.fingerprint ||
+    !quote.failedOperationId ||
+    quote.batchIndex === null ||
+    !quote.resumeKind ||
+    quote.captureRecoverable !== (quote.resumeKind === "capture")
+  )
     return null;
   return quote.resumeKind;
 }
@@ -174,12 +180,14 @@ export function failedTextBatchRetryCopy(quote: RetryQuote | null) {
   const mode = failedTextBatchRetryMode(quote);
   return {
     title: mode === "capture" ? "恢复已保存的结果" : "继续处理",
-    description: mode === "capture"
-      ? "找到了上次的结果，可以直接恢复。"
-      : mode === "not_sent"
-        ? "上次请求没有发出。继续处理会把未完成的内容交给 AI，已完成的内容会保留。"
-        : "上次 AI 返回的内容不完整或无法使用。已完成的部分会保留。",
-    newCharge: "继续处理会把失败的部分再次交给 AI，并产生新的费用。取消不会发送。",
+    description:
+      mode === "capture"
+        ? "找到了上次的结果，可以直接恢复。"
+        : mode === "not_sent"
+          ? "上次请求没有发出。继续处理会把未完成的内容交给 AI，已完成的内容会保留。"
+          : "上次 AI 返回的内容不完整或无法使用。已完成的部分会保留。",
+    newCharge:
+      "继续处理会把失败的部分再次交给 AI，并产生新的费用。取消不会发送。",
     confirm: "确认继续处理",
     cancel: "取消",
   };

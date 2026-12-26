@@ -45,7 +45,15 @@ const material = "22222222-2222-4222-8222-222222222222",
   original = "44444444-4444-4444-8444-444444444444",
   receipt = "55555555-5555-4555-8555-555555555555";
 test("browser prepares a scanned PDF and recovers an unknown batch without restarting", async () => {
-  let current = null,
+  let current = {
+      revisionId: revision,
+      operationId: receipt,
+      materialVersionId: material,
+      state: "unknown",
+      pageCount: 1,
+      stagedPages: 1,
+      resumable: false,
+    },
     advances = 0,
     pages = 0,
     starts = 0;
@@ -144,6 +152,24 @@ test("browser prepares a scanned PDF and recovers an unknown batch without resta
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
+    // A progress check cannot start OCR or send remaining pages, even if
+    // another tab already recovered the original response.
+    const check = page.getByRole("button", { name: "查看识别进度" });
+    await page.getByText(/暂时无法确认识别结果/).waitFor();
+    const initial = current;
+    current = { ...initial, state: "queued" };
+    await check.click();
+    await page.getByText(/还有页面待识别/).waitFor();
+    await page.getByRole("button", { name: "继续识别" }).waitFor();
+    current = initial;
+    await page.reload();
+    await page.getByText(/暂时无法确认识别结果/).waitFor();
+    current = null;
+    await check.click();
+    await page.getByText(/识别进度已变化/).waitFor();
+    assert.equal(starts, 0);
+    assert.equal(advances, 0);
+    await page.reload();
     await page.getByRole("button", { name: "补识别并生成练习" }).click();
     await page.waitForFunction(() => document.body.dataset.ready === "yes");
     assert.equal(starts, 1);

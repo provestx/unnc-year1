@@ -505,7 +505,13 @@ export function TaskDetailView({
                   "task-detail-status" + (task.completed ? " completed" : "")
                 }
               >
-                {task.completed ? "已完成" : "未完成"}
+                {task.archived
+                  ? task.reviewLink && !task.completed
+                    ? "已取消安排"
+                    : "已归档"
+                  : task.completed
+                    ? "已完成"
+                    : "未完成"}
               </span>
             </header>
             <TaskOrigin task={task} source={detail?.source} />
@@ -517,7 +523,7 @@ export function TaskDetailView({
                     <dd>
                       {task.due
                         ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                        : "尚未安排"}
+                        : "未定日"}
                     </dd>
                   </div>
                   <div>
@@ -608,7 +614,7 @@ export function TaskDetailView({
                     <p>关联资料暂时无法确认。</p>
                   )}
                 </section>
-                {onReviewCalendar && !task.archived && (
+                {onReviewCalendar && !task.archived && !task.completed && (
                   <button
                     type="button"
                     onClick={() => {

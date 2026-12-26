@@ -924,7 +924,7 @@
     .course-toolbar-row
     > .course-create-disclosure
     > button {
-    padding-inline: 10px;
+    padding-inline: 6px;
   }
   #workbench-main
     .studio-catalog-shell
@@ -957,6 +957,7 @@
     margin-inline-end: auto;
     min-width: 0;
     flex: 1 1 84px;
+    padding-inline: 1px;
     font-variant-numeric: tabular-nums;
   }
   #workbench-main .studio-catalog-shell .catalog-secondary[data-open="true"] {

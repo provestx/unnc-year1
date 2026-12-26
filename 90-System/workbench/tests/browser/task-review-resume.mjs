@@ -70,7 +70,10 @@ try {
   const taskId = arrange.task.id;
   await page.goto(f.url + "/tasks/" + taskId);
   await page
-    .getByRole("heading", { name: arrange.task.title, exact: true })
+    .getByRole("heading", {
+      name: "复测 · " + arrange.task.title.split(" · ")[1],
+      exact: true,
+    })
     .waitFor();
   async function enter() {
     const response = page.waitForResponse(
@@ -82,11 +85,11 @@ try {
     const result = await response;
     assert.equal(result.status(), 200);
     await page
-      .getByRole("region", { name: "回忆练习作答页" })
+      .getByRole("region", { name: "到期复测作答页" })
       .getByLabel("第 1 题作答", { exact: true })
       .waitFor();
     await page
-      .getByRole("region", { name: "回忆练习作答页" })
+      .getByRole("region", { name: "到期复测作答页" })
       .getByText(source.initial.questions[0].prompt, { exact: true })
       .waitFor();
     const sessionId = new URL(page.url()).searchParams.get("psid");
@@ -101,7 +104,10 @@ try {
   const first = await enter();
   await page.goBack();
   await page
-    .getByRole("heading", { name: arrange.task.title, exact: true })
+    .getByRole("heading", {
+      name: "复测 · " + arrange.task.title.split(" · ")[1],
+      exact: true,
+    })
     .waitFor();
   const second = await enter();
   assert.equal(second.sessionId, first.sessionId);
@@ -115,7 +121,10 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "返回原任务", exact: true }).click();
   await page
-    .getByRole("heading", { name: arrange.task.title, exact: true })
+    .getByRole("heading", {
+      name: "复测 · " + arrange.task.title.split(" · ")[1],
+      exact: true,
+    })
     .waitFor();
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);

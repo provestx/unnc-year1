@@ -120,7 +120,13 @@ export function TasksView({
 }: {
   catalogPending?: boolean;
   taskCatalog?: readonly import("@/lib/stage2-contracts").CourseIdentity[];
-  initialTask?: { id: string; review: boolean; due: string; courseId: string };
+  initialTask?: {
+    id: string;
+    review: boolean;
+    due: string;
+    courseId: string;
+    manageId?: string;
+  };
   onTaskConsumed?: () => void;
   data: Data;
   onChanged: () => void;
@@ -180,10 +186,23 @@ export function TasksView({
   const [confirmedTasks, setConfirmedTasks] = useState<
     Record<string, { baseVersions: Array<string | undefined>; task: Task }>
   >({});
-  const [quickTaskId, setQuickTaskId] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [noteBase, setNoteBase] = useState<Task | null>(null);
+  // Resolve a one-shot report action against this account's live task list.
+  // A missing id must never open the new-task editor.
+  const [initialReview] = useState(() =>
+    initialTask?.manageId
+      ? data.tasks.find(
+          (t) => t.reviewLink && taskRouteId(t) === initialTask.manageId,
+        )
+      : undefined,
+  );
+  const [quickTaskId, setQuickTaskId] = useState(
+    initialReview ? taskRouteId(initialReview) : "",
+  );
+  const [showArchived, setShowArchived] = useState(
+    Boolean(initialReview?.archived),
+  );
+  const [noteDraft, setNoteDraft] = useState(initialReview?.notes ?? "");
+  const [noteBase, setNoteBase] = useState<Task | null>(initialReview ?? null);
   const [noteError, setNoteError] = useState("");
   const [quickSource, setQuickSource] = useState<{
     id: string;
@@ -216,7 +235,9 @@ export function TasksView({
   const filterToggle = useRef<HTMLButtonElement>(null);
   const filterSearch = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [launch] = useState(() => (canWrite ? initialTask : undefined));
+  const [launch] = useState(() =>
+    canWrite && !initialTask?.manageId ? initialTask : undefined,
+  );
   const [reviewId, setReviewId] = useState(
     launch?.review ? launch.id : undefined,
   );
@@ -1739,6 +1760,11 @@ export function TasksView({
                   ? "已完成"
                   : "未完成"}{" "}
               · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""}
+              {quickTask?.reviewLink &&
+                !quickTask.completed &&
+                (quickTask.archived
+                  ? " · 恢复会重新加入待办"
+                  : " · 取消安排会保留作答，可在已归档中恢复")}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
@@ -1994,7 +2020,9 @@ export function TasksView({
             <DialogDescription>
               {reviewId
                 ? "写下想再回答的问题，保存为一项独立的复习待办。"
-                : "按北京时间安排。保存后可在任务列表中查看。"}
+                : editing?.reviewLink
+                  ? "按北京时间改期。清空日期会保留未定日待办。"
+                  : "按北京时间安排。保存后可在任务列表中查看。"}
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
@@ -2040,7 +2068,7 @@ export function TasksView({
                 [data.today, "今天"],
                 [tomorrow, "明天"],
                 [shiftDay(data.today, 7), "一周后"],
-                ["", "暂不安排"],
+                ["", editing?.reviewLink ? "清空日期" : "暂不安排"],
               ].map(([day, label]) => (
                 <button
                   type="button"

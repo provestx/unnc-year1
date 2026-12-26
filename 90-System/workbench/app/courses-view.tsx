@@ -565,13 +565,18 @@ export function CoursesView({
               className="catalog-queue"
               aria-label="处理队列"
               aria-describedby={pending ? queueDescription : undefined}
+              title={
+                pending?.partial
+                  ? `队列还有更多记录，至少 ${pending.count} 项待处理`
+                  : undefined
+              }
             >
               <ListTodo size={16} aria-hidden="true" />
               {pending ? (
                 <span id={queueDescription}>
                   <span className="catalog-queue-label">处理队列 · </span>
-                  {pending.partial ? "至少" : ""}
-                  {pending.count} 项待处理
+                  待处理 {pending.count}
+                  {pending.partial ? "+" : ""}
                 </span>
               ) : (
                 "处理队列"

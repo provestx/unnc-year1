@@ -339,27 +339,6 @@ export function ReviewSchedule({
           {result.scheduled && (
             <p>可在任务中心编辑日期或取消安排。取消会归档待办，保留作答。</p>
           )}
-          {taskHref && (
-            <a
-              href={taskHref}
-              data-task-open={taskRouteId(task!)}
-              onClick={(event) => {
-                if (
-                  onTask &&
-                  event.button === 0 &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey
-                ) {
-                  event.preventDefault();
-                  onTask(task!);
-                }
-              }}
-            >
-              在任务中心查看或调整
-            </a>
-          )}
           {!result.scheduled && (
             <>
               {skipped ? (
@@ -493,6 +472,31 @@ export function ReviewSchedule({
         <p>资料当前不可用，暂无法安排复习。</p>
       ) : (
         <p>这次作答暂无可确认的排期。可在任务中心查看已完成和已归档的安排。</p>
+      )}
+      {taskHref && (
+        <a
+          href={taskHref}
+          data-task-open={taskRouteId(task!)}
+          onClick={(event) => {
+            if (
+              onTask &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onTask(task!);
+            }
+          }}
+        >
+          {task?.archived
+            ? "查看或恢复安排"
+            : task?.completed
+              ? "查看已完成的安排"
+              : "在任务中心查看或调整"}
+        </a>
       )}
       {onTasks &&
         !taskHref &&

@@ -969,6 +969,7 @@ function WorkbenchContent() {
   // Keep a one-shot editor intent in memory. No question, answer or task text
   // is copied into the URL or between account scopes.
   const [taskIntent, setTaskIntent] = useState<{
+    manageId?: string;
     review: boolean;
     due: string;
     courseId: string;
@@ -989,11 +990,12 @@ function WorkbenchContent() {
     data.taskSync?.authority === "website" &&
     data.taskSync.schemaReady &&
     !data.readWarnings?.some((w) => w.area === "device-cache")
-      ? (due: string, courseId = "", review = false) => {
+      ? (due: string, courseId = "", review = false, manageId?: string) => {
           flushSync(() =>
             setTaskIntent({
               scope: uploadScopeKey,
               id: crypto.randomUUID(),
+              manageId,
               review,
               due,
               courseId,
@@ -3812,7 +3814,11 @@ function WorkbenchContent() {
                       }
                       onScheduled={() => void refreshTasks()}
                       onTasks={() => navigate({ view: "tasks" })}
-                      onTask={openTask}
+                      onTask={(task) => {
+                        if (beginTask && task.reviewLink)
+                          beginTask("", "", false, taskRouteId(task));
+                        else openTask(task);
+                      }}
                       key={
                         stage2ScopeKey +
                         location.rroute +

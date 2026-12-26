@@ -1680,12 +1680,26 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
     1,
     "A changed lease never causes an automatic second send",
   );
+  // The executor first retains the reported response, then requires a
+  // currently authorized owner before finalizing the ledger or disclosing it.
+  const captured = await f.DB.prepare(
+    "SELECT payload FROM workbench_snapshot WHERE id=?",
+  )
+    .bind(`stage2-budget:execution.${ALICE}.${input.operationId}`)
+    .first();
+  const entry = JSON.parse(captured.payload);
+  assert.equal(entry.state, "captured");
+  assert.equal(entry.result.billing, "reported");
+  assert.equal((await f.pool()).reservations[0].state, "reserved");
+  const authorized = await pair.draftProvider.classify(input);
+  assert.equal(authorized.classification.courseId, input.courses[0].courseId);
+  assert.equal(f.sends(), 1, "A fresh lease recovers the same paid response");
   const pool = await f.pool();
   assert.equal(pool.reservations.length, 1);
   assert.equal(
     pool.reservations[0].state,
     "consumed",
-    "Reported paid work is retained without disclosing stale output",
+    "Recovered usage settles once after fresh authorization",
   );
   const next = {
     ...(await f.input("SYNTHETIC second runner source.")),

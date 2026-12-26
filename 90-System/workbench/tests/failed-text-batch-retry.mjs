@@ -382,15 +382,22 @@ for (const runtime of ["SQLite", "D1"]) {
     const copy = f.api.failedTextBatchRetryCopy(quote);
     assert.match(copy.newCharge, /再次交给 AI.*新的费用.*取消不会发送/);
     assert.match(copy.description, /已完成的部分会保留/);
-    assert.doesNotMatch(JSON.stringify(copy), /这一批|json_structure|语法|发送身份/);
+    assert.doesNotMatch(
+      JSON.stringify(copy),
+      /这一批|json_structure|语法|发送身份/,
+    );
     for (const invalid of [
-      { ...quote, resumeKind:null },
-      { ...quote, resumeKind:"capture", captureRecoverable:false },
-      { ...quote, resumeKind:"not_sent", captureRecoverable:true },
-      { ...quote, refusal:"unknown_billing" },
-      { ...quote, eligible:false },
+      { ...quote, resumeKind: null },
+      { ...quote, resumeKind: "capture", captureRecoverable: false },
+      { ...quote, resumeKind: "not_sent", captureRecoverable: true },
+      { ...quote, refusal: "unknown_billing" },
+      { ...quote, eligible: false },
     ]) {
-      assert.throws(()=>f.api.buildFailedTextBatchRetryConfirm(invalid,crypto.randomUUID()),/INELIGIBLE/);
+      assert.throws(
+        () =>
+          f.api.buildFailedTextBatchRetryConfirm(invalid, crypto.randomUUID()),
+        /INELIGIBLE/,
+      );
     }
 
     assert.equal(copy.confirm, "确认继续处理");
@@ -469,10 +476,7 @@ for (const runtime of ["SQLite", "D1"]) {
       /结果尚未确认.*不会重复发送/,
     );
     assert.equal(f.api.failedTextBatchRetryVisible({ state: "paused" }), false);
-    assert.equal(
-      f.api.failedTextBatchRetryCopy(null).title,
-      "继续处理",
-    );
+    assert.equal(f.api.failedTextBatchRetryCopy(null).title, "继续处理");
     assert.equal(
       f.api.failedTextBatchRetryQuoteStatus(null, true).includes("无法确认"),
       true,
