@@ -30,6 +30,23 @@ const unsafe = (value: string) =>
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e]/u.test(
     value,
   );
+// Only the explanation phase creates an assisted check. A response instruction
+// may follow its single question ("Why? Use the example."). Keep it verbatim
+// for display and grading. Never split multiple prompts or accept a solution
+// label or a second numbered task as an instruction.
+function validUnderstandingCheck(prompt: string) {
+  if (prompt.length > 600) return false;
+  const [question, instruction, extra] = prompt.split(/[?？]/u);
+  return (
+    instruction !== undefined &&
+    extra === undefined &&
+    /[\p{L}\p{N}]/u.test(question) &&
+    !/(?:^|[\r\n（(。])\s*(?:参考答案|答案|要点|提示|hint|answer|key points)\s*[:：]/iu.test(
+      instruction,
+    ) &&
+    !/(?:^|[\r\n])\s*(?:\d+[.)、](?=\s)|[①②③④⑤])/u.test(instruction)
+  );
+}
 function reject(
   reason: ModelOutputReason,
   schemaPath: string,
@@ -186,10 +203,7 @@ const exactGradeValidator: LearningGradeValidatorPort = {
         const explaining = !request.understanding.checkPrompt;
         if (
           explaining !== !!item.understanding ||
-          (explaining &&
-            (item.nextPrompt.length > 600 ||
-              (item.nextPrompt.match(/[?？]/gu)?.length ?? 0) !== 1 ||
-              !/[?？]\s*$/u.test(item.nextPrompt)))
+          (explaining && !validUnderstandingCheck(item.nextPrompt))
         )
           reject("grade_guided_context", "items");
         if (
@@ -200,6 +214,8 @@ const exactGradeValidator: LearningGradeValidatorPort = {
         )
           reject("forbidden_text", "items.[].feedback");
         if (explaining) {
+          // Match the persisted checkPrompt trim without changing its content.
+          item.nextPrompt = item.nextPrompt.trim();
           // The help request was never an independent student response.
           item.verdict = "incorrect";
           item.errorKind = "core";

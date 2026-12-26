@@ -3567,7 +3567,7 @@ test("understanding sends an identical help thread only once, preserving excerpt
     const question =
       "Why was the example conditional? Synthetic conversation so far.";
     const excerpt = "Synthetic excerpt.";
-    const checkPrompt = "Which condition is fixed?";
+    const checkPrompt = "Which condition is fixed? Use the supplied example.";
     const source = f.learning.source;
     const text = "Reading. " + excerpt;
     const hash = Buffer.from(
@@ -3627,6 +3627,7 @@ test("understanding sends an identical help thread only once, preserving excerpt
       undefined,
       async () => {},
     );
+    assert.equal(first.items[0].nextPrompt, checkPrompt);
     assert.deepEqual(
       await pair.learningModel.grade(f.learning, undefined, async () => {}),
       first,

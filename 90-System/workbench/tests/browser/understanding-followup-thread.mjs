@@ -22,7 +22,7 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 
 test("second follow-up still carries the first round's explanation", async (t) => {
   const temp = fs.mkdtempSync(
@@ -43,6 +43,8 @@ test("second follow-up still carries the first round's explanation", async (t) =
     { ...initial.questions[0].sources[0], text: sourceText },
   ];
   const modelRequests = [];
+  const withInstruction =
+    "哪个量需要保持不变？请结合上一轮的例子用一句话说明。";
   const markers = [
     "THREAD-SEED-ALPHA",
     "THREAD-SEED-BETA",
@@ -53,7 +55,8 @@ test("second follow-up still carries the first round's explanation", async (t) =
       modelRequests.push(structuredClone(request));
       const output = syntheticGrade(request);
       const item = output.items[0];
-      item.nextPrompt = "What must stay fixed?";
+      item.nextPrompt =
+        modelRequests.length === 3 ? withInstruction : "What must stay fixed?";
       const marker = markers[modelRequests.length - 1] ?? "THREAD-SEED-LATE";
       if (!request.understanding.checkPrompt)
         item.understanding = {
@@ -156,14 +159,17 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-      process.env.CHROMIUM_EXECUTABLE ||
-      undefined,
-    args: ["--no-sandbox"],
-  });
+  const browser =
+    process.env.TEST_BROWSER === "webkit"
+      ? await webkit.launch()
+      : await chromium.launch({
+          headless: true,
+          executablePath:
+            process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+            process.env.CHROMIUM_EXECUTABLE ||
+            undefined,
+          args: ["--no-sandbox"],
+        });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.route("**/*", (route) =>
@@ -262,5 +268,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     /共带上 2 轮问答/,
     "the panel says how many rounds the follow-up carried",
   );
+  await page.getByText(withInstruction, { exact: true }).waitFor();
+  await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
+  await page.getByRole("button", { name: "保存并检查我的理解" }).click();
+  await page.getByText(/辅助检查通过/).waitFor();
+  assert.equal(f.counters.sends, 4);
+  assert.equal(modelRequests[3].understanding.checkPrompt, withInstruction);
+  assert.equal(modelRequests[3].sessionId, modelRequests[2].sessionId);
+  assert.equal((await f.repository.monitoringSessions(aliceId, 100)).length, 0);
   assert.deepEqual(runtimeErrors, []);
 });

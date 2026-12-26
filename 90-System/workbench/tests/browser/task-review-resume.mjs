@@ -191,17 +191,16 @@ try {
     .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   async function openReport(action) {
-    const projection = page.waitForResponse((response) => {
-      const url = new URL(response.url());
+    const projection = page.waitForEvent("requestfinished", (request) => {
+      const url = new URL(request.url());
       return (
         url.pathname === "/api/local/v2/learning/review-results" &&
         url.searchParams.get("sessionId") === second.sessionId
       );
     });
-    await action();
-    const review = await projection;
-    assert.equal(review.status(), 200);
-    assert.equal(await review.finished(), null);
+    const [request] = await Promise.all([projection, action()]);
+    const review = await request.response();
+    assert.equal(review?.status(), 200);
     await page.locator("[data-report-phase=complete]").waitFor();
     await page
       .locator('.grading-report-page .review-schedule:not([aria-busy="true"])')

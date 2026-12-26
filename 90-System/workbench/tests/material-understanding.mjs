@@ -330,6 +330,48 @@ test("budget rejection and source revocation retain the question without a model
     help.question,
   );
 });
+test("one understanding question can carry a response instruction through a saved check", async (t) => {
+  for (const prompt of [
+    "当输入翻倍时，哪个量必须保持不变？请结合资料用一句话说明。",
+    "Which quantity must stay fixed?\nUse the supplied example.",
+    "哪一个条件必须固定？（请用自己的话回答）",
+    "Which condition stays fixed? Format your answer: one sentence.",
+    "What stays fixed?" + " ".repeat(571) + "Use a graph.",
+    "  需要保持哪些条件？请参照图中的数字回答。\n",
+  ]) {
+    const requests = [];
+    const f = await fixture(t, {
+      send: async (request) => {
+        requests.push(structuredClone(request));
+        const result = output(request);
+        if (!request.understanding.checkPrompt)
+          result.items[0].nextPrompt = prompt;
+        return { output: result, usage: { inputTokens: 10, outputTokens: 20 } };
+      },
+    });
+    const explained = await grade(f, await prepare(f));
+    assert.equal(explained.understanding.checkPrompt, prompt.trim());
+    assert.equal(explained.answers[0].grade.nextPrompt, prompt.trim());
+    assert.deepEqual(explained.source.questions[0], source().questions[0]);
+    const saved = await f.service.saveAnswer(f.alice, {
+      ...mutation(explained),
+      questionId,
+      answer: "The constant must stay fixed.",
+    });
+    const checked = await grade(f, saved);
+    assert.equal(checked.job.state, "complete");
+    assert.equal(checked.answers[1].grade.verdict, "correct");
+    assert.deepEqual(checked.answers[0], explained.answers[0]);
+    assert.equal(requests[1].understanding.checkPrompt, prompt.trim());
+    assert.equal(requests.length, 2);
+    assert.equal(
+      (await f.repository.monitoringSessions(aliceId, 100)).length,
+      0,
+    );
+    assert.equal((await f.service.readFollowups(f.alice)).length, 0);
+  }
+});
+
 test("invented citations and malformed explanation are rejected after usage settlement", async (t) => {
   for (const mutate of [
     (r) => {
@@ -338,9 +380,19 @@ test("invented citations and malformed explanation are rejected after usage sett
     (r) => {
       delete r.items[0].understanding;
     },
-    (r) => {
-      r.items[0].nextPrompt = "First? Second?";
-    },
+    ...[
+      "First? Second?",
+      "哪个条件不变？再试一次?",
+      "请考虑原文中的条件。",
+      "  ？ 请结合原文回答。",
+      "Which quantity? Answer: the constant.",
+      "哪个量不变？\n提示：留意常数。",
+      "哪个量不变？\n1. 写下数值。\n2. 再举一个例子。",
+      "Which quantity?\u202eUse a graph.",
+      "x".repeat(599) + "?a",
+    ].map((prompt) => (r) => {
+      r.items[0].nextPrompt = prompt;
+    }),
   ]) {
     const f = await fixture(t, {
       send: async (request) => {
