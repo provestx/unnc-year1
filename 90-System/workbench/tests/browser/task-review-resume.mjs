@@ -21,6 +21,27 @@ await context.route("**/*", (route) => {
   external.push(new URL(route.request().url()).origin);
   return route.abort();
 });
+// Session and review data may revalidate after first paint. A hard navigation
+// while these requests are open reports a cancelled load in WebKit.
+const pendingReads = new Set();
+let lastRead = 0;
+page.on("request", (request) => {
+  if (new URL(request.url()).pathname.startsWith("/api/local/v2/learning/"))
+    pendingReads.add(request);
+});
+function finished(request) {
+  if (pendingReads.delete(request)) lastRead = Date.now();
+}
+page.on("requestfinished", finished);
+page.on("requestfailed", finished);
+async function waitForReads() {
+  const deadline = Date.now() + 15000;
+  lastRead = Date.now();
+  while (pendingReads.size || Date.now() - lastRead < 1000) {
+    assert.ok(Date.now() < deadline, "Learning reads did not settle");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 const api = async (route, body) => {
   const result = await f.api(context, "/api/local/v2/" + route, body);
   assert.equal(result.status(), 200, await result.text());
@@ -104,6 +125,7 @@ try {
     date: today,
   });
   const taskId = arrange.task.id;
+  await waitForReads();
   await page.goto(f.url + "/tasks");
   await page
     .locator(".task-center-title")
@@ -114,6 +136,7 @@ try {
     .getByRole("button", { name: "取消安排", exact: true })
     .waitFor();
   await checkMobileLayout(".task-quick-detail > .task-card-actions");
+  await waitForReads();
   await page.goto(f.url + "/tasks/" + taskId);
   await page
     .getByRole("heading", {
@@ -149,6 +172,7 @@ try {
     };
   }
   const first = await enter();
+  await waitForReads();
   await page.goBack();
   await page
     .getByRole("heading", {
@@ -166,13 +190,28 @@ try {
     .locator(".practice-save-feedback-message")
     .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
-  await page.getByRole("button", { name: "开始 AI 批改", exact: true }).click();
-  await page.locator("[data-report-phase=complete]").waitFor();
-  // The report renders its shell before the review records have been read.
-  await page.waitForLoadState("networkidle");
-  await page.reload();
-  await page.locator("[data-report-phase=complete]").waitFor();
-  await page.waitForLoadState("networkidle");
+  async function openReport(action) {
+    const projection = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/local/v2/learning/review-results" &&
+        url.searchParams.get("sessionId") === second.sessionId
+      );
+    });
+    await action();
+    const review = await projection;
+    assert.equal(review.status(), 200);
+    assert.equal(await review.finished(), null);
+    await page.locator("[data-report-phase=complete]").waitFor();
+    await page
+      .locator('.grading-report-page .review-schedule:not([aria-busy="true"])')
+      .waitFor();
+    await waitForReads();
+  }
+  await openReport(() =>
+    page.getByRole("button", { name: "开始 AI 批改", exact: true }).click(),
+  );
+  await openReport(() => page.reload());
   await page.getByRole("button", { name: "返回原任务", exact: true }).click();
   await page
     .getByRole("heading", {
@@ -190,6 +229,7 @@ try {
     expectedRevision: null,
     displayName,
   });
+  await waitForReads();
   await page.reload();
   await page
     .getByRole("heading", { name: "复测 · " + displayName, exact: true })
