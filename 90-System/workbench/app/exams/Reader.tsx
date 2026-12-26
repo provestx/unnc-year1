@@ -227,7 +227,16 @@ function Summary({ plan, sheet }: { plan: Plan; sheet: boolean }) {
 }
 function QuickKey({ questions }: { questions: Question[] }) {
   const choices = questions.flatMap((q, i) =>
-    q.correct ? [{ number: i + 1, answer: letter(q.correct - 1) }] : [],
+    q.correct
+      ? [
+          {
+            number: i + 1,
+            answer: q.unverifiedParts?.includes(0)
+              ? "待核对"
+              : letter(q.correct - 1),
+          },
+        ]
+      : [],
   );
   if (!choices.length) return null;
   return (
@@ -499,7 +508,10 @@ export function DocumentPage({
                     <>
                       <p>
                         <b>
-                          参考答案{"　"}
+                          {q.unverifiedParts?.includes(j)
+                            ? "计算结果待核对"
+                            : "参考答案"}
+                          {"　"}
                           {q.correct ? letter(q.correct - 1) + ". " : ""}
                         </b>
                         <Text>{withChinese(p.answer, p.answerZh)}</Text>

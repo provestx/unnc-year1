@@ -338,6 +338,11 @@ export function Downloads({
             </nav>
             <div>
               {visible.filter((f) => !f.solution).map(row)}
+              {mock &&
+                batch.formulaBooks &&
+                !batch.formulaBooks.includes(book) && (
+                  <small>本卷未附独立公式表。</small>
+                )}
               <h3>答案与复盘</h3>
               {visible.filter((f) => f.solution).map(row)}
               {index && (

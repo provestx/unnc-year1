@@ -130,6 +130,9 @@ try {
   assert.match(answers[1].stem, /painter/);
   assert.match(answers[2].stem, /bakery/);
   const trays = answers[1];
+  assert.deepEqual(answers[0].unverifiedParts, [0]);
+  assert.equal(trays.unverifiedParts, undefined);
+  assert.equal(answers[2].unverifiedParts, undefined);
   assert.match(trays.stem, /2x=10/);
   assert.deepEqual(
     trays.options.filter((o) => 2 * Number(o) === 10),
@@ -168,7 +171,7 @@ try {
     if (part === "paper" || part === "sheet")
       assert.doesNotMatch(
         JSON.stringify(questions),
-        /"(?:correct|answer|review|steps|refs|strategy|eliminations)"/,
+        /"(?:correct|answer|review|steps|refs|strategy|eliminations|unverifiedParts)"/,
       );
   }
   await button("预览试卷").click();
@@ -215,6 +218,7 @@ try {
       }
       body.push(text);
     }
+    assert.match(body.join(""), /计算结果待核对/);
     assert.match(
       body.join(""),
       /painter.*B\.5Dividebothsidesbytwo.*Checkbysubstitution/,

@@ -2738,3 +2738,358 @@ test("translations preserve signed measures, original reviews, formulas and dire
     assert.equal(src.questions[0].parts[0].reviewZh, undefined);
   }
 });
+test("ordinary line models bind the marked answer and each explicit derivation to the givens", async (t) => {
+  const { checkLinearChoice: choice, checkLinearAnswer: check } =
+    await stage2Api(t, {
+      additionalExports:
+        'export {checkLinearAnswer, checkLinearChoice} from "./cloud/exams/linear.ts";',
+    });
+  const stem = "A line passes through $(1,6)$ and $(4,15)$.";
+  const ask = "Write the equation of the line.";
+  const steps = (...texts) => texts.map((text) => ({ text }));
+  function verify(answer, working, source = stem, task = ask) {
+    let verified = 0;
+    const allowed = check(
+      source,
+      { ask: task, answer, steps: working },
+      () => verified++,
+    );
+    return [allowed, verified];
+  }
+  const valid = steps("$m=(15-6)/(4-1)=3$.", "$b=6-3=3$.", "Hence $y=3x+3$.");
+  for (const answer of [
+    "$y=3x+4$",
+    "The equation is $y=3(x-2)$.",
+    "$y=2x+3$",
+  ]) {
+    assert.deepEqual(verify(answer, valid), [false, 0], answer);
+  }
+  for (const answer of [
+    "$y=3x+3$",
+    "$y-6=3(x-1)$",
+    "The answer is $y=3(x+1)$.",
+  ]) {
+    assert.deepEqual(verify(answer, valid), [true, 1], answer);
+  }
+  for (const error of [
+    "$m=4$",
+    "$b=2$",
+    "Hence $y=3x+2$.",
+    "$y=3(x+1)=3x+4$.",
+  ]) {
+    assert.deepEqual(verify("$y=3x+3$", steps(error)), [false, 0], error);
+  }
+  const prose = "A laboratory records height at regular intervals.";
+  assert.deepEqual(verify("$y=2x+3$", valid, prose), [false, 0]);
+  assert.deepEqual(verify("$y=3x+3$", valid, prose), [true, 0]);
+  assert.deepEqual(verify("$y=3x+3$", steps("Reject $y=3x+4$.")), [true, 1]);
+  assert.deepEqual(
+    verify("$y=3x+3$", valid, stem, "Find a perpendicular line."),
+    [true, 0],
+  );
+  assert.deepEqual(verify("4", steps("$m=4$"), stem, "What is the slope?"), [
+    false,
+    0,
+  ]);
+  assert.deepEqual(verify("3", valid, stem, "What is the slope?"), [true, 1]);
+  assert.deepEqual(
+    verify("4", steps("斜率为4。"), "已知直线 $y=3x+1$。", "求斜率。"),
+    [false, 0],
+  );
+  assert.deepEqual(
+    verify("1", steps("$b=1$"), "Given $y=3x+1$.", "What is its y-intercept?"),
+    [true, 1],
+  );
+  const opts = ["$y=3x+3$", "$y=2x+3$", "$y=3x+4$"];
+  for (const [items, selected, ok, expected] of [
+    [opts, 1, true, 1],
+    [opts, 2, false, 0],
+    [[...opts, "$y=3(x+1)$"], 1, false, 0],
+    [[...opts, "Cannot be determined"], 1, true, 0],
+  ]) {
+    let verified = 0;
+    assert.equal(
+      choice(stem, ask, items, selected, valid, () => verified++),
+      ok,
+    );
+    assert.equal(verified, expected);
+  }
+});
+test("verify the short side of a controlled market independently of the marked answer and worked steps", async (t) => {
+  const { checkRelations } = await stage2Api(t, {
+    additionalExports:
+      'export {checkRelations} from "./cloud/exams/linear.ts";',
+  });
+  const run = (stem, ask, answer, steps = [], options = []) => {
+    let verified = 0;
+    const ok = checkRelations(
+      stem,
+      { ask, answer, steps: steps.map((text) => ({ text })) },
+      options,
+      () => verified++,
+    );
+    return [ok, verified];
+  };
+  const eq = "Demand $Q_d=100-3P$ and supply $Q_s=30+2P$.";
+  const ask = "What is the quantity actually traded?";
+  const options = ["70 units", "50 units", "20 units"];
+  for (const stem of [
+    "At this price, $Q_d=70$ and $Q_s=50$.",
+    "需求量为70，供给量为50。",
+    eq + " The price ceiling is 10.",
+    "Inverse demand $P=45-Q/2$ and inverse supply $P=Q/2-15$. At a price of 10.",
+  ]) {
+    const steps = ["$Q_d=70$, $Q_s=50$.", "The quantity traded is 50 units."];
+    assert.deepEqual(
+      run(stem, ask, "70 units", steps, options),
+      [false, 0],
+      stem,
+    );
+    assert.deepEqual(
+      run(stem, ask, "50 units", steps, options),
+      [true, 1],
+      stem,
+    );
+    assert.deepEqual(run(stem, ask, "50", ["成交量为70。"]), [false, 0]);
+    assert.deepEqual(run(stem, ask, "70", ["70 units are traded."]), [
+      false,
+      0,
+    ]);
+    assert.deepEqual(run(stem, "求成交量。", "成交量为50。"), [true, 1]);
+    assert.deepEqual(run(stem, "Find quantity demanded.", "70"), [true, 1]);
+    assert.deepEqual(run(stem, "Find quantity supplied.", "70"), [false, 0]);
+    assert.deepEqual(run(stem, ask, "50", [], ["50", "50 units", "30"]), [
+      false,
+      0,
+    ]);
+    assert.deepEqual(run(stem, ask, "50", [], ["50", "Unknown", "30"]), [
+      true,
+      0,
+    ]);
+  }
+  assert.deepEqual(run(eq + " The price floor is 20.", ask, "40"), [true, 1]);
+  assert.deepEqual(run(eq + " The price ceiling is 20.", ask, "58"), [true, 1]);
+  assert.deepEqual(run(eq + " The price ceiling is 20.", ask, "40"), [
+    false,
+    0,
+  ]);
+  assert.deepEqual(
+    run(eq, "Find equilibrium price.", "14", [], ["14", "12", "9"]),
+    [true, 1],
+  );
+  assert.deepEqual(
+    run(eq, "At P=10 find the shortage.", "20", ["$Q_d-Q_s=20$"]),
+    [true, 1],
+  );
+  assert.deepEqual(run(eq, ask, "The answer depends on price."), [true, 0]);
+  assert.deepEqual(run(eq, "Discuss possible effects of a quota.", "70"), [
+    true,
+    0,
+  ]);
+  assert.deepEqual(
+    run("Two separate pricing plans.", "Find the intersection.", "(5,44)", [
+      "$6x+14=8x+4$",
+    ]),
+    [true, 0],
+  );
+  assert.deepEqual(
+    run(eq + " The price ceiling is 20.", ask, "58", [
+      "At the limit $Q_d=40$ and $Q_s=70$.",
+      "It is non-binding. $Q^*=58$.",
+    ]),
+    [true, 1],
+  );
+  assert.deepEqual(
+    run(eq, "How many units are traded at equilibrium?", "58", [
+      "$P=14$",
+      "$Q=58$",
+    ]),
+    [true, 1],
+  );
+  assert.deepEqual(
+    run(eq, "Find the equilibrium price.", "14", [
+      "$100-3P=30+2P$",
+      "$P=14$",
+      "$Q=58$",
+    ]),
+    [true, 1],
+  );
+  assert.deepEqual(
+    run(
+      "At this price.",
+      "If Qd=70 and Qs=50, find the quantity traded.",
+      "70",
+    ),
+    [false, 0],
+  );
+  assert.deepEqual(
+    run(eq, "At a price of 10 what is the quantity traded?", "50", [
+      "At the given price $Q_d=70$ and $Q_s=50$.",
+      "$Q_t=50$.",
+    ]),
+    [true, 1],
+  );
+});
+test("numerical choice results require a unique solution of the actual requested calculation", () => {
+  const example = (
+    options,
+    ask = "Evaluate $2(3+4)$.",
+    stem = "A lab tests a dimensionless calculation.",
+  ) => ({
+    stem,
+    options,
+    correct: 1,
+    refs: [ref],
+    parts: [
+      {
+        ask,
+        marks: 2,
+        answer: options[0],
+        steps: [{ text: "Check the order of operations.", marks: 2 }],
+        review: "核对运算顺序。",
+      },
+    ],
+  });
+  const verified = example(["14", "10", "24"]);
+  const duplicate = example(["14", "$x=14$", "24"]);
+  const none = example(["10", "11", "24"]);
+  for (const bad of [
+    duplicate,
+    none,
+    example(["21", "22", "27"], "Evaluate $x^2-1$.", "Given $x=5$."),
+  ])
+    assert.throws(() => request().validate(one(bad)), unsafe);
+  for (const valid of [
+    verified,
+    example(["24", "23", "27"], "Evaluate $x^2-1$.", "Given $x=5$."),
+  ])
+    assert.equal(
+      request().validate(one(valid)).questions[0].unverifiedParts,
+      undefined,
+    );
+  const group = request(0, [], {
+    ...plan,
+    sections: [{ ...choice, count: 3 }],
+  });
+  const draft = group.validate(
+    { questions: [verified, duplicate, none] },
+    true,
+  );
+  assert.deepEqual(draft.pending.slots.map(Boolean), [true, false, false]);
+  const unknown = example(
+    ["13 boxes", "42 boxes", "61 boxes"],
+    "How many boxes did they ship?",
+    "A retailer checked its deliveries.",
+  );
+  const result = request().validate(one(unknown));
+  assert.deepEqual(project([result], "key").questions[0].unverifiedParts, [0]);
+  for (const part of ["paper", "sheet"])
+    assert.equal(
+      project([result], part).questions[0].unverifiedParts,
+      undefined,
+    );
+  assert.throws(
+    () => request().validate(one({ ...verified, unverifiedParts: [] })),
+    unsafe,
+  );
+});
+test("equilibrium checks read exact LaTeX starred price chains and reject contradictory awards", async (t) => {
+  const { checkRelations } = await stage2Api(t, {
+    additionalExports:
+      'export {checkRelations} from "./cloud/exams/linear.ts";',
+  });
+  const stem =
+    "A weekly market has inverse demand $P=30-3Q$ and inverse supply $P=6+2Q$.";
+  const ask = "Find the market-clearing quantity and price.";
+  const price = String.raw`$Q^{\ast}=\frac{24}{5}=4.8$ and $P^{\ast}=\frac{78}{5}=15.6$.`;
+  const wrong = price.replace("78", "84").replace("15.6", "16.8");
+  const check = (answer, step) =>
+    checkRelations(stem, { ask, answer, steps: [{ text: step }] }, []);
+  assert.equal(check(price, price), true);
+  assert.equal(check(wrong, price), false);
+  assert.equal(check(price, wrong), false);
+  assert.equal(check(price + "\n" + wrong, price), false);
+});
+test("a single-choice market model can collapse nested goals without losing the assessed constraint", () => {
+  const first = "Market equilibrium",
+    second = "Price ceilings and shortages";
+  const selected = {
+    ...plan,
+    topics: [first, second],
+    sections: [{ ...choice, count: 2 }],
+  };
+  const work = generation(
+    { input, progress: 0, count: 1, plan: selected },
+    [
+      pages[0],
+      {
+        ...pages[1],
+        text: "At a binding ceiling Pc, a shortage equals Qd(Pc)-Qs(Pc).",
+      },
+    ],
+    [],
+  );
+  const questions = [
+    {
+      topic: first,
+      refs: [{ source: 2, page: 4, line: 1 }],
+      model: {
+        type: "market",
+        values: [40, 3, 4, 2],
+        targets: ["equilibrium", "price"],
+      },
+    },
+    {
+      topic: second,
+      refs: [{ source: 2, page: 4, line: 1 }],
+      model: {
+        type: "market",
+        values: [32, 2, 5, 1],
+        targets: ["equilibrium", "shortage"],
+        cap: 8,
+      },
+    },
+  ];
+  const result = work.validate({ questions }, true);
+  assert.deepEqual(
+    result.questions.map((q) => q.parts.map((p) => p.answer)),
+    [["$(36/5,92/5)$"], ["$9$"]],
+  );
+  assert.equal(result.formulae.length, 1);
+  assert.ok(result.formulae[0].refs[0].excerpt.includes("Qd(Pc)-Qs(Pc)"));
+  const ambiguous = structuredClone(questions);
+  ambiguous[1].topic = first;
+  assert.deepEqual(
+    work.validate({ questions: ambiguous }, true).pending.slots.map(Boolean),
+    [true, false],
+  );
+  const roots = request(0, [], {
+    ...selected,
+    sections: [
+      {
+        ...choice,
+        count: 2,
+        instructions:
+          "Ask for the larger root, then the unique root in a half-open interval.",
+      },
+    ],
+  });
+  assert.throws(
+    () =>
+      roots.validate(
+        {
+          questions: questions.map((q) => ({
+            ...q,
+            refs: [ref],
+            model: {
+              type: "quadratic",
+              values: [-1, 3, 25, 1],
+              targets: ["vertex"],
+            },
+          })),
+        },
+        true,
+      ),
+    unsafe,
+  );
+});
