@@ -178,13 +178,17 @@ async function stageFirstVisualSlice(f, intakeId, revision) {
   for (let i = 0; i < 8; i++)
     form.set(
       `image${i + 1}`,
-      new Blob([png], { type: "image/png" }),
+      new Blob([i === 0 ? screenshotPng(true) : png], { type: "image/png" }),
       `page-${i + 9}.png`,
     );
-  const response = await f.call(ALICE, "/intake/visual-batch", {
+  const request = await f.request(ALICE, "/intake/visual-batch", {
     method: "POST",
     form,
   });
+  const length = (await request.clone().arrayBuffer()).byteLength;
+  assert.ok(length > 157822);
+  request.headers.set("Content-Length", String(length));
+  const response = await f.api.cloudRequest(request, f.env);
   assert.equal(response.status, 200, await response.clone().text());
   return response.json();
 }

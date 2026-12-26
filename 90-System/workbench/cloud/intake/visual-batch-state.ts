@@ -1,3 +1,4 @@
+import { stagedImageBudget } from "../../lib/intake/upload-limits";
 import { requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import { sha256, uuid } from "../../lib/stage2-contracts";
@@ -76,20 +77,15 @@ export async function createVisualBatchState(input: {
   // Existing plans keep their exact identities. Only compact transcription
   // jobs use four pages, never the eight-image transport maximum.
   const width = input.ocrPagesPerBatch ?? 2;
-  const profile = input.ocrPagesPerBatch ? { ocrPagesPerBatch: 4 as const } : {};
+  const profile = input.ocrPagesPerBatch
+    ? { ocrPagesPerBatch: 4 as const }
+    : {};
   for (let index = 0; index < input.images.length; index += width) {
     const group = input.images
       .slice(index, index + width)
       .map((image) => ({ ...image }));
     const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
-    if (
-      bytes > 8 * 1024 * 1024 ||
-      bytes + input.originalByteLength >
-        (input.originalByteLength >= 20 * 1024 * 1024
-          ? 100 * 1024 * 1024
-          : 20 * 1024 * 1024)
-    )
-      reject();
+    if (bytes > stagedImageBudget(input.originalByteLength)) reject();
     groups.push(group);
   }
   const manifestHash = await requestHash(groups);

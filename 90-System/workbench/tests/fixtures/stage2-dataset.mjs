@@ -67,7 +67,9 @@ export function officeSample(kind = "docx") {
     ),
   );
 }
-export function screenshotPng() {
+// The uncompressed RGB variant exercises real browser Content-Length above
+// the JSON threshold, with ordinary pixels and a short PNG text field.
+export function screenshotPng(pageImage = false) {
   const crc = (bytes) => {
     let result = 0xffffffff;
     for (const value of bytes) {
@@ -88,16 +90,36 @@ export function screenshotPng() {
   };
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
-  view.setUint32(0, 1);
-  view.setUint32(4, 1);
+  const width = pageImage ? 250 : 1,
+    height = pageImage ? 210 : 1;
+  view.setUint32(0, width);
+  view.setUint32(4, height);
   header[8] = 8;
-  header[9] = 6;
+  header[9] = pageImage ? 2 : 6;
+  const pixels = new Uint8Array((width * 3 + 1) * height).fill(255);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    pixels[row] = 0;
+    if (y % 24 < 4) pixels.fill(50, row + 31, row + 610);
+  }
   const chunks = [
     Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", header),
-    chunk("IDAT", zlibSync(Uint8Array.from([0, 255, 255, 255, 255]))),
+    chunk(
+      "IDAT",
+      pageImage
+        ? zlibSync(pixels, { level: 0 })
+        : zlibSync(Uint8Array.from([0, 255, 255, 255, 255])),
+    ),
     chunk("IEND", new Uint8Array()),
   ];
+  if (pageImage) {
+    const note = new Uint8Array(
+      157822 - chunks.reduce((sum, c) => sum + c.length, 0) - 12,
+    ).fill(65);
+    note.set(strToU8("Page\0"));
+    chunks.splice(2, 0, chunk("tEXt", note));
+  }
   const output = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let offset = 0;
   for (const c of chunks) {

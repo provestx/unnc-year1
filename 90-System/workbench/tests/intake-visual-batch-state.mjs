@@ -88,10 +88,20 @@ test("visual plan binds owner, original, source, image sequence and bounded batc
   await assert.rejects(
     createVisualBatchState({ ...input(), images: images.slice(1) }),
   );
+  const nearLimit = 20 * 1024 * 1024 - 1;
+  const stored = await createVisualBatchState({
+    ...input(),
+    originalByteLength: nearLimit,
+  });
+  assert.equal(await verifyVisualBatchState(stored, nearLimit), true);
   await assert.rejects(
     createVisualBatchState({
       ...input(),
-      originalByteLength: 20 * 1024 * 1024 - 1,
+      originalByteLength: nearLimit,
+      images: [
+        { ...images[0], byteLength: 8 * 1024 * 1024 },
+        { ...images[1], byteLength: 1 },
+      ],
     }),
   );
 });

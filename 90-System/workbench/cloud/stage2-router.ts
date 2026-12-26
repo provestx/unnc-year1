@@ -1,3 +1,4 @@
+import { stage2BodyLimit } from "./stage2-body-limit";
 import { conditionalPrivateJson } from "./conditional-private-json";
 import { dispatchLargeUpload } from "./intake/large-upload-api";
 import type { LargeUploadService } from "./intake/large-upload-service";
@@ -206,20 +207,9 @@ export class Stage2BoundaryError extends Error {
     super(code);
   }
 }
-const JSON_LIMIT = 64 * 1024;
-const CONFIRMATION_LIMIT = 2 * 1024 * 1024;
 const FILE_LIMIT = 20 * 1024 * 1024;
-const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
-  const path = new URL(request.url).pathname;
-  if (path === "/api/local/v2/intake/large-part") return 5 * 1024 * 1024;
-  return path === "/api/local/v2/intake/upload" ||
-    path === "/api/local/v2/intake/visual-batch" ||
-    path === "/api/local/v2/materials/archived-ocr-page"
-    ? MULTIPART_LIMIT
-    : path === "/api/local/v2/intake/confirm"
-      ? CONFIRMATION_LIMIT
-      : JSON_LIMIT;
+  return stage2BodyLimit({ path: new URL(request.url).pathname });
 }
 const queryIntake = z.object({ intakeId: uuid }).strict();
 const queryQueue = z
@@ -384,16 +374,23 @@ async function readJson(request: Request): Promise<unknown> {
     throw new Stage2BoundaryError("INVALID_INPUT", 400);
   }
 }
-async function readUpload(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
+async function readMultipart(request: Request) {
+  const type = request.headers
+    .get("Content-Type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type !== "multipart/form-data")
     throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, MULTIPART_LIMIT);
-  let form: FormData;
+  const bytes = await boundedBytes(request, requestLimit(request));
   try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
+    return await new Response(bytes, { headers: request.headers }).formData();
   } catch {
     throw new Stage2BoundaryError("INVALID_INPUT", 400);
   }
+}
+async function readUpload(request: Request) {
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -447,15 +444,7 @@ async function readUpload(request: Request) {
   };
 }
 async function readVisualContinuation(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
-    throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
-  let form: FormData;
-  try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
-  } catch {
-    throw new Stage2BoundaryError("INVALID_INPUT", 400);
-  }
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -492,15 +481,7 @@ async function readVisualContinuation(request: Request) {
   return { ...fields, images };
 }
 async function readArchivedOcrPage(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
-    throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
-  let form: FormData;
-  try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
-  } catch {
-    throw new Stage2BoundaryError("INVALID_INPUT", 400);
-  }
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -515,11 +496,9 @@ async function readArchivedOcrPage(request: Request) {
     Object.fromEntries(entries.filter(([key]) => key !== "image")),
   );
   const image = form.get("image");
-  if (
-    !(image instanceof Blob) ||
-    image.size < 1 ||
-    image.size > 8 * 1024 * 1024
-  )
+  if (!(image instanceof Blob) || image.size < 1)
+    throw new Stage2BoundaryError("INVALID_INPUT", 422);
+  if (image.size > 8 * 1024 * 1024)
     throw new Stage2BoundaryError("INVALID_INPUT", 413);
   return { ...fields, bytes: new Uint8Array(await image.arrayBuffer()) };
 }

@@ -7,6 +7,7 @@ import {
   MAX_EXISTING_UPLOAD_BYTES,
   ARCHIVED_OCR_PAGE_IMAGE_BUDGET,
   ordinaryCombinedLimit,
+  stagedImageBudget,
 } from "./upload-limits";
 
 export function selectPreparedPdfImages(
@@ -18,14 +19,17 @@ export function selectPreparedPdfImages(
 ): File[] {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeError("INVALID_INPUT");
+  // Archived OCR pairs two individually uploaded pages. Even on a legacy
+  // 100 MB original their combined size must fit before the second upload.
+  const staged = stagedImageBudget(fileSize);
   const available = archivedPage
-    ? ARCHIVED_OCR_PAGE_IMAGE_BUDGET
-    : Math.min(
-        8 * 1024 * 1024,
-        (allowLarge && fileSize > 20 * 1024 * 1024
-          ? 100 * 1024 * 1024
-          : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize,
-      );
+    ? Math.min(ARCHIVED_OCR_PAGE_IMAGE_BUDGET, Math.floor(staged / 2))
+    : allowLarge && (firstPage > 1 || fileSize > 20 * 1024 * 1024)
+      ? staged
+      : Math.min(
+          staged,
+          ordinaryCombinedLimit(fileSize, "source.pdf") - fileSize,
+        );
   if (
     fileSize > (allowLarge ? MAX_EXISTING_UPLOAD_BYTES : MAX_NEW_UPLOAD_BYTES)
   )

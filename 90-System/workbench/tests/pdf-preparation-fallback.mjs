@@ -143,6 +143,27 @@ test("archived OCR page images use a per-page budget and prefer JPEG", () => {
   );
 });
 
+test("separate continuation pages keep their own budget without enlarging the first upload", () => {
+  const size = 20 * 1024 * 1024 - 1;
+  const pages = [
+    {
+      png: new Blob([new Uint8Array(700000)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.throws(() => selectPreparedPdfImages(size, pages, 1), { status: 413 });
+  assert.equal(selectPreparedPdfImages(size, pages, 9, true)[0].size, 700000);
+  const tooLargeForPair = [
+    {
+      png: new Blob([new Uint8Array(3000000)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.throws(
+    () => selectPreparedPdfImages(100000000, tooLargeForPair, 1, true, true),
+    { status: 413 },
+  );
+});
 test("90 MB PDF image preparation retains the existing combined byte boundary", () => {
   const available = Math.min(8 * 1024 * 1024, 100 * 1024 * 1024 - 90_000_000);
   const page = (size) =>

@@ -643,6 +643,7 @@ for (const kind of ["pdf", "docx", "pptx"])
     const r2 = await mf.getR2Bucket("ORIGINALS");
     const bucket = {
       get: (...args) => r2.get(...args),
+      head: (...args) => r2.head(...args),
       createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
       resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
       // Buffer only the synthetic Node-to-Miniflare bridge, not Worker code.
@@ -677,7 +678,7 @@ for (const kind of ["pdf", "docx", "pptx"])
     };
     const api = await stage2Api(t, {
       additionalExports:
-        'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";',
+        'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";',
     });
     const f = await runtimeFixture(t, {
       runtime: "SQLite",
@@ -700,31 +701,6 @@ for (const kind of ["pdf", "docx", "pptx"])
           ...(kind !== "pdf" ? { largeOfficeRangeParser: true } : {}),
           largeUploadBucket: bucket,
           isolatedLargeOriginals: true,
-          largeUploadGuard: {
-            createDispatch(dependencies) {
-              return api.createGuardedLargeUploadDispatch({
-                ...dependencies,
-                guard: {
-                  async admitWriter() {
-                    return {};
-                  },
-                  async checkWriter() {},
-                  async finishWriter() {},
-                },
-                async admission() {
-                  return {
-                    writerId: "synthetic",
-                    requestId: crypto.randomUUID(),
-                    resources: [
-                      { role: "source-database" },
-                      { role: "source-originals" },
-                    ],
-                    epoch: {},
-                  };
-                },
-              });
-            },
-          },
         });
       },
     });

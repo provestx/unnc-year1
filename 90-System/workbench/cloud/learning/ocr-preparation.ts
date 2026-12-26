@@ -1,3 +1,4 @@
+import { stagedImageBudget } from "../../lib/intake/upload-limits";
 import { account, bytesHash, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
@@ -334,13 +335,17 @@ export class ArchivedOcrPreparation {
       previous.state !== "preparing" ||
       state.plan ||
       page !== state.images.length + 1 ||
-      page > state.pageCount ||
-      image.byteLength + previous.originalByteLength >
-        (previous.originalByteLength >= 20 * 1024 * 1024
-          ? 100 * 1024 * 1024
-          : 20 * 1024 * 1024)
+      page > state.pageCount
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
+    // Validate before writing this page. OCR groups consecutive pairs, with
+    // a possible final single page, independently of the original upload.
+    const priorBytes = page % 2 === 0 ? state.images[page - 2].byteLength : 0;
+    if (
+      image.byteLength + priorBytes >
+      stagedImageBudget(previous.originalByteLength)
+    )
+      throw new IntakeError("INVALID_INPUT", 413);
     let checkpoint: OcrVisualCheckpoint = {
       ...state,
       images: [...state.images, stagedImage],

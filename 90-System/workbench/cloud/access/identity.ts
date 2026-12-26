@@ -1,3 +1,5 @@
+import { stage2BodyLimit } from "../stage2-body-limit";
+export { stage2BodyLimit };
 import {
   revalidateAcceptedLearning,
   acceptedLearningChecks,
@@ -82,17 +84,6 @@ type IdentityOptions = {
     secret: string,
   ) => Promise<"admin" | "preview" | null>;
 };
-const MAX_JSON = 64 * 1024;
-const MAX_UPLOAD = 21 * 1024 * 1024;
-const MAX_CONFIRMATION = 2 * 1024 * 1024;
-// The coordinator/B must use this same ceiling while counting actual bytes;
-// a declared Content-Length is only a pre-body check, never a streaming limit.
-export function stage2BodyLimit(route: RouteSpec): number {
-  if (route.path === "/api/local/v2/intake/upload") return MAX_UPLOAD;
-  if (route.path === "/api/local/v2/intake/large-part") return 5 * 1024 * 1024;
-  if (route.path === "/api/local/v2/intake/confirm") return MAX_CONFIRMATION;
-  return MAX_JSON;
-}
 export function stage2Route(request: Request): RouteSpec {
   const path = new URL(request.url).pathname;
   const route = STAGE2_ROUTES.find(

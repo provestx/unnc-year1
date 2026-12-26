@@ -112,7 +112,10 @@ import {
   isIsolatedLargeOriginal,
   R2LargeUploadStorage,
 } from "./large-upload-storage";
-import { ordinaryCombinedLimit } from "../../lib/intake/upload-limits";
+import {
+  ordinaryCombinedLimit,
+  stagedImageBudget,
+} from "../../lib/intake/upload-limits";
 import {
   planPreparedLargePdf,
   LargePdfPreparationWriter,
@@ -1924,9 +1927,8 @@ export class IntakeService implements IntakePort {
       ) ||
       input.firstPage !== 9 + preparation.images.length ||
       input.images.length !== Math.min(8, unitCount - input.firstPage + 1) ||
-      previous.byteLength +
-        descriptors.reduce((sum, image) => sum + image.byteLength, 0) >
-        MAX_BYTES
+      descriptors.reduce((sum, image) => sum + image.byteLength, 0) >
+        stagedImageBudget(previous.byteLength)
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const uploadHash = await requestHash({

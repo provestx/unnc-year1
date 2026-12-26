@@ -1,6 +1,7 @@
 // Synthetic users, real local SQLite constraints/transactions and bundled TS.
 // No production D1, credential, network, paid provider or migration is used.
 import { test, after } from "node:test";
+import { screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -440,6 +441,56 @@ test("confirmation retains a 2MiB pre-body ceiling and other JSON routes remain 
     assert.equal(request.bodyUsed, false);
   }
 });
+for (const path of ["/materials/archived-ocr-page", "/intake/visual-batch"]) {
+  test(
+    path +
+      " authorizes an ordinary multipart PNG without consuming it and caps the envelope at 9 MiB",
+    async (t) => {
+      const f = await fixture(t);
+      const fields = new FormData();
+      fields.set("contractVersion", "unnc-stage2-v1");
+      if (path.endsWith("page")) {
+        fields.set("revisionId", OP1);
+        fields.set("page", "1");
+      } else {
+        fields.set("operationId", OP1);
+        fields.set("intakeId", OP2);
+        fields.set("expectedRevision", OP3);
+        fields.set("firstPage", "9");
+      }
+      const key = path.endsWith("page") ? "image" : "image1";
+      const image = screenshotPng(true);
+      assert.equal(image.byteLength, 157822);
+      fields.set(
+        key,
+        new File([image], "synthetic.png", { type: "image/png" }),
+      );
+      const request = new Request(await f.request(U1, path, "POST"), {
+        body: fields,
+      });
+      const length = (await request.clone().arrayBuffer()).byteLength;
+      request.headers.set("Content-Length", String(length));
+      await a.authorizeStage2Request(request, f.port);
+      assert.equal(request.bodyUsed, false);
+      assert.equal((await request.formData()).get(key).size, image.byteLength);
+      const maximum = 9 * 1024 * 1024;
+      assert.equal(a.stage2BodyLimit(route("POST", path)), maximum);
+      for (const size of [maximum, maximum + 1]) {
+        const check = await f.request(U1, path, "POST", {
+          "Content-Length": String(size),
+        });
+        if (size === maximum) await a.authorizeStage2Request(check, f.port);
+        else
+          await rejects(
+            a.authorizeStage2Request(check, f.port),
+            "INVALID_INPUT",
+            413,
+          );
+        assert.equal(check.bodyUsed, false);
+      }
+    },
+  );
+}
 test("large part authorization accepts exactly 5 MiB and rejects larger bodies before reading", async (t) => {
   const f = await fixture(t);
   const route = a.STAGE2_ROUTES.find(

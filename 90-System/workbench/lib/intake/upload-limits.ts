@@ -6,6 +6,11 @@ export const BOUNDARY_PDF_IMAGE_BUDGET = 512 * 1024;
 // One archived OCR page is posted alone (not with the PDF). Keep it under the
 // 8 MiB image / 9 MiB multipart checks on /materials/archived-ocr-page.
 export const ARCHIVED_OCR_PAGE_IMAGE_BUDGET = 4 * 1024 * 1024;
+// Once the original is stored, only the images travel in each request.
+// Keep both the image cap and the 100 MiB processing ceiling for old files.
+export function stagedImageBudget(originalBytes: number): number {
+  return Math.min(8 * 1024 * 1024, 100 * 1024 * 1024 - originalBytes);
+}
 export function ordinaryCombinedLimit(
   fileSize: number,
   filename: string,

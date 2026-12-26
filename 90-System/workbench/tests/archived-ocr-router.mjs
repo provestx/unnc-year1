@@ -134,6 +134,37 @@ test("OCR routes enforce mutation origin and parse bounded, single-page multipar
   );
   assert.equal(response.status, 413);
   assert.equal(pages, 1);
+  for (const path of ["materials/archived-ocr-page", "intake/visual-batch"]) {
+    let called = false;
+    // A missing or understated Content-Length must not bypass the reader.
+    const payload = new Uint8Array(9 * 1024 * 1024 + 1);
+    const adapter = {
+      ...adapters,
+      intake: {
+        ...adapters.intake,
+        stageVisualContinuation: async () => {
+          called = true;
+        },
+      },
+    };
+    for (const headers of [{}, { "Content-Length": "128" }]) {
+      const rejected = await stage2Request(
+        new Request(origin + "/api/local/v2/" + path, {
+          method: "POST",
+          headers: {
+            origin,
+            "Content-Type": "multipart/form-data; boundary=test",
+            ...headers,
+          },
+          body: payload,
+        }),
+        adapter,
+      );
+      assert.equal(rejected.status, 413);
+    }
+    assert.equal(called, false);
+    assert.equal(pages, 1);
+  }
   response = await stage2Request(
     new Request(
       origin +

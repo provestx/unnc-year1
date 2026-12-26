@@ -1627,15 +1627,28 @@ test("large blank PDF can be archived and enter bounded OCR preparation without 
     form.set("page", "1");
     form.set(
       "image",
-      new Blob([screenshotPng()], { type: "image/png" }),
+      new Blob([screenshotPng(true)], { type: "image/png" }),
       "synthetic.png",
     );
-    const image = await f.call(ALICE, "/materials/archived-ocr-page", {
-      method: "POST",
-      form,
-    });
+    assert.equal(form.get("image").size, 157822);
+    const stage = async () => {
+      const request = await f.request(ALICE, "/materials/archived-ocr-page", {
+        method: "POST",
+        form,
+      });
+      // Node's in-process Request omits the Content-Length sent by browsers.
+      request.headers.set(
+        "Content-Length",
+        String((await request.clone().arrayBuffer()).byteLength),
+      );
+      return api.cloudRequest(request, f.env);
+    };
+    const image = await stage();
     assert.equal(image.status, 200, await image.clone().text());
     assert.equal((await image.json()).progress.state, "queued");
+    const replay = await stage();
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.equal((await replay.json()).progress.stagedPages, 1);
   } finally {
     globalThis.fetch = nativeFetch;
     globalThis.FixedLengthStream = oldFixed;
