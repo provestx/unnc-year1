@@ -33,60 +33,75 @@ function scalar(s: string) {
   if (Number.isFinite(n) && Math.abs(n) <= 1e8) return n;
 }
 
-// Parse only affine combinations of one variable. Multiplication is legal
-// only by constants, and a denominator must be a nonzero constant.
-function affine(source: string, variable: string): Pair | undefined {
+// Ax + By + C. A product needs a constant factor, a divisor a nonzero
+// constant. Keep the same bounded grammar for single-variable models.
+type Coefficients = [number, number, number];
+function coefficients(
+  source: string,
+  x: string,
+  y?: string,
+): Coefficients | undefined {
   const s = source.replace(/\s+/gu, "");
   if (!s || s.length > 140) return;
   const invalid = (): never => {
     throw Error("not affine");
   };
   let i = 0;
-  function factor(): Pair {
+  function factor(): Coefficients {
     if (s[i] === "(") {
       i++;
       const value = sum();
       if (s[i++] !== ")") return invalid();
       return value;
     }
-    if (s[i] === variable) {
+    if (s[i] === x || (y && s[i] === y)) {
       i++;
-      return [1, 0];
+      return s[i - 1] === x ? [1, 0, 0] : [0, 1, 0];
     }
     const number = /^(?:\d+(?:\.\d+)?|\.\d+)/u.exec(s.slice(i));
     if (!number) return invalid();
     i += number[0].length;
-    return [0, Number(number[0])];
+    return [0, 0, Number(number[0])];
   }
-  function product(): Pair {
-    let [a, b] = factor();
-    while (s[i] === "*" || s[i] === "/" || s[i] === "(" || s[i] === variable) {
+  function product(): Coefficients {
+    let [a, b, c] = factor();
+    while (
+      s[i] === "*" ||
+      s[i] === "/" ||
+      s[i] === "(" ||
+      s[i] === x ||
+      (y && s[i] === y)
+    ) {
       const divide = s[i] === "/";
       if (divide || s[i] === "*") i++;
-      const [m, c] = factor();
+      const [u, v, w] = factor();
       if (divide) {
-        if (m || !c) return invalid();
-        a /= c;
-        b /= c;
+        if (u || v || !w) return invalid();
+        a /= w;
+        b /= w;
+        c /= w;
       } else {
-        if (a && m) return invalid();
-        a = a * c + b * m;
-        b *= c;
+        if ((a || b) && (u || v)) return invalid();
+        a = a * w + c * u;
+        b = b * w + c * v;
+        c *= w;
       }
     }
-    return [a, b];
+    return [a, b, c];
   }
-  function sum(): Pair {
+  function sum(): Coefficients {
     let a = 0,
-      b = 0;
+      b = 0,
+      c = 0;
     do {
       const minus = s[i] === "-";
       if (minus || s[i] === "+") i++;
-      const [m, c] = product();
-      a += minus ? -m : m;
-      b += minus ? -c : c;
+      const [u, v, w] = product();
+      a += minus ? -u : u;
+      b += minus ? -v : v;
+      c += minus ? -w : w;
     } while (s[i] === "+" || s[i] === "-");
-    return [a, b];
+    return [a, b, c];
   }
   try {
     const result = sum();
@@ -98,6 +113,11 @@ function affine(source: string, variable: string): Pair | undefined {
   } catch {
     return;
   }
+}
+
+function affine(source: string, variable: string): Pair | undefined {
+  const terms = coefficients(source, variable);
+  if (terms) return [terms[0], terms[2]];
 }
 
 function model(text: string) {
@@ -115,6 +135,50 @@ function model(text: string) {
       y: eq?.[1],
       line: [pair[0], pair[1] - Number(eq?.[3] ?? 0)] as Pair,
     };
+}
+
+// Compare complete equations independent of scale and side order. Normalise
+// by the normal vector so vertical lines need no special slope sentinel.
+function normal(a: number, b: number, c: number): Coefficients | undefined {
+  const scale = Math.hypot(a, b);
+  if (!scale || !Number.isFinite(c / scale)) return;
+  return [a / scale, b / scale, c / scale];
+}
+function sameLine(a: Coefficients, b: Coefficients) {
+  const sign = a[0] * b[0] + a[1] * b[1] < 0 ? -1 : 1;
+  return a.every((v, i) => close(v, sign * b[i]));
+}
+function componentOf(line: Coefficients, index: 0 | 1) {
+  return line[1] ? -line[index === 0 ? 0 : 2] / line[1] : undefined;
+}
+type Axes = [string, string];
+type Equation = { x: string; y?: string; line: Coefficients };
+function equation(
+  raw: string,
+  [x, y]: Axes,
+  allowAxis = false,
+): Equation | undefined {
+  const text = plain(raw)
+    .trim()
+    .replace(/[.。]$/u, "");
+  const [lhs, rhs, extra] = text.split("=");
+  if (rhs && extra === undefined && !/[a-z]\s*\([a-z]\)/u.test(lhs)) {
+    const left = coefficients(lhs, x, y),
+      right = coefficients(rhs, x, y);
+    if (left && right) {
+      const line = normal(
+        left[0] - right[0],
+        left[1] - right[1],
+        left[2] - right[2],
+      );
+      if (line && (allowAxis || (line[0] && line[1]))) return { x, y, line };
+    }
+  }
+  const explicit = model(text);
+  if (!explicit) return;
+  const [m, c] = explicit.line;
+  const line = normal(m, -1, c);
+  if (line) return { x: explicit.x, y: explicit.y, line };
 }
 
 function points(text: string, output?: string, input?: string) {
@@ -159,27 +223,35 @@ function points(text: string, output?: string, input?: string) {
       for (const i of [0, 2]) add(values[i + 1 - j][2], values[i + j][2]);
     }
   }
-  if (coords.length !== 2 || close(coords[0][0], coords[1][0])) return;
+  if (coords.length !== 2) return;
   const [[x, y], [u, v]] = coords;
-  const m = (v - y) / (u - x);
-  return [m, y - m * x] as Pair;
+  return normal(v - y, x - u, y * u - x * v);
 }
 
 // Prefer complete TeX spans. A sentence can describe a substitution as
 // well as the final model, so a scalar assignment is not itself a line.
-function statedLines(text: string) {
-  const result: NonNullable<ReturnType<typeof model>>[] = [];
+function statedLines(text: string, axes: Axes) {
+  const result: Equation[] = [];
   for (const part of splitStudyMath(text)) {
     const s = plain(part.expression ?? part.raw).trim();
     for (const fragment of s.split(/[,;；。]|\.(?!\d)|\n/u)) {
+      // Read the whole relation first. Matching just "y=..." inside
+      // "2x-y=..." would silently discard a coefficient.
+      if (!fragment.includes("=")) continue;
+      const relation = fragment.split(/[a-z]{2,}|[^a-z0-9+*/().=\s-]/u).pop()!;
+      const full = equation(relation, axes);
+      if (full?.x && full.y && full.line[0] && full.line[1]) {
+        result.push(full);
+        continue;
+      }
       const source = fragment.match(
         /(?:^|[^a-z])([a-z](?:\([a-z]\))?(?:\s*[+-]\s*\d+(?:\.\d+)?)?\s*=\s*.+)$/u,
       )?.[1];
       if (!source) continue;
       const [lhs, ...terms] = source.split("=");
       for (const term of terms) {
-        const m = model(lhs + "=" + term);
-        if (m?.x && m.y) result.push(m);
+        const m = equation(lhs + "=" + term, axes);
+        if (m?.x && m.y && m.line[0] && m.line[1]) result.push(m);
       }
     }
   }
@@ -222,16 +294,24 @@ export function checkLinearChoice(
   )
     return true;
   if (correct < 1 || correct > options.length) return false;
+  const named = options.map(model).find((m) => m?.x && m.y);
+  const axes: Axes =
+    named?.y && ![named.x, named.y].every((v) => v === "x" || v === "y")
+      ? [named.x, named.y]
+      : ["x", "y"];
+  // Only treat x=k or y=k as a whole line in a line question, not when
+  // choosing a scalar solution of an unrelated equation.
+  const allowAxis = /\b(?:lines?|linear)\b|直线|线性/iu.test(text);
   const choices = options.map((o) => {
-    const lines = statedLines(o);
+    const lines = statedLines(o, axes);
     return (
-      model(o) ??
+      equation(o, axes, allowAxis) ??
       (lines.length &&
       lines.every(
         (l) =>
           l.y === lines[0].y &&
           l.x === lines[0].x &&
-          same(l.line, lines[0].line),
+          sameLine(l.line, lines[0].line),
       )
         ? lines[0]
         : undefined)
@@ -254,7 +334,7 @@ export function checkLinearChoice(
         )))
   )
     return true;
-  const givenLines = statedLines(stem + " " + ask);
+  const givenLines = statedLines(stem + " " + ask, axes);
   if (givenLines.length > 1) return true;
   const comparable = (c: typeof chosen) =>
     c &&
@@ -270,7 +350,7 @@ export function checkLinearChoice(
     (component !== undefined || (equivalent && comparable(direct))
       ? direct?.line
       : undefined);
-  const derived: Pair[] = [];
+  const derived: Coefficients[] = [];
   const slopes: number[] = [],
     intercepts: number[] = [];
   for (const { text: step } of steps) {
@@ -280,15 +360,15 @@ export function checkLinearChoice(
       )
     )
       continue;
-    for (const line of statedLines(step)) {
+    for (const line of statedLines(step, axes)) {
       if (!comparable(line)) continue;
-      if (!derived.some((d) => same(d, line.line))) derived.push(line.line);
+      if (!derived.some((d) => sameLine(d, line.line))) derived.push(line.line);
     }
     slopes.push(...labelled(step, false));
     intercepts.push(...labelled(step, true));
   }
   const expected = given ?? (derived.length === 1 ? derived[0] : undefined);
-  if (given && derived.some((line) => !same(given, line))) return false;
+  if (given && derived.some((line) => !sameLine(given, line))) return false;
   const matches = options.map((o, i) => {
     if (component !== undefined) {
       const value =
@@ -299,7 +379,7 @@ export function checkLinearChoice(
         ) ?? labelled(o, intercept)[0];
       const values = intercept ? intercepts : slopes;
       const target =
-        expected?.[component] ??
+        (expected && componentOf(expected, component)) ??
         (values.every((n) => close(n, values[0])) ? values[0] : undefined);
       if (value === undefined || target === undefined) return;
       return close(value, target);
@@ -307,11 +387,11 @@ export function checkLinearChoice(
     const c = choices[i];
     if (!c || !comparable(c)) return;
     if (!expected) {
-      if (chosen?.x && i !== correct - 1 && same(chosen.line, c.line))
+      if (chosen?.x && i !== correct - 1 && sameLine(chosen.line, c.line))
         return true;
       return;
     }
-    return same(c.line, expected);
+    return sameLine(c.line, expected);
   });
   if (
     matches[correct - 1] === false ||
@@ -319,12 +399,14 @@ export function checkLinearChoice(
   )
     return false;
   const reference = expected ?? (chosen?.x ? chosen.line : undefined);
-  if (
-    reference &&
-    (slopes.some((n) => !close(n, reference[0])) ||
-      intercepts.some((n) => !close(n, reference[1])))
-  )
-    return false;
+  if (reference && reference[1]) {
+    const [a, b, c] = reference;
+    if (
+      slopes.some((n) => !close(n, -a / b)) ||
+      intercepts.some((n) => !close(n, -c / b))
+    )
+      return false;
+  }
   if (given && matches.every((m) => m !== undefined)) onVerified?.();
   return true;
 }

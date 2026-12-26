@@ -3332,3 +3332,84 @@ test("single-answer validation also follows a request placed entirely in the ste
   }).validate({ questions: [valid, duplicate, absent] }, true);
   assert.deepEqual(response.pending.slots.map(Boolean), [true, false, false]);
 });
+
+test("implicit line choices compare both sides up to scale and repair only the ambiguous slots", () => {
+  const stem = "A straight line passes through $(1,6)$ and $(4,15)$.";
+  const ask = "Which equation represents the line?";
+  const line = (options, correct = 1) => ({
+    stem,
+    correct,
+    options,
+    refs: [ref],
+    parts: [
+      {
+        ask,
+        marks: 2,
+        answer: options[correct - 1],
+        steps: [
+          {
+            text: "Both points give $m=3$ and $b=3$. 代回两点检查。",
+            marks: 2,
+          },
+        ],
+        review: "检查点序和符号。",
+      },
+    ],
+  });
+  const good = line(["$3x-y=3$", "$6x-2y+6=0$", "$2y-6x=8$"], 2);
+  const duplicate = line(["$y=3x+3$", "$3x-y+3=0$", "$2y=6x-6$"]);
+  const absent = line(["$2y-6x=7$", "$3x-y=3$", "$y-2x=3$"]);
+  for (const q of [
+    line(["$y=3x+3$", "$3x-y+4=0$", "$3x+y=3$"]),
+    line(["$3x-y=-3$", "$y=3x-3$", "$y-2x=3$"]),
+    good,
+  ]) {
+    assert.equal(
+      request().validate(one(q)).questions[0].unverifiedParts,
+      undefined,
+    );
+  }
+  for (const q of [
+    duplicate,
+    absent,
+    line(["$3x+3-y=0$", "$-6x+2y=6$", "$3x-y=3$"]),
+  ]) {
+    assert.throws(() => request().validate(one(q)), unsafe);
+  }
+  const vertical = "A line passes through $(3,1)$ and $(3,8)$.";
+  assert.equal(
+    checkLinearChoice(vertical, ask, ["$2x=6$", "$x=4$", "$y=3$"], 1, []),
+    true,
+  );
+  assert.equal(
+    checkLinearChoice(vertical, ask, ["$x=3$", "$-2x+6=0$", "$y=3$"], 1, []),
+    false,
+  );
+  assert.equal(
+    checkLinearChoice(stem, ask, good.options, 2, [
+      { text: "Hence $-6x+2y=8$." },
+    ]),
+    false,
+  );
+  const job = {
+    input,
+    progress: 0,
+    count: 1,
+    plan: { ...plan, sections: [{ ...choice, count: 2 }] },
+  };
+  for (const invalid of [duplicate, absent]) {
+    const partial = generation(job, pages, []).validate(
+      { questions: [select, invalid] },
+      true,
+    );
+    assert.deepEqual(partial.pending.slots.map(Boolean), [true, false]);
+    const repair = generation(job, pages, [], structuredClone(partial.pending));
+    assert.deepEqual(repair.unit.indices, [1]);
+    const result = repair.validate(one(good), true);
+    assert.equal(result.pending, undefined);
+    assert.deepEqual(
+      result.questions.map((q) => q.stem),
+      [select.stem, stem],
+    );
+  }
+});
