@@ -608,10 +608,14 @@ test("archived review sessions suppress only their own cycle until restored", as
     opened.sessionId,
   );
   await f.service.archive(f.alice, mutation(restored));
-  const newer = await saveUnknown(
+  const repeated = await saveUnknown(
     f.alice,
     await f.service.readSession(f.alice, basis.sessionId),
   );
+  assert.equal(repeated.answerId, basis.answerId);
+  assert.equal((await plan(f.alice)).reviews.length, 0);
+  // Only a genuinely new attempt can produce a new cycle.
+  const newer = await saveUnknown(f.alice, await answered(f));
   const next = (await plan(f.alice)).reviews;
   assert.equal(next.length, 1);
   assert.equal(next[0].answerId, newer.answerId);

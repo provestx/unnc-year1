@@ -33,6 +33,7 @@ export type SiteTaskSaveOptions = {
   conflictingLegacyReview?: (
     ids: readonly string[],
     links: readonly ReviewTaskLink[],
+    restoringId?: string,
   ) => Promise<boolean>;
   reviewLink?: ReviewTaskLink;
   checks?: readonly ReviewTaskCheck[];
@@ -621,22 +622,32 @@ export async function saveSiteTask(
         )
       )
         throw new SiteTaskConflict(conflict);
-      // Creation has already checked legacy links in the watermarked plan.
-      // Restores can run in either direction, including a pre-upgrade task.
-      if (restoring && saveOptions.conflictingLegacyReview) {
+      // A pre-upgrade task may have no explicit link on either side.
+      if (active.length && saveOptions.conflictingLegacyReview) {
         const links = activating
           ? [activating]
           : active.flatMap((t) => (t.reviewLink ? [t.reviewLink] : []));
-        const ids = (activating ? active : [existing])
-          .filter((t) => !t.reviewLink)
-          .map((t) => taskKey(t))
-          .filter((id): id is string =>
-            Boolean(id && id.startsWith("site_") && uuid(id.slice(5))),
-          );
+        const legacyId = (task: SiteTask) => {
+          const id = taskKey(task);
+          return !task.reviewLink &&
+            id?.startsWith("site_") &&
+            uuid(id.slice(5))
+            ? id
+            : null;
+        };
+        const restoringId = !activating && existing ? legacyId(existing) : null;
+        const ids = active
+          .map(legacyId)
+          .filter((id): id is string => id !== null);
+        if (restoringId) ids.push(restoringId);
         if (
+          (activating || restoringId) &&
           ids.length &&
-          links.length &&
-          (await saveOptions.conflictingLegacyReview(ids, links))
+          (await saveOptions.conflictingLegacyReview(
+            ids,
+            links,
+            restoringId ?? undefined,
+          ))
         )
           throw new SiteTaskConflict(conflict);
       }

@@ -844,32 +844,46 @@
   /* The paused guide occupies the right side of the title, with room
      to wrap when text is enlarged. An active guide keeps its full row. */
   #workbench-main
-    .studio-page.course-page:has(> .studio-flow-header:not([hidden])) {
+    .studio-page:is(.course-page, .processing-page):has(
+      > .studio-flow-header:not([hidden])
+    ) {
     flex-flow: row wrap;
+    align-content: flex-start;
     gap: 4px;
     align-items: center;
   }
-  #workbench-main .course-page > .studio-flow-header:not([hidden]) {
+  #workbench-main
+    :is(.course-page, .processing-page)
+    > .studio-flow-header:not([hidden]) {
     flex: 1 1 auto;
     min-height: 44px;
     padding: 0;
     border: 0;
   }
-  #workbench-main .course-page > .studio-flow-header .page-heading h1 {
+  #workbench-main
+    :is(.course-page, .processing-page)
+    > .studio-flow-header
+    .page-heading
+    h1 {
     font-size: 1.25rem;
     line-height: 1.3;
   }
-  #workbench-main .course-page > .studio-flow-header::after,
-  #workbench-main .course-page > .studio-flow-header .studio-masthead-actions,
   #workbench-main
-    .course-page
+    :is(.course-page, .processing-page)
+    > .studio-flow-header::after,
+  #workbench-main
+    :is(.course-page, .processing-page)
+    > .studio-flow-header
+    .studio-masthead-actions,
+  #workbench-main
+    :is(.course-page, .processing-page)
     > .studio-flow-header:not([hidden])
     ~ .first-practice-guide-idle[data-paused]
     .guide-resume-detail {
     display: none;
   }
   #workbench-main
-    .course-page
+    :is(.course-page, .processing-page)
     > .studio-flow-header:not([hidden])
     ~ :is(
       .first-practice-guide-idle[data-paused],
@@ -880,14 +894,15 @@
     gap: 0;
   }
   #workbench-main
-    .course-page
+    :is(.course-page, .processing-page)
     > .studio-flow-header:not([hidden])
     ~ .guide-space:not([data-intro]) {
     width: 120px;
   }
   #workbench-main .course-page > .course-library,
+  #workbench-main .processing-page > .studio-flow-queue,
   #workbench-main
-    .course-page
+    :is(.course-page, .processing-page)
     > .first-practice-guide:not(.first-practice-focus) {
     min-width: 0;
     flex: 1 0 100%;

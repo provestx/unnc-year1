@@ -12,14 +12,8 @@ export const FAILED_TEXT_BATCH_RETRY_ROUTE =
 export const FAILED_TEXT_BATCH_RETRY_QUOTE_PATH =
   "failed-text-batch-retry" as const;
 
-const finishReasons = [
-  "stop",
-  "length",
-  "content_filter",
-  "tool_calls",
-  "other",
-] as const;
-export type FailedTextBatchFinishReason = (typeof finishReasons)[number];
+export type FailedTextBatchFinishReason =
+  "stop" | "length" | "content_filter" | "tool_calls" | "other";
 
 export type FailedTextBatchExecution = {
   state?: string;

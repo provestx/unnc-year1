@@ -6,6 +6,7 @@ import { startNativeFixture } from "./native-fixture.mjs";
 const f = await startNativeFixture({
   usernames: ["native_alice"],
   questionCount: 2,
+  reviewSuggestions: true,
 });
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
@@ -115,7 +116,10 @@ try {
   await page
     .getByLabel("第 1 题作答", { exact: true })
     .fill("Synthetic review answer");
-  await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+  await page
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
+    .waitFor();
   await page.getByRole("button", { name: "开始 AI 批改", exact: true }).click();
   await page.locator("[data-report-phase=complete]").waitFor();
   await page.reload();

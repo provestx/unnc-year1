@@ -523,10 +523,13 @@ test("matching original reclassify posts no upload and no visual-batch", async (
   }
 });
 
-test("reclassify mismatched filename shows the visible error and zero continue requests", async () => {
+test("same filename with different contents cannot restart recognition or overwrite the original", async () => {
   const v = await openQueue();
   try {
-    await v.row.locator("input[type=file]").setInputFiles(pdfFile("other.pdf"));
+    await v.row.locator("input[type=file]").setInputFiles({
+      ...pdfFile(),
+      buffer: Buffer.concat([pdfBytes, Buffer.from("different")]),
+    });
     await v.row
       .getByRole("alert")
       .filter({
@@ -535,7 +538,6 @@ test("reclassify mismatched filename shows the visible error and zero continue r
       .waitFor();
     const api = apiHits(v.since()).filter(
       (hit) =>
-        hit.path.endsWith("/intake/visual-progress") ||
         hit.path.endsWith("/intake/visual-batch") ||
         hit.path.endsWith("/intake/visual-reclassify") ||
         hit.path.endsWith("/intake/upload"),
@@ -550,15 +552,15 @@ test("reclassify mismatched filename shows the visible error and zero continue r
 test("scan conflict verifies the original and continues only the missing page", async () => {
   const v = await openQueue("scan");
   try {
+    const resumed = v.page.waitForResponse((response) =>
+      response.url().includes("/intake/visual-batch"),
+    );
     await v.row.locator("input[type=file]").setInputFiles(pdfFile());
     await v.page
       .getByRole("status")
       .filter({ hasText: "已核对原件，正在从第 9 页继续。" })
       .waitFor();
-    await v.page.waitForFunction(() =>
-      document.body.innerText.includes("已核对原件"),
-    );
-    await v.page.waitForTimeout(300);
+    await resumed;
     assert.deepEqual(
       apiHits(v.since())
         .filter((hit) => hit.path.endsWith("/intake/visual-batch"))

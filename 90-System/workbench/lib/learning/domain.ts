@@ -527,6 +527,10 @@ export interface LearningRepository {
     payload: string;
     task: Record<string, unknown>;
   } | null>;
+  legacyReviewCandidates?(
+    ownerId: string,
+    taskIds: readonly string[],
+  ): Promise<readonly import("../../cloud/review-task-link").ReviewTaskLink[]>;
   reviewEvidence?(ownerId: string): Promise<
     readonly {
       order: number;

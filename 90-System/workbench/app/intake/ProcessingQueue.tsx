@@ -1560,7 +1560,7 @@ export function ProcessingQueue({
     {
       id: "attention",
       title: "需要你处理",
-      description: "核对已有结果或了解暂停原因；不会自动重新识别。",
+      description: "查看进度不会重新识别。",
       items: remaining.filter((item) => attention(item)),
     },
     {
@@ -2130,8 +2130,10 @@ export function ProcessingQueue({
                     const fallback = item.errorCode !== "RECLAIMED" &&
                       item.errorCode !== "CANCELLED" &&
                       !visualRecognitionStopped(item) &&
+                      item.state !== "unknown" &&
+                      !item.recognitionProgress?.completed &&
                       ((item.parseProgress &&
-                        ["failed", "paused", "unknown"].includes(item.state)) ||
+                        ["failed", "paused"].includes(item.state)) ||
                         (item.state === "failed" && !item.parseProgress)) && (
                         <Button
                           type="button"
@@ -2427,14 +2429,22 @@ export function ProcessingQueue({
                                   </Button>
                                 )}
                               {item.recognitionProgress?.kind !== "visual" &&
-                              !item.parseProgress &&
+                              (!item.parseProgress ||
+                                item.recognitionProgress?.kind === "text" ||
+                                item.stage === "recognize") &&
                               failedTextBatchRetryVisible(item) ? (
                                 <FailedTextBatchRetryButton
                                   client={client}
                                   intakeId={item.intakeId}
                                   revision={item.updatedAt}
                                   disabled={rowLocked}
-                                  fallback={fallback}
+                                  fallback={
+                                    fallback || (
+                                      <span role="status">
+                                        已完成的部分会保留。请查看处理状态，确认剩余内容。
+                                      </span>
+                                    )
+                                  }
                                   onRefresh={() => void refresh()}
                                 />
                               ) : (

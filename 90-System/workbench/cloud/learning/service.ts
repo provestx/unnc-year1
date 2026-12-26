@@ -1,3 +1,4 @@
+import { sameReviewQuestion, type ReviewTaskLink } from "../review-task-link";
 import { prepareReviewTaskCompletion } from "../site-tasks";
 import { understandingHasExcerpt } from "../../lib/learning/understanding";
 import { learningEvidence } from "../../lib/learning/evidence";
@@ -82,6 +83,30 @@ function validCalendarRange(from: string, to: string, maxDays = 61) {
     Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z") <=
       maxDays * 86400000
   );
+}
+
+function legacyCreationInput(
+  answerId: string,
+  title: string,
+  courseIds: string[],
+  due: string,
+  durationMinutes: number,
+) {
+  return {
+    opId: answerId,
+    kind: "create" as const,
+    patch: {
+      title,
+      start: due.slice(0, 16).replace("T", " "),
+      due: new Date(Date.parse(due) + durationMinutes * 60000 + 8 * 3600000)
+        .toISOString()
+        .slice(0, 16)
+        .replace("T", " "),
+      courseIds,
+      type: "事务",
+      optional: false,
+    },
+  };
 }
 
 // No HTTP registration, legacy bridge, admin bypass, automatic model call or
@@ -310,32 +335,109 @@ export class PrivateLearningService {
     };
     return verifyLegacy;
   }
+  // A collision check can only veto a second commitment. Never use it
+  // to authorize a practice, reveal a source, or complete a task. Renaming
+  // or withdrawing a file must not erase the original scheduling decision.
+  private async historicalReview(ownerId: string, row: ReviewTaskLink) {
+    if (!this.deps.repository.legacyReviewReceiptHash)
+      throw new LearningError("UNAVAILABLE", 503);
+    const session = await this.deps.repository.session(ownerId, row.sessionId);
+    if (
+      !session ||
+      session.ownerId !== ownerId ||
+      session.sessionId !== row.sessionId ||
+      session.mode === "drill" ||
+      session.mode === "understanding" ||
+      session.guided
+    )
+      return false;
+    const { selection, questions, qualificationRevision, fingerprint } =
+      session.source;
+    const answer = session.answers.find(
+      (a) => a.answerId === row.answerId && a.questionId === row.questionId,
+    );
+    const plan = answer?.grade?.report?.review;
+    const question = questions.find((q) => q.questionId === row.questionId);
+    if (
+      !plan ||
+      !question ||
+      row.materialVersionId !== selection.materialVersionId ||
+      row.setId !== selection.setId ||
+      row.setRevision !== selection.setRevision ||
+      (await learningSourceFingerprint(
+        selection,
+        questions,
+        qualificationRevision ?? null,
+      )) !== fingerprint
+    )
+      return false;
+    const receipt = await this.deps.repository.legacyReviewReceiptHash(
+      ownerId,
+      row.answerId,
+    );
+    if (!receipt) return false;
+    // The display name and course were mutable. Only their values in the
+    // original owner/operation-bound immutable receipt can reproduce its hash.
+    const { title, courseIds } = receipt.task;
+    if (
+      typeof title !== "string" ||
+      !title.startsWith("复测 · ") ||
+      title.length > 200 ||
+      (title.length < 200 && !title.endsWith(" · " + question.prompt)) ||
+      !Array.isArray(courseIds) ||
+      courseIds.length > 1 ||
+      !courseIds.every((id) => uuid.safeParse(id).success)
+    )
+      return false;
+    for (const [choice, option] of plan.options.entries()) {
+      const due = reviewTime(plan, choice);
+      if (!due) continue;
+      const input = legacyCreationInput(
+        row.answerId,
+        title,
+        courseIds,
+        due,
+        option.durationMinutes,
+      );
+      if (
+        Object.entries(input.patch).every(
+          ([key, value]) => canonical(receipt.task[key]) === canonical(value),
+        ) &&
+        (await requestHash(input)) === receipt.requestHash
+      )
+        return true;
+    }
+    return false;
+  }
   // Old tasks have no reviewLink. Never infer one from a title or id alone.
-  // On a restore check only actual collisions in the owner's evidence window.
+  // Consult the exact historical records, even when a practice session was
+  // archived. This check cannot reopen a session or grant access to a source.
   async conflictingLegacyReview(
     principal: TrustedPrincipal,
     taskIds: readonly string[],
-    links: readonly import("../review-task-link").ReviewTaskLink[],
+    links: readonly ReviewTaskLink[],
+    restoringId?: string,
   ) {
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    const ids = new Set(taskIds);
-    const verify = this.legacyVerifier(principal, ownerId);
-    if (!this.deps.repository.reviewEvidence)
+    if (!this.deps.repository.legacyReviewCandidates)
       throw new LearningError("UNAVAILABLE", 503);
-    const seen = new Set<string>();
-    for (const row of await this.deps.repository.reviewEvidence(ownerId)) {
-      if (!ids.has("site_" + row.answerId) || seen.has(row.answerId)) continue;
-      seen.add(row.answerId);
+    const rows = await this.deps.repository.legacyReviewCandidates(
+      ownerId,
+      taskIds,
+    );
+    if (restoringId) {
+      const target = rows.find((row) => "site_" + row.answerId === restoringId);
+      if (!target || !(await this.historicalReview(ownerId, target)))
+        return false;
+      if (links.some((link) => sameReviewQuestion(link, target))) return true;
+      links = [target];
+    }
+    for (const row of rows) {
+      if ("site_" + row.answerId === restoringId) continue;
       if (
-        links.some(
-          (link) =>
-            link.materialVersionId === row.selection.materialVersionId &&
-            link.setId === row.selection.setId &&
-            link.setRevision === row.selection.setRevision &&
-            link.questionId === row.questionId,
-        ) &&
-        (await verify(row.sessionId, row.answerId))
+        links.some((link) => sameReviewQuestion(link, row)) &&
+        (await this.historicalReview(ownerId, row))
       )
         return true;
     }
@@ -693,6 +795,45 @@ export class PrivateLearningService {
           if (id && !legacyTasks.has(id)) legacyTasks.set(id, task);
       }
     }
+    // An active commitment may be older than the suggestion window. Surface
+    // it before offering a new date, even if its practice is now archived.
+    const missingLegacy = new Map<string, string>();
+    if (
+      candidates.length &&
+      legacyTasks.size &&
+      this.deps.repository.legacyReviewCandidates
+    ) {
+      const known = new Set(evidence.map((row) => "site_" + row.answerId));
+      const ids = [...legacyTasks]
+        .filter(
+          ([id, t]) =>
+            !known.has(id) &&
+            !t.archived &&
+            !t.completed &&
+            id.startsWith("site_") &&
+            uuid.safeParse(id.slice(5)).success,
+        )
+        .map(([id]) => id);
+      if (ids.length) {
+        const activeKeys = new Set(candidates.map((c) => c.id));
+        for (const row of await this.deps.repository.legacyReviewCandidates(
+          ownerId,
+          ids,
+        )) {
+          const key = JSON.stringify([
+            row.materialVersionId,
+            row.setId,
+            row.setRevision,
+            row.questionId,
+          ]);
+          if (
+            activeKeys.has(key) &&
+            (await this.historicalReview(ownerId, row))
+          )
+            missingLegacy.set(key, "site_" + row.answerId);
+        }
+      }
+    }
     for (const item of candidates) {
       const matches =
         linkedTasks.get(
@@ -725,7 +866,10 @@ export class PrivateLearningService {
           )
             legacy.push({ old, row });
         }
-        if (legacy.length === 1) {
+        if (missingLegacy.has(item.id)) {
+          item.legacyTaskId = missingLegacy.get(item.id);
+          item.legacyStatus = "previous";
+        } else if (legacy.length === 1) {
           const { old, row } = legacy[0];
           item.legacyTaskId = old.id ?? old.pageId;
           const verified = await verifyLegacy(row.sessionId, row.answerId);
@@ -2301,6 +2445,10 @@ export class PrivateLearningService {
         },
       },
       options: {
+        conflictingLegacyReview: (
+          ids: readonly string[],
+          links: readonly ReviewTaskLink[],
+        ) => this.conflictingLegacyReview(principal, ids, links),
         reviewLink: {
           version: 1 as const,
           materialVersionId: selection.materialVersionId,
@@ -2387,28 +2535,18 @@ export class PrivateLearningService {
     await this.actor(principal);
     return {
       replayOnly: Date.parse(due) <= Date.parse(this.now()),
-      taskInput: {
-        opId: answer.answerId,
-        kind: "create" as const,
-        patch: {
-          title: (
-            "复测 · " +
-            (material.displayName ?? material.filename) +
-            " · " +
-            question.prompt
-          ).slice(0, 200),
-          start: due.slice(0, 16).replace("T", " "),
-          due: new Date(
-            Date.parse(due) + option.durationMinutes * 60000 + 8 * 3600000,
-          )
-            .toISOString()
-            .slice(0, 16)
-            .replace("T", " "),
-          courseIds: material.courseId ? [material.courseId] : [],
-          type: "事务",
-          optional: false,
-        },
-      },
+      taskInput: legacyCreationInput(
+        answer.answerId,
+        (
+          "复测 · " +
+          (material.displayName ?? material.filename) +
+          " · " +
+          question.prompt
+        ).slice(0, 200),
+        material.courseId ? [material.courseId] : [],
+        due,
+        option.durationMinutes,
+      ),
     };
   }
   async readHistory(

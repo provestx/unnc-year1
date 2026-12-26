@@ -191,10 +191,15 @@ export function ReviewSchedule({
     window.addEventListener("workbench-private-write", refresh);
     return () => window.removeEventListener("workbench-private-write", refresh);
   }, [sessionId, csrfToken]);
-  const task =
-    (result?.state === "ready" || result?.state === "no_plan") && result.taskId
-      ? tasks.find((t) => taskRouteId(t) === result.taskId)
-      : undefined;
+  const existingTaskId =
+    result?.state === "ready"
+      ? (result.taskId ?? result.legacyTaskId)
+      : result?.state === "no_plan"
+        ? result.taskId
+        : undefined;
+  const task = existingTaskId
+    ? tasks.find((t) => taskRouteId(t) === existingTaskId)
+    : undefined;
   const arrangingThis =
     pendingItemId === answer.questionId ||
     (Boolean(busy) &&
@@ -315,7 +320,11 @@ export function ReviewSchedule({
       ) : result?.state === "ready" &&
         (result.legacyStatus === "previous" ||
           result.legacyStatus === "uncertain") ? (
-        <p>请先在任务中心核对早期复习安排；当前记录尚未确认关联。</p>
+        <p>
+          {result.legacyStatus === "previous"
+            ? "这道题还有早期安排，未新增待办。可以改期、完成或取消原安排。"
+            : "早期安排的关联还不确定，未新增待办。请先查看原任务。"}
+        </p>
       ) : result?.state === "ready" ? (
         <>
           <p
@@ -470,8 +479,11 @@ export function ReviewSchedule({
         <p>作答已保存，反馈完成后更新复习建议。</p>
       ) : result?.state === "unavailable" ? (
         <p>资料当前不可用，暂无法安排复习。</p>
+      ) : answer.grade?.verdict === "correct" &&
+        (!answer.condition || answer.condition === "unknown") ? (
+        <p>本次答对了。未记录是否使用提示，暂不延长复习间隔。没有新增待办。</p>
       ) : (
-        <p>这次作答暂无可确认的排期。可在任务中心查看已完成和已归档的安排。</p>
+        <p>本次没有新的复习建议。已有安排可在任务中心查看。</p>
       )}
       {taskHref && (
         <a

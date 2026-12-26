@@ -110,7 +110,9 @@ function BoundQuestionRegeneration(props: Props) {
       "上次出题已计费，但没有生成题目。原件已保存，无需重新上传。再次生成会产生新费用。",
     );
   }, []);
-  const [needsOcr, setNeedsOcr] = useState(false);
+  const ocrKey = JSON.stringify([accountId, materialVersionId, pageText]);
+  const [ocrFor, setOcrFor] = useState<string | null>(null);
+  const needsOcr = pageText === "empty" || ocrFor === ocrKey;
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
   >("loading");
@@ -278,12 +280,7 @@ function BoundQuestionRegeneration(props: Props) {
     rememberOperation,
   ]);
   useEffect(() => {
-    if (questions !== "empty") return;
-    if (pageText === "present") {
-      setNeedsOcr(false);
-      return;
-    }
-    if (pageText === "empty") setNeedsOcr(true);
+    if (questions !== "empty" || pageText === "present") return;
     const controller = new AbortController();
     void archivedOcrStatus({
       materialVersionId,
@@ -291,11 +288,11 @@ function BoundQuestionRegeneration(props: Props) {
       signal: controller.signal,
     })
       .then(() => {
-        if (!controller.signal.aborted) setNeedsOcr(true);
+        if (!controller.signal.aborted) setOcrFor(ocrKey);
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [questions, pageText, materialVersionId, csrfToken]);
+  }, [questions, pageText, materialVersionId, csrfToken, ocrKey]);
   const reportSaved = useCallback(
     (status: Awaited<ReturnType<typeof regenerateQuestions>>) => {
       const count =
@@ -478,7 +475,7 @@ function BoundQuestionRegeneration(props: Props) {
           failure instanceof IntakeClientError &&
           failure.code === "NO_PAGE_TEXT"
         )
-          setNeedsOcr(true);
+          setOcrFor(ocrKey);
         else if (
           !checking &&
           failure instanceof IntakeClientError &&
@@ -490,7 +487,7 @@ function BoundQuestionRegeneration(props: Props) {
             signal: controller.signal,
           })
             .then(() => {
-              if (!controller.signal.aborted) setNeedsOcr(true);
+              if (!controller.signal.aborted) setOcrFor(ocrKey);
             })
             .catch(() => {});
         }

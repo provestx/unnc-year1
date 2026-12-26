@@ -237,8 +237,13 @@ export function createStage2AccessAssembly(
           undefined,
           !saveOptions && service
             ? {
-                conflictingLegacyReview: (ids, links) =>
-                  service.conflictingLegacyReview(principal, ids, links),
+                conflictingLegacyReview: (ids, links, restoringId) =>
+                  service.conflictingLegacyReview(
+                    principal,
+                    ids,
+                    links,
+                    restoringId,
+                  ),
               }
             : saveOptions,
         );

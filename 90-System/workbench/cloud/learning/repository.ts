@@ -498,6 +498,38 @@ export class D1LearningRepository implements LearningRepository {
       submitted: submitted === 1,
     }));
   }
+  // The suggestion window intentionally excludes archived and old sessions.
+  // A task outlives that window. Look up only this owner's candidate answer IDs
+  // in one query; the service still verifies each colliding creation receipt.
+  async legacyReviewCandidates(ownerId: string, taskIds: readonly string[]) {
+    owner(ownerId);
+    const result = await this.db
+      .prepare(
+        `
+      SELECT s.session_id AS sessionId,
+        json_extract(a.value,'$.answerId') AS answerId,
+        json_extract(a.value,'$.questionId') AS questionId,
+        json_extract(s.payload,'$.source.selection.materialVersionId') AS materialVersionId,
+        json_extract(s.payload,'$.source.selection.setId') AS setId,
+        json_extract(s.payload,'$.source.selection.setRevision') AS setRevision
+      FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+      WHERE s.owner_id=? AND json_extract(s.payload,'$.erased') IS NOT 1
+        AND json_type(a.value,'$.grade.report.review')='object'
+        AND 'site_'||json_extract(a.value,'$.answerId') IN (SELECT value FROM json_each(?))
+    `,
+      )
+      .bind(ownerId, JSON.stringify(taskIds))
+      .all<{
+        sessionId: string;
+        answerId: string;
+        questionId: string;
+        materialVersionId: string;
+        setId: string;
+        setRevision: string;
+      }>();
+    if (!result.success) throw unavailable();
+    return result.results.map((row) => ({ ...row, version: 1 as const }));
+  }
   async reviewEvidence(ownerId: string) {
     owner(ownerId);
     const result = await this.db

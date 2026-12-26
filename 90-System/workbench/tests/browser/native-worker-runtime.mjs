@@ -150,7 +150,10 @@ const runtime = new Miniflare({
           workerOptions.bindings?.SYNTHETIC_REVIEW_SUGGESTIONS === "true" &&
           output.items
         ) {
-          for (const item of output.items)
+          for (const item of output.items) {
+            // The server binds trusted sources. A model-supplied sources field
+            // is a format issue and intentionally cannot drive scheduling.
+            delete item.sources;
             item.report = {
               missingPoints: [],
               allPoints: ["Synthetic source concept"],
@@ -171,6 +174,7 @@ const runtime = new Miniflare({
                 ],
               },
             };
+          }
         }
         if (input.understanding && !input.understanding.checkPrompt) {
           output.items[0].nextPrompt = "Which condition must stay fixed?";
