@@ -25,7 +25,13 @@ export type ReviewQueueItem = {
 };
 export function projectReview(
   events: readonly ReviewEvidenceEvent[],
-): { date: string; reason: string; evidenceId: string; stage: number } | null;
+): {
+  date: string;
+  reason: string;
+  evidenceId: string;
+  stage: number;
+  intervalDays: number;
+} | null;
 export function reviewKindFromReason(reason: string | undefined | null): string;
 export function orderReviewQueue<T extends ReviewQueueItem>(
   items: readonly T[],

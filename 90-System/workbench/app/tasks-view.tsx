@@ -453,7 +453,7 @@ export function TasksView({
     quickTask = searchedTasks.find((t) => taskRouteId(t) === quickTaskId);
   const dueLabel = (t: Task) => {
     const due = dueViews.get(t);
-    if (t.reviewLink) return due ? "复习日 · " + due.display : "复习日期待核对";
+    if (t.reviewLink) return due ? "复习日 · " + due.display : "待办未定日";
     if (!due) return t.due ? "日期待核对" : "无截止日期";
     const prefix =
       !t.completed && due.date < data.today
@@ -823,7 +823,9 @@ export function TasksView({
         saved[field] !== request.patch[field]
           ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
           : field === "archived"
-            ? `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
+            ? saved.reviewLink && !saved.completed && saved.archived
+              ? "已取消复习安排，作答保留。可在已归档中恢复。"
+              : `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
             : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
@@ -1163,7 +1165,7 @@ export function TasksView({
               用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
             </p>
             <p>
-              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。已完成可用完成状态筛选，归档后可从归档列表恢复。
+              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。取消安排会归档待办，保留作答，可从已归档列表恢复。
             </p>
           </details>
         </div>
@@ -2180,7 +2182,11 @@ function ArchiveTask({
       {...props}
     >
       <Icon className="size-4" aria-hidden="true" />
-      {task.archived ? "恢复" : "归档"}
+      {task.archived
+        ? "恢复"
+        : task.reviewLink && !task.completed
+          ? "取消安排"
+          : "归档"}
     </ActionControl>
   );
 }

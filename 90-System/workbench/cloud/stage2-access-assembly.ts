@@ -230,11 +230,17 @@ export function createStage2AccessAssembly(
       remap(async () => {
         if (!input || typeof input !== "object" || Array.isArray(input))
           throw new AccessError("INVALID_INPUT", 422);
+        const service = options.learning ?? modules?.learning;
         return tasks.save(
           principal,
           input as Record<string, unknown>,
           undefined,
-          saveOptions,
+          !saveOptions && service
+            ? {
+                conflictingLegacyReview: (ids, links) =>
+                  service.conflictingLegacyReview(principal, ids, links),
+              }
+            : saveOptions,
         );
       }),
     intake,

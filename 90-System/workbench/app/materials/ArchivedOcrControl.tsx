@@ -44,13 +44,13 @@ export function ArchivedOcrControl({
       signal: controller.signal,
     })
       .then((state) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || running.current) return;
         setProgress(state);
         if (!state) return;
         if (state.state === "failed")
           setMessage(
             state.resumable
-              ? "已确认这一批未发送，可再次尝试。"
+              ? "上次请求没有发出，可以继续识别。"
               : "未能从资料中生成可用结果，请对照原件。",
           );
         else if (
@@ -61,7 +61,7 @@ export function ArchivedOcrControl({
             `上次页面准备未完成（${state.stagedPages}/${state.pageCount}）。可继续，不会重复发送已准备页。`,
           );
         else if (state.state === "unknown")
-          setMessage("暂时无法确认这一批结果，请稍后查看进度；不会重复发送。");
+          setMessage("暂时无法确认识别结果。查看进度不会重复发送。");
         else if (state.state === "queued" || state.state === "running")
           setMessage("识别尚未完成，可继续查看进度。不会重复发送。");
       })
@@ -70,7 +70,7 @@ export function ArchivedOcrControl({
   }, [csrfToken, materialVersionId]);
   const run = async () => {
     const controller = scope.current;
-    if (!controller || running.current) return;
+    if (!controller || controller.signal.aborted || running.current) return;
     running.current = true;
     beginPending(() => {
       setBusy(true);
@@ -80,6 +80,12 @@ export function ArchivedOcrControl({
     let preparingPages = false;
     try {
       let state = await archivedOcrStatus(ctx);
+      if (controller.signal.aborted) return;
+      // Checking an existing operation cannot authorize a new OCR start.
+      if (progress && (!state || state.revisionId !== progress.revisionId)) {
+        setMessage("识别进度已变化，请重新打开资料查看。");
+        return;
+      }
       if (!state) {
         let operationId: string | null = null;
         try {
@@ -113,7 +119,7 @@ export function ArchivedOcrControl({
           progress: (state) => {
             setProgress(state);
             setMessage(
-              `正在准备页面：${state.stagedPages}/${state.pageCount}。`,
+              `已准备页面 ${state.stagedPages}/${state.pageCount}。`,
             );
           },
         });
@@ -126,7 +132,7 @@ export function ArchivedOcrControl({
         setProgress(state);
       }
       while (state.state === "queued") {
-        setMessage("正在分批识别并生成练习，已完成批次会保留。");
+        setMessage("正在识别并生成练习，已完成的内容会保留。");
         state = await advanceArchivedOcr(ctx, state.revisionId);
         setProgress(state);
       }
@@ -148,13 +154,13 @@ export function ArchivedOcrControl({
           onReady();
         } else setMessage("识别已完成，但没有生成可用练习题，请对照原件。");
       } else if (state.state === "running")
-        setMessage("这一批仍在处理中，请稍后查看进度。不会重复发送。");
+        setMessage("识别仍在进行，请稍后查看进度。");
       else if (state.state === "unknown")
-        setMessage("暂时无法确认这一批结果，请稍后查看进度；不会重复发送。");
+        setMessage("暂时无法确认识别结果。查看进度不会重复发送。");
       else if (state.state === "failed")
         setMessage(
           state.resumable
-            ? "已确认这一批未发送，可再次尝试。"
+            ? "上次请求没有发出，可以继续识别。"
             : "未能从资料中生成可用结果，请对照原件。",
         );
     } catch (error) {
@@ -163,15 +169,15 @@ export function ArchivedOcrControl({
           error instanceof IntakeClientError && error.code === "USAGE_LIMIT"
             ? preparingPages
               ? "AI 服务当前无法受理，原资料和已准备页面已保留，可稍后继续。"
-              : "AI 服务当前无法受理，原资料和已完成批次已保留。"
+              : "AI 服务当前无法受理，原资料和已完成的内容会保留。"
             : error instanceof IntakeClientError &&
                 (error.status === 413 ||
                   error.uploadIssue === "pdf_resource_limit")
-              ? "页面截图超过发送上限，这一页没有发出。已保留原件和已准备页面，可缩小后重试；不会重复发送。"
+              ? "页面截图超过发送上限，识别已暂停。原件已保留，请返回资料查看。"
               : error instanceof IntakeClientError &&
                   error.code === "INVALID_INPUT"
                 ? "页面准备失败，没有发出识别请求。已保留原件，可稍后重试。"
-                : "处理暂未完成，请稍后查看进度。已保留这次操作，不会重复发送。",
+                : "处理暂未完成，请稍后查看进度。不会重复发送。",
         );
     } finally {
       running.current = false;
@@ -204,13 +210,9 @@ export function ArchivedOcrControl({
         <ActionPendingLabel pending={busy} pendingLabel="正在处理…">
           {!progress
             ? "补识别并生成练习"
-            : progress.state === "failed" && progress.resumable
-              ? "重试未发送批次"
-              : progress.state === "unknown"
-                ? "尝试接回结果"
-                : progress.state === "queued"
-                  ? "继续识别"
-                  : "查看识别进度"}
+            : (progress.state === "failed" && progress.resumable) || progress.state === "queued"
+              ? "继续识别"
+              : "查看识别进度"}
         </ActionPendingLabel>
       </Button>
       {message && <p role="status">{message}</p>}

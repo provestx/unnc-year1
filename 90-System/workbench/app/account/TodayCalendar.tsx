@@ -1,5 +1,6 @@
 "use client";
 
+import { ListPagination } from "../list-pagination";
 import {
   UndatedTasksDock,
   type UndatedTasksDockProps,
@@ -64,6 +65,45 @@ export type CalendarView = {
   module: "tasks" | "practice" | "review";
   followToday?: boolean;
 };
+
+function CalendarTaskList({
+  rows,
+  label,
+  children,
+}: {
+  rows: Task[];
+  label: string;
+  children: (task: Task, index: number) => ReactNode;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [requested, setRequested] = useState(1);
+  const size = 6;
+  const page = Math.min(requested, Math.max(1, Math.ceil(rows.length / size)));
+  return (
+    <>
+      <ul ref={list} className="calendar-items">
+        {rows.slice((page - 1) * size, page * size).map(children)}
+      </ul>
+      {rows.length > size && (
+        <ListPagination
+          label={label + "翻页"}
+          page={page}
+          total={rows.length}
+          pageSize={size}
+          onPage={(value) => {
+            setRequested(value);
+            requestAnimationFrame(() => {
+              const target =
+                list.current?.querySelector<HTMLElement>("[data-task-open]");
+              target?.focus({ preventScroll: true });
+              target?.scrollIntoView({ block: "center" });
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 function PendingReviewConfirmation({
   item,
@@ -157,7 +197,9 @@ function ReviewTaskReschedule({
                 onBlockChange(false);
                 setMessage(
                   saved.due === (date || null)
-                    ? "复习日期已保存。"
+                    ? confirmed
+                      ? "复习日期已保存。"
+                      : "日期已清空，待办保留在未定日。"
                     : "已确认原排期，任务当前状态以最新记录为准。",
                 );
               },
@@ -173,6 +215,7 @@ function ReviewTaskReschedule({
       >
         保存日期
       </button>
+      <p>清空日期会保留未定日待办。要取消安排，请到任务中心选择“取消安排”。</p>
       {!available && <p role="status">任务来源未确认，请稍候或刷新。</p>}
       {message && <p role="status">{message}</p>}
     </div>
@@ -600,7 +643,8 @@ export function TodayCalendar({
         dayReviews = bucket?.reviews ?? [];
       const dayActivity = activityByDay[day];
       const deadlines = bucket?.deadlines ?? [],
-        reviewCount = bucket?.reviewCount ?? 0,
+        suggestionCount = dayReviews.filter((r) => !r.scheduled).length,
+        reviewCount = (bucket?.reviewCount ?? 0) - suggestionCount,
         nextTime = bucket?.nextTime;
       const pills = [
         ...(deadlines.length
@@ -618,6 +662,15 @@ export function TodayCalendar({
                 kind: "review",
                 text: `复习 ${reviewCount} 项`,
                 short: `复${reviewCount}`,
+              },
+            ]
+          : []),
+        ...(suggestionCount
+          ? [
+              {
+                kind: "review",
+                text: `建议 ${suggestionCount} 项`,
+                short: `建议${suggestionCount}`,
               },
             ]
           : []),
@@ -640,7 +693,7 @@ export function TodayCalendar({
           tabIndex={day === selected ? 0 : -1}
           aria-current={day === today ? "date" : undefined}
           aria-pressed={day === selected}
-          aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
+          aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${reviewCount ? `，已安排复习 ${reviewCount} 项` : ""}${suggestionCount ? `，复习建议 ${suggestionCount} 项` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
           onKeyDown={(event) => {
             if (
               event.altKey ||
@@ -699,9 +752,9 @@ export function TodayCalendar({
         </button>
       );
     });
-  const taskList = (rows: Task[]) => (
-    <ul className="calendar-items">
-      {rows.map((task, i) => {
+  const taskList = (rows: Task[], label = "复习") => (
+    <CalendarTaskList rows={rows} label={label} key={selected + label}>
+      {(task, i) => {
         const due = dueByTask.get(taskRouteId(task));
         const source = calendarTaskSource(task, provenance, sourceIndex);
         const reviewTitle = `复测 · ${source.label.replace(/^来源：/, "")}`;
@@ -743,8 +796,8 @@ export function TodayCalendar({
             )}
           </li>
         );
-      })}
-    </ul>
+      }}
+    </CalendarTaskList>
   );
   return (
     <section className="today-calendar today-surface" aria-label="学习日历">
@@ -933,7 +986,7 @@ export function TodayCalendar({
             </p>
           )}
           {dated.length ? (
-            taskList(dated)
+            taskList(dated, "当日待办")
           ) : calendar?.provenance ? (
             <p>
               {reviewTasks.length
@@ -952,7 +1005,7 @@ export function TodayCalendar({
           {carried.length > 0 && (
             <details className="calendar-carried">
               <summary>历史逾期需关注 · {carried.length} 项</summary>
-              {taskList(carried)}
+              {taskList(carried, "历史逾期")}
             </details>
           )}
           <UndatedTasksDock
@@ -1169,7 +1222,7 @@ export function TodayCalendar({
                             )}
                           </div>
                         ) : item.scheduled ? (
-                          <p>已加入任务中心</p>
+                          <p>已加入任务中心，可在那里改期或取消。</p>
                         ) : (
                           onSchedule && (
                             <div className="calendar-scheduling">

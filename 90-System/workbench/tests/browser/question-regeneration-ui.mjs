@@ -529,7 +529,7 @@ test("explicit capture recovery uses the original operation and never starts a n
   );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
   await page
-    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .getByRole("button", { name: "找回已有题目", exact: true })
     .click();
   await page.waitForFunction(() => window.__ready > 0);
   assert.deepEqual(
@@ -552,10 +552,10 @@ test("capture recovery reports queued remaining batches without another POST", a
   );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
   await page
-    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .getByRole("button", { name: "找回已有题目", exact: true })
     .click();
   await page
-    .getByText("已接回这批结果，剩余批次将在后台继续处理；请稍后查看进度。", {
+    .getByText("已找回已有题目，其他内容仍在处理中。", {
       exact: true,
     })
     .waitFor();
@@ -939,7 +939,7 @@ test("provider 403 is shown without attempting capture recovery or resending", a
   );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
   await page.getByText(/AI 服务商拒绝了这次请求/).waitFor();
-  assert.equal(await page.getByRole("button", { name: /尝试接回/ }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /找回已有题目/ }).count(), 0);
   await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
   await page.getByText(/费用状态仍待核对/).waitFor();
   assert.deepEqual(
@@ -950,8 +950,34 @@ test("provider 403 is shown without attempting capture recovery or resending", a
   await page
     .getByRole("button", { name: "重新生成练习题", exact: true })
     .click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByText(/费用状态仍待核对.*新的费用/).waitFor();
+  await dialog.getByRole("button",{name:"取消"}).click();
+  assert.equal(requests.length,2);
+  await page.getByRole("button",{name:"重新生成练习题"}).click();
+  await dialog.getByRole("button",{name:"确认重新生成"}).click();
   await page.getByText(/费用状态仍待核对/).waitFor();
   assert.equal(requests.length, 3);
   assert.equal(requests[2].method, "POST");
   assert.notEqual(requests[2].body.operationId, requests[0].body.operationId);
+});
+
+test("empty settled results require explicit consent even after refresh", async t=>{
+  const {page,requests}=await open(t,body=>({
+    ...status(body.operationId,"failed"),failureDiagnostic:"recall_empty_settled",
+  }));
+  await start(page);
+  const retry=page.getByRole("button",{name:"重新生成练习题",exact:true});
+  await retry.click();
+  await page.getByRole("alertdialog").getByText(/已计费.*新的费用/).waitFor();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await retry.waitFor();
+  assert.deepEqual(requests.map(row=>row.method),["POST","GET"]);
+  assert.equal(requests[0].body.operationId,requests[1].body.operationId);
+  await retry.click();
+  await page.getByRole("button",{name:"确认重新生成"}).click();
+  await page.getByText(/上次出题已计费/).waitFor();
+  assert.deepEqual(requests.map(row=>row.method),["POST","GET","POST"]);
+  assert.notEqual(requests[2].body.operationId,requests[0].body.operationId);
 });

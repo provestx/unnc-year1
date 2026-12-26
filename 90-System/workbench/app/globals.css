@@ -3012,3 +3012,22 @@ a.task-open-main:hover h4,
   color: var(--primary);
   cursor: pointer;
 }
+
+.list-pagination[hidden] {
+  display: none;
+}
+@media (max-width: 600px) {
+  #workbench-main .list-pagination > div {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  #workbench-main .list-pagination button {
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 14px;
+    gap: 2px;
+  }
+}

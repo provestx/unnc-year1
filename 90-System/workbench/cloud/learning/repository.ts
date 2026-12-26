@@ -471,25 +471,32 @@ export class D1LearningRepository implements LearningRepository {
     if (!result.success) throw unavailable();
     return result.results.map((row) => row.operationId);
   }
-  async activeReviewOpenOperationIds(
-    ownerId: string,
-  ): Promise<readonly string[]> {
+  // Submission settles the attempt, independently of model delivery. In
+  // particular an unplanned review must not be offered for scheduling again
+  // while its grade is pending, failed or uncertain.
+  async activeReviewAttempts(ownerId: string) {
     owner(ownerId);
-    const result = await this.db
+    const rows = await this.db
       .prepare(
         `
-      SELECT o.operation_id AS operationId
-      FROM private_learning_operations o
-      JOIN private_learning_sessions s
+      SELECT o.operation_id AS operationId,
+        (EXISTS (SELECT 1 FROM private_learning_operations g
+          WHERE g.owner_id=o.owner_id AND g.session_id=o.session_id AND g.route='grade')
+          OR EXISTS (SELECT 1 FROM json_each(s.payload,'$.answers') a
+            WHERE json_extract(a.value,'$.kind')='dont_know')) AS submitted
+      FROM private_learning_operations o JOIN private_learning_sessions s
         ON s.owner_id=o.owner_id AND s.session_id=o.session_id
       WHERE o.owner_id=? AND o.route='open' AND s.state='active'
         AND json_type(s.payload,'$.reviewBasis')='object'
     `,
       )
       .bind(ownerId)
-      .all<{ operationId: string }>();
-    if (!result.success) throw unavailable();
-    return result.results.map((row) => row.operationId);
+      .all<{ operationId: string; submitted: number }>();
+    if (!rows.success) throw unavailable();
+    return rows.results.map(({ operationId, submitted }) => ({
+      operationId,
+      submitted: submitted === 1,
+    }));
   }
   async reviewEvidence(ownerId: string) {
     owner(ownerId);
@@ -538,6 +545,7 @@ export class D1LearningRepository implements LearningRepository {
              AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') current
                WHERE json_extract(current.value,'$.answerId')=json_extract(a.value,'$.answerId')))
           OR (o.route='grade.complete' AND json_extract(a.value,'$.grade.verdict') IN ('correct','partial','incorrect')
+             AND COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
              AND EXISTS(SELECT 1 FROM json_each(o.evidence,'$.session.job.answerIds') ids
                WHERE ids.value=json_extract(a.value,'$.answerId'))))
       ORDER BY o.seq DESC,CAST(a.key AS INTEGER) DESC LIMIT 10000

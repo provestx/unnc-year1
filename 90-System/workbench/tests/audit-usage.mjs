@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
   reportedModelUsage,
+  promptCacheCounters,
   summarizeModelUsage,
   aggregateModelUsage,
 } from "../lib/model-usage.mjs";
@@ -347,4 +348,30 @@ test("current validation marks an inconsistent correct/core result invalid", asy
   assert.deepEqual(h.calls.settlements, [
     { state: "reported", usage: { inputTokens: 120, outputTokens: 20 } },
   ]);
+});
+test("cache observations whitelist counters only, including real zero and unknown", () => {
+  for (const [usage, hit, miss] of [
+    [{ prompt_cache_hit_tokens: 80, prompt_cache_miss_tokens: 40 }, 80, 40],
+    [{ prompt_tokens_details: { cached_tokens: 0 } }, 0, null],
+    [{ prompt_tokens_details: { cached_tokens: 121 } }, null, null],
+    [
+      { prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 21 },
+      null,
+      null,
+    ],
+    [{}, null, null],
+  ]) {
+    const parsed = reportedModelUsage({
+      model: "private",
+      usage: { prompt_tokens: 120, ...usage },
+    });
+    assert.deepEqual(
+      promptCacheCounters({
+        ...parsed,
+        requestId: "private",
+        content: "private",
+      }),
+      { promptTokens: 120, cacheHitTokens: hit, cacheMissTokens: miss },
+    );
+  }
 });

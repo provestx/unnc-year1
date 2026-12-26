@@ -4,6 +4,8 @@ import { matchesWords, searchWords } from "../lib/catalog-search";
 import { courseTone, CourseSprig } from "@/components/course-sprig";
 import { DisclosureSummary } from "./disclosure-summary";
 
+import { ListPagination } from "../app/list-pagination";
+import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
 import "./course-picker.css";
@@ -25,10 +27,18 @@ function formatSemesterLabel(semester?: string): string {
 export function CoursePicker({
   courses,
   selectedId,
+  catalog,
   onSelect,
 }: {
   courses: readonly CourseOption[];
   selectedId?: string;
+  catalog?: {
+    id: string;
+    open: boolean;
+    query: string;
+    setQuery: (value: string) => void;
+    close: () => void;
+  };
   onSelect: (id: string) => boolean;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -60,7 +70,15 @@ export function CoursePicker({
     };
   }, []);
   const selected = courses.find((course) => course.id === selectedId);
-  const [query, setQuery] = useState("");
+  // Keep the switcher's transient filter separate from the catalog the
+  // learner returns to. A narrowed catalog must not hide switch targets.
+  const [switchQuery, setSwitchQuery] = useState("");
+  const query = catalog?.query ?? switchQuery;
+  const setQuery = catalog?.setQuery ?? setSwitchQuery;
+  const [cursor, setCursor] = useRetainedState(
+    catalog ? "ui:catalog:page" : "ui:catalog:switch-page",
+    { query: "", page: 1 },
+  );
   const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const words = searchWords(query);
@@ -73,11 +91,18 @@ export function CoursePicker({
       formatSemesterLabel(course.semester),
     ),
   );
+  const size = 6;
+  const page =
+    cursor.query === query
+      ? Math.min(cursor.page, Math.max(1, Math.ceil(matches.length / size)))
+      : 1;
   const cards = (
     <>
       {courses.length > 0 && (
         <input
           className="folio-search"
+          id={catalog?.id}
+          data-expanded={catalog?.open}
           type="search"
           placeholder="搜索课程、代码或学期"
           aria-label="搜索课程、代码或学期"
@@ -104,12 +129,16 @@ export function CoursePicker({
             } else if (event.key === "ArrowDown" && first) {
               event.preventDefault();
               first.focus();
-            } else if (event.key === "Escape" && query) {
+            } else if (event.key === "Escape" && (query || catalog?.open)) {
               event.preventDefault();
-              setQuery("");
+              if (query) setQuery("");
+              else catalog?.close();
             }
           }}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setCursor({ query: event.target.value, page: 1 });
+          }}
         />
       )}
       {courses.length > 0 && !matches.length && (
@@ -133,7 +162,7 @@ export function CoursePicker({
         role="group"
         aria-label="选择课程"
       >
-        {matches.map((course) => {
+        {matches.slice((page - 1) * size, page * size).map((course) => {
           const active = course.id === selectedId;
           const code = course.code?.trim();
           const semesterLabel = formatSemesterLabel(course.semester);
@@ -187,6 +216,22 @@ export function CoursePicker({
           );
         })}
       </div>
+      {matches.length > size && (
+        <ListPagination
+          label="课程翻页"
+          page={page}
+          pageSize={size}
+          total={matches.length}
+          onPage={(page) => {
+            setCursor({ query, page });
+            requestAnimationFrame(() => {
+              const first = grid.current?.querySelector("button");
+              first?.focus({ preventScroll: true });
+              first?.scrollIntoView({ block: "center" });
+            });
+          }}
+        />
+      )}
     </>
   );
   return selected ? (

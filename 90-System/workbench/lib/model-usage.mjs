@@ -89,3 +89,22 @@ export function aggregateModelUsage(items) {
   }
   return summarizeModelUsage(observations);
 }
+
+// Export only aggregate-safe counters. Never copy the provider envelope,
+// model-supplied labels, account or request identity into diagnostics.
+/** @param {import('./workbench-types').ModelUsage} usage */
+export function promptCacheCounters(usage) {
+  const prompt = count(usage.promptTokens);
+  const hit = count(usage.cacheHitTokens);
+  const miss = count(usage.cacheMissTokens);
+  const valid =
+    prompt !== null &&
+    (hit === null || hit <= prompt) &&
+    (miss === null || miss <= prompt) &&
+    (hit === null || miss === null || hit + miss === prompt);
+  return {
+    promptTokens: prompt,
+    cacheHitTokens: valid ? hit : null,
+    cacheMissTokens: valid ? miss : null,
+  };
+}

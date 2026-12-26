@@ -251,12 +251,106 @@ export class PrivateLearningService {
       },
     };
   }
+  private legacyVerifier(principal: TrustedPrincipal, ownerId: string) {
+    let legacyLibrary: Promise<readonly OwnedMaterial[]> | undefined;
+    const verifyLegacy = async (sessionId: string, answerId: string) => {
+      if (
+        !this.deps.repository.legacyReviewReceiptHash ||
+        !this.deps.reviewMaterialLibrary
+      )
+        return false;
+      const recorded = await this.deps.repository.legacyReviewReceiptHash(
+        ownerId,
+        answerId,
+      );
+      if (!recorded) return false;
+      legacyLibrary ??= this.deps.reviewMaterialLibrary(principal);
+      const library = await legacyLibrary;
+      try {
+        const session = await this.readSession(principal, sessionId);
+        const answer = session.answers.find(
+          (item) => item.answerId === answerId,
+        );
+        const plan = answer?.grade?.report?.review;
+        if (!plan) return false;
+        for (let choice = 0; choice < plan.options.length; choice++) {
+          const original = await this.reviewTaskInputFromSession(
+            principal,
+            { sessionId, answerId, choice },
+            library,
+            session,
+          );
+          const matchesPatch = Object.entries(original.taskInput.patch).every(
+            ([field, value]) =>
+              canonical(recorded.task[field]) === canonical(value),
+          );
+          if (
+            (await requestHash(original.taskInput)) === recorded.requestHash &&
+            matchesPatch
+          ) {
+            // A shared snapshot is only valid for this request. Recheck the
+            // source and revision after comparing the immutable receipt.
+            const fresh = await this.readSession(principal, sessionId);
+            if (fresh.readOnly || fresh.revision !== session.revision)
+              return false;
+            return recorded;
+          }
+        }
+        return false;
+      } catch (error) {
+        if (
+          error instanceof LearningError &&
+          ["SOURCE_UNAVAILABLE", "INVALID_INPUT", "NOT_FOUND"].includes(
+            error.code,
+          )
+        )
+          return false;
+        throw error;
+      }
+    };
+    return verifyLegacy;
+  }
+  // Old tasks have no reviewLink. Never infer one from a title or id alone.
+  // On a restore check only actual collisions in the owner's evidence window.
+  async conflictingLegacyReview(
+    principal: TrustedPrincipal,
+    taskIds: readonly string[],
+    links: readonly import("../review-task-link").ReviewTaskLink[],
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const ids = new Set(taskIds);
+    const verify = this.legacyVerifier(principal, ownerId);
+    if (!this.deps.repository.reviewEvidence)
+      throw new LearningError("UNAVAILABLE", 503);
+    const seen = new Set<string>();
+    for (const row of await this.deps.repository.reviewEvidence(ownerId)) {
+      if (!ids.has("site_" + row.answerId) || seen.has(row.answerId)) continue;
+      seen.add(row.answerId);
+      if (
+        links.some(
+          (link) =>
+            link.materialVersionId === row.selection.materialVersionId &&
+            link.setId === row.selection.setId &&
+            link.setRevision === row.selection.setRevision &&
+            link.questionId === row.questionId,
+        ) &&
+        (await verify(row.sessionId, row.answerId))
+      )
+        return true;
+    }
+    return false;
+  }
   async readReviewPlan(
     principal: TrustedPrincipal,
     from: string,
     to: string,
     internal = false,
     focus?: { sessionId: string; answerId: string },
+    snapshotForResults?: {
+      state: import("../site-tasks").SiteState;
+      payload: string | null;
+    },
   ) {
     if (!validCalendarRange(from, to, internal ? 366 : 61))
       throw new LearningError("INVALID_INPUT", 422);
@@ -276,7 +370,7 @@ export class PrivateLearningService {
       timeLearning("db_read", () =>
         this.deps.repository.readReviewPreferences!(ownerId),
       ),
-      this.deps.reviewTasks(principal),
+      snapshotForResults ?? this.deps.reviewTasks(principal),
       timeLearning("db_read", () =>
         this.deps.repository.reviewEvidence!(ownerId),
       ),
@@ -286,13 +380,32 @@ export class PrivateLearningService {
         this.deps.repository.archivedReviewOperationIds!(ownerId),
       ),
     );
-    const openAttemptIds = new Set(
-      this.deps.repository.activeReviewOpenOperationIds
-        ? await timeLearning("db_read", () =>
-            this.deps.repository.activeReviewOpenOperationIds!(ownerId),
-          )
-        : [],
+    const attempts = this.deps.repository.activeReviewAttempts
+      ? await timeLearning("db_read", () =>
+          this.deps.repository.activeReviewAttempts!(ownerId),
+        )
+      : [];
+    const openAttemptIds = new Set(attempts.map((row) => row.operationId));
+    const submitted = new Set(
+      attempts.filter((row) => row.submitted).map((row) => row.operationId),
     );
+    const commitments = new Map<
+      string,
+      NonNullable<(typeof taskSnapshot.state.tasks)[number]["reviewLink"]>[]
+    >();
+    for (const task of taskSnapshot.state.tasks) {
+      const link = task.reviewLink;
+      if (!link || task.archived || task.completed) continue;
+      const key = JSON.stringify([
+        link.materialVersionId,
+        link.setId,
+        link.setRevision,
+        link.questionId,
+      ]);
+      const list = commitments.get(key) ?? [];
+      list.push(link);
+      commitments.set(key, list);
+    }
     const groups = new Map<string, (typeof evidence)[number][]>();
     for (const row of evidence) {
       const key = JSON.stringify([
@@ -313,6 +426,7 @@ export class PrivateLearningService {
       deferred: boolean;
       deferReason: "overdue" | "capacity" | null;
       reason: string;
+      intervalDays?: number;
       materialVersionId: string;
       setId: string;
       setRevision: string;
@@ -385,7 +499,12 @@ export class PrivateLearningService {
             : projected?.reason.includes("遗漏")
               ? 1
               : 2;
-        return { key, rows, date: projected?.date ?? "9999-12-31", priority };
+        return {
+          key,
+          rows,
+          date: commitments.has(key) ? "" : (projected?.date ?? "9999-12-31"),
+          priority,
+        };
       } catch {
         // Keep invalid older evidence out of the fast ranking; selected rows
         // still go through the existing validation and source checks.
@@ -469,19 +588,42 @@ export class PrivateLearningService {
               );
             }
           }
-          const projected = projectReview([...events.values()]);
+          // A later independent practice may change advice, never replace a
+          // date the student chose. Resolve the accepted cycle on its original
+          // verified evidence. Missing/archived sources cannot authorize a
+          // replacement. Old duplicates are addressable by exact basis only.
+          const active = commitments.get(key);
+          let history = [...events.values()];
+          if (active) {
+            const link =
+              active.length === 1
+                ? active[0]
+                : active.find(
+                    (t) =>
+                      t.sessionId === focus?.sessionId &&
+                      t.answerId === focus.answerId,
+                  );
+            if (!link) continue;
+            const held = history.find((e) => {
+              const row = refs.get(e.id);
+              return (
+                row?.sessionId === link.sessionId &&
+                row.answerId === link.answerId
+              );
+            });
+            if (!held) continue;
+            history = history.filter((e) => e.order <= held.order);
+          }
+          const projected = projectReview(history);
           if (!projected) continue;
           const target = refs.get(projected.evidenceId);
           if (!target) throw new LearningError("UNAVAILABLE", 503);
-          if (
-            archivedReviewIds.has(
-              await reviewOperationId(
-                ownerId,
-                target.sessionId,
-                target.answerId,
-              ),
-            )
-          )
+          const op = await reviewOperationId(
+            ownerId,
+            target.sessionId,
+            target.answerId,
+          );
+          if (archivedReviewIds.has(op) || (!active && submitted.has(op)))
             continue;
           candidates.push({
             id: key,
@@ -491,6 +633,9 @@ export class PrivateLearningService {
             deferred: false,
             deferReason: null,
             reason: projected.reason,
+            ...(projected.stage >= 0
+              ? { intervalDays: projected.intervalDays }
+              : {}),
             materialVersionId: target.selection.materialVersionId,
             setId: target.selection.setId,
             setRevision: target.selection.setRevision,
@@ -523,62 +668,7 @@ export class PrivateLearningService {
     candidates.push(...ranked);
     const load = new Map<string, number>();
     const activeCandidates: Item[] = [];
-    let legacyLibrary: Promise<readonly OwnedMaterial[]> | undefined;
-    const verifyLegacy = async (sessionId: string, answerId: string) => {
-      if (
-        !this.deps.repository.legacyReviewReceiptHash ||
-        !this.deps.reviewMaterialLibrary
-      )
-        return false;
-      const recorded = await this.deps.repository.legacyReviewReceiptHash(
-        ownerId,
-        answerId,
-      );
-      if (!recorded) return false;
-      legacyLibrary ??= this.deps.reviewMaterialLibrary(principal);
-      const library = await legacyLibrary;
-      try {
-        const session = await this.readSession(principal, sessionId);
-        const answer = session.answers.find(
-          (item) => item.answerId === answerId,
-        );
-        const plan = answer?.grade?.report?.review;
-        if (!plan) return false;
-        for (let choice = 0; choice < plan.options.length; choice++) {
-          const original = await this.reviewTaskInputFromSession(
-            principal,
-            { sessionId, answerId, choice },
-            library,
-            session,
-          );
-          const matchesPatch = Object.entries(original.taskInput.patch).every(
-            ([field, value]) =>
-              canonical(recorded.task[field]) === canonical(value),
-          );
-          if (
-            (await requestHash(original.taskInput)) === recorded.requestHash &&
-            matchesPatch
-          ) {
-            // A shared snapshot is only valid for this request. Recheck the
-            // source and revision after comparing the immutable receipt.
-            const fresh = await this.readSession(principal, sessionId);
-            if (fresh.readOnly || fresh.revision !== session.revision)
-              return false;
-            return recorded;
-          }
-        }
-        return false;
-      } catch (error) {
-        if (
-          error instanceof LearningError &&
-          ["SOURCE_UNAVAILABLE", "INVALID_INPUT", "NOT_FOUND"].includes(
-            error.code,
-          )
-        )
-          return false;
-        throw error;
-      }
-    };
+    const verifyLegacy = this.legacyVerifier(principal, ownerId);
     const linkedTasks = new Map<string, typeof taskSnapshot.state.tasks>();
     const legacyTasks = new Map<
       string,
@@ -2004,9 +2094,40 @@ export class PrivateLearningService {
       .toISOString()
       .slice(0, 10);
     const available = !session.readOnly && session.state === "active";
+    const snapshot = available
+      ? await this.deps.reviewTasks?.(principal)
+      : undefined;
     const plan = available
-      ? await this.readReviewPlan(principal, today, today, true)
+      ? await this.readReviewPlan(
+          principal,
+          today,
+          today,
+          true,
+          undefined,
+          snapshot,
+        )
       : null;
+    const tasks = snapshot?.state.tasks ?? [];
+    const basis = session.reviewBasis;
+    const roundTask =
+      basis &&
+      tasks.find((t) =>
+        t.reviewLink
+          ? t.reviewLink.sessionId === basis.sessionId &&
+            t.reviewLink.answerId === basis.answerId
+          : session.reviewLegacyTask &&
+            (t.id ?? t.pageId) === session.reviewLegacyTask.taskId,
+      );
+    const status = (t: (typeof tasks)[number]) =>
+      t.archived
+        ? ("archived" as const)
+        : t.completed
+          ? ("completed" as const)
+          : ("open" as const);
+    const round =
+      basis && snapshot
+        ? { round: roundTask ? status(roundTask) : ("unscheduled" as const) }
+        : {};
     return {
       results: session.answers.map((answer) => {
         if (!available)
@@ -2014,21 +2135,55 @@ export class PrivateLearningService {
         if (answer.kind !== "dont_know" && !answer.grade)
           return {
             answerId: answer.answerId,
-            state: answer.text.trim()
-              ? ("pending" as const)
-              : ("no_plan" as const),
+            ...round,
+            state:
+              answer.text.trim() &&
+              session.job?.answerIds.includes(answer.answerId) &&
+              ["queued", "running", "validated"].includes(session.job.state)
+                ? ("pending" as const)
+                : ("no_plan" as const),
           };
         const item = plan!.reviews.find(
           (row) =>
             row.sessionId === sessionId && row.answerId === answer.answerId,
         );
-        if (!item)
-          return { answerId: answer.answerId, state: "no_plan" as const };
+        if (!item) {
+          const selection = session.source.selection;
+          const sameQuestion = tasks.filter(
+            (t) =>
+              t.reviewLink &&
+              t.reviewLink.materialVersionId === selection.materialVersionId &&
+              t.reviewLink.setId === selection.setId &&
+              t.reviewLink.setRevision === selection.setRevision &&
+              t.reviewLink.questionId === answer.questionId,
+          );
+          const existing =
+            sameQuestion.find(
+              (t) =>
+                t.reviewLink?.sessionId === sessionId &&
+                t.reviewLink.answerId === answer.answerId,
+            ) ?? sameQuestion.find((t) => !t.completed && !t.archived);
+          return {
+            ...round,
+            answerId: answer.answerId,
+            state: "no_plan" as const,
+            ...(existing
+              ? {
+                  taskStatus: status(existing),
+                  taskId: existing.id ?? existing.pageId,
+                  scheduledDate: taskDuePresentation(existing.due)?.date,
+                }
+              : {}),
+          };
+        }
         return {
           answerId: answer.answerId,
+          ...round,
           state: "ready" as const,
           date: item.date,
-          reason: item.reason,
+          reason: item.intervalDays
+            ? `独立答对，建议间隔 ${item.intervalDays} 天`
+            : item.reason,
           scheduled: item.scheduled,
           ...(item.legacyStatus ? { legacyStatus: item.legacyStatus } : {}),
           ...(item.legacyTaskId ? { legacyTaskId: item.legacyTaskId } : {}),
@@ -2092,6 +2247,8 @@ export class PrivateLearningService {
       today,
       today,
       true,
+      undefined,
+      taskSnapshot,
     );
     const entry = currentPlan.reviews.find(
       (item) =>
@@ -2545,11 +2702,32 @@ export class PrivateLearningService {
     const draftIndex = old.answers.findLastIndex(
       (answer) => answer.questionId === request.questionId,
     );
+    // Repeated autosaves across pages can have new operation IDs. Keep
+    // one learning event and one completion, but receipt each accepted save.
+    if (
+      !guidedUnknown &&
+      request.answerKind === "dont_know" &&
+      old.answers[draftIndex]?.kind === "dont_know"
+    ) {
+      return (
+        await this.commit(
+          principal,
+          "save",
+          request.operationId,
+          hash,
+          old,
+          this.next(old),
+        )
+      ).receipt;
+    }
     const replaceDraft =
       request.draft === true &&
       !guidedUnknown &&
       draftIndex >= 0 &&
       !old.answers[draftIndex].grade &&
+      // A confirmed 不会 is actionable evidence, potentially already linked
+      // to a task or completion. A subsequent draft cannot erase its basis.
+      old.answers[draftIndex].kind !== "dont_know" &&
       !(
         old.mode === "drill" && isGuidedUnknownAnswer(old.answers[draftIndex])
       ) &&
@@ -2675,11 +2853,15 @@ export class PrivateLearningService {
         next,
         old.source,
         [],
-        await this.prepareReviewCompletion(
-          principal,
-          next,
-          request.operationId,
-        ),
+        // A new delivery attempt for the same saved answer must not undo
+        // a later manual reopen or deferral of the finished task.
+        latest.every((answer) => old.job?.answerIds.includes(answer.answerId))
+          ? undefined
+          : await this.prepareReviewCompletion(
+              principal,
+              next,
+              request.operationId,
+            ),
         backgroundExecution && old.mode === "drill" ? true : undefined,
       )
     ).receipt;

@@ -412,7 +412,7 @@ export function SavedPracticeDialog({
             {readOnly
               ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
               : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
-            已发送或结果待确认的批改不会自动重发或退额。
+            已发送或结果待确认的批改不会自动重发或退额。已安排的复习可能暂时从日历隐藏，仍需在任务中心改期或取消。
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>保留练习</AlertDialogCancel>

@@ -106,7 +106,7 @@ export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
   execution: Omit<
     ModelExecutionOptions,
-    "validateOutput" | "revalidate" | "isScanBatch"
+    "validateOutput" | "revalidate" | "isScanBatch" | "cachePurpose"
   >;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
@@ -298,6 +298,28 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (!parsed.success) throw new IntakeError("INVALID_INPUT");
   return parsed.data;
 }
+// Serialize only schema-parsed records. Array order is semantic (pages,
+// question IDs and answers), so do not recursively sort or deduplicate data.
+// Keep volatile identities at the tail, also in the batch byte estimator.
+function intakePrompt(input: z.infer<typeof intakeSchema>, actorHash: string) {
+  const {
+    courses,
+    extractedPages,
+    generationIntent,
+    generateExercises,
+    ...identity
+  } = input;
+  return {
+    domain: "unnc-intake-model-v1",
+    generationIntent,
+    generateExercises,
+    courses,
+    extractedPages,
+    ...identity,
+    actorHash,
+  };
+}
+
 function dataRecord(raw: object, keys: readonly string[]): void {
   if (
     !raw ||
@@ -398,6 +420,24 @@ function bridge(
         );
         active();
       }
+    },
+    cachePurpose(prepared) {
+      const context = contextFor(prepared);
+      if (context.kind === "learning") {
+        const { understanding, guided } = context.input;
+        if (understanding)
+          return understanding.checkPrompt
+            ? "understanding_check"
+            : "understanding";
+        return guided ? "guided" : "recall";
+      }
+      if (context.transcription) return "scan";
+      if (context.input.archivedOcrRevisionId) return "archived_ocr";
+      if (context.input.generationIntent === "recall_questions")
+        return "recall_questions";
+      return context.resolved.image || context.resolved.images
+        ? "intake_visual"
+        : "intake_text";
     },
     isScanBatch(prepared) {
       const context = contextFor(prepared);
@@ -526,11 +566,6 @@ function bridge(
         )
           throw new IntakeError("FORBIDDEN", 403);
         const actorHash = await requestHash(resolved.actor);
-        const text = bounded({
-          domain: "unnc-intake-model-v1",
-          actorHash,
-          ...input,
-        });
         const upstream =
           resolved.upstreamOcr &&
           resolveVerifiedOcrSource(resolved.upstreamOcr);
@@ -601,14 +636,13 @@ function bridge(
           throw new IntakeError("INVALID_INPUT");
         // Domain metadata must be serialized too; the OCR token proves the actual
         // extracted page, while its immutable capture hash is bound in this body.
-        const sourceText = upstream
-          ? bounded({
-              domain: "unnc-intake-model-v1",
-              actorHash,
-              ...input,
-              upstreamOcrCaptureSha256: upstream.captureHash,
-            })
-          : text;
+        const ocr = upstream
+          ? { upstreamOcrCaptureSha256: upstream.captureHash }
+          : {};
+        const sourceText = bounded({
+          ...intakePrompt(input, actorHash),
+          ...ocr,
+        });
         const baseTemplateId =
           input.generationIntent === "recall_questions"
             ? options.templates.intakeRecall
@@ -732,6 +766,17 @@ function bridge(
             return validateScanDraft(recovered.output, input);
           return draftValidator.validate(recovered.output, input);
         }
+        // Only rebuild earlier bytes when a durable record exists. Never
+        // dispatch a fallback request to test which format the provider saw.
+        const previousText =
+          previous === null
+            ? null
+            : bounded({
+                domain: "unnc-intake-model-v1",
+                actorHash,
+                ...input,
+                ...ocr,
+              });
         const legacyTemplate =
           input.generationIntent === "recall_questions"
             ? options.templates.intakeRecallLegacy
@@ -753,28 +798,38 @@ function bridge(
           input.extractedPages.every((page) => !page.text.trim())
             ? options.templates.scanText
             : undefined;
+        const scanHash = scanTemplate
+          ? await requestHash(sourceText)
+          : undefined;
+        const previousScanHash =
+          scanTemplate && previousText !== null
+            ? await requestHash(previousText)
+            : undefined;
         const scanSource =
           scanTemplate && requestInput.source.kind === "images"
             ? {
                 ...requestInput.source,
                 text: bounded({
                   domain: "unnc-scan-transcription-v1",
-                  inputHash: await requestHash(sourceText),
+                  inputHash: scanHash,
                   pages: input.extractedPages.map((page) => page.page),
                 }),
               }
             : undefined;
         const plainTemplate = scanSource && options.templates.scanPlain;
-        const plainSource = plainTemplate && scanSource
-          ? {
-              ...scanSource,
-              text: bounded({
-                domain: "unnc-scan-transcription-v3",
-                inputHash: await requestHash(sourceText),
-                markers: input.extractedPages.map(({ page }) => `[PAGE ${page}]`),
-              }),
-            }
-          : undefined;
+        const plainSource =
+          plainTemplate && scanSource
+            ? {
+                ...scanSource,
+                text: bounded({
+                  domain: "unnc-scan-transcription-v3",
+                  markers: input.extractedPages.map(
+                    ({ page }) => `[PAGE ${page}]`,
+                  ),
+                  inputHash: scanHash,
+                }),
+              }
+            : undefined;
         const templateIds = [plainTemplate ?? scanTemplate ?? templateId];
         if (previous !== null) {
           if (scanTemplate) {
@@ -797,18 +852,57 @@ function bridge(
         // Only a pre-existing operation can match its old 4096-token request.
         // No fallback send: requestHash must match the durable attempt exactly.
         const limits = [requestInput.maxOutputTokens];
-        if (previous !== null && input.generationIntent === "recall_questions" &&
-            requestInput.maxOutputTokens > 4096) limits.push(4096);
+        if (
+          previous !== null &&
+          input.generationIntent === "recall_questions" &&
+          requestInput.maxOutputTokens > 4096
+        )
+          limits.push(4096);
         for (const candidateTemplate of templateIds) {
-          transcription = !!scanSource && (
-            candidateTemplate === plainTemplate ||
-            candidateTemplate === scanTemplate ||
-            candidateTemplate === options.templates.scanTextLegacy
+          transcription =
+            !!scanSource &&
+            (candidateTemplate === plainTemplate ||
+              candidateTemplate === scanTemplate ||
+              candidateTemplate === options.templates.scanTextLegacy);
+          const plain = candidateTemplate === plainTemplate && plainSource;
+          const source =
+            plain || (transcription ? scanSource! : requestInput.source);
+          const sources = [source];
+          if (previousText !== null) {
+            const text = transcription
+              ? bounded({
+                  domain: plain
+                    ? "unnc-scan-transcription-v3"
+                    : "unnc-scan-transcription-v1",
+                  inputHash: previousScanHash,
+                  ...(plain
+                    ? {
+                        markers: input.extractedPages.map(
+                          ({ page }) => `[PAGE ${page}]`,
+                        ),
+                      }
+                    : { pages: input.extractedPages.map(({ page }) => page) }),
+                })
+              : previousText + (source.text ?? "").slice(sourceText.length);
+            sources.push({ ...source, text });
+          }
+          const candidates = sources.flatMap((source) =>
+            limits.flatMap((maxOutputTokens) =>
+              (alignedRecall && previous !== null
+                ? [false, true]
+                : [false]
+              ).map((legacyReasoning) => ({
+                source,
+                maxOutputTokens,
+                legacyReasoning,
+              })),
+            ),
           );
-          const candidates = limits.flatMap(maxOutputTokens =>
-            (alignedRecall ? [false, true] : [false]).map(legacyReasoning =>
-              ({ maxOutputTokens, legacyReasoning })));
-          for (const { maxOutputTokens, legacyReasoning } of candidates) {
+          for (const {
+            source,
+            maxOutputTokens,
+            legacyReasoning,
+          } of candidates) {
             let candidate: PreparedModelRequest;
             try {
               candidate = await prepareModelRequest(
@@ -816,9 +910,7 @@ function bridge(
                 {
                   ...requestInput,
                   maxOutputTokens,
-                  source: candidateTemplate === plainTemplate && plainSource
-                    ? plainSource
-                    : transcription ? scanSource! : requestInput.source,
+                  source,
                   templateId: candidateTemplate,
                   ...(legacyReasoning
                     ? { legacyRecallReasoning: true as const }
@@ -1001,17 +1093,57 @@ function bridge(
         )
           throw new LearningError("INVALID_INPUT", 400);
         const actorHash = await requestHash(actor);
-        const legacyText = bounded({
-          domain: "unnc-learning-model-v1",
-          actorHash,
-          ...parsed,
-        });
+        const legacyText = () =>
+          bounded({
+            domain: "unnc-learning-model-v1",
+            actorHash,
+            ...parsed,
+          });
         const { source: stableSource, ...dynamicFields } = parsed;
-        const sourceFirstText = bounded({
+        const sourceFirstText = () =>
+          bounded({
+            domain: "unnc-learning-model-v1",
+            source: stableSource,
+            actorHash,
+            ...dynamicFields,
+          });
+        // Delivery IDs stay in the server-side request binding. The provider
+        // only needs the current answer and question IDs to map feedback.
+        // Keep source evidence and tutoring context before student responses.
+        const { questions, ...sourceMetadata } = stableSource;
+        const { guided, understanding, answers } = parsed;
+        // The initial help request (including any prior thread) is already
+        // the exact answer text. For an understanding check, retain BOTH the
+        // original question and the current answer, even if they look similar.
+        const repeatedHelp =
+          understanding &&
+          !understanding.checkPrompt &&
+          answers.length === 1 &&
+          answers[0].text === understanding.question;
+        const prompt = bounded({
           domain: "unnc-learning-model-v1",
-          source: stableSource,
+          source: { questions, ...sourceMetadata },
           actorHash,
-          ...dynamicFields,
+          guided: guided && {
+            prompt: guided.prompt,
+            questionId: guided.questionId,
+            state: guided.state,
+          },
+          understanding: understanding && {
+            excerpt: understanding.excerpt,
+            question: repeatedHelp ? undefined : understanding.question,
+            checkPrompt: understanding.checkPrompt,
+          },
+          answers: answers.map(
+            ({ questionId, text, kind, answerId, savedAt, grade }) => ({
+              questionId,
+              text,
+              kind,
+              answerId,
+              savedAt,
+              grade,
+            }),
+          ),
         });
         const requestInput = {
           actor,
@@ -1030,7 +1162,7 @@ function bridge(
           ),
           source: {
             kind: "text" as const,
-            text: sourceFirstText,
+            text: prompt,
             originalSha256: input.source.fingerprint,
           },
         };
@@ -1079,16 +1211,20 @@ function bridge(
           modelProofProvider(options.authority) === "openai" &&
           !input.guided &&
           !input.understanding;
+        // Serialize legacy bodies lazily. They can exceed the byte cap even
+        // when the current body fits and matches a completed receipt.
+        const currentText = () => prompt;
         const texts =
           previous === null
-            ? [options.syntheticLegacyLearning ? legacyText : sourceFirstText]
-            : [sourceFirstText, legacyText];
+            ? [options.syntheticLegacyLearning ? legacyText : currentText]
+            : [currentText, sourceFirstText, legacyText];
         const templates =
           previous === null || !options.templates.learningLegacy
             ? [options.templates.learning]
             : [options.templates.learning, options.templates.learningLegacy];
         let prepared: PreparedModelRequest | undefined;
-        for (const candidateText of texts) {
+        for (const serialize of texts) {
+          const candidateText = serialize();
           for (const templateId of templates) {
             for (const structured of structuredEligible &&
             !options.syntheticLegacyLearning
@@ -1313,11 +1449,7 @@ export async function planIntakeTextBatches(
         textBatch: { parentOperationId, index: 4999 },
         operationId: "00000000-0000-4000-8000-000000000000",
       });
-      const sourceText = JSON.stringify({
-        domain: "unnc-intake-model-v1",
-        actorHash,
-        ...candidate,
-      });
+      const sourceText = JSON.stringify(intakePrompt(candidate, actorHash));
       return previewTextModelBody(
         registered.authority,
         {

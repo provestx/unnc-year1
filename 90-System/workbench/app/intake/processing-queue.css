@@ -1565,3 +1565,99 @@
   white-space: normal;
   text-wrap: balance;
 }
+
+/* Keep the state switch and actions reachable above the first record. */
+@media (max-width: 600px) {
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .studio-queue-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--academic-border);
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .studio-queue-summary-tab {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 4px 0;
+    min-width: 0;
+    border-radius: 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .studio-queue-summary-tab::before {
+    display: none;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .studio-queue-summary-tab[data-active="true"] {
+    border-bottom-color: currentColor;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .studio-queue-summary-label {
+    font-size: 13px;
+    white-space: normal;
+    text-align: center;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .processing-toolbar-actions {
+    display: flex;
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .processing-toolbar-actions
+    button {
+    min-height: 44px;
+    padding: 6px 8px;
+    width: auto;
+    flex: none;
+    font-size: 14px;
+  }
+  #workbench-main .studio-flow-queue .processing-header-bar .queue-library {
+    margin-inline-start: auto;
+  }
+  #workbench-main
+    .studio-flow-queue
+    .processing-header-bar
+    .queue-library
+    + .queue-reload {
+    min-width: 44px;
+    border: 0;
+    background: transparent;
+  }
+  #workbench-main
+    .processing-toolbar-actions:has(.queue-library)
+    .queue-refresh-caption,
+  #workbench-main .processing-toolbar-actions .queue-library > svg {
+    display: none;
+  }
+  #workbench-main .studio-flow-queue .background-upload-reselect {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

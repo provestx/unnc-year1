@@ -132,12 +132,12 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       failure instanceof IntakeClientError &&
       failure.code === "IDEMPOTENCY_CONFLICT"
     )
-      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
+      return "原件已保存。请在处理队列查看进度。";
     return "上次上传结果仍未确认，请保留此记录并重试同一次上传。";
   }
   if (failure instanceof IntakeClientError) {
     if (failure.code === "IDEMPOTENCY_CONFLICT")
-      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
+      return "原件已保存。请在处理队列查看进度。";
     if (failure.uploadIssue)
       return (
         uploadErrorMessage(failure, resultUnconfirmed) ??
@@ -214,7 +214,7 @@ function stored(accountId: string): Snapshot {
                 e.intakeId &&
                 e.continuationPending &&
                 e.generateExercises !== false
-                  ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
+                  ? "原件已接收，还有页面待处理；请重新选择同一原件继续。"
                   : e.intakeId
                     ? e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
@@ -223,7 +223,7 @@ function stored(accountId: string): Snapshot {
                         (e.phase === "interrupted" &&
                           e.outcomeUnconfirmed === false)
                       ? "上传已中断，请重新选择原文件继续。"
-                      : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+                      : "上次上传结果尚未确认。选择原文件后会先核对进度。",
             };
           })
           // Retain every unresolved handoff; old server-acknowledged entries
@@ -768,7 +768,7 @@ class BackgroundIntakeStore {
             continuationPending,
             phase: continuationPending ? "uploading" : "accepted",
             message: continuationPending
-              ? "原件已接收，正在交接后续扫描页…"
+              ? "原件已接收，正在继续处理扫描页…"
               : "上传已接收，可在处理队列查看当前结果。",
           });
         }
@@ -833,7 +833,7 @@ class BackgroundIntakeStore {
         if (continuationPending)
           this.update(localId, {
             phase: "interrupted",
-            message: "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
+            message: "原件已接收，还有页面待处理。请重试以继续处理。",
           });
         return;
       }
@@ -852,7 +852,7 @@ class BackgroundIntakeStore {
             : "failed",
         outcomeUnconfirmed: uncertain,
         message: continuationPending
-          ? "原件已接收，后续页面尚未全部交接。请重试以继续处理。"
+          ? "原件已接收，还有页面待处理。请重试以继续处理。"
           : errorMessage(failure, uncertain),
         requestId:
           failure instanceof IntakeClientError ? failure.requestId : undefined,
@@ -966,7 +966,7 @@ class BackgroundIntakeStore {
         throw new IntakeClientError("INVALID_RESPONSE", true);
       const firstPage = progress.stagedThrough + 1;
       this.update(localId, {
-        message: `正在交接第 ${firstPage} 页起的扫描页…`,
+        message: `正在从第 ${firstPage} 页继续处理…`,
       });
       const images = await preparePdfUploadBatch(file, firstPage);
       if (images.length !== Math.min(8, progress.totalPages - firstPage + 1))
@@ -1111,7 +1111,7 @@ class BackgroundIntakeStore {
         hasFile: true,
         phase: "uploading",
         outcomeUnconfirmed: false,
-        message: "原件已核对，正在交接后续扫描页…",
+        message: "原件已核对，正在继续处理扫描页…",
       });
     else
       this.put({
@@ -1131,7 +1131,7 @@ class BackgroundIntakeStore {
             continuationPending: true,
             hasFile: true,
             phase: "uploading",
-            message: "原件已核对，正在交接后续扫描页…",
+            message: "原件已核对，正在继续处理扫描页…",
             outcomeUnconfirmed: false,
           },
         ],
@@ -1211,7 +1211,15 @@ class BackgroundIntakeStore {
       if (error.reason === "state-changed") throw error;
       try {
         const latest = await client.visualProgress(item.intakeId);
-        if (latest.state === "collecting") throw error;
+        if (
+          latest.state === "collecting" &&
+          latest.revision === progress.revision &&
+          latest.intakeId === item.intakeId &&
+          latest.stagedThrough === progress.stagedThrough &&
+          latest.originalSha256 === hash &&
+          !latest.workDeadline
+        )
+          throw error;
       } catch (inner) {
         if (inner === error) throw error;
       }

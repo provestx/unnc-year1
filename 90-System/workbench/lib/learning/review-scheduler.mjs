@@ -168,6 +168,10 @@ export function projectReview(events) {
           reason: "到了建议复习时间",
           evidenceId: event.id,
         };
+      } else {
+        // Same-day practice does not earn another interval. It is still
+        // the new basis, otherwise completing the old task hides this result.
+        suggestion = { ...suggestion, evidenceId: event.id };
       }
     } else if (
       !["pending", "unknown", "failed", "correct"].includes(event.result)
@@ -175,7 +179,9 @@ export function projectReview(events) {
       throw new Error("Invalid review result");
     }
   }
-  return suggestion && { ...suggestion, stage };
+  return (
+    suggestion && { ...suggestion, stage, intervalDays: intervals[stage] ?? 1 }
+  );
 }
 /** Limit today's suggested work without changing the original recommendation. */
 export function selectDailyReviews(

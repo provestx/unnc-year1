@@ -111,10 +111,7 @@ async function fixture(t, kind = "intake") {
   `);
   sql.exec(
     fs.readFileSync(
-      path.join(
-        app,
-        "cloud/migrations/stage3-drafts/0009-private-learning.sql",
-      ),
+      path.join(app, "cloud/migrations/0009-private-learning.sql"),
       "utf8",
     ),
   );
@@ -788,9 +785,7 @@ for (const kind of ["intake", "learning_session"]) {
       assert.equal(result.outcome, "failed");
       assert.equal(
         result.code,
-        kind === "intake" && validationStage !== "business"
-          ? "UNSAFE_OUTPUT"
-          : "UNAVAILABLE",
+        validationStage !== "business" ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
       );
       assert.ok(!JSON.stringify(result).includes("PRIVATE"));
       const validation = logs.filter(

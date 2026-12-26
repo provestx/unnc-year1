@@ -574,6 +574,15 @@ export function RecallAnswerPage(props: Props) {
     setEnded(true);
     setRetry((value) => value + 1);
   };
+  const reviewConsequence = session.reviewBasis && (
+    <p role="status" className="recall-answer-status">
+      {session.job
+        ? "本轮已提交。可在批改报告核对待办状态，下一轮由你安排。"
+        : session.answers.some((answer) => answer.kind === "dont_know")
+          ? "已记录“不会”。查看本轮结果可核对待办和下一次建议。"
+          : "保存文字只留草稿。成功提交批改或保存“不会”会完成关联待办，批改失败也不会重开。下一轮由你安排。"}
+    </p>
+  );
   if (ended)
     return (
       <section
@@ -588,6 +597,7 @@ export function RecallAnswerPage(props: Props) {
           已确认保存 {savedResponses} / {session.source.questions.length} 题选择
         </p>
         <p role="status">{saveStatus}</p>
+        {reviewConsequence}
         {dirty.length > 0 && (
           <p>待保存输入仍保留在本页；关闭或刷新前请确认保存。</p>
         )}
@@ -608,7 +618,10 @@ export function RecallAnswerPage(props: Props) {
             (props.pending && !props.gradeOperationId),
           )}
         />
-        <details className="recall-ended-answers" open>
+        <details
+          className="recall-ended-answers"
+          open={session.source.questions.length <= 3}
+        >
           <DisclosureSummary>查看本轮题目与作答</DisclosureSummary>
           {session.source.questions.map((question, index) => (
             <section key={question.questionId}>
@@ -1023,6 +1036,7 @@ export function RecallAnswerPage(props: Props) {
               setRetry((value) => value + 1);
             }}
           />
+          {reviewConsequence}
           {kinds[question.questionId] !== "dont_know" && (
             <details>
               <DisclosureSummary>预览文字和公式</DisclosureSummary>

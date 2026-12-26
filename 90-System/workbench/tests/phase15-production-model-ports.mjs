@@ -656,7 +656,18 @@ test("reviewed Luna root uses injected transport and independently settled CNY e
     services,
   );
   const binding = await f.api.modelDomainPortsBinding(defaultManaged);
-  review.templates = binding.facts.authority.templates;
+  // The approved root uses the managed catalog. The configured runtime
+  // additionally registers scan-only templates outside that reviewed catalog.
+  const managedIds = f.api
+    .managedProductionModelTemplates()
+    .map(({ id }) => id);
+  review.templates = binding.facts.authority.templates.filter(({ id }) =>
+    managedIds.includes(id),
+  );
+  assert.deepEqual(
+    review.templates.map(({ id }) => id),
+    managedIds,
+  );
   review.evidence.maxOutputTokens = 8192;
   review.evidenceDigest = await f.api.requestHash(review.evidence);
   // Managed OpenAI uses the USD runtime policy. Keep the reviewed-CNY test
@@ -724,6 +735,43 @@ test("reviewed Luna root uses injected transport and independently settled CNY e
   );
   assert.equal(sends, 2);
 });
+test("D1: a reported prompt cache observation is numeric, anonymous and emitted once across replay", async (t) => {
+  const f = await setup(t, {
+    usage: {
+      prompt_tokens: 1000,
+      prompt_cache_hit_tokens: 640,
+      prompt_cache_miss_tokens: 360,
+      completion_tokens: 10,
+      total_tokens: 1010,
+    },
+  });
+  const input = await f.input("Synthetic private content.");
+  const events = [];
+  t.mock.method(console, "info", (line) => {
+    if (typeof line === "string" && line.includes("model_prompt_cache"))
+      events.push(JSON.parse(line));
+  });
+  const first = await f.pair.draftProvider.classify(input);
+  assert.deepEqual(await f.pair.draftProvider.classify(input), first);
+  assert.equal(f.sends(), 1);
+  assert.deepEqual(events, [
+    {
+      step: "model_prompt_cache",
+      provider: "deepseek",
+      purpose: "intake_text",
+      promptTokens: 1000,
+      cacheHitTokens: 640,
+      cacheMissTokens: 360,
+    },
+  ]);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_model_calls",
+  ).first();
+  const usage = JSON.parse(row.payload).usage;
+  assert.equal(usage.cacheHitTokens, 640);
+  assert.equal(usage.cacheMissTokens, 360);
+});
+
 test("D1: response usage settles draft HTTP, native ledger and two upload scopes in the same pool without account receipts; replay sends once", async (t) => {
   const f = await setup(t);
   assert.equal(f.pair.draftProvider.mode, "approved_live");
@@ -907,6 +955,9 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
     .first();
   const record = JSON.parse(row.payload);
   const intent = automaticIntent(record, true, principal, input.courses[0]);
+  const runner = await activeAutomaticRunner(f);
+  intent.lease.runnerToken = runner.token;
+  intent.lease.until = runner.until;
   intent.uploadRequestHash = await f.api.requestHash({
     contractVersion: "unnc-stage2-v1",
     operationId: intent.uploadOperationId,
@@ -966,6 +1017,14 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
     "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
     ledger.payload,
     ledger.attempt_id,
+  );
+  // The prior runner exited before recovery acquires its own lease.
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+    JSON.stringify({
+      ...runner,
+      until: new Date(Date.now() - 1).toISOString(),
+    }),
   );
   await f.alter(input, (current) => {
     current.status.modelJob.state = "unknown";
@@ -1110,6 +1169,9 @@ test("D1: scheduler restores a completed single scan after slot reuse and failed
     .first();
   const record = JSON.parse(row.payload);
   const intent = automaticIntent(record, true, principal, input.courses[0]);
+  const runner = await activeAutomaticRunner(f);
+  intent.lease.runnerToken = runner.token;
+  intent.lease.until = runner.until;
   intent.uploadRequestHash = await f.api.requestHash({
     contractVersion: "unnc-stage2-v1",
     operationId: intent.uploadOperationId,
@@ -1169,6 +1231,14 @@ test("D1: scheduler restores a completed single scan after slot reuse and failed
     "UPDATE workbench_snapshot SET payload=? WHERE id=?",
     JSON.stringify(slots),
     key,
+  );
+  // The prior runner exited before recovery acquires its own lease.
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+    JSON.stringify({
+      ...runner,
+      until: new Date(Date.now() - 1).toISOString(),
+    }),
   );
   await f.alter(input, (current) => {
     current.status.modelJob.state = "unknown";
@@ -1581,6 +1651,11 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
   assert.equal(f.sends(), 0);
   assert.equal(f.keyReads(), 0);
   assert.equal((await f.pool()).reservations.length, 0);
+  runner.until = new Date(Date.now() + 600000).toISOString();
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+    JSON.stringify(runner),
+  );
   await f.alter(input, (record) => {
     record.autoProcess = automaticIntent(
       record,
@@ -1588,6 +1663,8 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
       principal,
       input.courses[0],
     );
+    record.autoProcess.lease.runnerToken = runner.token;
+    record.autoProcess.lease.until = runner.until;
   });
   f.beforeResponse(async () => {
     await f.alter(input, (record) => {
@@ -1614,7 +1691,7 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
     ...(await f.input("SYNTHETIC second runner source.")),
     generateExercises: false,
   };
-  runner.until = new Date(Date.now() + 60000).toISOString();
+  runner.until = new Date(Date.now() + 600000).toISOString();
   await f.run(
     "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
     JSON.stringify(runner),
@@ -1627,6 +1704,7 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
       next.courses[0],
     );
     record.autoProcess.lease.runnerToken = runner.token;
+    record.autoProcess.lease.until = runner.until;
   });
   f.beforeResponse(async () => {
     await f.run(
@@ -3114,9 +3192,14 @@ for (const dimension of [1800, 2700])
       record.original.originalId,
     );
     let stored = originalBytes,
+      version = "synthetic-version",
       sends = 0,
       previews = 0;
     const bucket = {
+      async head(key) {
+        assert.equal(key, record.original.privateStorageKey);
+        return { size: stored.length, version };
+      },
       async get(key, options) {
         assert.equal(key, record.original.privateStorageKey);
         const part = options?.range
@@ -3127,7 +3210,7 @@ for (const dimension of [1800, 2700])
           : stored;
         return {
           size: stored.length,
-          version: "synthetic-version",
+          version,
           body: new ReadableStream({
             start(c) {
               c.enqueue(part);
@@ -3281,6 +3364,8 @@ for (const dimension of [1800, 2700])
       });
       assert.equal(sends, 1);
       assert.ok(previews >= 1);
+      // R2 issues a new immutable version for replaced bytes.
+      version = "synthetic-replaced";
       stored = Buffer.from(originalBytes);
       stored[stored.length - 1] ^= 1;
       await assert.rejects(
@@ -3359,6 +3444,10 @@ test("D1: large scanned PDF model request binds generated page hash and replays 
     record.original.originalId,
   );
   const bucket = {
+    async head(key) {
+      assert.equal(key, record.original.privateStorageKey);
+      return { size: bytes.length, version: "synthetic-version" };
+    },
     async get(key, options) {
       assert.equal(key, record.original.privateStorageKey);
       const part = options?.range

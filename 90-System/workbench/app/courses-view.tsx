@@ -1,7 +1,8 @@
 "use client";
 import { StudioCompanionDrawer } from "@/components/ui/studio";
 import { coursePeriod } from "../lib/materials/course-display";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useMemoryRead, useRetainedState } from "../hooks/use-retained-state";
 import { CourseSprig, courseTone } from "../components/course-sprig";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { CoursePicker } from "../components/course-picker";
@@ -10,6 +11,9 @@ import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   ChartColumn,
+  Ellipsis,
+  Search,
+  X,
   ExternalLink,
   FilterX,
   FolderOpen,
@@ -50,7 +54,8 @@ import "./short-form-cards.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { CoursePreferencesPanel } from "./intake/CoursePreferencesPanel";
 import type { CoursePreference } from "../lib/materials/course-preferences-client";
-import { canUseIntake } from "../lib/intake/client";
+import { canUseIntake, createIntakeClient } from "../lib/intake/client";
+import { queueItemNeedsAttention } from "../lib/intake/queue-presentation";
 import { canUsePrivateLearning } from "../lib/learning/client";
 import type { CourseIdentity, TrustedPrincipal } from "../lib/stage2-contracts";
 
@@ -353,6 +358,55 @@ export function CoursesView({
       controller.abort();
     };
   }, [preview, retry]);
+  const catalogSearch = useId();
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  const [query, setQuery] = useRetainedState("ui:catalog:search", "");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchVisible = Boolean(query) || searchOpen;
+  const secondaryId = useId();
+  const moreToggle = useRef<HTMLButtonElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const canManage =
+    canUseIntake(principal ?? null, "own:uploads:write") &&
+    accountId &&
+    csrfToken;
+  const queueDescription = useId();
+  // Read one bounded page only. Never run the queue's background processing
+  // or imply that a partial window is a total. Retain just the count in memory.
+  const queueRead = useMemoryRead(
+    `queue:catalog:${accountId}:${principal?.grantRevision}`,
+    async (signal) => {
+      const client = createIntakeClient({
+        accountId,
+        fetch: (input, init) =>
+          fetch(input, {
+            ...init,
+            signal: init?.signal
+              ? AbortSignal.any([signal, init.signal])
+              : signal,
+          }),
+      });
+      const page = await client.queue();
+      return {
+        count: page.items.filter(queueItemNeedsAttention).length,
+        partial: Boolean(page.nextCursor),
+      };
+    },
+    {
+      enabled: Boolean(!selected && onProcessing && canManage),
+      timeoutMs: 15_000,
+      discardOnError: () => true,
+    },
+  );
+  const pending =
+    !queueRead.error && !queueRead.loading && queueRead.value?.count
+      ? queueRead.value
+      : null;
+  const closeSearch = () => {
+    setQuery("");
+    setSearchOpen(false);
+    searchToggle.current?.focus();
+  };
   const CourseActions = selected ? "details" : "div";
   const toolbar = (
     <div className="course-browser-toolbar">
@@ -406,7 +460,22 @@ export function CoursesView({
             </div>
           </div>
         )}
-        <div className="course-toolbar-row">
+        <div
+          className="course-toolbar-row"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              !moreOpen ||
+              !event.currentTarget.contains(event.target as Node)
+            )
+              return;
+            event.preventDefault();
+            setMoreOpen(false);
+            moreToggle.current?.focus();
+          }}
+        >
           {selected && (
             <Button
               variant="ghost"
@@ -489,20 +558,83 @@ export function CoursesView({
             </div>
           )}
           {onProcessing && (
-            <Button type="button" variant="outline" onClick={onProcessing}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onProcessing}
+              className="catalog-queue"
+              aria-label="处理队列"
+              aria-describedby={pending ? queueDescription : undefined}
+            >
               <ListTodo size={16} aria-hidden="true" />
-              处理队列
+              {pending ? (
+                <span id={queueDescription}>
+                  <span className="catalog-queue-label">处理队列 · </span>
+                  {pending.partial ? "至少" : ""}
+                  {pending.count} 项待处理
+                </span>
+              ) : (
+                "处理队列"
+              )}
             </Button>
           )}
-          {onMonitor && (
-            <Button type="button" variant="outline" onClick={onMonitor}>
-              <ChartColumn size={16} aria-hidden="true" />
-              掌握情况
+          {!selected && data.courses.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="catalog-toggle"
+              ref={searchToggle}
+              aria-controls={catalogSearch}
+              aria-expanded={searchVisible}
+              aria-label={
+                searchVisible
+                  ? query
+                    ? "清除并收起课程搜索"
+                    : "收起课程搜索"
+                  : "搜索课程"
+              }
+              onClick={() => {
+                if (searchVisible) return closeSearch();
+                setMoreOpen(false);
+                setSearchOpen(true);
+                requestAnimationFrame(() =>
+                  document.getElementById(catalogSearch)?.focus(),
+                );
+              }}
+            >
+              {searchVisible ? (
+                <X aria-hidden="true" />
+              ) : (
+                <Search aria-hidden="true" />
+              )}
             </Button>
           )}
-          {canUseIntake(principal ?? null, "own:uploads:write") &&
-            accountId &&
-            csrfToken && (
+          {!selected && (onMonitor || canManage) && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="catalog-toggle"
+              ref={moreToggle}
+              aria-controls={secondaryId}
+              aria-expanded={moreOpen}
+              aria-label="更多课程操作"
+              onClick={() => setMoreOpen(!moreOpen)}
+            >
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          )}
+          <div
+            className="catalog-secondary"
+            id={secondaryId}
+            data-open={moreOpen}
+          >
+            {onMonitor && (
+              <Button type="button" variant="outline" onClick={onMonitor}>
+                <ChartColumn size={16} aria-hidden="true" />
+                掌握情况
+              </Button>
+            )}
+            {canManage && (
               <CoursePreferencesPanel
                 key={accountId}
                 accountId={accountId}
@@ -515,6 +647,7 @@ export function CoursesView({
                 onSaved={onCoursePreferenceSaved}
               />
             )}
+          </div>
         </div>
         {selected && (
           <div className="course-history-actions">
@@ -571,6 +704,13 @@ export function CoursesView({
           <div className="course-layout">
             <CoursePicker
               courses={data.courses}
+              catalog={{
+                id: catalogSearch,
+                open: searchVisible,
+                query,
+                setQuery,
+                close: closeSearch,
+              }}
               onSelect={(course) =>
                 navigate({
                   course,

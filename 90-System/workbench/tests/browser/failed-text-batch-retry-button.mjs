@@ -14,7 +14,7 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 const id = {
   account: "11111111-1111-4111-8111-111111111111",
   course: "22222222-2222-4222-8222-222222222222",
@@ -82,7 +82,7 @@ const ineligibleQuote = {
 };
 let browser, server, origin;
 const posts = [];
-let quoteMode = "eligible";
+let quoteMode = "eligible", delivery = "conflict";
 before(async () => {
   await build({
     stdin: {
@@ -92,11 +92,30 @@ before(async () => {
     },
     outfile: path.join(temp, "harness.js"),
     bundle: true,
+  plugins: [
+    {
+      name: "stub-pdfjs-cmaps",
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, () => ({
+          path: "pdfjs-cmaps-stub",
+          namespace: "pdfjs-cmaps-stub",
+        }));
+        buildApi.onLoad(
+          { filter: /.*/, namespace: "pdfjs-cmaps-stub" },
+          () => ({
+            contents:
+              'export const adobeCmapLicense="Adobe Systems Incorporated\\nRedistributions in binary form";export async function readPackedCMap(){throw new Error("parser_engine");}',
+            loader: "js",
+          }),
+        );
+      },
+    },
+  ],
     platform: "browser",
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
   });
-  server = http.createServer((req, res) => {
+  server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://fixture");
     const json = (value) => {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -116,10 +135,26 @@ before(async () => {
         res.writeHead(500, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ error: { code: "UNAVAILABLE" } }));
       }
+      if (quoteMode === "capture" || quoteMode === "not_sent") return json({
+        ...eligibleQuote,
+        resumeKind:quoteMode, captureRecoverable:quoteMode==="capture",
+        failurePhase:quoteMode==="not_sent"?null:"response_validation",
+      });
+      if (quoteMode==="invalid") return json({...eligibleQuote, resumeKind:"capture"});
+      if (quoteMode==="unknown_billing" || quoteMode==="running") return json({...ineligibleQuote,refusal:quoteMode});
       return json(quoteMode === "ineligible" ? ineligibleQuote : eligibleQuote);
     }
     if (url.pathname.endsWith("/intake/retry-failed-text-batch")) {
-      posts.push({ method: req.method, path: url.pathname });
+      const data=[];
+      for await(const part of req) data.push(part);
+      posts.push({ method: req.method, path: url.pathname, body: JSON.parse(Buffer.concat(data).toString()) });
+      if (delivery==="lost") return res.destroy();
+      if (delivery==="accepted") return json({
+        contractVersion:version, intakeId:id.intake,revision:id.queued,
+        attempt:1,state:"awaiting_confirmation",receipt:null,draft:null,
+        modelJob:{operationId:id.parent,state:"queued",revision:id.queued,attempt:1},
+        failure:null,retentionUntil:"2027-04-13T04:30:00.000Z"
+      });
       res.writeHead(409, { "Content-Type": "application/json" });
       return res.end(
         JSON.stringify({
@@ -146,7 +181,7 @@ before(async () => {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({
+  browser = process.env.TEST_BROWSER==="webkit" ? await webkit.launch() : await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
     headless: true,
     args: ["--no-sandbox"],
@@ -159,7 +194,7 @@ after(async () => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
 async function fixture() {
-  const context = await browser.newContext();
+  const context = await browser.newContext({viewport:{width:320,height:568},hasTouch:true});
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -171,98 +206,98 @@ async function fixture() {
   );
   await page.goto(origin);
   await page.locator(`[data-guide-intake="${id.intake}"]`).waitFor();
-  return { context, page, errors };
+  const card=page.locator(`[data-guide-intake="${id.intake}"]`);
+  return { context, page, errors, card,
+    action:name=>card.getByRole("button",{name,exact:true}),
+    status:text=>card.getByRole("status").filter({hasText:text}).first(),
+  };
 }
 
-test("failed card keeps the dedicated retry title through quote GET and only POSTs after confirm", async () => {
-  quoteMode = "eligible";
-  posts.length = 0;
-  const v = await fixture();
-  try {
-    const rowCard = v.page.locator(`[data-guide-intake="${id.intake}"]`);
-    const retry = rowCard.getByRole("button", {
-      name: "只重做失败的这一批",
-      exact: true,
-    });
-    await retry.waitFor();
-    assert.equal(await retry.count(), 1);
-    assert.equal(await retry.isEnabled(), true);
-    assert.equal(
-      await rowCard
-        .getByRole("button", { name: "重新处理", exact: true })
-        .count(),
-      1,
-    );
-    assert.equal(
-      await v.page
-        .locator(`[data-guide-intake="${id.queued}"]`)
-        .getByRole("button", { name: "只重做失败的这一批", exact: true })
-        .count(),
-      0,
-    );
-    await retry.click();
-    const confirm = v.page.getByRole("button", {
-      name: "确认只重做这一批",
-      exact: true,
-    });
-    await confirm.waitFor();
-    assert.deepEqual(posts, []);
-    await v.page.getByRole("button", { name: "取消", exact: true }).click();
-    assert.deepEqual(posts, []);
-    await retry.click();
-    await confirm.click();
-    await v.page
-      .getByRole("status")
-      .filter({ hasText: "未能确认这次重做" })
-      .waitFor();
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].method, "POST");
-    assert.deepEqual(v.errors, []);
-  } finally {
-    await v.context.close();
-  }
+test("settled failure requires confirmation, supports cancellation and prevents a second dispatch after a conflict", async t => {
+  quoteMode="eligible";delivery="conflict";posts.length=0;
+  const v=await fixture();t.after(()=>v.context.close());
+  const retry=v.action("继续处理");
+  await retry.waitFor();
+  assert.equal(await retry.count(),1);
+  assert.equal(await retry.isEnabled(),true);
+  assert.equal(await v.action("重新处理").count(),0);
+  assert.equal(await v.page.locator(`[data-guide-intake="${id.queued}"] [data-failed-text-batch-retry]`).count(),0);
+  const dialog=v.page.getByRole("alertdialog");
+  const confirm=dialog.getByRole("button",{name:"确认继续处理",exact:true});
+  await retry.tap();
+  await confirm.waitFor();
+  assert.match(await dialog.innerText(),/新的费用/);
+  assert.doesNotMatch(await dialog.innerText(),/这一批|json_structure|未转义|发送身份/);
+  assert.deepEqual(posts,[]);
+  await dialog.getByRole("button",{name:"取消",exact:true}).click();
+  assert.deepEqual(posts,[]);
+  await retry.click();
+  await v.page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  assert.deepEqual(posts,[]);
+  await retry.click();
+  await confirm.click();
+  await v.status("暂时无法确认处理结果").waitFor();
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].method,"POST");
+  assert.equal(posts[0].body.failedOperationId,id.failedOp);
+  assert.equal(posts[0].body.batchIndex,2);
+  assert.equal(await retry.count(),0);
+  assert.deepEqual(v.errors,[]);
 });
-
-test("GET error and ineligible quotes keep the dedicated title visible and do not POST", async () => {
-  quoteMode = "error";
-  posts.length = 0;
-  const failed = await fixture();
-  try {
-    const retry = failed.page
-      .locator(`[data-guide-intake="${id.intake}"]`)
-      .getByRole("button", { name: "只重做失败的这一批", exact: true });
-    await retry.waitFor();
-    await failed.page
-      .getByRole("status")
-      .filter({ hasText: "无法确认这一批是否可重做" })
-      .waitFor();
-    assert.equal(await retry.isEnabled(), false);
-    assert.deepEqual(posts, []);
-    assert.deepEqual(failed.errors, []);
-  } finally {
-    await failed.context.close();
+for (const mode of ["capture","not_sent"]) {
+ test(mode+" recovery uses one click and keeps the server selection",async t=>{
+  quoteMode=mode;delivery="accepted";posts.length=0;
+  const v=await fixture();t.after(()=>v.context.close());
+  const retry=v.action(mode==="capture"?"恢复已保存的结果":"继续处理");
+  await retry.waitFor();
+  assert.equal(await v.action("重新处理").count(),0);
+  assert.deepEqual(posts,[]);
+  await retry.evaluate(button=>{button.click();button.click();});
+  await v.status("已继续处理").waitFor();
+  assert.equal(await v.page.getByRole("alertdialog").count(),0);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].body.failedOperationId,id.failedOp);
+  assert.equal(posts[0].body.expectedRevision,id.revision);
+  assert.equal(posts[0].body.fingerprint,eligibleQuote.fingerprint);
+  assert.equal(posts[0].body.batchIndex,2);
+  assert.deepEqual(v.errors,[]);
+ });
+}
+test("unknown delivery, failed or inconsistent checks and running requests only read progress",async t=>{
+  quoteMode="error";delivery="conflict";posts.length=0;
+  const v=await fixture();t.after(()=>v.context.close());
+  await v.status("暂时无法确认处理进度").waitFor();
+  for (const [mode, text] of [["unknown_billing","结果尚未确认"], ["running","仍在处理"], ["invalid","结果尚未确认"]]) {
+    quoteMode=mode;
+    await v.action("核对进度").click();
+    await v.status(text).waitFor();
+    assert.equal(await v.action("重新处理").count(),0);
+    assert.equal(await v.card.locator("[data-failed-text-batch-retry]").count(),0);
   }
-  quoteMode = "ineligible";
-  const blocked = await fixture();
-  try {
-    const retry = blocked.page
-      .locator(`[data-guide-intake="${id.intake}"]`)
-      .getByRole("button", { name: "只重做失败的这一批", exact: true });
-    await retry.waitFor();
-    await blocked.page
-      .getByRole("status")
-      .filter({ hasText: "当前记录不能只重做失败的这一批" })
-      .waitFor();
-    assert.equal(await retry.isEnabled(), false);
-    assert.equal(
-      await blocked.page
-        .getByRole("button", { name: "确认只重做这一批", exact: true })
-        .count(),
-      0,
-    );
-    assert.deepEqual(posts, []);
-    assert.deepEqual(blocked.errors, []);
-  } finally {
-    await blocked.context.close();
-  }
+  quoteMode="ineligible";
+  await v.action("核对进度").click();
+  await v.action("重新处理").waitFor();
+  assert.equal(await v.card.locator("[data-failed-text-batch-retry]").count(),0);
+  assert.equal(await v.page.getByRole("alertdialog").count(),0);
+  assert.deepEqual(posts,[]);
+  assert.deepEqual(v.errors,[]);
+});
+test("lost reply and reload never auto-post and preserve the same explicit operation",async t=>{
+  quoteMode="eligible";delivery="lost";posts.length=0;
+  const v=await fixture();t.after(()=>v.context.close());
+  const confirm=v.page.getByRole("button",{name:"确认继续处理",exact:true});
+  await v.action("继续处理").click();
+  await confirm.click();
+  await v.status("暂时无法确认处理结果").waitFor();
+  await v.page.reload();
+  await v.action("继续处理").waitFor();
+  assert.equal(posts.length,1);
+  delivery="accepted";
+  await v.action("继续处理").click();
+  assert.equal(posts.length,1);
+  await confirm.click();
+  await v.status("已继续处理").waitFor();
+  assert.deepEqual(posts,[posts[0],posts[0]]);
+  assert.deepEqual(v.errors,[]);
 });

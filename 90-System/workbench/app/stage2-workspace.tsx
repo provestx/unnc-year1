@@ -1054,19 +1054,21 @@ function WorkspaceSession({
     recallTarget.sourceConfirmed
       ? recallTarget.materialId
       : undefined;
-  const recallMaterial = publicRecallTarget
-    ? resolvePracticeWorkspaceSource({
-        presentation,
-        practiceMode,
-        practiceSessionId,
-        practiceMaterialVersionId,
-        selectedMaterialVersionId: selectedMaterial?.materialVersionId,
-        receiptMaterialVersionId: receipt?.materialVersionId,
-        verifiedSessionMaterialId: verifiedRecallMaterial,
-      })
-    : presentation === "practice"
-      ? (recallTarget?.materialId ?? previewVersion)
-      : previewVersion;
+  const recallMaterial = reviewStartBasis
+    ? undefined
+    : publicRecallTarget
+      ? resolvePracticeWorkspaceSource({
+          presentation,
+          practiceMode,
+          practiceSessionId,
+          practiceMaterialVersionId,
+          selectedMaterialVersionId: selectedMaterial?.materialVersionId,
+          receiptMaterialVersionId: receipt?.materialVersionId,
+          verifiedSessionMaterialId: verifiedRecallMaterial,
+        })
+      : presentation === "practice"
+        ? (recallTarget?.materialId ?? previewVersion)
+        : previewVersion;
   const requestedRouteMaterial =
     practiceMaterialVersionId ??
     (presentation === "practice" && practiceMode === "recall"
@@ -1765,7 +1767,8 @@ function WorkspaceSession({
                   disabled={moreMaterialsBusy}
                   onClick={() => {
                     const key = libraryReadKey;
-                    const before = library[library.length - 1].materialVersionId;
+                    const before =
+                      library[library.length - 1].materialVersionId;
                     setMoreMaterialsBusy(true);
                     setMoreMaterialsError("");
                     void fetch(

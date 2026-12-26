@@ -4,6 +4,10 @@ import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { ActionPendingLabel } from "../../components/action-control";
 import { ArrowLeft, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
+import {
+  AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription,
+  AlertDialogCancel, AlertDialogAction, AlertDialogFooter,
+} from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
 import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
@@ -90,6 +94,7 @@ function BoundQuestionRegeneration(props: Props) {
   const [generationNotices, setGenerationNotices] = useState<string[]>([]);
   const [canRecoverCaptured, setCanRecoverCaptured] = useState(false);
   const [canRetryRejected, setCanRetryRejected] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [emptySettled, setEmptySettled] = useState(false);
   const showEmptySettled = useCallback(() => {
     setCanRecoverCaptured(false);
@@ -157,7 +162,7 @@ function BoundQuestionRegeneration(props: Props) {
       setPending(false);
       setCheckingResult(false);
       setMessage(
-        "这次生成还没有写入，可以重新生成。未入库的进度不会再卡住，也不会重复扣已有额度。",
+        "这次生成还没有写入，可以重新生成。",
       );
     },
     [rememberOperation],
@@ -181,6 +186,8 @@ function BoundQuestionRegeneration(props: Props) {
       if (uuid.safeParse(id).success) {
         operation.current = id;
         confirmed.current = serverConfirmed;
+        // A reload restores a status check, never consent to send again.
+        reconcileOnly.current = true;
         restoredPending.current = true;
         setPending(true);
         setCheckingResult(true);
@@ -312,11 +319,12 @@ function BoundQuestionRegeneration(props: Props) {
   );
   const generate = async () => {
     const parent = scope.current;
-    if (!parent || running.current) return;
+    if (!parent || parent.signal.aborted || running.current) return;
     const controller = new AbortController();
     const stop = () => controller.abort();
     parent.signal.addEventListener("abort", stop, { once: true });
     if (complete) {
+      parent.signal.removeEventListener("abort", stop);
       onReady();
       return;
     }
@@ -325,7 +333,10 @@ function BoundQuestionRegeneration(props: Props) {
       (confirmed.current || reconcileOnly.current) &&
       operation.current !== null;
     if (!operation.current) operation.current = crypto.randomUUID();
-    if (!checking) rememberOperation(operation.current, true, false);
+    if (!checking) {
+      rememberOperation(operation.current, true, false);
+      reconcileOnly.current = true;
+    }
     beginPending(() => {
       setBusy(true);
       setCheckingResult(checking);
@@ -367,13 +378,14 @@ function BoundQuestionRegeneration(props: Props) {
               throw failure;
             }
           });
+      if(controller.signal.aborted) return;
       if (status.failureDiagnostic === "recall_empty_settled") return showEmptySettled();
       if (status.providerRejection === "access_denied_partial") {
         setCanRecoverCaptured(false);
         setCanRetryRejected(false);
         setPending(true);
         setMessage(
-          "AI 服务商拒绝了其中一批请求。已完成的批次和费用记录已保留；请联系支持核对，系统不会重复生成。",
+          "AI 未能继续出题。已有结果已保留，请联系支持核对，不会重复生成。",
         );
         return;
       }
@@ -383,7 +395,7 @@ function BoundQuestionRegeneration(props: Props) {
         setPending(true);
         rememberOperation(status.modelJob?.operationId ?? operation.current);
         setMessage(
-          "AI 服务商拒绝了这次请求，未取得结果；费用状态仍待核对。可以主动发起新的生成，旧记录会保留。",
+          "AI 服务商拒绝了这次请求，费用状态仍待核对。再次生成可能产生新费用。",
         );
         return;
       }
@@ -415,7 +427,7 @@ function BoundQuestionRegeneration(props: Props) {
           rememberOperation(null);
           setPending(false);
           setMessage(
-            "已确认这次请求未发送给模型。条件恢复后，可重新生成练习题。",
+            "已确认这次请求未发送给模型。请稍后再试。",
           );
           return;
         }
@@ -431,7 +443,7 @@ function BoundQuestionRegeneration(props: Props) {
         setPending(true);
         setMessage(
           status.modelJob?.state === "unknown"
-            ? "暂时无法确认是否已生成。查看进度不会重复生成；若多次仍未确认，请保留记录并联系支持核对。"
+            ? "暂时无法确认是否已生成。查看进度不会重复生成。"
             : status.modelJob?.state === "queued"
               ? "已提交，正在后台生成"
               : status.modelJob?.state === "running"
@@ -482,7 +494,7 @@ function BoundQuestionRegeneration(props: Props) {
         setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||
-            "暂时无法读取生成进度，已保留这次操作；请稍后再查看，不会重复生成。",
+            "暂时无法读取生成进度，请稍后再查看。不会重复生成。",
         );
       }
     } finally {
@@ -512,7 +524,7 @@ function BoundQuestionRegeneration(props: Props) {
         setCanRecoverCaptured(false);
         setPending(true);
         setMessage(
-          "已接回这批结果，剩余批次将在后台继续处理；请稍后查看进度。",
+          "已找回已有题目，其他内容仍在处理中。",
         );
         return;
       }
@@ -523,14 +535,14 @@ function BoundQuestionRegeneration(props: Props) {
           status.generatedQuestions?.questions.length
         )
       ) {
-        setMessage("暂时无法接回结果，请保留记录并稍后核对。");
+        setMessage("暂时未找到题目，请稍后查看进度。");
         return;
       }
       reportSaved(status);
     } catch {
       if (!controller.signal.aborted)
         setMessage(
-          "暂时无法接回已捕获结果。请保留记录并联系支持核对；不会重复生成。",
+          "暂时无法找回题目，请稍后查看进度。不会重复生成。",
         );
     } finally {
       running.current = false;
@@ -538,7 +550,7 @@ function BoundQuestionRegeneration(props: Props) {
     }
   };
   useEffect(() => {
-    if (!pending || busy || complete || emptySettled || !operation.current) return;
+    if (!pending || busy || complete || emptySettled || confirming || !operation.current) return;
     const controller = new AbortController();
     let timer = 0;
     let alive = true;
@@ -568,7 +580,7 @@ function BoundQuestionRegeneration(props: Props) {
           setCanRecoverCaptured(false);
           setCanRetryRejected(false);
           setMessage(
-            "AI 服务商拒绝了其中一批请求。已完成的批次和费用记录已保留；请联系支持核对，系统不会重复生成。",
+            "AI 未能继续出题。已有结果已保留，请联系支持核对，不会重复生成。",
           );
           return;
         }
@@ -577,10 +589,11 @@ function BoundQuestionRegeneration(props: Props) {
           setCanRetryRejected(true);
           rememberOperation(status.modelJob?.operationId ?? operation.current);
           setMessage(
-            "AI 服务商拒绝了这次请求，未取得结果；费用状态仍待核对。可以主动发起新的生成，旧记录会保留。",
+            "AI 服务商拒绝了这次请求，费用状态仍待核对。再次生成可能产生新费用。",
           );
           return;
         }
+        setCanRetryRejected(false);
         if (status.modelJob?.intent === "recall_questions")
           rememberOperation(status.modelJob.operationId);
         if (
@@ -597,7 +610,7 @@ function BoundQuestionRegeneration(props: Props) {
             rememberOperation(null);
             setPending(false);
             setMessage(
-              "已确认这次请求未发送给模型。条件恢复后，可重新生成练习题。",
+              "已确认这次请求未发送给模型。请稍后再试。",
             );
             return;
           }
@@ -612,7 +625,7 @@ function BoundQuestionRegeneration(props: Props) {
         setCheckingResult(status.modelJob?.state === "unknown");
         setMessage(
           status.modelJob?.state === "unknown"
-            ? "暂时无法确认是否已生成。查看进度不会重复生成；若多次仍未确认，请保留记录并联系支持核对。"
+            ? "暂时无法确认是否已生成。查看进度不会重复生成。"
             : "已提交，正在后台生成",
         );
         if (
@@ -641,7 +654,7 @@ function BoundQuestionRegeneration(props: Props) {
         pollErrors += 1;
         if (pollErrors >= POLL_ERROR_LIMIT) {
           setMessage(
-            "暂时无法读取生成进度，已保留这次操作；请稍后再查看，不会重复生成。",
+            "暂时无法读取生成进度，请稍后再查看。不会重复生成。",
           );
           return;
         }
@@ -658,6 +671,7 @@ function BoundQuestionRegeneration(props: Props) {
   }, [
     pending,
     busy,
+    confirming,
     emptySettled,
     showEmptySettled,
     complete,
@@ -750,7 +764,7 @@ function BoundQuestionRegeneration(props: Props) {
       {needsOcr && !pending && (
         <p className="learning-preparation-detail">
           当前没有可提取的文字，不能直接生成练习题。补识别会把页面截图交给
-          AI，原件保留；识别成功后再生成题目，不会同时发出两次生成。
+          AI，原件会保留。
         </p>
       )}
       <div className="learning-preparation-actions">
@@ -769,12 +783,8 @@ function BoundQuestionRegeneration(props: Props) {
                 : undefined
           }
           onClick={() => {
-            if (emptySettled) {
-              if (running.current) return;
-              rememberOperation(null);
-              setEmptySettled(false);
-            }
-            void generate();
+            if (emptySettled) setConfirming(true);
+            else void generate();
           }}
         >
           <ControlIcon icon={pending || complete ? RefreshCw : Sparkles} />
@@ -782,7 +792,7 @@ function BoundQuestionRegeneration(props: Props) {
             pending={busy}
             pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
           >
-            {emptySettled ? "生成练习题" : pending
+            {emptySettled ? "重新生成练习题" : pending
               ? "查看生成进度"
               : complete
                 ? "重新读取练习题"
@@ -800,7 +810,7 @@ function BoundQuestionRegeneration(props: Props) {
             onClick={() => void recover()}
           >
             <ControlIcon icon={RotateCcw} />
-            尝试接回已生成结果
+            找回已有题目
           </Button>
         )}
         {pending && canRetryRejected && (
@@ -809,17 +819,34 @@ function BoundQuestionRegeneration(props: Props) {
             variant="outline"
             disabled={busy}
             title={busy ? "正在处理，请稍候" : undefined}
-            onClick={() => {
-              rememberOperation(null);
-              setCanRetryRejected(false);
-              void generate();
-            }}
+            onClick={() => setConfirming(true)}
           >
             <ControlIcon icon={Sparkles} />
             重新生成练习题
           </Button>
         )}
       </div>
+      {(emptySettled || canRetryRejected) && (
+        <AlertDialog open={confirming} onOpenChange={setConfirming}>
+          <AlertDialogContent>
+            <AlertDialogTitle>重新生成练习题？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {emptySettled ? "上次生成已计费，但没有生成题目。" : "上次请求被拒绝，费用状态仍待核对。"}
+              确认后会再次将资料交给 AI，可能产生新的费用。取消不会发送。
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction disabled={busy} onClick={()=>{
+                if(running.current) return;
+                rememberOperation(null);
+                setCanRetryRejected(false);
+                setEmptySettled(false);
+                void generate();
+              }}>确认重新生成</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       {needsOcr && !pending && (
         <ArchivedOcrControl
           accountId={accountId}

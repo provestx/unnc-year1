@@ -360,3 +360,118 @@ for (const field of ["completed", "archived"])
       (e) => e.code === "REVISION_CONFLICT",
     );
   });
+
+test("restoring either a verified legacy or newer review respects its active counterpart", async (t) => {
+  const x = await legacyFixture(t),
+    { f, scope, data, library } = x;
+  const state = () =>
+    JSON.parse(
+      f.sql
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .get("site-tasks:" + f.alice.accountId).payload,
+    ).tasks;
+  const edit = async (patch) =>
+    code.saveSiteTask(
+      { DB: f.DB },
+      data,
+      {
+        opId: crypto.randomUUID(),
+        kind: "update",
+        pageId: x.task.task.id,
+        baseVersion: state()[0].version,
+        patch,
+      },
+      scope,
+      {
+        conflictingLegacyReview: (ids, links) =>
+          f.service.conflictingLegacyReview(f.alice, ids, links),
+      },
+    );
+  assert.equal((await plan(f))[0].legacyStatus, "verified");
+  const next = await answered(f);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(next),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  assert.equal((await plan(f))[0].legacyStatus, "previous");
+  await edit({ archived: true });
+  const entry = (await plan(f))[0];
+  assert.equal(entry.scheduled, false);
+  const accepted = await f.service.prepareReviewTask(
+    f.alice,
+    {
+      operationId: crypto.randomUUID(),
+      sessionId: entry.sessionId,
+      answerId: entry.answerId,
+      date: "2026-10-22",
+    },
+    library,
+  );
+  await code.saveSiteTask(
+    { DB: f.DB },
+    data,
+    accepted.taskInput,
+    scope,
+    accepted.options,
+  );
+  await assert.rejects(edit({ archived: false }), /已有未完成/);
+  assert.equal(state().filter((e) => !e.completed && !e.archived).length, 1);
+  assert.equal((await plan(f))[0].scheduledDate, "2026-10-22");
+  const current = state().find((t) => t.reviewLink);
+  const newer = await code.saveSiteTask(
+    { DB: f.DB },
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: current.id,
+      baseVersion: current.version,
+      patch: { archived: true },
+    },
+    scope,
+  );
+  await edit({ archived: false });
+  await assert.rejects(
+    code.saveSiteTask(
+      { DB: f.DB },
+      data,
+      {
+        opId: crypto.randomUUID(),
+        kind: "update",
+        pageId: current.id,
+        baseVersion: newer.task.version,
+        patch: { archived: false },
+      },
+      scope,
+      {
+        conflictingLegacyReview: (ids, links) =>
+          f.service.conflictingLegacyReview(f.alice, ids, links),
+      },
+    ),
+    /已有未完成/,
+  );
+  assert.equal(state().filter((e) => !e.completed && !e.archived).length, 1);
+  assert.equal(
+    await f.service.conflictingLegacyReview(
+      f.bob,
+      [x.task.task.id],
+      [current.reviewLink],
+    ),
+    false,
+  );
+});
+test("a same-id unrelated task cannot be treated as a legacy commitment on restore", async (t) => {
+  const x = await legacyFixture(t, true);
+  const { selection } = x.session.source;
+  assert.equal(
+    await x.f.service.conflictingLegacyReview(
+      x.f.alice,
+      [x.task.task.id],
+      [{ ...selection, questionId: x.answer.questionId }],
+    ),
+    false,
+  );
+});

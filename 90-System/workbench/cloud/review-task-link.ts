@@ -19,12 +19,17 @@ export type ReviewTaskCheck = {
   sql: string;
   bindings: readonly (string | number | null)[];
 };
-export function sameReviewCycle(a: ReviewTaskLink, b: ReviewTaskLink) {
+export function sameReviewQuestion(a: ReviewTaskLink, b: ReviewTaskLink) {
   return (
     a.materialVersionId === b.materialVersionId &&
     a.setId === b.setId &&
     a.setRevision === b.setRevision &&
-    a.questionId === b.questionId &&
+    a.questionId === b.questionId
+  );
+}
+export function sameReviewCycle(a: ReviewTaskLink, b: ReviewTaskLink) {
+  return (
+    sameReviewQuestion(a, b) &&
     a.sessionId === b.sessionId &&
     a.answerId === b.answerId
   );

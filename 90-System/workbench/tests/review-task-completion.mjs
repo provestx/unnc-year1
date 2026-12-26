@@ -222,6 +222,55 @@ test("replay preserves a subsequent manual task edit and rejects another account
   const edited = x.taskState();
   assert.deepEqual(await x.f.service.saveAnswer(x.f.alice, input), receipt);
   assert.deepEqual(x.taskState(), edited);
+  const duplicate = { ...input, ...mutation(receipt) };
+  const saved = await x.f.service.saveAnswer(x.f.alice, duplicate);
+  assert.deepEqual(await x.f.service.saveAnswer(x.f.alice, duplicate), saved);
+  assert.deepEqual(x.taskState(), edited);
+  assert.equal(
+    (await x.f.service.readSession(x.f.alice, saved.sessionId)).answers.length,
+    1,
+  );
+});
+test("new delivery attempt after failure preserves a manually reopened and deferred task", async (t) => {
+  const x = await fixture(t),
+    { f, session } = x;
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId: "SYN-Q1",
+    answer: "synthetic draft",
+    draft: true,
+    condition: "independent",
+  });
+  const grade = await f.service.requestGrade(f.alice, mutation(saved));
+  await f.service.rejectQueuedGrade(
+    f.alice,
+    grade.sessionId,
+    grade.operationId,
+    "UNAVAILABLE",
+  );
+  assert.ok(x.taskState().completed);
+  await code.saveSiteTask(
+    { DB: f.DB },
+    x.data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: x.task.task.id,
+      baseVersion: x.taskState().version,
+      patch: { due: "2026-11-01", completed: false },
+    },
+    x.scope,
+  );
+  const reopened = x.taskState();
+  const request = mutation(
+    await f.service.readSession(f.alice, grade.sessionId),
+  );
+  await f.service.requestGrade(f.alice, request);
+  await f.service.executeGrade(f.alice, grade.sessionId, request.operationId);
+  assert.deepEqual(x.taskState(), reopened);
+  const next = await f.service.readReviewResults(f.alice, grade.sessionId);
+  assert.equal(next.results[0].round, "open");
+  assert.equal(next.results[0].scheduledDate, reopened.due);
 });
 test("concurrent task modification rolls back answer and completion; same operation safely retries", async (t) => {
   const x = await fixture(t);
@@ -474,4 +523,209 @@ test("native D1 runs the real learning repository task+answer batch atomically",
     "dont_know",
   );
   assert.deepEqual(await service.saveAnswer(x.f.alice, input), receipt);
+});
+
+test("later practice and edits cannot displace a commitment or re-open it over a newer one", async (t) => {
+  const x = await fixture(t),
+    { f, basis, scope, data } = x;
+  const plan = async () =>
+    (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-11-01"))
+      .reviews;
+  const edit = async (patch) =>
+    code.saveSiteTask(
+      { DB: f.DB },
+      data,
+      {
+        opId: crypto.randomUUID(),
+        kind: "update",
+        pageId: x.task.task.id,
+        baseVersion: x.taskState().version,
+        patch,
+      },
+      scope,
+    );
+  const old = await f.service.readSession(f.alice, basis.sessionId);
+  const draft = await f.service.saveAnswer(f.alice, {
+    ...mutation(old),
+    questionId: "SYN-Q1",
+    answer: "new draft",
+    draft: true,
+  });
+  assert.ok(
+    (await f.service.readSession(f.alice, draft.sessionId)).answers.some(
+      (a) => a.answerId === basis.answerId,
+    ),
+  );
+  const updated = await f.service.saveAnswer(f.alice, {
+    ...mutation(draft),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const latest = (
+    await f.service.readSession(f.alice, updated.sessionId)
+  ).answers.at(-1);
+  const next = { sessionId: updated.sessionId, answerId: latest.answerId };
+  const input = {
+    ...next,
+    date: "2026-10-19",
+    operationId: crypto.randomUUID(),
+  };
+  const library = [
+    {
+      materialVersionId: x.source.materialVersionId,
+      filename: "test.pdf",
+      courseId: null,
+    },
+  ];
+  const before = x.taskState();
+  for (let i = 0; i < 2; i++) {
+    const items = await plan();
+    assert.equal(items.length, 1);
+    assert.equal(items[0].answerId, basis.answerId);
+    assert.equal(items[0].scheduledDate, before.due);
+    assert.equal(
+      (await f.service.readReviewResult(f.alice, next.sessionId, next.answerId))
+        .taskStatus,
+      "open",
+    );
+    await f.service.reviewTarget(f.alice, basis.sessionId, basis.answerId);
+    await assert.rejects(
+      f.service.prepareReviewTask(f.alice, input, library),
+      (e) => e.code === "REVISION_CONFLICT",
+    );
+  }
+  assert.deepEqual(x.taskState(), before);
+  await edit({ archived: true });
+  assert.equal(
+    (await f.service.readReviewResult(f.alice, basis.sessionId, basis.answerId))
+      .taskStatus,
+    "archived",
+  );
+  assert.equal((await plan())[0].scheduled, false);
+  const accepted = await f.service.prepareReviewTask(f.alice, input, library);
+  await code.saveSiteTask(
+    { DB: f.DB },
+    data,
+    accepted.taskInput,
+    scope,
+    accepted.options,
+  );
+  await assert.rejects(edit({ archived: false }), /已有未完成/);
+  assert.equal(x.taskState().archived, true);
+  assert.equal((await plan())[0].answerId, next.answerId);
+  assert.equal((await plan())[0].scheduledDate, input.date);
+  await assert.rejects(
+    f.service.readReviewResults(f.bob, next.sessionId),
+    (e) => e.code === "NOT_FOUND",
+  );
+});
+test("submitted voluntary review cannot become a stale task after a failed or pending grade", async (t) => {
+  const f = await setup(t),
+    source = { ...selection, questionIds: ["SYN-Q1"] };
+  const first = await answered(f);
+  const result = await f.service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const basis = {
+    sessionId: first.sessionId,
+    answerId: (
+      await f.service.readSession(f.alice, first.sessionId)
+    ).answers.at(-1).answerId,
+  };
+  const opened = await f.service.open(f.alice, {
+    operationId: opId(f.alice.accountId, basis),
+    source,
+    mode: "recall",
+    reviewBasis: basis,
+  });
+  const draft = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened),
+    questionId: "SYN-Q1",
+    answer: "test",
+    draft: true,
+    condition: "independent",
+  });
+  const read = async () =>
+    (await f.service.readReviewResults(f.alice, draft.sessionId)).results[0];
+  assert.equal((await read()).state, "no_plan");
+  const req = mutation(draft);
+  await f.service.requestGrade(f.alice, req);
+  assert.equal((await read()).state, "pending");
+  assert.equal(
+    (await f.service.readReviewResults(f.alice, result.sessionId)).results.at(
+      -1,
+    ).state,
+    "no_plan",
+  );
+  await f.service.rejectQueuedGrade(
+    f.alice,
+    draft.sessionId,
+    req.operationId,
+    "UNAVAILABLE",
+  );
+  assert.equal((await read()).state, "no_plan");
+  assert.equal((await read()).round, "unscheduled");
+  assert.deepEqual(
+    (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31"))
+      .reviews,
+    [],
+  );
+  const retry = mutation(await f.service.readSession(f.alice, draft.sessionId));
+  await f.service.requestGrade(f.alice, retry);
+  await f.service.executeGrade(f.alice, draft.sessionId, retry.operationId);
+  const advice = await read();
+  assert.equal(advice.state, "ready");
+  assert.equal(advice.date, "2026-10-16");
+  assert.match(advice.reason, /独立答对/);
+  assert.equal(advice.scheduled, false);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT COUNT(*) AS n FROM workbench_snapshot WHERE id LIKE 'site-tasks:%'",
+      )
+      .get().n,
+    0,
+  );
+});
+test("Beijing midnight expires yesterday's suggestion but never shifts the saved obligation", async (t) => {
+  const x = await fixture(t),
+    { f } = x;
+  f.dependencies.now = () => new Date("2026-10-14T16:00:00Z");
+  const [row] = (
+    await f.service.readReviewPlan(f.alice, "2026-10-15", "2026-10-15")
+  ).reviews;
+  assert.equal(row.date, "2026-10-15");
+  assert.equal(row.scheduledDate, "2026-10-14");
+  assert.equal(row.deferReason, "overdue");
+  assert.equal(x.taskState().due, "2026-10-14");
+  for (const date of ["2026-10-14", "2026-11-31", "2026-10-15T00:00:00Z"]) {
+    await assert.rejects(
+      f.service.prepareReviewTask(
+        f.alice,
+        { ...x.basis, operationId: crypto.randomUUID(), date },
+        [],
+      ),
+      (e) => e.code === "INVALID_INPUT",
+    );
+  }
+  const input = {
+    ...mutation(x.session),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  };
+  await f.service.saveAnswer(f.alice, input);
+  const [advice] = (
+    await f.service.readReviewResults(f.alice, x.session.sessionId)
+  ).results;
+  assert.equal(advice.round, "completed");
+  assert.equal(advice.date, "2026-10-16");
+  assert.equal(advice.scheduled, false);
 });
