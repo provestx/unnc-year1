@@ -506,16 +506,22 @@ export function DocumentPage({
                     ))}
                   {key && (
                     <>
-                      <p>
-                        <b>
-                          {q.unverifiedParts?.includes(j)
-                            ? "计算结果待核对"
-                            : "参考答案"}
-                          {"　"}
-                          {q.correct ? letter(q.correct - 1) + ". " : ""}
-                        </b>
-                        <Text>{withChinese(p.answer, p.answerZh)}</Text>
-                      </p>
+                      {q.unverifiedParts?.includes(j) ? (
+                        <p>
+                          计算结果待核对，请结合题设复算以下步骤。
+                          {!q.options.length && (
+                            <Text>{withChinese(p.answer, p.answerZh)}</Text>
+                          )}
+                        </p>
+                      ) : (
+                        <p>
+                          <b>
+                            参考答案　
+                            {q.correct ? letter(q.correct - 1) + ". " : ""}
+                          </b>
+                          <Text>{withChinese(p.answer, p.answerZh)}</Text>
+                        </p>
+                      )}
                       {p.steps?.map((s, k) => (
                         <p className="exam-marked" key={k}>
                           <span>
@@ -536,17 +542,19 @@ export function DocumentPage({
                 </div>
               );
             })}
-            {key && !!q.eliminations?.length && (
-              <>
-                <h4>选项解析</h4>
-                {q.eliminations.map((e, k) => (
-                  <p key={k}>
-                    <b>{letter(k)}. </b>
-                    <Text>{e}</Text>
-                  </p>
-                ))}
-              </>
-            )}
+            {key &&
+              !q.unverifiedParts?.includes(0) &&
+              !!q.eliminations?.length && (
+                <>
+                  <h4>选项解析</h4>
+                  {q.eliminations.map((e, k) => (
+                    <p key={k}>
+                      <b>{letter(k)}. </b>
+                      <Text>{e}</Text>
+                    </p>
+                  ))}
+                </>
+              )}
             {review && q.strategy && (
               <p>
                 <b>解题策略　</b>

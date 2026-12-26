@@ -3093,3 +3093,242 @@ test("a single-choice market model can collapse nested goals without losing the 
     unsafe,
   );
 });
+test("the requested polynomial derivative is independently evaluated at its named argument", async (t) => {
+  const { checkWorkedAnswer } = await stage2Api(t, {
+    additionalExports:
+      'export {checkWorkedAnswer} from "./cloud/exams/calculation.ts";',
+  });
+  function check(
+    answer,
+    steps = [],
+    options = [],
+    stem = "Let $f(x)=x^3$.",
+    ask = "Find $f'(2)$.",
+  ) {
+    let verified = 0;
+    const ok = checkWorkedAnswer(
+      answer,
+      steps.map((text) => ({ text })),
+      ask,
+      stem,
+      options,
+      () => verified++,
+    );
+    return [ok, verified];
+  }
+  const work = ["$f'(x)=3x^2$.", "$f'(2)=3(2)^2=12$.", "As a check $f(2)=8$."];
+  assert.deepEqual(check("11", work), [false, 0]);
+  assert.deepEqual(check("11", ["$f'(2)=11$."]), [false, 0]);
+  assert.deepEqual(check("12", ["$f'(2)=11$."]), [false, 0]);
+  assert.deepEqual(check("12", work, ["10", "11", "12"]), [true, 1]);
+  assert.deepEqual(check("12", work, ["12", "$24/2$", "11"]), [false, 0]);
+  assert.deepEqual(check("12", work, ["12", "$f'(2)=12$", "11"]), [false, 0]);
+  assert.deepEqual(check("12", work, ["12", "$\\sqrt{144}$", "11"]), [true, 0]);
+  assert.deepEqual(check("$f^{\\prime}(2)=12$", work), [true, 1]);
+  assert.deepEqual(
+    check("$3/4$", [], [], "已知 $g(t)=t^3$。", "求 $g′(\\frac{1}{2})$。"),
+    [true, 1],
+  );
+  assert.deepEqual(check("0", [], [], "$f(x)=x^2+7$", "Find $f'(0)$."), [
+    true,
+    1,
+  ]);
+  assert.deepEqual(check("7", [], [], "$f(x)=\\frac{(x+1)^2}{2}+4x$"), [
+    true,
+    1,
+  ]);
+  assert.deepEqual(
+    check("8", ["$f(2)=8$"], [], "$f(x)=x^3$", "Evaluate $f(2)$."),
+    [true, 1],
+  );
+  for (const stem of [
+    "$f(x)=\\sin x$",
+    "$f(x)=x^x$",
+    "$f(x)=x^{-1}$",
+    "$f(x)=x/(x-2)^2$",
+    "$f(x)=x^2$ and $f(x)=x^3$",
+    "$f(x)=2^x$",
+    "$f(x)=3/x$",
+  ]) {
+    assert.deepEqual(check("11", [], [], stem), [true, 0], stem);
+  }
+  for (const ask of [
+    "Find $f''(2)$.",
+    "Determine $f'(2)+1$.",
+    "Find $2f'(2)$.",
+    "Which of these is NOT $f'(2)$?",
+  ]) {
+    assert.deepEqual(check("11", [], [], "$f(x)=x^3$", ask), [true, 0], ask);
+  }
+  assert.deepEqual(
+    check("13", ["$f'(2)=12$"], [], "$f(x)=x^3$", "Find $f'(2)$ plus one."),
+    [true, 0],
+  );
+  assert.deepEqual(check("7", [], [], "$f(x)=x^0$", "Find $f'(0)$."), [
+    true,
+    0,
+  ]);
+});
+test("choice objectives distinguish root order and interval topology across languages", () => {
+  const question = (ask, answer = "5", stem = "$x^2-7x+10=0$.") => ({
+    stem,
+    refs: [ref],
+    options: ["2", "5", "3"],
+    correct: answer === "5" ? 2 : 1,
+    parts: [
+      {
+        ask,
+        marks: 2,
+        answer,
+        steps: [{ text: "$x=" + answer + "$", marks: 2 }],
+        review: "核对题目指定的根。",
+      },
+    ],
+  });
+  const run = (instructions, ...questions) =>
+    request(0, [], {
+      ...plan,
+      sections: [{ ...choice, count: questions.length, instructions }],
+    }).validate({ questions });
+  for (const [instructions, ask, answer] of [
+    ["Find the larger root.", "Which is the larger solution?", "5"],
+    ["Find the smaller solution.", "求方程较小根。", "2"],
+    ["求较小的实根。", "Find the smaller of the two roots.", "2"],
+    [
+      "Find the root in a half-open interval.",
+      "Which root lies in $[2.5,5.5)$?",
+      "5",
+    ],
+    ["求半开区间内的根。", "Which solution lies in $(1.5,3.5]$?", "2"],
+    [
+      "Find the root in a half-open interval.",
+      "Find the solution where $5.5 > x \\geq 2.5$.",
+      "5",
+    ],
+  ])
+    assert.equal(
+      run(instructions, question(ask, answer)).questions.length,
+      1,
+      ask,
+    );
+  for (const [instructions, ask, answer] of [
+    ["Find the larger solution.", "Find the smaller root.", "2"],
+    ["求较小根。", "Which is the larger solution?", "5"],
+    [
+      "Find the root in a half-open interval.",
+      "Which root lies in $[2.5,5.5]$?",
+      "5",
+    ],
+    [
+      "Find the root in a half-open interval.",
+      "Which root lies in $(2.5,5.5)$?",
+      "5",
+    ],
+  ])
+    assert.throws(() => run(instructions, question(ask, answer)), unsafe);
+  const first = question("Which is the larger solution?");
+  const second = question(
+    "Which root lies in $1.5 \\leq x < 3.5$?",
+    "2",
+    "$(x-2)(x-5)=0$.",
+  );
+  const goals =
+    "Ask for the larger root, then the unique root in a half-open interval.";
+  assert.equal(run(goals, first, second).questions.length, 2);
+  assert.throws(() => run(goals, second, first), unsafe);
+  const unrelated = question(
+    "Find the maximum value.",
+    "5",
+    "A downward parabola has a smaller root at 0.",
+  );
+  assert.throws(() => run("求较小根。", unrelated), unsafe);
+  assert.throws(() => run("Find the smaller solution.", unrelated), unsafe);
+});
+test("formula sheets use cited definitions, never a reversed slope or a model-only identity", () => {
+  const given =
+    "For a straight line use the slope m=(y2-y1)/(x2-x1) in metres per second.";
+  const work = generation(
+    { input, progress: 0, count: 1, plan },
+    [pages[0], { ...pages[1], text: given }],
+    [],
+  );
+  const refs = [{ source: 2, page: 4, line: 1 }];
+  const q = { ...select, refs };
+  for (const detail of [
+    "$m=\\frac{y_1-y_2}{x_2-x_1}$ in seconds per metre.",
+    "$m=\\frac{y_2-y_1}{x_1-x_2}$.",
+    "$m=\\frac{3-11}{4-0}=-2$.",
+  ]) {
+    const doc = work.validate(
+      {
+        questions: [q],
+        formulae: [{ kind: "formula", name: "Slope", detail, refs }],
+      },
+      true,
+    );
+    const [entry] = project([doc], "formula").formulae;
+    assert.ok(entry.detail.includes("m=\\frac{y_2-y_1}{x_2-x_1}"));
+    assert.ok(
+      !entry.detail.includes("-2") &&
+        !entry.detail.includes("seconds per metre"),
+    );
+    assert.equal(entry.refs[0].excerpt, given);
+    assert.equal(doc.questions[0].parts[0].answer, "2 L/s");
+  }
+  const data = work.validate({
+    questions: [q],
+    formulae: [
+      { kind: "formula", name: "Model identity", detail: "$V=9Z$", refs },
+    ],
+  });
+  assert.equal(data.formulae[0].detail, given);
+  const missing = request().validate({
+    questions: [select],
+    formulae: [
+      {
+        kind: "formula",
+        name: "Model identity",
+        detail: "$V=9Z$",
+        refs: [ref],
+      },
+    ],
+  });
+  assert.equal(project([missing], "formula").formulae.length, 0);
+});
+test("single-answer validation also follows a request placed entirely in the stem", () => {
+  const q = (stem, options) => ({
+    stem,
+    options,
+    correct: 1,
+    refs: [ref],
+    parts: [
+      {
+        ask: "Choose one answer.",
+        answer: options[0],
+        marks: 2,
+        steps: [{ text: "Use the given equation.", marks: 2 }],
+        review: "逐项代入。",
+      },
+    ],
+  });
+  const stem = "Given $f(x)=x^3$, find $f'(2)$.";
+  const valid = q(stem, ["12", "11", "8"]);
+  const duplicate = q(stem, ["12", "$f'(2)=12$", "11"]);
+  const absent = q(stem, ["11", "8", "7"]);
+  assert.equal(
+    request().validate(one(valid)).questions[0].unverifiedParts,
+    undefined,
+  );
+  for (const item of [
+    duplicate,
+    absent,
+    q("$x^2=25$.", ["5", "-5", "3"]),
+    q("$x^2=25$.", ["6", "8", "3"]),
+  ])
+    assert.throws(() => request().validate(one(item)), unsafe);
+  const response = request(0, [], {
+    ...plan,
+    sections: [{ ...choice, count: 3 }],
+  }).validate({ questions: [valid, duplicate, absent] }, true);
+  assert.deepEqual(response.pending.slots.map(Boolean), [true, false, false]);
+});

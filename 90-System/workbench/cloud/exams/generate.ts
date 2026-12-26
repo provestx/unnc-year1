@@ -18,6 +18,7 @@ import {
 } from "./calculation";
 import { translationTask, translationPrompt } from "./language";
 import { completeMarketWork } from "./worked-market";
+import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
 import { consistentDirection } from "./direction";
 import {
@@ -556,9 +557,28 @@ export function generation(
         )
           unsafe();
       }
-      for (const entry of data.chapter?.index ?? data.formulae ?? []) {
-        if (!checkCalculations(entry.detail)) unsafe();
-      }
+      const prepareEntry = (item: z.infer<typeof entry>) => {
+        const bound = cite(item);
+        if (!data.chapter) {
+          checkVisible(item.name);
+          checkVisible(item.detail);
+          bound.refs.forEach((r) => checkVisible(r.excerpt));
+        }
+        const accepted = groundedFormula(bound, batch.plan!.language);
+        if (!accepted) return [];
+        // A source excerpt shown as body text must meet the very same
+        // rendering and answer-leak requirements as generated content.
+        if (accepted !== bound) {
+          try {
+            validateText(accepted.detail);
+            checkVisible(accepted.detail);
+          } catch {
+            return [];
+          }
+        }
+        if (!checkCalculations(accepted.detail)) unsafe();
+        return [accepted];
+      };
       const original = originality(pages, previous);
       const validateQuestion = (item: unknown, position: number) => {
         validateText(item);
@@ -740,13 +760,7 @@ export function generation(
         return doc;
       };
       if (!data.chapter) {
-        let added = data.formulae?.map((item) => {
-          checkVisible(item.name);
-          checkVisible(item.detail);
-          const checked = cite(item);
-          checked.refs.forEach((r) => checkVisible(r.excerpt));
-          return checked;
-        });
+        let added = data.formulae?.flatMap(prepareEntry);
         // An empty model attachment is not a reason to lose a sourced
         // identity. Only emit a fixed, solution-free relation supported
         // by an already bound course reference on this very paper.
@@ -827,7 +841,7 @@ export function generation(
         chapter: {
           ...data.chapter,
           concepts: data.chapter.concepts.map(cite),
-          index: data.chapter.index.map(cite),
+          index: data.chapter.index.flatMap(prepareEntry),
         },
       });
     } catch {
@@ -848,43 +862,66 @@ function matchesObjective(
   position: number,
   q: Pick<Question, "stem" | "parts">,
 ) {
+  // Read the same comparison in the blueprint and the question, regardless
+  // of language or whether the equation's zero is called a root or solution.
+  const order = (text: string) => {
+    const match =
+      /\b(?:(larger|greater|largest|greatest|higher|bigger)|smaller|lesser|smallest|least|lower)\s+(?:of (?:the )?(?:two )?)?(?:real )?(?:roots?|solutions?|zeros?)\b|(?:较|最)(大|小)的?(?:实根|根|解)/iu.exec(
+        text,
+      );
+    if (!match) return;
+    return match[1] || match[2] === "大" ? "larger" : "smaller";
+  };
   const instruction = section.instructions ?? "";
+  const interval = /\binterval\b|区间/iu;
   if (
-    !/(?:ask for|find|determine|select|求|选择)[^.。]{0,80}(?:\broots?\b|方程的根|实根|较大根)/iu.test(
+    !/(?:ask for|find|determine|select|求|选择)[^。!?]{0,80}(?:\broots?\b|根(?!据))/iu.test(
       instruction,
-    ) ||
-    /square root|cube root|平方根|立方根|without|不要/iu.test(instruction)
+    ) &&
+    !order(instruction) &&
+    !(interval.test(instruction) && /\bsolutions?\b|的解/iu.test(instruction))
   )
     return true;
-  const actual = q.stem + " " + q.parts[0].ask;
+  if (/square root|cube root|平方根|立方根|without|不要/iu.test(instruction))
+    return true;
+  const ask = q.parts[0].ask;
+  const actual = q.stem + " " + ask;
   if (
-    !/\b(?:roots?|solutions?|zeros?|solv\w*|satisf\w*)\b|=\s*0\b|求根|的根|实根|解方程/iu.test(
+    !/\b(?:roots?|solutions?|zeros?|solv\w*|satisf\w*)\b|=\s*0\b|求根|的根|实根|解方程|的解/iu.test(
       actual,
-    )
+    ) &&
+    !order(actual)
   )
     return false;
-  const order =
-    /\b(?:larger|greater|largest|higher)\s+(?:real )?root\b|较大根|较大的根/iu;
-  const interval = /\binterval\b|区间/iu;
-  const both = order.test(instruction) && interval.test(instruction);
-  if (both && (section.count !== 2 || !/\bthen\b|再|然后/iu.test(instruction)))
-    return true;
-  if (order.test(instruction) && (!both || position === 0))
-    return order.test(actual);
-  if (interval.test(instruction) && (!both || position === 1)) {
-    const numeric = actual.replace(/\\(?:left|right)\b/gu, "");
-    if (
-      !/(?:[[(]\s*-?\d+\s*,\s*-?\d+\s*[)\]]|[<>≤≥]|\\(?:le|ge)\b)/u.test(
-        numeric,
-      )
-    )
-      return false;
-    if (/half.open|半开/iu.test(instruction))
-      return /(?:\[[^\]]{1,50}\)|\([^)]{1,50}\]|(?:≤|\\le\b)[^,]{1,30}<|<[^,]{1,30}(?:≤|\\le\b))/u.test(
-        numeric,
-      );
-  }
-  return true;
+  if (
+    /\b(?:vertex|maximum|minimum|extremum|maximi[sz]e|minimi[sz]e)\b|顶点|最[大小]值|极值/iu.test(
+      ask,
+    ) &&
+    !order(ask)
+  )
+    return false;
+  const goals = instruction.split(/\bthen\b|然后|再/iu);
+  const sequenced = section.count === 2 && goals.length === 2;
+  const objective = sequenced ? goals[position] : instruction;
+  const expected = order(objective);
+  if (expected && interval.test(objective) && section.count > 1) return true;
+  if (expected && (order(ask) ?? order(q.stem)) !== expected) return false;
+  if (!interval.test(objective)) return true;
+  // Compare endpoint inclusion, not the specific values used in each paper.
+  const numeric = actual
+    .replace(/\\leq?(?![a-z])|<=/gu, "≤")
+    .replace(/\\geq?(?![a-z])|>=/gu, "≥")
+    .replace(/\\(?:left|right)\b|\\[,;! ]|\s|\$/gu, "")
+    .replace(/，/gu, ",")
+    .replace(
+      /[+−-]?(?:\d+(?:\.\d+)?(?:\/\d+)?|\.\d+|\\[td]?frac\{[+−-]?\d+\}\{\d+\}|\\infty|∞)/gu,
+      "#",
+    );
+  if (!/half.open|半开/iu.test(objective))
+    return /[[(]#,#[)\]]|[<>≤≥]/u.test(numeric);
+  return /\[#,#\)|\(#,#\]|#(?:≤[a-z]<|<[a-z]≤|≥[a-z]>|>[a-z]≥)#/iu.test(
+    numeric,
+  );
 }
 
 function drawingRequested(ask: string) {
