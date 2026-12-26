@@ -13,6 +13,7 @@ export async function startNativeFixture({
   usernames = ["native_alice", "native_bob"],
   ownerUsername,
   exams = false,
+  examLive,
   questionCount = 2,
   learningDelayMs = 0,
   reviewSuggestions = false,
@@ -50,6 +51,12 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
+      if (examLive) {
+        assert.ok(exams && process.env.EXAM_LIVE === "1");
+        config.vars.EXAM_LIVE = "1";
+        config.vars.EXAM_LIVE_PORT = String(examLive.port);
+        config.vars.EXAM_LIVE_TOKEN = examLive.token;
+      }
       let seed = exams
         ? fs.readFileSync(
             path.join(import.meta.dirname, "../../cloud/exams/schema.sql"),
@@ -232,25 +239,31 @@ export async function startNativeFixture({
       .waitFor({ state: "detached" });
     return session;
   }
-  async function seedLearning(context) {
-    const courseResponse = await api(context, "/api/local/v2/courses", {
-      operationId: crypto.randomUUID(),
-      name: exams
-        ? "Economics · 合成样例"
-        : "Native synthetic Economics " + crypto.randomUUID().slice(0, 8),
-      code: "ECON",
-      academicYear: "2026-2027",
-      term: "semester_1",
-    });
-    assert.equal(courseResponse.status(), 200, await courseResponse.text());
+  async function seedLearning(context, sample) {
+    if (!sample?.reuseCourse) {
+      const courseResponse = await api(context, "/api/local/v2/courses", {
+        operationId: crypto.randomUUID(),
+        name:
+          sample?.name ??
+          (exams
+            ? "Economics · 合成样例"
+            : "Native synthetic Economics " + crypto.randomUUID().slice(0, 8)),
+        code: sample?.code ?? "ECON",
+        academicYear: "2026-2027",
+        term: "semester_1",
+      });
+      assert.equal(courseResponse.status(), 200, await courseResponse.text());
+    }
     const me = await (
       await context.request.get(worker.url + "/auth/me")
     ).json();
-    const filename = exams
-      ? "Opportunity cost.docx"
-      : "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx";
-    let bytes = officeSample("docx");
-    if (exams) {
+    const filename =
+      sample?.filename ??
+      (exams
+        ? "Opportunity cost.docx"
+        : "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx");
+    let bytes = sample?.bytes ?? officeSample("docx");
+    if (exams && !sample) {
       const { unzipSync, zipSync, strToU8, strFromU8 } = await import("fflate");
       const { lesson } = await import("./exam-fixture.mjs");
       const parts = unzipSync(bytes);
@@ -269,8 +282,9 @@ export async function startNativeFixture({
           filename,
           file: {
             name: filename,
-            mimeType:
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            mimeType: sample
+              ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+              : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             buffer: Buffer.from(bytes),
           },
         },

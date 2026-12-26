@@ -91,6 +91,8 @@ const names: Record<Part, string> = {
   paper: "试卷",
   sheet: "答题卡",
   key: "答案与复盘",
+  review: "中文复盘",
+  formula: "公式表",
   notes: "讲义",
   index: "公式与图表",
 };

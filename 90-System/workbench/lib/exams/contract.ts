@@ -36,6 +36,7 @@ const section = z
 export const blueprint = z
   .object({
     topics: z.array(label).min(1).max(24),
+    rules: z.array(z.string().trim().min(1).max(200)).max(8).optional(),
     excluded: z.string().max(800),
     unknown: z.string().max(800),
     language: label,
@@ -49,7 +50,15 @@ export const blueprint = z
       new Set(b.topics).size === b.topics.length &&
       b.sections.reduce((a, s) => a + s.count, 0) <= 80,
   );
-export const printParts = ["paper", "sheet", "key", "notes", "index"] as const;
+export const printParts = [
+  "paper",
+  "sheet",
+  "key",
+  "notes",
+  "index",
+  "review",
+  "formula",
+] as const;
 export const readExam = z
   .object({
     preview: uuid.optional(),
@@ -120,6 +129,7 @@ export type Batch = {
   attempt?: { id: string; operation: string; since: number };
 };
 export type Chart = {
+  caption?: string;
   title: string;
   x: string;
   y: string;
@@ -132,11 +142,15 @@ export type Reference = {
   excerpt: string;
 };
 export type Question = {
+  topic?: string;
+  strategy?: string;
+  eliminations?: string[];
   stem: string;
   options: string[];
   chart?: Chart;
   parts: {
     ask: string;
+    drawing?: boolean;
     marks: number;
     answer?: string;
     steps?: { text: string; marks: number }[];
@@ -163,6 +177,7 @@ export type Chapter = {
   gaps: string;
 };
 export type Reading = {
+  formulae?: Chapter["index"];
   chapter?: Chapter;
   overview?: {
     index: Chapter["index"];

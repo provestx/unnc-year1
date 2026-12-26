@@ -25,6 +25,7 @@ export async function testWorker(options = {}) {
     "CLOUDFLARE_API_KEY",
     "CLOUDFLARE_EMAIL",
     "GRADER_API_KEY",
+    "DEEPSEEK_API_KEY",
     "IMPORT_ROUTINE_TOKEN",
     "NOTION_TOKEN",
   ])

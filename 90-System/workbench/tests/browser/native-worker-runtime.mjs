@@ -1,4 +1,5 @@
-// Real configured built Worker/D1/R2. Only the external model protocol is synthetic.
+// Real configured built Worker/D1/R2. Model traffic is synthetic except the
+// explicitly gated, loopback-only exam acceptance fixture.
 import path from "node:path";
 import fs from "node:fs";
 import { Miniflare, Log, LogLevel } from "miniflare";
@@ -48,6 +49,43 @@ const runtime = new Miniflare({
           throw Error("External egress forbidden in native browser fixture");
         const body = await request.json();
         const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+        const binding = workerOptions.bindings;
+        if (input.domain === "unnc-exams-v1" && binding?.EXAM_LIVE === "1") {
+          const port = Number(binding.EXAM_LIVE_PORT);
+          if (
+            process.env.EXAM_LIVE !== "1" ||
+            !Number.isSafeInteger(port) ||
+            port < 1024 ||
+            port > 65535 ||
+            !binding.EXAM_LIVE_TOKEN
+          )
+            throw Error("Live exam acceptance disabled");
+          const result = await fetch("http://127.0.0.1:" + port + "/exam", {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Exam-Fixture": binding.EXAM_LIVE_TOKEN,
+            },
+            body: JSON.stringify(body),
+            signal: request.signal,
+          });
+          const bytes = await result.arrayBuffer();
+          const { model, usage } = JSON.parse(new TextDecoder().decode(bytes));
+          console.log(
+            "EXAM_PROVIDER_USAGE " +
+              JSON.stringify({
+                provider: "deepseek",
+                model: model ?? body.model,
+                status: result.status,
+                usage: usage ?? null,
+              }),
+          );
+          return new Response(bytes, {
+            status: result.status,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         console.log(
           "SYNTHETIC_MODEL_SEND " +
             (input.understanding ? "understanding" : input.domain),

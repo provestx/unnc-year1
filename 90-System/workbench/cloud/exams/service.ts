@@ -309,7 +309,9 @@ export function examService(
       if (!q.book || !q.part) return { batch };
       if (
         q.book > batch.done ||
-        (["notes", "index"].includes(q.part) && batch.input.mode !== "notes")
+        (["notes", "index"].includes(q.part) && batch.input.mode !== "notes") ||
+        (["review", "formula", "sheet"].includes(q.part) &&
+          batch.input.mode !== "mock")
       )
         return missing();
       const rows = await db
