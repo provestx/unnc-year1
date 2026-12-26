@@ -99,6 +99,17 @@ try {
     .first();
   await picker.waitFor();
   await snap("list");
+  await page.setViewportSize({ width: 320, height: 568 });
+  const actionRows = await page
+    .locator(".course-toolbar-row button")
+    .evaluateAll(
+      (buttons) =>
+        new Set(
+          buttons.map((button) => Math.round(button.getBoundingClientRect().y)),
+        ).size,
+    );
+  assert.equal(actionRows, 2);
+  await page.setViewportSize({ width: 390, height: 844 });
   const courseSearch = page.getByLabel("搜索课程、代码或学期");
   await courseSearch.fill("ＥＣＯＮＯＭＩＣＳ  native");
   await courseSearch.press("ArrowDown");
@@ -151,6 +162,39 @@ try {
       "file and practice visible " + width,
     );
   }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page
+    .getByRole("button")
+    .filter({ hasText: source.filename })
+    .first()
+    .click();
+  const sheet = page.locator(".material-actions-card");
+  const close = sheet.getByRole("button", { name: "关闭资料操作" });
+  await sheet.getByRole("button", { name: "帮我理解" }).click();
+  await page.getByLabel("针对当前资料的问题").waitFor();
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await close.click({ trial: true });
+    const withinBars = await sheet.evaluate((drawer) => {
+      const box = drawer.getBoundingClientRect();
+      const top = document
+        .querySelector(".workbench-mobile-bar")
+        .getBoundingClientRect().bottom;
+      const bottom = document
+        .querySelector(".studio-topbar")
+        .getBoundingClientRect().top;
+      return (
+        box.left >= 0 &&
+        box.right <= document.documentElement.clientWidth + 1 &&
+        box.top >= top &&
+        box.bottom <= bottom &&
+        drawer.scrollWidth <= drawer.clientWidth + 1
+      );
+    });
+    check(withinBars, "understanding drawer fits " + width);
+  }
+  await close.click();
+  await sheet.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 568 });
   const filters = page.locator(".material-directory-filters");
   const input = filters.getByLabel("搜索本人资料");

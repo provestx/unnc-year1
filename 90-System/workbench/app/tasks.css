@@ -701,7 +701,7 @@
 .task-next-actions > button:hover {
   border-color: var(--academic-primary);
 }
-.task-next-actions > button:has(.lucide-circle-check) {
+.task-next-actions > .task-next-complete {
   background: var(--academic-primary);
   color: var(--primary-foreground);
 }

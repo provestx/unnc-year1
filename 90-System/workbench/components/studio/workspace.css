@@ -170,6 +170,33 @@
   justify-content: flex-start;
 }
 
+/* Reserve the guide's row without presenting controls before the account check. */
+#workbench-main .guide-space {
+  height: 32px;
+  margin-block: -8px;
+  display: flex;
+  align-items: center;
+}
+#workbench-main .guide-space::before {
+  content: "";
+  height: 12px;
+  width: min(180px, 65%);
+  background: var(--academic-border-subtle);
+  border-radius: var(--radius-sm);
+}
+#workbench-main .guide-space[data-intro] {
+  height: 96px;
+  margin-block: 12px 24px;
+}
+@media (max-width: 768px) {
+  #workbench-main .guide-space {
+    height: 44px;
+  }
+  #workbench-main .guide-space[data-intro] {
+    height: 152px;
+  }
+}
+
 #workbench-main .first-use-guide.first-practice-guide-idle {
   align-self: flex-start;
   gap: 6px;
@@ -445,7 +472,7 @@
   padding-inline: var(--studio-panel-pad);
 }
 
-#workbench-main .today-calendar .agenda-loading {
+#workbench-main .studio-page .today-calendar .agenda-loading {
   display: grid;
   gap: 14px;
   min-height: 146px;
@@ -818,9 +845,10 @@
   }
   #workbench-main .studio-catalog-shell .course-toolbar-row button {
     width: 100%;
-    min-height: 38px;
+    min-height: 44px;
     padding: 4px 8px;
     font-size: 13px;
+    overflow-wrap: anywhere;
   }
   #workbench-main .course-picker .folio-search {
     max-width: none;
@@ -1167,11 +1195,6 @@
   min-width: 0;
 }
 
-#workbench-main .studio-flow-queue .processing-item.studio-queue-card {
-  border-left-width: 1px;
-  border-radius: var(--radius-lg, 12px);
-}
-
 #workbench-main .studio-flow-queue .processing-item-heading {
   gap: 10px;
   align-items: center;
@@ -1221,6 +1244,10 @@
 
 @media (max-width: 600px) {
   #workbench-main .studio-flow-queue .processing-toolbar-actions button,
+  #workbench-main
+    .studio-flow-queue
+    .processing-item
+    .studio-action-menu-trigger,
   #workbench-main
     .studio-flow-queue
     .processing-toolbar-filters
@@ -1291,7 +1318,18 @@
 }
 
 #workbench-main .recall-answer-page .recall-answer-header {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+#workbench-main .recall-answer-page .recall-theme-subtitle {
+  margin-block: 6px;
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+
+#workbench-main .practice-workspace:has(.recall-answer-page) .practice-page {
+  margin-block: 0;
+  padding-block-start: 0;
 }
 
 #workbench-main .recall-answer-header .recall-session-actions {
@@ -2142,6 +2180,7 @@
 }
 
 #workbench-main .studio-flow-tasks .task-center-card {
+  min-width: 0;
   border: 1px solid var(--academic-border, #dcd7cb);
   background: var(--academic-surface, #fdfdfb);
   border-radius: var(--radius-lg, 12px);
@@ -2152,11 +2191,6 @@
 
 #workbench-main .studio-flow-next .task-next-actions {
   max-width: 100%;
-}
-
-#workbench-main .studio-flow-tasks .task-center-card {
-  min-width: 0;
-  border-radius: var(--radius-lg);
 }
 
 @media (max-width: 768px) {
@@ -2195,13 +2229,20 @@
 
 #workbench-main .learning-records .learning-history-toolbar {
   margin: 0;
+  align-items: center;
+  justify-content: space-between;
   padding: 0;
   gap: 4px 12px;
   border: 0;
 }
 #workbench-main .learning-records .learning-history-controls {
+  margin: 0;
   padding: 0;
   gap: 6px 12px;
+}
+
+#workbench-main .learning-records .learning-history-controls label {
+  min-height: 44px;
 }
 
 #workbench-main .learning-records .learning-history-note {
@@ -2411,16 +2452,6 @@
 @media (max-width: 600px) {
   #workbench-main
     .studio-page
-    .course-browser:not(.has-selection)
-    .course-toolbar-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #workbench-main .studio-catalog-shell .course-toolbar-row button {
-    min-height: 44px;
-    overflow-wrap: anywhere;
-  }
-  #workbench-main
-    .studio-page
     .course-browser.has-selection
     :is(
       .course-browser-toolbar,
@@ -2500,6 +2531,7 @@
     :is(.processing-sync-active, .processing-groups-toggle) {
     grid-column: auto;
   }
+  #workbench-main .studio-flow-queue .processing-reset-link,
   #workbench-main .studio-flow-queue .processing-groups-toggle {
     min-height: 44px;
     padding-inline: 4px;
@@ -2553,6 +2585,7 @@
 
 /* Keep the file emblem clear of the state stripe and align actions to the card. */
 #workbench-main .studio-flow-queue .processing-item.studio-queue-card {
+  border-radius: var(--radius-lg);
   padding: 16px 18px 16px 20px;
   background: var(--academic-surface);
   border: 1px solid var(--academic-border);

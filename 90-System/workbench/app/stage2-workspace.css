@@ -735,15 +735,32 @@
     }
   }
 }
-@media (max-width: 767px) {
-  .material-actions-card {
-    inset: auto 0 0 0;
-    width: auto;
-    max-width: none;
-    max-height: calc(100dvh - 12px);
-    border-radius: 14px 14px 0 0;
+@media (max-width: 768px) {
+  /* Both navigation bars sit above the drawer's stacking context. Use the
+     available width, including when a desktop scrollbar reduces the viewport. */
+  #workbench-main .material-actions-card {
+    --drawer-height: calc(100dvh - var(--workbench-dock-space) - 52px);
+    inset: auto 0 var(--workbench-dock-space) 0;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    max-height: var(--drawer-height);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     animation: none;
     transform: none;
+  }
+  #workbench-main
+    .material-actions-card:is([data-understanding], [data-questions]) {
+    height: var(--drawer-height);
+    border-radius: 0;
+    scroll-padding-top: 76px;
+  }
+  #workbench-main .material-actions-card[data-understanding] > header {
+    padding-block: 4px;
+  }
+  #workbench-main .material-actions-card[data-understanding] header h3 {
+    font-size: var(--text-ui);
   }
 }
 

@@ -1332,7 +1332,11 @@ export function GradingReportPage({
                     />
                   )}
                 <div className="report-reading-body">
-                  <div className="report-filter" role="group" aria-label="筛选题目">
+                  <div
+                    className="report-filter"
+                    role="group"
+                    aria-label="筛选题目"
+                  >
                     <button
                       type="button"
                       aria-pressed={!needsReviewOnly}
@@ -1380,7 +1384,9 @@ export function GradingReportPage({
                             }}
                           >
                             {index + 1}
-                            {confirmedCorrect && <span aria-hidden="true">✓</span>}
+                            {confirmedCorrect && (
+                              <span aria-hidden="true">✓</span>
+                            )}
                           </button>
                         ),
                       )}
@@ -1400,7 +1406,8 @@ export function GradingReportPage({
                         (item, position) =>
                           item.grade ||
                           item === answer ||
-                          (answer && position < question.answers.indexOf(answer)),
+                          (answer &&
+                            position < question.answers.indexOf(answer)),
                       )
                       .sort(
                         (a, b) => Date.parse(a.savedAt) - Date.parse(b.savedAt),
@@ -1432,7 +1439,8 @@ export function GradingReportPage({
                       >
                         <header className="studio-flow-margin">
                           <h3 className="report-question-heading">
-                            第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}{" "}
+                            第 {index + 1} 题
+                            {selectedAnswer ? " · 所选作答" : ""}{" "}
                             <StatusPill
                               tone={
                                 confirmedCorrect
@@ -1458,7 +1466,8 @@ export function GradingReportPage({
                               type="button"
                               className="studio-flow-return"
                               onClick={() => {
-                                const map = document.getElementById("report-index");
+                                const map =
+                                  document.getElementById("report-index");
                                 map?.focus({ preventScroll: true });
                                 map?.scrollIntoView({ block: "center" });
                               }}
@@ -1474,7 +1483,10 @@ export function GradingReportPage({
                                 作答与批改记录（{attempts.length}）
                               </DisclosureSummary>
                               {attempts.map((item, i) => (
-                                <div className="report-earlier" key={item.answerId}>
+                                <div
+                                  className="report-earlier"
+                                  key={item.answerId}
+                                >
                                   <h4>
                                     {i === 0
                                       ? "首次作答"
@@ -1505,10 +1517,13 @@ export function GradingReportPage({
                           {answer && (
                             <p className="report-meta report-answer-time">
                               作答时间：
-                              {new Date(answer.savedAt).toLocaleString("zh-CN", {
-                                timeZone: "Asia/Shanghai",
-                                hour12: false,
-                              })}
+                              {new Date(answer.savedAt).toLocaleString(
+                                "zh-CN",
+                                {
+                                  timeZone: "Asia/Shanghai",
+                                  hour12: false,
+                                },
+                              )}
                             </p>
                           )}
                           <section className="report-section report-prompt">
@@ -1568,8 +1583,8 @@ export function GradingReportPage({
                               {failedFor(answer)
                                 ? "结果待确认 · 查看原答与详情"
                                 : confirmedCorrect &&
-                                    answer?.grade?.report?.missingPoints?.length ===
-                                      0
+                                    answer?.grade?.report?.missingPoints
+                                      ?.length === 0
                                   ? "本次答对 · 展开作答与解析"
                                   : "作答与反馈"}
                             </DisclosureSummary>
@@ -1625,7 +1640,9 @@ export function GradingReportPage({
                               <ReviewSchedule
                                 key={answer.answerId}
                                 sessionId={report.sessionId}
-                                materialVersionId={report.materialVersionId ?? ""}
+                                materialVersionId={
+                                  report.materialVersionId ?? ""
+                                }
                                 answer={answer}
                                 unconfirmed={failedFor(answer)}
                                 csrfToken={csrfToken}
