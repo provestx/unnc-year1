@@ -11,6 +11,7 @@ import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   ChartColumn,
+  ScrollText,
   ExternalLink,
   FilterX,
   FolderOpen,
@@ -97,12 +98,14 @@ export function CoursesView({
   onMaterialSlot,
   onProcessing,
   onMonitor,
+  onExams,
 }: {
   data: Data;
   onCreateTask?: (course: string) => void;
   onMaterialSlot?: (element: HTMLDivElement | null) => void;
   onProcessing?: () => void;
   onMonitor?: () => void;
+  onExams?: () => void;
   privateCourses?: readonly CourseIdentity[];
   onCourseCreated?: () => void;
   onCoursePreferenceSaved?: () => void;
@@ -556,6 +559,12 @@ export function CoursesView({
                 </DialogContent>
               </Dialog>
             </div>
+          )}
+          {onExams && (
+            <Button type="button" variant="outline" onClick={onExams}>
+              <ScrollText size={16} aria-hidden="true" />
+              考试
+            </Button>
           )}
           {onProcessing && (
             <Button

@@ -6,6 +6,7 @@ import {
   commitReviewedProductionRuntime,
   type Stage2Runtime,
 } from "./stage2-runtime";
+import { examService } from "./exams/service";
 import { createStage2Modules } from "./stage2-modules";
 import { R2PrivateStorage } from "./intake/adapters";
 import { createWorkerDocumentParser } from "../lib/intake/worker-parsing.mjs";
@@ -277,6 +278,7 @@ export async function ensureConfiguredProductionRuntime(
             await assertMaintenanceOpen(env.DB);
           },
           provider: models.draftProvider,
+          exams: examService(env, ports.identity),
           modelDomainPorts: models,
           learning: { model: models.learningModel },
           privateLearningSource,

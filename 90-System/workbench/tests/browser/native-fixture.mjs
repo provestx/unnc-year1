@@ -5,13 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
-import { officeSample } from "../fixtures/stage2-dataset.mjs";
+import { officeSample, SOURCE } from "../fixtures/stage2-dataset.mjs";
 import { testWorker } from "./fixture.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
   usernames = ["native_alice", "native_bob"],
   ownerUsername,
+  exams = false,
+  examLive,
   questionCount = 2,
   learningDelayMs = 0,
   reviewSuggestions = false,
@@ -36,6 +38,7 @@ export async function startNativeFixture({
     ]),
   );
   const worker = await testWorker({
+    schemaProfile: "native",
     runtime: path.join(import.meta.dirname, "native-worker-runtime.mjs"),
     async configure({
       config,
@@ -49,20 +52,13 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
+      if (examLive) {
+        assert.ok(exams && process.env.EXAM_LIVE === "1");
+        config.vars.EXAM_LIVE = "1";
+        config.vars.EXAM_LIVE_PORT = String(examLive.port);
+        config.vars.EXAM_LIVE_TOKEN = examLive.token;
+      }
       let seed = "";
-      // Native upload quota and tutorial reads use these later schemas. Keep
-      // the shared historical fixture profile unchanged for compatibility tests.
-      for (const migration of [
-        "0018-tutorial-completion.sql",
-        "stage3-drafts/0023-archived-ocr-revisions.sql",
-      ])
-        seed +=
-          "\n" +
-          fs.readFileSync(
-            path.join(import.meta.dirname, "../../cloud/migrations", migration),
-            "utf8",
-          ) +
-          "\n";
       if (emailLoginFixture)
         seed +=
           "\nCREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL);\n";
@@ -226,21 +222,39 @@ export async function startNativeFixture({
       .waitFor({ state: "detached" });
     return session;
   }
-  async function seedLearning(context) {
-    const courseResponse = await api(context, "/api/local/v2/courses", {
-      operationId: crypto.randomUUID(),
-      name: "Native synthetic Economics " + crypto.randomUUID().slice(0, 8),
-      code: "ECON",
-      academicYear: "2026-2027",
-      term: "semester_1",
-    });
-    assert.equal(courseResponse.status(), 200, await courseResponse.text());
+  async function seedLearning(context, sample) {
+    if (!sample?.reuseCourse) {
+      const courseResponse = await api(context, "/api/local/v2/courses", {
+        operationId: crypto.randomUUID(),
+        name:
+          sample?.name ??
+          (exams
+            ? "Economics · 合成样例"
+            : "Native synthetic Economics " + crypto.randomUUID().slice(0, 8)),
+        code: sample?.code ?? "ECON",
+        academicYear: "2026-2027",
+        term: "semester_1",
+      });
+      assert.equal(courseResponse.status(), 200, await courseResponse.text());
+    }
     const me = await (
       await context.request.get(worker.url + "/auth/me")
     ).json();
     const filename =
-      "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx";
-    const bytes = officeSample("docx");
+      sample?.filename ??
+      (exams
+        ? "Opportunity cost.docx"
+        : "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx");
+    let bytes = sample?.bytes ?? officeSample("docx");
+    if (exams && !sample) {
+      const { unzipSync, zipSync, strToU8, strFromU8 } = await import("fflate");
+      const { lesson } = await import("./exam-fixture.mjs");
+      const parts = unzipSync(bytes);
+      parts["word/document.xml"] = strToU8(
+        strFromU8(parts["word/document.xml"]).replace(SOURCE, lesson),
+      );
+      bytes = zipSync(parts);
+    }
     const uploaded = await context.request.post(
       worker.url + "/api/local/v2/intake/upload",
       {
@@ -251,8 +265,9 @@ export async function startNativeFixture({
           filename,
           file: {
             name: filename,
-            mimeType:
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            mimeType: sample
+              ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+              : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             buffer: Buffer.from(bytes),
           },
         },

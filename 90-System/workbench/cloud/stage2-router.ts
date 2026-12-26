@@ -1,3 +1,4 @@
+import { readExam, writeExam } from "../lib/exams/contract";
 import { conditionalPrivateJson } from "./conditional-private-json";
 import { dispatchLargeUpload } from "./intake/large-upload-api";
 import type { LargeUploadService } from "./intake/large-upload-service";
@@ -97,6 +98,7 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  exams?: import("./exams/service").ExamService;
   largeUploadFormats?: { pdf: boolean; office: boolean; image: boolean };
   largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
   largeUploadDispatch?: (
@@ -561,6 +563,20 @@ async function dispatch(
   requestId: string,
 ) {
   const path = url.pathname;
+  if (path === "/api/local/v2/exams") {
+    const exams = requireAdapter(adapters.exams)(principal);
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      owner: principal.dataOwner,
+      ...(request.method === "GET"
+        ? await exams.read(query(url, readExam))
+        : {
+            batch: await exams.write(
+              parsed(writeExam, await readJson(request)),
+            ),
+          }),
+    });
+  }
   if (path.startsWith("/api/local/v2/intake/large-"))
     return json(
       adapters.largeUploadDispatch
