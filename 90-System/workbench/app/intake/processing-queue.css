@@ -1098,6 +1098,13 @@
   font-size: 13px;
 }
 
+.processing-filter-strip[hidden] {
+  display: none;
+}
+.processing-header-bar > .processing-error {
+  margin: 0;
+  flex: 1 1 20rem;
+}
 .processing-filter-strip {
   display: flex;
   align-items: center;
@@ -1413,22 +1420,35 @@
   border-left-width: 3px;
   animation-duration: 200ms;
 }
-.processing-item:not(.studio-queue-card):is([data-state="queued"], [data-state="processing"]) {
+.processing-item:not(.studio-queue-card):is(
+    [data-state="queued"],
+    [data-state="processing"]
+  ) {
   border-left-color: var(--primary, #193d5b);
 }
-.processing-item:not(.studio-queue-card):is([data-state="needs_review"], [data-state="paused"]) {
+.processing-item:not(.studio-queue-card):is(
+    [data-state="needs_review"],
+    [data-state="paused"]
+  ) {
   border-left-color: var(--status-amber, #85571e);
 }
-.processing-item:not(.studio-queue-card):is([data-state="failed"], [data-state="unknown"]) {
+.processing-item:not(.studio-queue-card):is(
+    [data-state="failed"],
+    [data-state="unknown"]
+  ) {
   border-left-color: var(--status-ddl, #b83b32);
 }
 .processing-item:not(.studio-queue-card)[data-state="archived"] {
   border-left-color: var(--status-review, #2d5c57);
 }
-.processing-item:not(.studio-queue-card):is([data-state="cancelled"], [data-state="deleted"]) {
+.processing-item:not(.studio-queue-card):is(
+    [data-state="cancelled"],
+    [data-state="deleted"]
+  ) {
   border-left-color: var(--muted-foreground);
 }
-.processing-group[data-group="current"] .processing-item:not(.studio-queue-card) {
+.processing-group[data-group="current"]
+  .processing-item:not(.studio-queue-card) {
   border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
   border-left: var(--atelier-track, 4px solid var(--primary));
 }

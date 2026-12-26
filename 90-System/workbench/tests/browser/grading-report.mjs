@@ -440,11 +440,10 @@ try {
       .nth(2)
       .getByText("尚无有效批改反馈。", { exact: true })
       .waitFor();
-    await page
-      .locator(".report-question")
-      .nth(3)
-      .getByText("未作答", { exact: true })
-      .waitFor();
+    const blank = page.locator(".report-question").nth(3);
+    for (const part of [".report-question-heading", ".report-answer"]) {
+      await blank.locator(part).getByText("未作答", { exact: true }).waitFor();
+    }
     assert.equal(
       await page
         .locator(".grading-report-page aside, .grading-report-page img")

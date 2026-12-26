@@ -1619,6 +1619,9 @@ export function ProcessingQueue({
     !archivedVersion &&
     !error,
   );
+  // An unsuccessful refresh cannot establish that the queue is empty.
+  // Keep any previously loaded rows and local uploads available.
+  const unavailable = Boolean(error && !items.length && !page?.nextCursor);
   const commitBatch = (targets: UploadQueueItem[]) => {
     if (batchBusy || !targets.length) return;
     setBatchBusy(true);
@@ -1696,7 +1699,12 @@ export function ProcessingQueue({
       )}
       {!emptyQueue && (
         <div className="processing-header-bar">
-          {page && (
+          {unavailable && (
+            <p role="alert" className="processing-error">
+              队列读取失败，暂时无法判断是否有资料。请重试。
+            </p>
+          )}
+          {page && !unavailable && (
             <QueueSummaryTabs
               className="processing-summary studio-flow-counts"
               label="已读取的资料状态"
@@ -1759,9 +1767,11 @@ export function ProcessingQueue({
                 </ActionPendingLabel>
               </Button>
             )}
-            <Button variant="ghost" onClick={() => onCourses()}>
-              <BookOpen size={15} aria-hidden="true" /> 课程资料
-            </Button>
+            {!unavailable && (
+              <Button variant="ghost" onClick={() => onCourses()}>
+                <BookOpen size={15} aria-hidden="true" /> 课程资料
+              </Button>
+            )}
             <Button
               variant="outline"
               data-first-practice="queue-refresh"
@@ -1790,6 +1800,7 @@ export function ProcessingQueue({
 
       {!emptyQueue && (
         <QueueControlBar
+          hidden={unavailable}
           filter={filter}
           onFilterChange={setFilter}
           searchQuery={searchQuery}
@@ -1886,7 +1897,7 @@ export function ProcessingQueue({
               </Button>
             </div>
           )}
-        {error && (
+        {error && !unavailable && (
           <p role="alert" className="processing-error">
             {error}
           </p>
@@ -1904,7 +1915,7 @@ export function ProcessingQueue({
             </button>
           </div>
         )}
-        {!page ? (
+        {unavailable ? null : !page ? (
           busy ? (
             <ContentLoading
               label="正在读取你的处理队列"
@@ -1914,12 +1925,10 @@ export function ProcessingQueue({
             />
           ) : (
             <p role="status" className="processing-empty">
-              {error
-                ? "队列读取失败，暂时无法判断是否有资料。"
-                : "暂未读取到队列。请刷新进度重试。"}
+              暂未读取到队列。请刷新进度重试。
             </p>
           )
-        ) : error && !items.length ? null : !visible.length ? (
+        ) : !visible.length ? (
           <StudioEmptyState
             className="processing-empty"
             icon={<Clock3 size={24} />}

@@ -170,37 +170,44 @@ try {
   );
 
   const queue = fixture.url + "/processing";
-  await page.goto(queue);
   const upload = button("前往课程页上传资料");
-  await upload.waitFor();
-  await page.route(
-    "**/api/local/v2/intake/queue?*",
-    (route) =>
-      route.fulfill({
-        status: 503,
-        json: {
-          contractVersion: "unnc-stage2-v1",
-          error: {
-            code: "UNAVAILABLE",
-            retryable: true,
-            requestId: "synthetic-read",
+  const failRead = () =>
+    page.route(
+      "**/api/local/v2/intake/queue?*",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: {
+            contractVersion: "unnc-stage2-v1",
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: "synthetic-read",
+            },
           },
-        },
-      }),
-    { times: 1 },
-  );
-  await page.reload();
+        }),
+      { times: 1 },
+    );
   const error = page.locator(".processing-error");
-  await error.waitFor();
-  assert.equal(
-    await upload.count(),
-    0,
-    "failed refresh must not claim an empty queue",
-  );
-  await button("刷新进度").click();
-  await upload.waitFor();
-  await error.waitFor({ state: "hidden" });
-  console.log("Cached empty queue, failed read, manual retry");
+  for (const state of ["unread", "cached empty"]) {
+    await failRead();
+    await page.goto(queue);
+    await error.waitFor();
+    assert.equal(await upload.count(), 0);
+    assert.equal(await page.locator(".processing-empty").count(), 0);
+    assert.equal(
+      await page.locator(".processing-filter-strip").isVisible(),
+      false,
+    );
+    assert.equal(
+      await page.locator(".processing-queue").getByRole("button").count(),
+      1,
+    );
+    await button("刷新进度").click();
+    await upload.waitFor();
+    await error.waitFor({ state: "hidden" });
+    console.log(state, "queue, failed read, manual retry");
+  }
 } catch (error) {
   if (page) console.error((await page.locator("body").innerText()).slice(-900));
   throw error;
