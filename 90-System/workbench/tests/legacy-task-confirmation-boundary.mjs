@@ -88,6 +88,10 @@ function fixture() {
   };
   const context = {
     canWrite: true,
+    beginPending: (update) => update(),
+    setUndo: (task) => {
+      state.undo = task;
+    },
     stage2Write: false,
     requestsRef: { current: new Set() },
     liveRef: { current: true },

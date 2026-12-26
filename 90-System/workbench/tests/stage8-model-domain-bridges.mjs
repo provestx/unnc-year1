@@ -1905,6 +1905,8 @@ test("Luna synthetic guided follow-up uses the saved question and answer", async
           JSON.parse(JSON.parse(body).messages[1].content).source,
         );
         assert.equal(sent.guided.prompt, "Which synthetic concept?");
+        assert.equal(sent.guided.questionId, learning.guided.questionId);
+        assert.equal(sent.guided.basis, undefined);
         const output = grade(sent);
         output.items[0].keyPoints = ["Synthetic concept"];
         output.items[0].nextPrompt = "Which condition applies?";
@@ -2998,7 +3000,7 @@ test("native visual proof quotes text bytes plus one visual allowance, accepts a
     assert.ok(quote.inputUpperTokens < 2000);
   }
 });
-test("native visual intake rejects substituted image bytes before transport and invalid recognized source after one call", async (t) => {
+test("native visual intake rejects image substitutions and extra pages, and discards suggestions without recognized text", async (t) => {
   for (const invalid of ["hash", "empty", "extra"]) {
     const f = await fixture(t),
       bytes = Uint8Array.from([255, 216, 255, 0]);
@@ -3038,10 +3040,22 @@ test("native visual intake rejects substituted image bytes before transport and 
         },
       },
     });
-    await assert.rejects(
-      pair.draftProvider.classify(input),
-      rejects(invalid === "hash" ? "INVALID_INPUT" : "UNSAFE_OUTPUT"),
-    );
+    if (invalid === "empty") {
+      const neutral = await pair.draftProvider.classify(input);
+      assert.deepEqual(neutral.visualPages, pages);
+      assert.equal(neutral.draft.classification.courseId, null);
+      assert.equal(neutral.draft.classification.confidence, "low");
+      assert.deepEqual(neutral.draft.classification.evidence, []);
+      assert.deepEqual(neutral.draft.tasks, []);
+      assert.equal(neutral.draft.recallQuestions, undefined);
+      assert.match(neutral.draft.warnings[0], /人工核对/);
+      assert.deepEqual(await pair.draftProvider.classify(input), neutral);
+    } else {
+      await assert.rejects(
+        pair.draftProvider.classify(input),
+        rejects(invalid === "hash" ? "INVALID_INPUT" : "UNSAFE_OUTPUT"),
+      );
+    }
     assert.equal(sends, invalid === "hash" ? 0 : 1);
   }
 });
@@ -3405,6 +3419,8 @@ test("image intake uses the visual template and a bare draft remains a visualPag
     schemaPath: "visualPages",
     schemaIssue: "type",
     received: "missing",
+    finishReason: "stop",
+    contentChars: JSON.stringify(draft(input)).length,
   });
   assert.equal(failed.receipt, undefined);
   assert.equal(Object.hasOwn(failed, "rawResponse"), false);
@@ -3439,4 +3455,183 @@ test("image intake uses the visual template and a bare draft remains a visualPag
     "SYNTHETIC intake_draft: validate against the complete serialized domain input. Return strict JSON only.",
   );
   assert.equal(text.classification.title, "Synthetic lecture");
+});
+
+test("provider-facing prefixes put course and question evidence before volatile IDs; separate owners never share results", async (t) => {
+  const a = await fixture(t),
+    b = await fixture(t);
+  const observed = [];
+  for (const f of [a, b]) {
+    const options = f.options();
+    const pair = f.bridge({
+      execution: {
+        ...options.execution,
+        transport: async (body) => {
+          const messages = JSON.parse(body).messages;
+          assert.deepEqual(
+            messages.map((m) => m.role),
+            ["system", "user"],
+          );
+          observed.push(messages);
+          return f.transport(body);
+        },
+      },
+    });
+    await pair.draftProvider.classify(f.intake);
+    await pair.learningModel.grade(f.learning, undefined, async () => {});
+    await pair.learningModel.grade(f.learning, undefined, async () => {});
+    assert.equal(f.sends(), 2);
+    const [intake, learn] = f.bodies;
+    assert.ok(
+      Object.keys(intake).indexOf("extractedPages") <
+        Object.keys(intake).indexOf("intakeId"),
+    );
+    assert.equal(Object.keys(intake).at(-1), "actorHash");
+    assert.equal(Object.keys(learn.source)[0], "questions");
+    assert.equal(learn.actorHash, await api.requestHash(f.actor));
+    assert.equal(learn.answers[0].answerId, f.learning.answers[0].answerId);
+    for (const key of ["attemptId", "sessionId", "operationId", "requestHash"])
+      assert.equal(Object.hasOwn(learn, key), false);
+  }
+  assert.equal(observed.length, 4);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(observed[i][0], observed[i + 2][0]);
+    assert.notEqual(observed[i][1].content, observed[i + 2][1].content);
+  }
+  const stable = (body) => JSON.stringify(body.source.questions);
+  assert.equal(stable(a.bodies[1]), stable(b.bodies[1]));
+  assert.notEqual(a.bodies[1].actorHash, b.bodies[1].actorHash);
+});
+
+test("compact learning receipt still replays when historical bodies exceed the current size limit", async (t) => {
+  const f = await fixture(t);
+  const invoke = (pair) =>
+    pair.learningModel.grade(f.learning, undefined, async () => {});
+  const grade = await invoke(f.bridge());
+  const maxDomainBytes = Buffer.byteLength(JSON.stringify(f.bodies[0]));
+  assert.deepEqual(await invoke(f.bridge({ maxDomainBytes })), grade);
+  assert.equal(f.sends(), 1);
+});
+
+test("previous source-first grading format replays the original complete receipt without resending", async (t) => {
+  const f = await fixture(t);
+  const { actor, source, ...dynamic } = f.learning;
+  const text = JSON.stringify({
+    domain: "unnc-learning-model-v1",
+    source,
+    actorHash: await api.requestHash(actor),
+    ...dynamic,
+  });
+  const opts = f.options();
+  const prepared = await api.prepareModelRequest(
+    f.authority,
+    {
+      actor,
+      domainBinding: {
+        requestHash: dynamic.requestHash,
+        sourceFingerprint: source.fingerprint,
+      },
+      operationId: dynamic.operationId,
+      attemptId: dynamic.attemptId,
+      purpose: "private_learning_grade",
+      resource: { kind: "learning_session", id: dynamic.sessionId },
+      templateId: opts.templates.learning,
+      maxOutputTokens: 512,
+      source: { kind: "text", text, originalSha256: source.fingerprint },
+    },
+    epoch,
+  );
+  const executor = api.createSyntheticModelExecutor({
+    ...opts.execution,
+    revalidate: async () => {},
+    validateOutput: async () =>
+      api.strictGradeValidator.validate(grade(f.learning), f.learning),
+  });
+  const quote = api.quoteModelRequest(prepared, epoch);
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(epoch + 60000).toISOString(),
+    epoch,
+  );
+  const receipt = await executor.execute(prepared, quote, permit);
+  const replay = await f
+    .bridge()
+    .learningModel.grade(f.learning, undefined, async () => {});
+  assert.deepEqual(replay, receipt.output);
+  assert.equal(f.sends(), 1);
+});
+
+test("understanding sends an identical help thread only once, preserving excerpt and the full subsequent check context", async (t) => {
+  for (const checking of [false, true]) {
+    const f = await fixture(t);
+    const question =
+      "Why was the example conditional? Synthetic conversation so far.";
+    const excerpt = "Synthetic excerpt.";
+    const checkPrompt = "Which condition is fixed? Use the supplied example.";
+    const source = f.learning.source;
+    const text = "Reading. " + excerpt;
+    const hash = Buffer.from(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    ).toString("hex");
+    const reference = { page: 1, excerptHash: hash, unit: "page" };
+    source.questions[0].sources = [reference];
+    source.questions[0].sourceText = [{ ...reference, text }];
+    source.fingerprint = await api.learningSourceFingerprint(
+      source.selection,
+      source.questions,
+      source.qualificationRevision,
+    );
+    f.learning.understanding = {
+      question,
+      excerpt,
+      ...(checking ? { checkPrompt } : {}),
+    };
+    f.learning.answers[0].text = checking ? "A fixed rate." : question;
+    f.learning.requestHash = await api.learningModelHash(f.learning);
+    let sends = 0;
+    const pair = f.bridge({
+      learningEgress: {
+        authorize: async (request) =>
+          assert.deepEqual(request.understanding, f.learning.understanding),
+      },
+      execution: {
+        ...f.options().execution,
+        transport: async (body) => {
+          sends++;
+          const text = JSON.parse(JSON.parse(body).messages[1].content).source;
+          const sent = JSON.parse(text);
+          assert.equal(text.split(question).length, 2);
+          assert.equal(sent.understanding.excerpt, excerpt);
+          assert.equal(sent.answers[0].text, f.learning.answers[0].text);
+          if (checking)
+            assert.deepEqual(sent.understanding, f.learning.understanding);
+          const output = grade(sent);
+          const item = output.items[0];
+          delete item.sources;
+          item.nextPrompt = checkPrompt;
+          if (!checking)
+            Object.assign(item, {
+              verdict: "incorrect",
+              errorKind: "core",
+              understanding: {
+                explanation: "A fixed factor matters.",
+                limitation: "Only this excerpt is confirmed.",
+              },
+            });
+          return envelope(output);
+        },
+      },
+    });
+    const first = await pair.learningModel.grade(
+      f.learning,
+      undefined,
+      async () => {},
+    );
+    assert.equal(first.items[0].nextPrompt, checkPrompt);
+    assert.deepEqual(
+      await pair.learningModel.grade(f.learning, undefined, async () => {}),
+      first,
+    );
+    assert.equal(sends, 1);
+  }
 });

@@ -24,6 +24,7 @@ import {
 import { requireLargeUploadAvailability } from "../lib/intake/large-upload-availability";
 import {
   MAX_NEW_UPLOAD_BYTES,
+  MAX_EXISTING_UPLOAD_BYTES,
   requiresLargeUpload,
 } from "../lib/intake/upload-limits";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
@@ -110,7 +111,10 @@ function selectedFile(input: UploadInput, allowExisting = false) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > (allowExisting ? 100_000_000 : MAX_NEW_UPLOAD_BYTES))
+  if (
+    file.size >
+    (allowExisting ? MAX_EXISTING_UPLOAD_BYTES : MAX_NEW_UPLOAD_BYTES)
+  )
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
   if (
     !uuid.safeParse(courseId).success ||
@@ -132,12 +136,12 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       failure instanceof IntakeClientError &&
       failure.code === "IDEMPOTENCY_CONFLICT"
     )
-      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
+      return "这次上传与已有记录不一致。请先查看处理队列，核对原文件。";
     return "上次上传结果仍未确认，请保留此记录并重试同一次上传。";
   }
   if (failure instanceof IntakeClientError) {
     if (failure.code === "IDEMPOTENCY_CONFLICT")
-      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
+      return "这次上传与已有记录不一致。请先查看处理队列，核对原文件。";
     if (failure.uploadIssue)
       return (
         uploadErrorMessage(failure, resultUnconfirmed) ??
@@ -214,7 +218,7 @@ function stored(accountId: string): Snapshot {
                 e.intakeId &&
                 e.continuationPending &&
                 e.generateExercises !== false
-                  ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
+                  ? "原件已接收，还有页面待处理；请重新选择同一原件继续。"
                   : e.intakeId
                     ? e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
@@ -223,7 +227,7 @@ function stored(accountId: string): Snapshot {
                         (e.phase === "interrupted" &&
                           e.outcomeUnconfirmed === false)
                       ? "上传已中断，请重新选择原文件继续。"
-                      : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+                      : "上次上传结果仍未确认。请选择原文件，继续核对这次上传。",
             };
           })
           // Retain every unresolved handoff; old server-acknowledged entries
@@ -590,14 +594,7 @@ class BackgroundIntakeStore {
     try {
       if (!entry.intakeId && requiresLargeUpload(file))
         await requireLargeUploadAvailability(file, this.accountId, signal);
-      const hash = requiresLargeUpload(file)
-        ? await hashLargeUploadFile(file, signal)
-        : Array.from(
-            new Uint8Array(
-              await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
-            ),
-            (byte) => byte.toString(16).padStart(2, "0"),
-          ).join("");
+      const hash = await hashLargeUploadFile(file, signal);
       if (!this.current(epoch)) return;
       if (entry.sourceSha256 && entry.sourceSha256 !== hash) {
         this.update(localId, {
@@ -637,7 +634,7 @@ class BackgroundIntakeStore {
           this.update(localId, {
             originalOnly: true,
             phase: "uploading",
-            message: "正在分批上传…",
+            message: "正在上传…",
             outcomeUnconfirmed: true,
           });
           sent = true;
@@ -663,8 +660,8 @@ class BackgroundIntakeStore {
                 phase: "uploading",
                 message:
                   progress.completedParts >= progress.totalParts
-                    ? "分片已传完，正在校验文件…"
-                    : `正在上传第 ${progress.completedParts + 1}/${progress.totalParts} 片（${percent}%）。切换页面不会取消；刷新后请选择同一文件继续。`,
+                    ? "文件已传完，正在核对内容…"
+                    : `已上传 ${percent}%。切换页面不会取消，刷新后选择原文件继续。`,
               });
             },
           });
@@ -673,8 +670,7 @@ class BackgroundIntakeStore {
             this.update(localId, {
               phase: "interrupted",
               outcomeUnconfirmed: false,
-              message:
-                "此前上传尚未完成，恢复后需要重新上传。请选择同一文件并点击重试。",
+              message: "上次上传已中断。点击重试会从头上传这份文件。",
             });
             return;
           }
@@ -689,8 +685,8 @@ class BackgroundIntakeStore {
                 progress.state === "failed"
                   ? "文件校验未通过。请重新选择文件后再上传。"
                   : kept
-                    ? `已上传 ${progress.completedParts}/${progress.totalParts} 片。这些分片会保留，请重试本次上传，不要另开新的一次。`
-                    : "上传未完成。请重试本次上传；如果页面刷新过，请重新选择同一文件。",
+                    ? `已确认 ${Math.floor((100 * progress.completedParts) / progress.totalParts)}%。点击重试会先核对进度，再继续。`
+                    : "上传结果待确认。点击重试会先核对进度。",
             });
             return;
           }
@@ -768,7 +764,7 @@ class BackgroundIntakeStore {
             continuationPending,
             phase: continuationPending ? "uploading" : "accepted",
             message: continuationPending
-              ? "原件已接收，正在交接后续扫描页…"
+              ? "原件已接收，正在继续处理扫描页…"
               : "上传已接收，可在处理队列查看当前结果。",
           });
         }
@@ -833,7 +829,7 @@ class BackgroundIntakeStore {
         if (continuationPending)
           this.update(localId, {
             phase: "interrupted",
-            message: "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
+            message: "原件已接收，还有页面待处理。请重试以继续处理。",
           });
         return;
       }
@@ -852,7 +848,7 @@ class BackgroundIntakeStore {
             : "failed",
         outcomeUnconfirmed: uncertain,
         message: continuationPending
-          ? "原件已接收，后续页面尚未全部交接。请重试以继续处理。"
+          ? "原件已接收，还有页面待处理。请重试以继续处理。"
           : errorMessage(failure, uncertain),
         requestId:
           failure instanceof IntakeClientError ? failure.requestId : undefined,
@@ -966,7 +962,7 @@ class BackgroundIntakeStore {
         throw new IntakeClientError("INVALID_RESPONSE", true);
       const firstPage = progress.stagedThrough + 1;
       this.update(localId, {
-        message: `正在交接第 ${firstPage} 页起的扫描页…`,
+        message: `正在从第 ${firstPage} 页继续处理…`,
       });
       const images = await preparePdfUploadBatch(file, firstPage);
       if (images.length !== Math.min(8, progress.totalPages - firstPage + 1))
@@ -1073,12 +1069,7 @@ class BackgroundIntakeStore {
     file: File,
   ) {
     if (!this.scope) return;
-    const hash = Array.from(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
-      ),
-      (byte) => byte.toString(16).padStart(2, "0"),
-    ).join("");
+    const hash = await hashLargeUploadFile(file, this.scope.signal);
     const progress = await createIntakeClient({
       accountId: this.accountId,
       csrfToken: this.csrfToken,
@@ -1111,7 +1102,7 @@ class BackgroundIntakeStore {
         hasFile: true,
         phase: "uploading",
         outcomeUnconfirmed: false,
-        message: "原件已核对，正在交接后续扫描页…",
+        message: "原件已核对，正在继续处理扫描页…",
       });
     else
       this.put({
@@ -1131,7 +1122,7 @@ class BackgroundIntakeStore {
             continuationPending: true,
             hasFile: true,
             phase: "uploading",
-            message: "原件已核对，正在交接后续扫描页…",
+            message: "原件已核对，正在继续处理扫描页…",
             outcomeUnconfirmed: false,
           },
         ],
@@ -1174,12 +1165,7 @@ class BackgroundIntakeStore {
     file: File,
   ) {
     if (!this.scope) return;
-    const hash = Array.from(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
-      ),
-      (byte) => byte.toString(16).padStart(2, "0"),
-    ).join("");
+    const hash = await hashLargeUploadFile(file, this.scope.signal);
     const client = createIntakeClient({
       accountId: this.accountId,
       csrfToken: this.csrfToken,
@@ -1211,7 +1197,15 @@ class BackgroundIntakeStore {
       if (error.reason === "state-changed") throw error;
       try {
         const latest = await client.visualProgress(item.intakeId);
-        if (latest.state === "collecting") throw error;
+        if (
+          latest.state === "collecting" &&
+          latest.revision === progress.revision &&
+          latest.intakeId === item.intakeId &&
+          latest.stagedThrough === progress.stagedThrough &&
+          latest.originalSha256 === hash &&
+          !latest.workDeadline
+        )
+          throw error;
       } catch (inner) {
         if (inner === error) throw error;
       }

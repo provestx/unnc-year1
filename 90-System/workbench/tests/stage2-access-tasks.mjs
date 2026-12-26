@@ -862,14 +862,17 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
     assert.equal((await rows(f.DB, "account_task_content")).length, 0);
     assert.equal((await rows(f.DB, "material_task_links")).length, 0);
     assert.equal((await rows(f.DB, "synthetic_confirmed_materials")).length, 1);
-    const state = JSON.parse(
-      (
-        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
-          .bind(stateId(accounts[0].id))
-          .first()
-      ).payload,
+    // A material-only confirmation still needs its replay receipt. It must
+    // leave the task state absent instead of creating an empty task ledger.
+    const snapshots = await rows(f.DB, "workbench_snapshot");
+    assert.deepEqual(
+      snapshots.map((row) => row.id),
+      [receiptId(accounts[0].id)],
     );
-    assert.deepEqual(state.tasks, []);
+    const confirmed = await durable(f.DB);
+    await f.DB.batch(f.statements(plan));
+    await f.port.verify(plan);
+    assert.deepEqual(await durable(f.DB), confirmed);
   });
 
   test(`${runtime}: thirty unique drafts and explicitly confirmed proposed/no-deadline values are accepted`, async (t) => {

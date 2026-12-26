@@ -1054,19 +1054,21 @@ function WorkspaceSession({
     recallTarget.sourceConfirmed
       ? recallTarget.materialId
       : undefined;
-  const recallMaterial = publicRecallTarget
-    ? resolvePracticeWorkspaceSource({
-        presentation,
-        practiceMode,
-        practiceSessionId,
-        practiceMaterialVersionId,
-        selectedMaterialVersionId: selectedMaterial?.materialVersionId,
-        receiptMaterialVersionId: receipt?.materialVersionId,
-        verifiedSessionMaterialId: verifiedRecallMaterial,
-      })
-    : presentation === "practice"
-      ? (recallTarget?.materialId ?? previewVersion)
-      : previewVersion;
+  const recallMaterial = reviewStartBasis
+    ? undefined
+    : publicRecallTarget
+      ? resolvePracticeWorkspaceSource({
+          presentation,
+          practiceMode,
+          practiceSessionId,
+          practiceMaterialVersionId,
+          selectedMaterialVersionId: selectedMaterial?.materialVersionId,
+          receiptMaterialVersionId: receipt?.materialVersionId,
+          verifiedSessionMaterialId: verifiedRecallMaterial,
+        })
+      : presentation === "practice"
+        ? (recallTarget?.materialId ?? previewVersion)
+        : previewVersion;
   const requestedRouteMaterial =
     practiceMaterialVersionId ??
     (presentation === "practice" && practiceMode === "recall"
@@ -1765,7 +1767,8 @@ function WorkspaceSession({
                   disabled={moreMaterialsBusy}
                   onClick={() => {
                     const key = libraryReadKey;
-                    const before = library[library.length - 1].materialVersionId;
+                    const before =
+                      library[library.length - 1].materialVersionId;
                     setMoreMaterialsBusy(true);
                     setMoreMaterialsError("");
                     void fetch(
@@ -2494,15 +2497,10 @@ function WorkspaceSession({
               currentCourseId &&
               scopedLibrary.length === 0 && (
                 <div className="stage2-empty-action material-directory-empty">
-                  <div>
-                    <strong>这个课程还没有资料</strong>
-                    <p className="intake-help">
-                      上传课件或笔记，归档后即可开始练习。
-                    </p>
-                  </div>
                   {onUploadOpenChange &&
                     canUseIntake(principal, "own:uploads:write") && (
                       <Button
+                        type="button"
                         data-first-practice="upload"
                         onClick={() => onUploadOpenChange(true)}
                       >
@@ -2510,6 +2508,9 @@ function WorkspaceSession({
                         上传资料
                       </Button>
                     )}
+                  <p className="intake-help">
+                    上传课件或笔记，归档后即可开始练习。
+                  </p>
                 </div>
               )}
             {directoryPresentation &&

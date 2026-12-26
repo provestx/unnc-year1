@@ -1,0 +1,389 @@
+import type { z } from "zod";
+import { withLiveIdentityRead } from "../access/inflight-read";
+import { assertMaintenanceOpen } from "../access/release-maintenance";
+import { account, requestHash } from "../../lib/intake/primitives";
+import { IntakeError } from "../../lib/intake/errors";
+import type { TrustedPrincipal } from "../../lib/stage2-contracts";
+import {
+  schedule,
+  type readExam,
+  type writeExam,
+  type Batch,
+  type BatchSummary,
+  type Reading,
+} from "../../lib/exams/contract";
+import type { AccessIdentityPort } from "../access/identity";
+import { executeExam, mayRetry, type ExamEnvironment } from "./model";
+import { collect, preview } from "./sources";
+import {
+  generation,
+  project,
+  validatePlan,
+  type PendingChoices,
+} from "./generate";
+
+const missing = (): never => {
+  throw new IntakeError("NOT_FOUND", 404);
+};
+const invalid = (): never => {
+  throw new IntakeError("INVALID_INPUT", 422);
+};
+const conflict = (): never => {
+  throw new IntakeError("REVISION_CONFLICT", 409);
+};
+const revision = () => crypto.randomUUID();
+
+export function examService(
+  env: ExamEnvironment,
+  identity: AccessIdentityPort,
+) {
+  const db = env.DB;
+  function session(actor: TrustedPrincipal) {
+    const owner = account(actor);
+    async function checks() {
+      await identity.revalidate(actor, "own:learning:grade");
+      const guards = await identity.transactionChecks(actor);
+      return {
+        sql: guards.map((g) => "(" + g.sql + ")=1").join(" AND "),
+        args: guards.flatMap((g) => g.bindings),
+      };
+    }
+    async function find(id: string): Promise<Batch | null> {
+      const row = await db
+        .prepare(
+          "SELECT payload FROM exam_batches WHERE owner_id=? AND batch_id=?",
+        )
+        .bind(owner, id)
+        .first<{ payload: string }>();
+      return row ? JSON.parse(row.payload) : null;
+    }
+    async function load(id: string): Promise<Batch> {
+      return (await find(id)) ?? missing();
+    }
+    async function change(
+      b: Batch,
+      patch: Partial<Batch>,
+      step?: { book: number; output: Reading & { pending?: PendingChoices } },
+    ) {
+      const next = { ...b, ...patch, revision: revision() };
+      const guard = await checks();
+      const update = db
+        .prepare(
+          `UPDATE exam_batches SET payload=?,revision=? WHERE owner_id=? AND batch_id=? AND revision=? AND ${guard.sql}`,
+        )
+        .bind(
+          JSON.stringify(next),
+          next.revision,
+          owner,
+          b.id,
+          b.revision,
+          ...guard.args,
+        );
+      // A fresh nonce binds step insertion to this exact successful CAS.
+      const result = await db.batch([
+        update,
+        ...(step
+          ? [
+              db
+                .prepare(
+                  `INSERT INTO exam_steps(owner_id,batch_id,ordinal,book,output)
+       SELECT owner_id,batch_id,?,?,? FROM exam_batches WHERE owner_id=? AND batch_id=? AND revision=?
+       ON CONFLICT(owner_id,batch_id,ordinal) DO UPDATE SET output=excluded.output
+       WHERE exam_steps.book=excluded.book AND json_type(exam_steps.output,'$.pending')='object' `,
+                )
+                .bind(
+                  b.progress,
+                  step.book,
+                  JSON.stringify(step.output),
+                  owner,
+                  b.id,
+                  next.revision,
+                ),
+            ]
+          : []),
+      ]);
+      if (result[0].meta.changes !== 1) return load(b.id);
+      return next;
+    }
+    async function advance(b: Batch, recover: boolean): Promise<Batch> {
+      if (!recover) {
+        const attempt = {
+          id: revision(),
+          operation: revision(),
+          since: Date.now(),
+        };
+        b = await change(b, { state: "running", attempt, failure: undefined });
+        if (b.attempt?.id !== attempt.id) return b;
+      }
+      const authorize = async () => {
+        await collect(db, owner, b.input, b.sources);
+        await withLiveIdentityRead(async () => {
+          await assertMaintenanceOpen(db);
+          const fresh = await identity.revalidate(actor, "own:learning:grade");
+          if (
+            actor.kind !== "account" ||
+            fresh.grantRevision !== actor.grantRevision
+          )
+            throw new IntakeError("FORBIDDEN", 403);
+        });
+      };
+      const active = async () => {
+        await authorize();
+        if ((await load(b.id)).revision !== b.revision) conflict();
+      };
+      try {
+        const { pages } = await collect(db, owner, b.input, b.sources);
+        const rows = await db
+          .prepare(
+            `SELECT json_extract(q.value,'$.stem') AS stem,json_extract(p.value,'$.ask') AS ask
+         FROM exam_steps s,json_each(s.output,'$.questions') q,json_each(q.value,'$.parts') p
+         WHERE owner_id=? AND batch_id=? AND ordinal<? ORDER BY ordinal,q.key,p.key`,
+          )
+          .bind(owner, b.id, b.progress)
+          .all<{ stem: string; ask: string }>();
+        const partial = b.plan
+          ? await db
+              .prepare(
+                "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND ordinal=?",
+              )
+              .bind(owner, b.id, b.progress)
+              .first<{ output: string }>()
+          : null;
+        const work = generation(
+          b,
+          pages,
+          rows.results.map((q) => q.stem + " " + q.ask),
+          partial ? JSON.parse(partial.output).pending : undefined,
+        );
+        const output = await executeExam(
+          env,
+          actor,
+          b,
+          work,
+          authorize,
+          active,
+          recover,
+        );
+        // A stopped request may still need to finish accounting. Its capture
+        // can never create a new document or re-open the stopped batch.
+        if (b.state === "cancelled")
+          return await change(b, { attempt: undefined });
+        await active();
+        if (!work.unit && output.plan)
+          return await change(b, {
+            state: "confirm",
+            plan: output.plan,
+            evidence: output.evidence,
+            attempt: undefined,
+          });
+        if (!work.unit || !output.questions) return invalid();
+        if (output.pending) {
+          if ("language" in output.pending) {
+            return await change(
+              b,
+              { state: "queued", translating: true, attempt: undefined },
+              { book: work.unit.book, output },
+            );
+          }
+          // A settled partial response is saved at the current ordinal. Only
+          // a deliberate retry can fill the missing positions.
+          return await change(
+            b,
+            { state: "failed", failure: "invalid", attempt: undefined },
+            { book: work.unit.book, output },
+          );
+        }
+        const progress = b.progress + 1;
+        const next = schedule(b.input.mode, b.plan!, b.count)[progress];
+        return await change(
+          b,
+          {
+            state: next ? "queued" : "complete",
+            progress,
+            translating: undefined,
+            done: next ? next.book - 1 : b.count,
+            ...(b.formulaBooks &&
+            "formulae" in output &&
+            output.formulae?.length &&
+            !b.formulaBooks.includes(work.unit.book)
+              ? { formulaBooks: [...b.formulaBooks, work.unit.book] }
+              : {}),
+            attempt: undefined,
+          },
+          { book: work.unit.book, output },
+        );
+      } catch (err) {
+        const latest = await load(b.id);
+        if (latest.revision !== b.revision) {
+          if (
+            b.state !== "cancelled" &&
+            latest.state === "cancelled" &&
+            latest.attempt?.id === b.attempt?.id
+          )
+            return advance(latest, true);
+          return latest;
+        }
+        const code = err instanceof Error && "code" in err ? err.code : null;
+        const failure =
+          code === "UNSAFE_OUTPUT"
+            ? "invalid"
+            : code === "SOURCE_UNAVAILABLE" || code === "NO_PAGE_TEXT"
+              ? "source"
+              : code === "USAGE_LIMIT"
+                ? "quota"
+                : "service";
+        const safe = await mayRetry(db, owner, b, err);
+        if (b.state === "cancelled")
+          return safe ? change(b, { attempt: undefined }) : b;
+        return change(b, { state: safe ? "failed" : "uncertain", failure });
+      }
+    }
+    async function write(cmd: z.infer<typeof writeExam>) {
+      if (cmd.action === "create") {
+        const { input, id } = cmd;
+        if (!(await find(id))) {
+          const { sources } = await collect(db, owner, input);
+          const batch: Batch = {
+            id,
+            input,
+            sources,
+            revision: revision(),
+            created: Date.now(),
+            state: "queued",
+            done: 0,
+            count: 0,
+            progress: 0,
+            total: 0,
+          };
+          const guard = await checks();
+          await db
+            .prepare(
+              `INSERT INTO exam_batches(owner_id,batch_id,course_id,created_at,revision,payload)
+           SELECT ?,?,?,?,?,? WHERE ${guard.sql} ON CONFLICT(owner_id,batch_id) DO NOTHING`,
+            )
+            .bind(
+              owner,
+              id,
+              input.courseId,
+              batch.created,
+              batch.revision,
+              JSON.stringify(batch),
+              ...guard.args,
+            )
+            .run();
+        }
+        const found = await load(id);
+        if ((await requestHash(found.input)) !== (await requestHash(input)))
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+        return found;
+      }
+      const b = await load(cmd.id);
+      // Stop follows this owner-bound batch across a racing step completion.
+      // No terminal state can be reopened. Generation always requires an exact CAS.
+      if (cmd.action === "cancel") {
+        let current = b;
+        for (let i = 0; i < 4; i++) {
+          if (["complete", "cancelled"].includes(current.state)) return current;
+          current = await change(current, {
+            state: "cancelled",
+            failure: undefined,
+            attempt: current.state === "failed" ? undefined : current.attempt,
+          });
+        }
+        if (["complete", "cancelled"].includes(current.state)) return current;
+        return conflict();
+      }
+      if (b.revision !== cmd.revision) return b;
+      if (cmd.action === "confirm" && b.state === "confirm") {
+        validatePlan(cmd.plan, b.input.mode, true);
+        await collect(db, owner, b.input, b.sources);
+        const count =
+          b.input.mode === "notes" ? cmd.plan.topics.length : cmd.count;
+        const total = schedule(b.input.mode, cmd.plan, count).length;
+        return change(b, {
+          state: "queued",
+          plan: cmd.plan,
+          count,
+          total,
+          ...(b.input.mode === "mock" ? { formulaBooks: [] } : {}),
+        });
+      }
+      if (cmd.action === "retry" && b.state === "failed")
+        return change(b, {
+          state: "queued",
+          attempt: undefined,
+          failure: undefined,
+        });
+      if (cmd.action === "advance" && b.state === "queued")
+        return advance(b, false);
+      if (
+        cmd.action === "recover" &&
+        (b.state === "uncertain" ||
+          (b.state === "cancelled" && b.attempt) ||
+          (b.state === "running" &&
+            b.attempt &&
+            Date.now() - b.attempt.since > 150000))
+      )
+        return advance(b, true);
+      return conflict();
+    }
+    async function read(q: z.infer<typeof readExam>) {
+      if (q.courseId) {
+        if (q.preview)
+          return {
+            preview: await preview(db, owner, q.courseId, q.preview, q.page),
+          };
+        const result = await db
+          .prepare(
+            `SELECT batch_id AS id,created_at AS created,json_extract(payload,'$.input.mode') AS mode,
+         (SELECT json_group_array(json_extract(value,'$.title')) FROM json_each(payload,'$.sources')) AS titles,
+         json_extract(payload,'$.state') AS state,json_extract(payload,'$.count') AS count,json_extract(payload,'$.done') AS done
+         FROM exam_batches WHERE owner_id=? AND course_id=? ORDER BY created_at DESC LIMIT 100`,
+          )
+          .bind(owner, q.courseId)
+          .all<Omit<BatchSummary, "titles"> & { titles: string }>();
+        return {
+          list: result.results.map((b) => ({
+            ...b,
+            titles: JSON.parse(b.titles),
+          })),
+        };
+      }
+      const batch = await load(q.id!);
+      await collect(db, owner, batch.input, batch.sources);
+      if (!q.book || !q.part) return { batch };
+      if (
+        q.book > batch.done ||
+        (["notes", "index"].includes(q.part) && batch.input.mode !== "notes") ||
+        (["review", "formula", "sheet"].includes(q.part) &&
+          batch.input.mode !== "mock")
+      )
+        return missing();
+      const rows = await db
+        .prepare(
+          q.part === "index"
+            ? "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book<=? ORDER BY ordinal"
+            : "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book=? ORDER BY ordinal",
+        )
+        .bind(owner, batch.id, q.part === "index" ? batch.done : q.book)
+        .all<{ output: string }>();
+      if (!rows.results.length) return missing();
+      return {
+        reading: project(
+          rows.results.map((row) => JSON.parse(row.output)),
+          q.part,
+        ),
+      };
+    }
+    return {
+      read,
+      async write(cmd: z.infer<typeof writeExam>) {
+        const b = await write(cmd);
+        if (b.evidence) await collect(db, owner, b.input, b.sources);
+        return b;
+      },
+    };
+  }
+  return session;
+}
+export type ExamService = ReturnType<typeof examService>;

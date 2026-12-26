@@ -12,6 +12,7 @@ const browser = await launchBrowser();
 const page = await localPage(browser, {
   viewport: { width: 390, height: 844 },
   reducedMotion: "reduce",
+  hasTouch: true,
 });
 const goto = (path) => page.goto(fixture.url + path);
 const snap = async (name) => {
@@ -38,11 +39,15 @@ try {
     .click();
   await goto("/courses");
   await page.locator(".course-browser-toolbar").waitFor();
+  const more = page.getByRole("button", { name: "更多课程操作" });
+  await more.tap();
+  await page.getByRole("button", { name: "管理课程" }).waitFor();
+  await page.getByRole("button", { name: "掌握情况", exact: true }).waitFor();
   for (const factor of [1, 1.5, 2]) {
     await zoom(factor);
     await snap("empty-" + factor);
     const widths = await page
-      .locator(".course-toolbar-row button")
+      .locator(".course-toolbar-row button:visible")
       .evaluateAll((buttons) =>
         buttons.map((el) => {
           const range = new Range();
@@ -61,12 +66,17 @@ try {
       );
     console.log(factor, widths);
     check(
-      widths.length >= 4 &&
-        widths.every(([, w, sw, , h]) => w >= sw - 1 && h <= 48),
+      widths.length >= 5 &&
+        widths.every(
+          ([, w, sw, , h]) => w >= 44 && w >= sw - 1 && h >= 44 && h <= 48,
+        ),
       "course actions " + factor,
     );
   }
   await zoom(1);
+  await more.press("Escape");
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  assert.ok(await more.evaluate((el) => el === document.activeElement));
   await page
     .locator(".course-toolbar-row")
     .getByRole("button", { name: "处理队列" })
@@ -100,17 +110,124 @@ try {
   await picker.waitFor();
   await snap("list");
   await page.setViewportSize({ width: 320, height: 568 });
-  const actionRows = await page
-    .locator(".course-toolbar-row button")
-    .evaluateAll(
-      (buttons) =>
-        new Set(
-          buttons.map((button) => Math.round(button.getBoundingClientRect().y)),
-        ).size,
+  await page.evaluate(() => document.fonts.ready);
+  const controls = await page
+    .locator(".course-toolbar-row button:visible")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        return {
+          label: button.getAttribute("aria-label") || button.innerText.trim(),
+          left: box.left,
+          right: box.right,
+          top: Math.round(box.top),
+          width: box.width,
+          height: box.height,
+        };
+      }),
     );
-  assert.equal(actionRows, 2);
-  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(
+    controls.map(({ label }) => label),
+    ["新建课程", "考试", "处理队列", "搜索课程", "更多课程操作"],
+  );
+  assert.equal(new Set(controls.map((button) => button.top)).size, 1);
+  assert.ok(
+    controls.every(
+      ({ width, height, left, right }) =>
+        width >= 44 && height >= 44 && left >= 0 && right <= 320,
+    ),
+  );
+  const visibleCourses = await page
+    .locator(".course-picker-card")
+    .evaluateAll((cards) => {
+      const floor = document
+        .querySelector(".studio-topbar")
+        .getBoundingClientRect().top;
+      const ceiling = document
+        .querySelector(".workbench-mobile-bar")
+        .getBoundingClientRect().bottom;
+      return cards.filter((card) => {
+        const box = card.getBoundingClientRect();
+        const title = card.querySelector(".course-picker-card-title");
+        return (
+          box.top >= ceiling &&
+          box.bottom <= floor &&
+          title.scrollWidth <= title.clientWidth + 1 &&
+          card.contains(
+            document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            ),
+          )
+        );
+      }).length;
+    });
+  check(
+    visibleCourses >= 2,
+    "two complete courses and working targets at 320px",
+  );
+  await snap("compact-list");
+  await page
+    .locator(".course-picker-card")
+    .filter({ hasText: "无空格课程名称" })
+    .tap();
+  const firstUpload = page
+    .locator(".material-directory-empty")
+    .getByRole("button", { name: "上传资料" });
+  await firstUpload.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(
+    await page.getByText("这个课程还没有资料", { exact: true }).count(),
+    1,
+  );
+  const target = await firstUpload.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const dock = document
+      .querySelector(".studio-topbar")
+      .getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    return {
+      x,
+      y: rect.top + rect.height / 2,
+      visible:
+        scrollY === 0 &&
+        rect.height >= 44 &&
+        rect.bottom <= dock.top &&
+        [rect.top + 2, rect.bottom - 2].every((y) =>
+          button.contains(document.elementFromPoint(x, y)),
+        ),
+    };
+  });
+  await snap("empty-course");
+  assert.ok(
+    target.visible,
+    "empty course upload clears the dock without scrolling",
+  );
+  await page.touchscreen.tap(target.x, target.y);
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    dialog.locator(".upload-file-button").tap(),
+  ]);
+  await chooser.setFiles([]);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await goto("/courses");
+  await picker.waitFor();
   const courseSearch = page.getByLabel("搜索课程、代码或学期");
+  const searchButton = page.getByRole("button", {
+    name: "搜索课程",
+    exact: true,
+  });
+  assert.equal(await courseSearch.isVisible(), false);
+  await searchButton.tap();
+  await page.waitForFunction(() =>
+    document.activeElement.matches(".folio-search"),
+  );
+  await courseSearch.press("Escape");
+  assert.ok(await searchButton.evaluate((el) => el === document.activeElement));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await searchButton.press("Enter");
   await courseSearch.fill("ＥＣＯＮＯＭＩＣＳ  native");
   await courseSearch.press("ArrowDown");
   assert.ok(await picker.evaluate((el) => el === document.activeElement));

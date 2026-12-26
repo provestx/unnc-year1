@@ -1,4 +1,5 @@
-// Real configured built Worker/D1/R2. Only the external model protocol is synthetic.
+// Real configured built Worker/D1/R2. Model traffic is synthetic except the
+// explicitly gated, loopback-only exam acceptance fixture.
 import path from "node:path";
 import fs from "node:fs";
 import { Miniflare, Log, LogLevel } from "miniflare";
@@ -48,6 +49,43 @@ const runtime = new Miniflare({
           throw Error("External egress forbidden in native browser fixture");
         const body = await request.json();
         const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+        const binding = workerOptions.bindings;
+        if (input.domain === "unnc-exams-v1" && binding?.EXAM_LIVE === "1") {
+          const port = Number(binding.EXAM_LIVE_PORT);
+          if (
+            process.env.EXAM_LIVE !== "1" ||
+            !Number.isSafeInteger(port) ||
+            port < 1024 ||
+            port > 65535 ||
+            !binding.EXAM_LIVE_TOKEN
+          )
+            throw Error("Live exam acceptance disabled");
+          const result = await fetch("http://127.0.0.1:" + port + "/exam", {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Exam-Fixture": binding.EXAM_LIVE_TOKEN,
+            },
+            body: JSON.stringify(body),
+            signal: request.signal,
+          });
+          const bytes = await result.arrayBuffer();
+          const { model, usage } = JSON.parse(new TextDecoder().decode(bytes));
+          console.log(
+            "EXAM_PROVIDER_USAGE " +
+              JSON.stringify({
+                provider: "deepseek",
+                model: model ?? body.model,
+                status: result.status,
+                usage: usage ?? null,
+              }),
+          );
+          return new Response(bytes, {
+            status: result.status,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         console.log(
           "SYNTHETIC_MODEL_SEND " +
             (input.understanding ? "understanding" : input.domain),
@@ -59,6 +97,9 @@ const runtime = new Miniflare({
           if (delay > 0 && delay <= 10000)
             await new Promise((resolve) => setTimeout(resolve, delay));
         }
+        const exam = input.domain === "unnc-exams-v1";
+        if (exam && input.plan?.difficulty === "模拟服务中断")
+          return new Response("Offline", { status: 503 });
         const output =
           input.domain === "unnc-intake-model-v1"
             ? {
@@ -104,20 +145,22 @@ const runtime = new Miniflare({
                   },
                 ],
               }
-            : {
-                schemaVersion: "unnc-private-grade-v1",
-                items: input.answers.map((answer) => ({
-                  answerId: answer.answerId,
-                  questionId: answer.questionId,
-                  verdict: "correct",
-                  errorKind: "none",
-                  feedback: "Synthetic fixture feedback",
-                  nextPrompt: "Apply the concept to another choice.",
-                  sources: input.source.questions.find(
-                    (question) => question.questionId === answer.questionId,
-                  ).sources,
-                })),
-              };
+            : exam
+              ? await (await import("./exam-fixture.mjs")).examResponse(input)
+              : {
+                  schemaVersion: "unnc-private-grade-v1",
+                  items: input.answers.map((answer) => ({
+                    answerId: answer.answerId,
+                    questionId: answer.questionId,
+                    verdict: "correct",
+                    errorKind: "none",
+                    feedback: "Synthetic fixture feedback",
+                    nextPrompt: "Apply the concept to another choice.",
+                    sources: input.source.questions.find(
+                      (question) => question.questionId === answer.questionId,
+                    ).sources,
+                  })),
+                };
         if (
           input.domain === "unnc-intake-model-v1" &&
           input.generateExercises === false
@@ -150,7 +193,10 @@ const runtime = new Miniflare({
           workerOptions.bindings?.SYNTHETIC_REVIEW_SUGGESTIONS === "true" &&
           output.items
         ) {
-          for (const item of output.items)
+          for (const item of output.items) {
+            // The server binds trusted sources. A model-supplied sources field
+            // is a format issue and intentionally cannot drive scheduling.
+            delete item.sources;
             item.report = {
               missingPoints: [],
               allPoints: ["Synthetic source concept"],
@@ -171,6 +217,7 @@ const runtime = new Miniflare({
                 ],
               },
             };
+          }
         }
         if (input.understanding && !input.understanding.checkPrompt) {
           output.items[0].nextPrompt = "Which condition must stay fixed?";

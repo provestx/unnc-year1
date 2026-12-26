@@ -9,7 +9,10 @@ import {
   ProviderHttpError,
   ModelNotSentError,
 } from "../lib/intake/errors";
-import { reportedModelUsage } from "../lib/model-usage.mjs";
+import {
+  reportedModelUsage,
+  promptCacheCounters,
+} from "../lib/model-usage.mjs";
 import { lunaResponseContent, lunaUsage } from "./openai-luna-offline";
 import { unparsedGradeOutput } from "../lib/learning/raw-model-format";
 import {
@@ -156,6 +159,20 @@ type RecordState = {
   // Optional private metadata only; never an execution or settlement proof.
   failureDiagnostic?: FailureDiagnostic;
 };
+// Only these product routes may be emitted. Do not log a template, ID,
+// dynamic model name or a caller-provided string.
+const cachePurposes = [
+  "intake_text",
+  "intake_visual",
+  "archived_ocr",
+  "scan",
+  "recall_questions",
+  "recall",
+  "guided",
+  "understanding",
+  "understanding_check",
+] as const;
+
 export type ModelExecutionOptions = {
   store: ModelExecutionStore;
   guard: FiniteBudgetGuard;
@@ -176,6 +193,10 @@ export type ModelExecutionOptions = {
     signal?: AbortSignal,
   ): Promise<void>;
   isScanBatch?(request: PreparedModelRequest): boolean;
+  // Optional domain-specific cleanup before strict decoding. The capture,
+  // its hash and the provider usage always refer to the original response.
+  normalizeIntakeContent?(content: string): string;
+  cachePurpose?(request: PreparedModelRequest): (typeof cachePurposes)[number];
   validateOutput(
     output: Record<string, unknown>,
     request: PreparedModelRequest,
@@ -809,7 +830,9 @@ function executor(
         if (state.purpose === "intake_draft")
           return options.isScanBatch?.(request)
             ? parseScanBatchJson(content)
-            : parseIntakeModelJson(content);
+            : parseIntakeModelJson(
+                options.normalizeIntakeContent?.(content) ?? content,
+              );
         if (state.purpose !== "private_learning_grade")
           return parseStrictModelJson(content);
         try {
@@ -1484,6 +1507,26 @@ function executor(
         )
           return uncertain();
         usageSettled = true;
+        // Observe the provider response once, never a readback/replay. No
+        // identifiers, arbitrary strings or prompt/output data cross this boundary.
+        if (realm === "reviewed") {
+          try {
+            const purpose = options.cachePurpose?.(request);
+            console.info(
+              JSON.stringify({
+                step: "model_prompt_cache",
+                provider: isOpenAI ? "openai" : "deepseek",
+                purpose:
+                  purpose && cachePurposes.includes(purpose)
+                    ? purpose
+                    : state.purpose,
+                ...promptCacheCounters(usage),
+              }),
+            );
+          } catch {
+            // Diagnostic delivery cannot change a paid request's outcome.
+          }
+        }
         if (state.purpose === "private_learning_grade") {
           const returned: RecordState = {
             ...record!,

@@ -68,3 +68,24 @@
     padding: 16px;
   }
 }
+
+.review-schedule.review-task-start {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+.review-schedule.review-task-start p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+@media (max-width: 640px) {
+  .review-schedule.review-task-start button {
+    width: 100%;
+  }
+}

@@ -480,3 +480,108 @@
 .grading-report-page .review-schedule a {
   margin: 8px 8px 0 0;
 }
+
+#workbench-main .report-header .report-jump {
+  min-height: 44px;
+  padding: 8px 4px;
+  color: var(--academic-primary);
+  font-size: 15px;
+  text-underline-offset: 5px;
+  text-decoration: underline;
+  background: transparent;
+  border: none;
+}
+#workbench-main .report-reading .studio-flow-map select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  background: var(--card);
+  color: var(--academic-ink);
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-md);
+  padding-inline: 6px;
+}
+#workbench-main .report-reading :is(.report-question, .review-schedule) {
+  scroll-margin-top: 76px;
+}
+#workbench-main .grading-report-page .review-schedule {
+  box-shadow: none;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--academic-border);
+  border-radius: 0;
+  margin-top: 14px;
+  background: transparent;
+}
+#workbench-main .review-schedule .review-next-when {
+  padding: 8px 12px;
+  border-left: 3px solid #b85d3b;
+  background: var(--academic-parchment);
+  font-weight: 600;
+}
+#workbench-main .review-schedule .review-next-when[data-scheduled="true"] {
+  border-color: var(--academic-primary);
+  background: var(--academic-ice);
+}
+.review-schedule .review-next-when small {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+.review-decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+#workbench-main .review-decide > button:first-child {
+  color: var(--primary-foreground);
+  background: var(--academic-primary);
+  padding: 8px 10px;
+}
+#workbench-main .review-decide .review-skip,
+#workbench-main .grading-report-page .review-schedule a {
+  border: 0;
+  background: none;
+  padding-inline: 4px;
+  margin: 0;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 768px) {
+  #workbench-main .studio-page .grading-report-page .report-header {
+    gap: 0 10px;
+    margin-bottom: 8px;
+    padding: 0;
+    border: 0;
+  }
+  #workbench-main
+    .studio-page
+    .grading-report-page
+    .report-header
+    :is(button, summary) {
+    min-height: 44px;
+  }
+  #workbench-main .grading-report-page .report-header .report-jump {
+    order: 1;
+    margin-right: auto;
+  }
+  #workbench-main
+    .grading-report-page
+    .report-header
+    button:has(.lucide-trash-2) {
+    order: 2;
+  }
+  #workbench-main .report-reading .report-filter button {
+    padding-inline: 7px;
+    font-size: 14px;
+  }
+  #workbench-main .report-reading .plan-receipt {
+    gap: 4px;
+    padding: 12px;
+  }
+  #workbench-main .grading-report-page .review-schedule details {
+    margin-block: 0;
+  }
+}

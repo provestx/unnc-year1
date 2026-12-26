@@ -4,7 +4,10 @@ import { understandingContextSchema } from "../../lib/learning/understanding";
 import { ReviewPreferenceStore } from "./review-preferences";
 import type { ReviewPreferencesRequest } from "../../lib/learning/review-preferences";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
-import { learningHistoryStatus } from "../../lib/learning/history-status";
+import {
+  learningAnswerCounts,
+  learningHistoryStatus,
+} from "../../lib/learning/history-status";
 import { learningContinuation } from "../../lib/learning/continuation";
 import { timeLearning } from "./timing";
 import { z } from "zod";
@@ -471,25 +474,64 @@ export class D1LearningRepository implements LearningRepository {
     if (!result.success) throw unavailable();
     return result.results.map((row) => row.operationId);
   }
-  async activeReviewOpenOperationIds(
-    ownerId: string,
-  ): Promise<readonly string[]> {
+  // Submission settles the attempt, independently of model delivery. In
+  // particular an unplanned review must not be offered for scheduling again
+  // while its grade is pending, failed or uncertain.
+  async activeReviewAttempts(ownerId: string) {
     owner(ownerId);
-    const result = await this.db
+    const rows = await this.db
       .prepare(
         `
-      SELECT o.operation_id AS operationId
-      FROM private_learning_operations o
-      JOIN private_learning_sessions s
+      SELECT o.operation_id AS operationId,
+        (EXISTS (SELECT 1 FROM private_learning_operations g
+          WHERE g.owner_id=o.owner_id AND g.session_id=o.session_id AND g.route='grade')
+          OR EXISTS (SELECT 1 FROM json_each(s.payload,'$.answers') a
+            WHERE json_extract(a.value,'$.kind')='dont_know')) AS submitted
+      FROM private_learning_operations o JOIN private_learning_sessions s
         ON s.owner_id=o.owner_id AND s.session_id=o.session_id
       WHERE o.owner_id=? AND o.route='open' AND s.state='active'
         AND json_type(s.payload,'$.reviewBasis')='object'
     `,
       )
       .bind(ownerId)
-      .all<{ operationId: string }>();
+      .all<{ operationId: string; submitted: number }>();
+    if (!rows.success) throw unavailable();
+    return rows.results.map(({ operationId, submitted }) => ({
+      operationId,
+      submitted: submitted === 1,
+    }));
+  }
+  // The suggestion window intentionally excludes archived and old sessions.
+  // A task outlives that window. Look up only this owner's candidate answer IDs
+  // in one query; the service still verifies each colliding creation receipt.
+  async legacyReviewCandidates(ownerId: string, taskIds: readonly string[]) {
+    owner(ownerId);
+    const result = await this.db
+      .prepare(
+        `
+      SELECT s.session_id AS sessionId,
+        json_extract(a.value,'$.answerId') AS answerId,
+        json_extract(a.value,'$.questionId') AS questionId,
+        json_extract(s.payload,'$.source.selection.materialVersionId') AS materialVersionId,
+        json_extract(s.payload,'$.source.selection.setId') AS setId,
+        json_extract(s.payload,'$.source.selection.setRevision') AS setRevision
+      FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+      WHERE s.owner_id=? AND json_extract(s.payload,'$.erased') IS NOT 1
+        AND json_type(a.value,'$.grade.report.review')='object'
+        AND 'site_'||json_extract(a.value,'$.answerId') IN (SELECT value FROM json_each(?))
+    `,
+      )
+      .bind(ownerId, JSON.stringify(taskIds))
+      .all<{
+        sessionId: string;
+        answerId: string;
+        questionId: string;
+        materialVersionId: string;
+        setId: string;
+        setRevision: string;
+      }>();
     if (!result.success) throw unavailable();
-    return result.results.map((row) => row.operationId);
+    return result.results.map((row) => ({ ...row, version: 1 as const }));
   }
   async reviewEvidence(ownerId: string) {
     owner(ownerId);
@@ -538,6 +580,7 @@ export class D1LearningRepository implements LearningRepository {
              AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') current
                WHERE json_extract(current.value,'$.answerId')=json_extract(a.value,'$.answerId')))
           OR (o.route='grade.complete' AND json_extract(a.value,'$.grade.verdict') IN ('correct','partial','incorrect')
+             AND COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
              AND EXISTS(SELECT 1 FROM json_each(o.evidence,'$.session.job.answerIds') ids
                WHERE ids.value=json_extract(a.value,'$.answerId'))))
       ORDER BY o.seq DESC,CAST(a.key AS INTEGER) DESC LIMIT 10000
@@ -997,9 +1040,12 @@ export class D1LearningRepository implements LearningRepository {
             json_extract(a.value,'$.savedAt') AS saved_at,
             json_extract(a.value,'$.kind') AS kind,
             CASE WHEN length(trim(COALESCE(json_extract(a.value,'$.text'),'')))>0 THEN 1 ELSE 0 END AS has_text,
-            json_extract(a.value,'$.grade.verdict') AS verdict,
-            json_extract(a.value,'$.grade.report.review.generatedAt') AS review_generated_at,
-            json_extract(a.value,'$.grade.report.review.options') AS review_options
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.verdict') END AS verdict,
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.report.review.generatedAt') END AS review_generated_at,
+            CASE WHEN COALESCE(json_array_length(a.value,'$.grade.formatIssues'),0)=0
+              THEN json_extract(a.value,'$.grade.report.review.options') END AS review_options
           FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
           WHERE s.owner_id=?
             AND json_extract(s.payload,'$.erased') IS NOT 1
@@ -1319,9 +1365,6 @@ export class D1LearningRepository implements LearningRepository {
         }
         const { sessionId, revision, state, createdAt, updatedAt, mode } =
           session;
-        const latest = new Map(
-          session.answers.map((answer) => [answer.questionId, answer]),
-        );
         return {
           entry: {
             sessionId,
@@ -1346,19 +1389,7 @@ export class D1LearningRepository implements LearningRepository {
           ...(session.mode === "understanding" && session.understanding
             ? { understandingQuestion: session.understanding.question }
             : {}),
-          answeredQuestions: session.source.questions.filter((question) =>
-            latest.get(question.questionId)?.text.trim(),
-          ).length,
-          dontKnowQuestions: session.source.questions.filter(
-            (question) => latest.get(question.questionId)?.kind === "dont_know",
-          ).length,
-          gradedQuestions: session.source.questions.filter((question) =>
-            Boolean(latest.get(question.questionId)?.grade),
-          ).length,
-          totalQuestions: session.source.questions.length,
-          hasFeedback: session.source.questions.every((question) =>
-            Boolean(latest.get(question.questionId)?.grade),
-          ),
+          ...learningAnswerCounts(session),
         };
       });
     } catch {

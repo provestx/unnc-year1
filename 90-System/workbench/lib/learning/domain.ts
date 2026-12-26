@@ -515,7 +515,9 @@ export interface LearningRepository {
     basis: z.infer<typeof guidedBasisSchema>,
   ): Promise<string | null>;
   archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
-  activeReviewOpenOperationIds?(ownerId: string): Promise<readonly string[]>;
+  activeReviewAttempts?(
+    ownerId: string,
+  ): Promise<readonly { operationId: string; submitted: boolean }[]>;
   legacyReviewReceiptHash?(
     ownerId: string,
     answerId: string,
@@ -525,6 +527,10 @@ export interface LearningRepository {
     payload: string;
     task: Record<string, unknown>;
   } | null>;
+  legacyReviewCandidates?(
+    ownerId: string,
+    taskIds: readonly string[],
+  ): Promise<readonly import("../../cloud/review-task-link").ReviewTaskLink[]>;
   reviewEvidence?(ownerId: string): Promise<
     readonly {
       order: number;

@@ -18,7 +18,7 @@ await build({
   stdin: {
     resolveDir: app,
     contents:
-      'export * from "./lib/learning/client";export * from "./lib/learning/report";export * from "./lib/learning/report-progress";export * from "./lib/learning/progress";export * from "./lib/learning/history-status";export * from "./lib/learning/continuation";export * from "./lib/learning/completion";',
+      'export * from "./lib/learning/client";export * from "./lib/learning/report";export * from "./lib/learning/report-progress";export * from "./lib/learning/progress";export * from "./lib/learning/history-status";export * from "./lib/learning/evidence";export * from "./lib/learning/continuation";export * from "./lib/learning/completion";',
   },
   outfile: temp + "/bundle.mjs",
   bundle: true,
@@ -33,6 +33,8 @@ const {
   reportAnswer,
   reportProgress,
   learningProgress,
+  learningAnswerCounts,
+  learningEvidence,
   learningHistoryStatus,
   learningContinuation,
   nextSavedQuestion,
@@ -136,6 +138,39 @@ test("one invalid item remains written/ungraded, valid sibling and distinct choi
   assert.equal(overview.rows[1].answer.grade, null);
   assert.equal(overview.rows[2].answer.kind, "dont_know");
   assert.equal(overview.rows[3].answer, undefined);
+});
+test("format issues, a valid sibling, a choice and a blank agree across report and history", () => {
+  const s = sample();
+  const second = s.answers[1];
+  second.grade = {
+    ...s.answers[0].grade,
+    answerId: second.answerId,
+    questionId: second.questionId,
+    formatIssues: [{ field: "other", raw: "SYNTHETIC", truncated: false }],
+  };
+  s.job.validatedGrade.items.push(second.grade);
+  delete s.job.validatedGrade.failures;
+  const validated = validate(s);
+  const overview = reportOverview(gradingReport(validated));
+  assert.deepEqual(learningAnswerCounts(validated), {
+    answeredQuestions: 2,
+    gradedQuestions: 1,
+    dontKnowQuestions: 1,
+    totalQuestions: 4,
+    hasFeedback: false,
+  });
+  assert.equal(overview.graded, 1);
+  assert.equal(learningHistoryStatus(validated), "partial");
+  assert.equal(learningProgress(validated).phase, "partial");
+  const invalid = learningEvidence([validated]).find(
+    (e) => e.answerId === second.answerId,
+  );
+  assert.equal(invalid.state, "unknown");
+  assert.equal(invalid.verdict, null);
+  assert.equal(invalid.feedback, null);
+  assert.equal(overview.rows[1].answer.answerId, second.answerId);
+  assert.equal(overview.rows[1].answer.text, second.text);
+  assert.deepEqual(overview.gaps, []);
 });
 test("all invalid processing never becomes all feedback complete and keeps every original answer", () => {
   const s = sample();

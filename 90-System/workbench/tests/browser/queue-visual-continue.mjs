@@ -181,6 +181,10 @@ before(async () => {
       return json(progress());
     }
     if (url.pathname.endsWith("/intake/visual-reclassify")) {
+      if (reclassifyBehavior === "unknown") {
+        res.writeHead(503);
+        return res.end("{}");
+      }
       const payload = JSON.parse(body.toString("utf8") || "{}");
       hits[hits.length - 1].originalSha256 = payload.originalSha256;
       if (payload.originalSha256 !== originalSha256) {
@@ -394,7 +398,8 @@ test("finished text does not mask ongoing scan preparation", async () => {
 });
 
 test("matching original continues from page 9 with GET progress and zero upload", async () => {
-  const v = await openQueue();
+  const v = await openQueue("scan");
+  assert.equal(await v.row.locator('input[type="file"]').count(), 1);
   try {
     const input = v.row.locator('input[type="file"]').first();
     await input.waitFor({ state: "attached" });
@@ -405,7 +410,7 @@ test("matching original continues from page 9 with GET progress and zero upload"
     await batch;
     await v.page
       .getByRole("status")
-      .filter({ hasText: "已绑定本条记录，正在从第 9 页继续交接" })
+      .filter({ hasText: "已核对原件，正在从第 9 页继续。" })
       .waitFor();
     const api = apiHits(v.since());
     assert.equal(
@@ -436,7 +441,7 @@ test("cancelling the file chooser sends no visual or upload request", async () =
     const chooser = v.page.waitForEvent("filechooser");
     await v.row
       .locator("label.background-upload-reselect")
-      .filter({ hasText: "继续交接扫描页" })
+      .filter({ hasText: "选择原文件" })
       .click();
     await (await chooser).setFiles([]);
     await v.page.waitForTimeout(400);
@@ -464,7 +469,7 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
     await v.row
       .getByRole("alert")
       .filter({
-        hasText: "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+        hasText: "请选择内容与「thinkpython2.pdf」一致的原文件。不会新建上传。",
       })
       .waitFor();
     const api = apiHits(v.since()).filter(
@@ -487,7 +492,7 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
 test("matching original reclassify posts no upload and no visual-batch", async () => {
   const v = await openQueue();
   try {
-    const input = v.row.locator("input[data-visual-reclassify]");
+    const input = v.row.locator("input[type=file]");
     const done = v.page.waitForResponse((response) =>
       response.url().includes("/intake/visual-reclassify"),
     );
@@ -495,7 +500,7 @@ test("matching original reclassify posts no upload and no visual-batch", async (
     await done;
     await v.page
       .getByRole("status")
-      .filter({ hasText: "已确认无需扫描页，本条记录继续处理文字。" })
+      .filter({ hasText: "已核对原件，正在继续读取文字。" })
       .waitFor();
     const api = apiHits(v.since());
     assert.equal(
@@ -518,21 +523,21 @@ test("matching original reclassify posts no upload and no visual-batch", async (
   }
 });
 
-test("reclassify mismatched filename shows the visible error and zero continue requests", async () => {
+test("same filename with different contents cannot restart recognition or overwrite the original", async () => {
   const v = await openQueue();
   try {
-    await v.row
-      .locator("input[data-visual-reclassify]")
-      .setInputFiles(pdfFile("other.pdf"));
+    await v.row.locator("input[type=file]").setInputFiles({
+      ...pdfFile(),
+      buffer: Buffer.concat([pdfBytes, Buffer.from("different")]),
+    });
     await v.row
       .getByRole("alert")
       .filter({
-        hasText: "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+        hasText: "请选择内容与「thinkpython2.pdf」一致的原文件。不会新建上传。",
       })
       .waitFor();
     const api = apiHits(v.since()).filter(
       (hit) =>
-        hit.path.endsWith("/intake/visual-progress") ||
         hit.path.endsWith("/intake/visual-batch") ||
         hit.path.endsWith("/intake/visual-reclassify") ||
         hit.path.endsWith("/intake/upload"),
@@ -544,16 +549,24 @@ test("reclassify mismatched filename shows the visible error and zero continue r
   }
 });
 
-test("reclassify scan 409 keeps the still-need-visual copy and zero upload", async () => {
+test("scan conflict verifies the original and continues only the missing page", async () => {
   const v = await openQueue("scan");
   try {
-    await v.row
-      .locator("input[data-visual-reclassify]")
-      .setInputFiles(pdfFile());
-    await v.row
-      .getByRole("alert")
-      .filter({ hasText: "这些页面仍需扫描页交接。不会新建上传。" })
+    const resumed = v.page.waitForResponse((response) =>
+      response.url().includes("/intake/visual-batch"),
+    );
+    await v.row.locator("input[type=file]").setInputFiles(pdfFile());
+    await v.page
+      .getByRole("status")
+      .filter({ hasText: "已核对原件，正在从第 9 页继续。" })
       .waitFor();
+    await resumed;
+    assert.deepEqual(
+      apiHits(v.since())
+        .filter((hit) => hit.path.endsWith("/intake/visual-batch"))
+        .map((hit) => hit.firstPage),
+      ["9"],
+    );
     const api = apiHits(v.since());
     assert.equal(
       api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
@@ -571,13 +584,11 @@ test("reclassify scan 409 keeps the still-need-visual copy and zero upload", asy
 test("reclassify revision conflict asks to refresh the queue", async () => {
   const v = await openQueue("stale");
   try {
-    await v.row
-      .locator("input[data-visual-reclassify]")
-      .setInputFiles(pdfFile());
+    await v.row.locator("input[type=file]").setInputFiles(pdfFile());
     await v.row
       .getByRole("alert")
       .filter({
-        hasText: "记录已更新或已取消，请刷新队列。不会新建上传。",
+        hasText: "进度尚未确认，请刷新队列后再查看。没有新建上传。",
       })
       .waitFor();
     const api = apiHits(v.since());
@@ -594,13 +605,11 @@ test("reclassify revision conflict asks to refresh the queue", async () => {
 test("reclassify after cancelled progress has no upload side effect", async () => {
   const v = await openQueue("cancelled");
   try {
-    await v.row
-      .locator("input[data-visual-reclassify]")
-      .setInputFiles(pdfFile());
+    await v.row.locator("input[type=file]").setInputFiles(pdfFile());
     await v.row
       .getByRole("alert")
       .filter({
-        hasText: "记录已更新或已取消，请刷新队列。不会新建上传。",
+        hasText: "进度尚未确认，请刷新队列后再查看。没有新建上传。",
       })
       .waitFor();
     const api = apiHits(v.since());
@@ -624,7 +633,7 @@ test("cancelling the reclassify chooser sends no visual or upload request", asyn
     const chooser = v.page.waitForEvent("filechooser");
     await v.row
       .locator("label.background-upload-reselect")
-      .filter({ hasText: "确认无需扫描页" })
+      .filter({ hasText: "选择原文件" })
       .click();
     await (await chooser).setFiles([]);
     await v.page.waitForTimeout(400);
@@ -637,6 +646,26 @@ test("cancelling the reclassify chooser sends no visual or upload request", asyn
         hit.path.endsWith("/intake/upload"),
     );
     assert.deepEqual(api, []);
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("an unknown verification outcome cannot trigger another upload or a scan", async () => {
+  const v = await openQueue("unknown");
+  try {
+    await v.row.locator("input[type=file]").setInputFiles(pdfFile());
+    await v.row
+      .getByRole("alert")
+      .filter({ hasText: "进度尚未确认" })
+      .waitFor();
+    assert.deepEqual(
+      apiHits(v.since())
+        .filter((hit) => hit.method === "POST")
+        .map((hit) => hit.path.split("/").at(-1)),
+      ["visual-reclassify"],
+    );
     assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();

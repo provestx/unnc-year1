@@ -380,9 +380,27 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(snapshot.result.chargedCostMicros, undefined);
     const copy = f.api.failedTextBatchRetryCopy(quote);
-    assert.equal(copy.newCharge.includes("确认后才会为这一批"), true);
-    assert.equal(copy.syntax.includes("未转义换行"), true);
-    assert.equal(copy.confirm, "确认只重做这一批");
+    assert.match(copy.newCharge, /再次交给 AI.*新的费用.*取消不会发送/);
+    assert.match(copy.description, /已完成的部分会保留/);
+    assert.doesNotMatch(
+      JSON.stringify(copy),
+      /这一批|json_structure|语法|发送身份/,
+    );
+    for (const invalid of [
+      { ...quote, resumeKind: null },
+      { ...quote, resumeKind: "capture", captureRecoverable: false },
+      { ...quote, resumeKind: "not_sent", captureRecoverable: true },
+      { ...quote, refusal: "unknown_billing" },
+      { ...quote, eligible: false },
+    ]) {
+      assert.throws(
+        () =>
+          f.api.buildFailedTextBatchRetryConfirm(invalid, crypto.randomUUID()),
+        /INELIGIBLE/,
+      );
+    }
+
+    assert.equal(copy.confirm, "确认继续处理");
     const posted = f.api.buildFailedTextBatchRetryConfirm(
       quote,
       "33333333-3333-4333-8333-333333333333",
@@ -455,13 +473,10 @@ for (const runtime of ["SQLite", "D1"]) {
         eligible: false,
         refusal: "unknown_billing",
       }),
-      /计费结果未确认/,
+      /结果尚未确认.*不会重复发送/,
     );
     assert.equal(f.api.failedTextBatchRetryVisible({ state: "paused" }), false);
-    assert.equal(
-      f.api.failedTextBatchRetryCopy(null).title,
-      "只重做失败的这一批",
-    );
+    assert.equal(f.api.failedTextBatchRetryCopy(null).title, "继续处理");
     assert.equal(
       f.api.failedTextBatchRetryQuoteStatus(null, true).includes("无法确认"),
       true,
@@ -1151,7 +1166,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(zeroQuote.eligible, true);
     assert.equal(zeroQuote.resumeKind, "not_sent");
     const zeroCopy = f.api.failedTextBatchRetryCopy(zeroQuote);
-    assert.equal(zeroCopy.newCharge.includes("没有发出"), true);
+    assert.equal(zeroCopy.description.includes("没有发出"), true);
     const afterZero = await confirmOnce(
       f,
       service,

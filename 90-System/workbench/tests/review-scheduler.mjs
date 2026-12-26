@@ -18,6 +18,7 @@ test("only independent feedback advances across separate days; bad outcomes rest
   const same = ev("2", "2026-10-01", "correct");
   const b = ev("3", "2026-10-04", "correct");
   assert.equal(projectReview([a, same]).date, "2026-10-04");
+  assert.equal(projectReview([a, same]).evidenceId, same.id);
   assert.equal(projectReview([b, a, same]).date, "2026-10-11");
   assert.equal(
     projectReview([a, b, ev("4", "2026-10-05", "incorrect")]).date,

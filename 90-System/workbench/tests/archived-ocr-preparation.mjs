@@ -260,6 +260,28 @@ async function fixture(
   };
 }
 
+test("a separately stored original near 20 MiB leaves a full budget for valid archived pages", async () => {
+  const f = await fixture(
+    [],
+    2,
+    false,
+    new Uint8Array(20 * 1024 * 1024 - 1).fill(31),
+  );
+  try {
+    const start = await f.service.start(principal(), f.versionId, id(10));
+    await f.service.stagePage(principal(), start.revisionId, 1, png);
+    const queued = await f.service.stagePage(
+      principal(),
+      start.revisionId,
+      2,
+      png,
+    );
+    assert.equal(queued.state, "queued");
+    assert.equal(queued.checkpoint.plan.batches[0].images.length, 2);
+  } finally {
+    f.db.db.close();
+  }
+});
 test("large archived scan stages ordered pages within the existing daily upload quota", async () => {
   const f = await fixture(
     [],

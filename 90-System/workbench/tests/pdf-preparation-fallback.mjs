@@ -143,6 +143,27 @@ test("archived OCR page images use a per-page budget and prefer JPEG", () => {
   );
 });
 
+test("separate continuation pages keep their own budget without enlarging the first upload", () => {
+  const size = 20 * 1024 * 1024 - 1;
+  const pages = [
+    {
+      png: new Blob([new Uint8Array(700000)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.throws(() => selectPreparedPdfImages(size, pages, 1), { status: 413 });
+  assert.equal(selectPreparedPdfImages(size, pages, 9, true)[0].size, 700000);
+  const tooLargeForPair = [
+    {
+      png: new Blob([new Uint8Array(3000000)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.throws(
+    () => selectPreparedPdfImages(100000000, tooLargeForPair, 1, true, true),
+    { status: 413 },
+  );
+});
 test("90 MB PDF image preparation retains the existing combined byte boundary", () => {
   const available = Math.min(8 * 1024 * 1024, 100 * 1024 * 1024 - 90_000_000);
   const page = (size) =>
@@ -225,5 +246,31 @@ test("exactly 20 MiB ordinary PDF has only a 512 KiB derived-image allowance", a
   assert.equal(
     selectPreparedPdfImages(size - 1, page(budget + 1))[0].size,
     budget + 1,
+  );
+});
+
+test("stored PDFs retain their historical 100 MB reading limit without increasing the ordinary or derived upload budget", async () => {
+  const pages = [
+    { png: new Blob(["page"], { type: "image/png" }), jpeg: null },
+  ];
+  const signal = new AbortController().signal;
+  for (const size of [90_000_001, 100_000_000]) {
+    assert.throws(() => selectPreparedPdfImages(size, pages), {
+      code: "INVALID_INPUT",
+    });
+    const rendered = await fitPreparedPdfImages(
+      size,
+      async () => pages,
+      signal,
+      3,
+      true,
+      true,
+    );
+    assert.equal(rendered[0].name, "page-3.png");
+    assert.equal(rendered[0].size, 4);
+  }
+  await assert.rejects(
+    fitPreparedPdfImages(100_000_001, async () => pages, signal, 3, true, true),
+    { code: "INVALID_INPUT" },
   );
 });

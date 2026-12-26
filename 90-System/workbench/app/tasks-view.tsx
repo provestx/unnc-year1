@@ -120,7 +120,13 @@ export function TasksView({
 }: {
   catalogPending?: boolean;
   taskCatalog?: readonly import("@/lib/stage2-contracts").CourseIdentity[];
-  initialTask?: { id: string; review: boolean; due: string; courseId: string };
+  initialTask?: {
+    id: string;
+    review: boolean;
+    due: string;
+    courseId: string;
+    manageId?: string;
+  };
   onTaskConsumed?: () => void;
   data: Data;
   onChanged: () => void;
@@ -180,10 +186,23 @@ export function TasksView({
   const [confirmedTasks, setConfirmedTasks] = useState<
     Record<string, { baseVersions: Array<string | undefined>; task: Task }>
   >({});
-  const [quickTaskId, setQuickTaskId] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [noteBase, setNoteBase] = useState<Task | null>(null);
+  // Resolve a one-shot report action against this account's live task list.
+  // A missing id must never open the new-task editor.
+  const [initialReview] = useState(() =>
+    initialTask?.manageId
+      ? data.tasks.find(
+          (t) => t.reviewLink && taskRouteId(t) === initialTask.manageId,
+        )
+      : undefined,
+  );
+  const [quickTaskId, setQuickTaskId] = useState(
+    initialReview ? taskRouteId(initialReview) : "",
+  );
+  const [showArchived, setShowArchived] = useState(
+    Boolean(initialReview?.archived),
+  );
+  const [noteDraft, setNoteDraft] = useState(initialReview?.notes ?? "");
+  const [noteBase, setNoteBase] = useState<Task | null>(initialReview ?? null);
   const [noteError, setNoteError] = useState("");
   const [quickSource, setQuickSource] = useState<{
     id: string;
@@ -216,7 +235,9 @@ export function TasksView({
   const filterToggle = useRef<HTMLButtonElement>(null);
   const filterSearch = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [launch] = useState(() => (canWrite ? initialTask : undefined));
+  const [launch] = useState(() =>
+    canWrite && !initialTask?.manageId ? initialTask : undefined,
+  );
   const [reviewId, setReviewId] = useState(
     launch?.review ? launch.id : undefined,
   );
@@ -334,6 +355,7 @@ export function TasksView({
   function closeEditor() {
     if (!mayDiscardEditor()) return;
     setShow(false);
+    setError("");
     setEditing(null);
     setForm(blank);
     editorAttempt.current = null;
@@ -453,7 +475,7 @@ export function TasksView({
     quickTask = searchedTasks.find((t) => taskRouteId(t) === quickTaskId);
   const dueLabel = (t: Task) => {
     const due = dueViews.get(t);
-    if (t.reviewLink) return due ? "复习日 · " + due.display : "复习日期待核对";
+    if (t.reviewLink) return due ? "复习日 · " + due.display : "待办未定日";
     if (!due) return t.due ? "日期待核对" : "无截止日期";
     const prefix =
       !t.completed && due.date < data.today
@@ -535,7 +557,9 @@ export function TasksView({
         throw new SaveError(
           typeof d.error === "string"
             ? d.error
-            : "保存失败，请核对权限或刷新后重试。",
+            : r.status >= 500
+              ? "保存结果尚未确认。内容已保留，请重试保存。"
+              : "保存失败，请核对权限或刷新后重试。",
           r.status >= 500,
         );
       const task = confirmedSiteTask(r.status, d, body, {
@@ -642,8 +666,9 @@ export function TasksView({
               (e instanceof Error && e.name === "AbortError"),
       );
       setError(
-        e instanceof Error && e.name === "AbortError"
-          ? "保存响应超时，结果尚未确认；请重试原内容，避免重复新建。"
+        e instanceof TypeError ||
+          (e instanceof Error && e.name === "AbortError")
+          ? "保存结果尚未确认。内容已保留，请重试保存。"
           : e instanceof Error
             ? e.message
             : "保存失败",
@@ -823,7 +848,9 @@ export function TasksView({
         saved[field] !== request.patch[field]
           ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
           : field === "archived"
-            ? `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
+            ? saved.reviewLink && !saved.completed && saved.archived
+              ? "已取消复习安排，作答保留。可在已归档中恢复。"
+              : `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
             : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
@@ -1163,7 +1190,7 @@ export function TasksView({
               用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
             </p>
             <p>
-              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。已完成可用完成状态筛选，归档后可从归档列表恢复。
+              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。取消安排会归档待办，保留作答，可从已归档列表恢复。
             </p>
           </details>
         </div>
@@ -1232,7 +1259,7 @@ export function TasksView({
           网站任务读取失败：{data.taskSync.lastError}
         </p>
       )}
-      {error && (
+      {error && !show && (
         <p className="error-box" role="alert">
           {error}
         </p>
@@ -1737,19 +1764,52 @@ export function TasksView({
                   ? "已完成"
                   : "未完成"}{" "}
               · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""}
+              {quickTask?.reviewLink &&
+                !quickTask.completed &&
+                (quickTask.archived
+                  ? " · 恢复会重新加入待办"
+                  : " · " +
+                    (taskDuePresentation(quickTask.due)?.display || "未定日"))}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
             <>
+              {quickTask.reviewLink &&
+                !quickTask.completed &&
+                !quickTask.archived &&
+                stage2Access?.csrfToken && (
+                  <ReviewLinkedTaskStart
+                    accountId={stage2Access.accountId}
+                    csrfToken={stage2Access.csrfToken}
+                    sessionId={quickTask.reviewLink.sessionId}
+                    answerId={quickTask.reviewLink.answerId}
+                    onOpen={(sessionId) => {
+                      if (closeQuick())
+                        navigate({
+                          view: "practice",
+                          mode: "recall",
+                          psid: sessionId,
+                          mid: "",
+                          pbsid: "",
+                          pbaid: "",
+                          pbinvalid: false,
+                        });
+                    }}
+                  />
+                )}
               <dl>
-                <div>
-                  <dt>截止</dt>
-                  <dd>
-                    {taskDuePresentation(quickTask.due)?.display ||
-                      quickTask.due ||
-                      "无截止日期"}
-                  </dd>
-                </div>
+                {(!quickTask.reviewLink ||
+                  quickTask.completed ||
+                  quickTask.archived) && (
+                  <div>
+                    <dt>截止</dt>
+                    <dd>
+                      {taskDuePresentation(quickTask.due)?.display ||
+                        quickTask.due ||
+                        "无截止日期"}
+                    </dd>
+                  </div>
+                )}
                 {quickTask.start && (
                   <div>
                     <dt>开始</dt>
@@ -1911,26 +1971,8 @@ export function TasksView({
               )}
               {quickTask.reviewLink &&
                 !quickTask.completed &&
-                !quickTask.archived &&
-                stage2Access?.csrfToken && (
-                  <ReviewLinkedTaskStart
-                    accountId={stage2Access.accountId}
-                    csrfToken={stage2Access.csrfToken}
-                    sessionId={quickTask.reviewLink.sessionId}
-                    answerId={quickTask.reviewLink.answerId}
-                    onOpen={(sessionId) => {
-                      if (closeQuick())
-                        navigate({
-                          view: "practice",
-                          mode: "recall",
-                          psid: sessionId,
-                          mid: "",
-                          pbsid: "",
-                          pbaid: "",
-                          pbinvalid: false,
-                        });
-                    }}
-                  />
+                !quickTask.archived && (
+                  <p>取消安排会保留作答，可在已归档中恢复。</p>
                 )}
               <div className="task-card-actions">
                 <Button
@@ -1992,7 +2034,9 @@ export function TasksView({
             <DialogDescription>
               {reviewId
                 ? "写下想再回答的问题，保存为一项独立的复习待办。"
-                : "按北京时间安排。保存后可在任务列表中查看。"}
+                : editing?.reviewLink
+                  ? "按北京时间改期。清空日期会保留未定日待办。"
+                  : "按北京时间安排。保存后可在任务列表中查看。"}
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
@@ -2038,7 +2082,7 @@ export function TasksView({
                 [data.today, "今天"],
                 [tomorrow, "明天"],
                 [shiftDay(data.today, 7), "一周后"],
-                ["", "暂不安排"],
+                ["", editing?.reviewLink ? "清空日期" : "暂不安排"],
               ].map(([day, label]) => (
                 <button
                   type="button"
@@ -2138,8 +2182,8 @@ export function TasksView({
               按需事项
             </label>
           </fieldset>
-          {error && <p role="alert">{error}</p>}
           <div className="task-editor-footer">
+            {error && <p role="alert">{error}</p>}
             <Button
               type="button"
               variant="ghost"
@@ -2153,7 +2197,6 @@ export function TasksView({
               {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
             </Button>
           </div>
-          {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
     </section>
@@ -2180,7 +2223,11 @@ function ArchiveTask({
       {...props}
     >
       <Icon className="size-4" aria-hidden="true" />
-      {task.archived ? "恢复" : "归档"}
+      {task.archived
+        ? "恢复"
+        : task.reviewLink && !task.completed
+          ? "取消安排"
+          : "归档"}
     </ActionControl>
   );
 }

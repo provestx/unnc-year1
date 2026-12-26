@@ -2977,13 +2977,64 @@ a.task-open-main:hover h4,
   transform: rotate(270deg) translateX(-100%);
 }
 
+.task-guide > summary {
+  min-height: 44px;
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .task-detail-view:has(.review-task-properties) .task-detail-back {
+    margin-bottom: 10px;
+  }
+  .task-detail-view:has(.review-task-properties) .task-detail-heading {
+    flex-direction: row;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .task-detail-view:has(.review-task-properties) .task-detail-heading h1 {
+    margin-top: 3px;
+    font-size: 20px;
+    line-height: 1.35;
+  }
+  .task-detail-view .review-task-properties {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    margin-bottom: 6px;
+    padding: 12px 0;
+    gap: 12px;
+  }
+}
+
 /* Review task details keep source identity separate from the question. */
-.task-detail-view:has(.review-task-context) .task-detail-heading h1 span {
-  display: block;
+.task-detail-view:has(.review-task-properties) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-detail-view:has(.review-task-properties) .task-detail-heading > div {
+  max-width: 100%;
+}
+.task-detail-view:has(.review-task-properties) .task-detail-heading h1 span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   max-width: min(100%, 48rem);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The linked material below the heading keeps the full filename readable. */
+.task-detail-view:has(.review-task-properties) .task-source-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.task-detail-view:has(.review-task-properties) .task-source-item a {
+  min-height: 44px;
+  padding-block: 8px;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .review-task-context {
   min-width: 0;
@@ -3011,4 +3062,23 @@ a.task-open-main:hover h4,
   background: var(--card);
   color: var(--primary);
   cursor: pointer;
+}
+
+.list-pagination[hidden] {
+  display: none;
+}
+@media (max-width: 600px) {
+  #workbench-main .list-pagination > div {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  #workbench-main .list-pagination button {
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 14px;
+    gap: 2px;
+  }
 }

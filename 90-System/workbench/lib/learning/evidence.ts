@@ -1,10 +1,12 @@
+import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
 import type { LearningEvidence } from "./monitor";
 
 // A saved answer is identified by its durable id, never by a read or a refresh.
 // No recorded hint-access events exist in these sessions: conditions stay unknown.
 export function answerEvidenceState(session: LearningSession, answer: Answer) {
-  if (answer.grade) return "graded" as const;
+  if (hasConfirmedGrade(answer)) return "graded" as const;
+  if (answer.grade) return "unknown" as const;
   const job = session.job;
   if (!job?.answerIds.includes(answer.answerId))
     return "awaiting_grade" as const;
@@ -49,7 +51,7 @@ export function learningEvidence(
       );
       if (!question || (!answer.text.trim() && answer.kind !== "dont_know"))
         continue;
-      const grade = answer.grade;
+      const grade = hasConfirmedGrade(answer) ? answer.grade : null;
       rows.set(`${session.sessionId}:${answer.answerId}`, {
         sessionId: session.sessionId,
         answerId: answer.answerId,

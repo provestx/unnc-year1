@@ -157,7 +157,10 @@ test("valid PNG/PDF MIME metadata cannot block an ordinary owned course upload; 
         reason: "ACTIVE_INTAKES",
         stage: "preflight",
       });
-      assert.match(api.uploadErrorMessage(error), /待处理资料数量.*核对计量/);
+      assert.match(
+        api.uploadErrorMessage(error),
+        /待处理资料数量.*处理队列.*重试/,
+      );
       assert.doesNotMatch(api.uploadErrorMessage(error), /截止|分类|AI 额度/);
       return true;
     },

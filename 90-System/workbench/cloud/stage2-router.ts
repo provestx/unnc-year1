@@ -1,7 +1,11 @@
+import { readExam, writeExam } from "../lib/exams/contract";
 import { conditionalPrivateJson } from "./conditional-private-json";
 import { dispatchLargeUpload } from "./intake/large-upload-api";
 import type { LargeUploadService } from "./intake/large-upload-service";
-import { revalidatedPrivatePdf } from "./private-file-cache";
+import {
+  privateOriginalDownload,
+  revalidatedPrivatePdf,
+} from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
@@ -36,6 +40,7 @@ import {
   followupHistoryCursorSchema,
 } from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
+import { stage2BodyLimit } from "./stage2-body-limit";
 import { queueResponseTiming } from "./intake/timing";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
@@ -93,6 +98,7 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  exams?: import("./exams/service").ExamService;
   largeUploadFormats?: { pdf: boolean; office: boolean; image: boolean };
   largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
   largeUploadDispatch?: (
@@ -203,20 +209,9 @@ export class Stage2BoundaryError extends Error {
     super(code);
   }
 }
-const JSON_LIMIT = 64 * 1024;
-const CONFIRMATION_LIMIT = 2 * 1024 * 1024;
 const FILE_LIMIT = 20 * 1024 * 1024;
-const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
-  const path = new URL(request.url).pathname;
-  if (path === "/api/local/v2/intake/large-part") return 5 * 1024 * 1024;
-  return path === "/api/local/v2/intake/upload" ||
-    path === "/api/local/v2/intake/visual-batch" ||
-    path === "/api/local/v2/materials/archived-ocr-page"
-    ? MULTIPART_LIMIT
-    : path === "/api/local/v2/intake/confirm"
-      ? CONFIRMATION_LIMIT
-      : JSON_LIMIT;
+  return stage2BodyLimit({ path: new URL(request.url).pathname });
 }
 const queryIntake = z.object({ intakeId: uuid }).strict();
 const queryQueue = z
@@ -381,16 +376,23 @@ async function readJson(request: Request): Promise<unknown> {
     throw new Stage2BoundaryError("INVALID_INPUT", 400);
   }
 }
-async function readUpload(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
+async function readMultipart(request: Request) {
+  const type = request.headers
+    .get("Content-Type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type !== "multipart/form-data")
     throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, MULTIPART_LIMIT);
-  let form: FormData;
+  const bytes = await boundedBytes(request, requestLimit(request));
   try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
+    return await new Response(bytes, { headers: request.headers }).formData();
   } catch {
     throw new Stage2BoundaryError("INVALID_INPUT", 400);
   }
+}
+async function readUpload(request: Request) {
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -444,15 +446,7 @@ async function readUpload(request: Request) {
   };
 }
 async function readVisualContinuation(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
-    throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
-  let form: FormData;
-  try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
-  } catch {
-    throw new Stage2BoundaryError("INVALID_INPUT", 400);
-  }
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -489,15 +483,7 @@ async function readVisualContinuation(request: Request) {
   return { ...fields, images };
 }
 async function readArchivedOcrPage(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
-    throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
-  let form: FormData;
-  try {
-    form = await new Response(bytes, { headers: request.headers }).formData();
-  } catch {
-    throw new Stage2BoundaryError("INVALID_INPUT", 400);
-  }
+  const form = await readMultipart(request);
   const entries = [...form.entries()];
   if (new Set(entries.map(([key]) => key)).size !== entries.length)
     throw new Stage2BoundaryError("INVALID_INPUT");
@@ -512,11 +498,9 @@ async function readArchivedOcrPage(request: Request) {
     Object.fromEntries(entries.filter(([key]) => key !== "image")),
   );
   const image = form.get("image");
-  if (
-    !(image instanceof Blob) ||
-    image.size < 1 ||
-    image.size > 8 * 1024 * 1024
-  )
+  if (!(image instanceof Blob) || image.size < 1)
+    throw new Stage2BoundaryError("INVALID_INPUT", 422);
+  if (image.size > 8 * 1024 * 1024)
     throw new Stage2BoundaryError("INVALID_INPUT", 413);
   return { ...fields, bytes: new Uint8Array(await image.arrayBuffer()) };
 }
@@ -579,6 +563,20 @@ async function dispatch(
   requestId: string,
 ) {
   const path = url.pathname;
+  if (path === "/api/local/v2/exams") {
+    const exams = requireAdapter(adapters.exams)(principal);
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      owner: principal.dataOwner,
+      ...(request.method === "GET"
+        ? await exams.read(query(url, readExam))
+        : {
+            batch: await exams.write(
+              parsed(writeExam, await readJson(request)),
+            ),
+          }),
+    });
+  }
   if (path.startsWith("/api/local/v2/intake/large-"))
     return json(
       adapters.largeUploadDispatch
@@ -1338,7 +1336,10 @@ async function dispatch(
     const status = { ...result };
     if (status.failureDiagnostic === "recall_empty_settled")
       delete status.failureDiagnostic;
-    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V5)
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V5
+    )
       return json(status);
     if (
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
@@ -1812,8 +1813,12 @@ export async function stage2Request(
           );
           contentLength(request, requestLimit(request));
         }
-        let response = privateResponse(
-          await dispatch(request, url, principal, adapters, requestId),
+        const dispatched = await dispatch(
+          request,
+          url,
+          principal,
+          adapters,
+          requestId,
         );
         // Resolve/authorize may reuse one request-scoped session/authority
         // snapshot. Re-check live after payload IO before disclosing it.
@@ -1822,13 +1827,22 @@ export async function stage2Request(
             adapters.identity.authorize(principal, route),
           ),
         );
-        const conditionalPdf =
+        const conditionalOriginal =
           request.method === "GET" &&
           url.pathname.endsWith("/materials/original") &&
           principal.kind === "account" &&
-          response.status === 200 &&
-          response.headers.get("Content-Type")?.split(";")[0] ===
-            "application/pdf";
+          dispatched.status === 200;
+        let response: Response;
+        if (conditionalOriginal && principal.kind === "account") {
+          const scope = `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`;
+          response =
+            (await privateOriginalDownload(request, dispatched, scope)) ??
+            (await revalidatedPrivatePdf(
+              request,
+              privateResponse(dispatched),
+              scope,
+            ));
+        } else response = privateResponse(dispatched);
         const scopedRead =
           request.method === "GET" &&
           request.headers.get(READ_SCOPE_REQUEST) === "1" &&
@@ -1848,12 +1862,6 @@ export async function stage2Request(
             request,
             response,
             `${principal.accountId}:${principal.grantRevision}:${url.pathname}:${url.search}`,
-          );
-        if (conditionalPdf && principal.kind === "account")
-          response = await revalidatedPrivatePdf(
-            request,
-            response,
-            `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`,
           );
         if (scopedRead && principal.kind === "account") {
           const headers = new Headers(response.headers);

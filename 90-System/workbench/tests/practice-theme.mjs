@@ -21,6 +21,7 @@ test("resolvePracticeTheme identifies initial practice from pentry", () => {
   assert.equal(theme.startButton, "开始初次练习");
   assert.equal(theme.backButton, "返回初次练习");
   assert.match(theme.description, /首次学习检测/);
+  assert.match(theme.description, /确认后才加入待办/);
   assert.match(theme.subtitle, /初次检测练习/);
 });
 
@@ -28,10 +29,10 @@ test("resolvePracticeTheme identifies review from pentry, basis, or session", ()
   const fromPentry = resolvePracticeTheme({ pentry: "review" });
   assert.equal(fromPentry.key, "review");
   assert.equal(fromPentry.badge, "复测模块");
-  assert.equal(fromPentry.title, "到期复测");
-  assert.equal(fromPentry.answerTitle, "到期复测 · 间隔复习");
+  assert.equal(fromPentry.title, "间隔复测");
+  assert.equal(fromPentry.answerTitle, "间隔复测");
   assert.equal(fromPentry.kicker, "复测模块 · 间隔复习");
-  assert.equal(fromPentry.startButton, "开始到期复测");
+  assert.equal(fromPentry.startButton, "开始间隔复测");
   assert.equal(fromPentry.backButton, "返回复测");
   assert.match(fromPentry.description, /艾宾浩斯/);
 
@@ -39,6 +40,7 @@ test("resolvePracticeTheme identifies review from pentry, basis, or session", ()
     reviewStartBasis: { sessionId: "s1", answerId: "a1" },
   });
   assert.equal(fromBasis.key, "review");
+  assert.doesNotMatch(fromBasis.prepareHeading, /到期|逾期/);
 
   const fromSessionBasis = resolvePracticeTheme({
     session: { reviewBasis: { sessionId: "s1", answerId: "a1" } },

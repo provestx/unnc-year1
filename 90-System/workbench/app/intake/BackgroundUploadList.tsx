@@ -76,14 +76,12 @@ export function BackgroundUploadList({
                     onClick={() => background.retry(entry.localId)}
                   >
                     <RefreshCw size={16} aria-hidden="true" />
-                    {entry.continuationPending
-                      ? "继续交接扫描页"
-                      : "重试本次上传"}
+                    {entry.continuationPending ? "继续处理" : "重试本次上传"}
                   </Button>
                 ) : (
                   <label className="background-upload-reselect">
                     <FileUp size={16} aria-hidden="true" />
-                    <span>重新选择原文件</span>
+                    <span>选择原文件「{entry.filename}」继续</span>
                     <input
                       type="file"
                       data-guide-local-action
@@ -95,7 +93,9 @@ export function BackgroundUploadList({
                           background.retry(entry.localId, file);
                           setFileError("");
                         } catch {
-                          setFileError("请选择与之前内容一致的原文件。");
+                          setFileError(
+                            `请选择内容与「${entry.filename}」一致的原文件。`,
+                          );
                         }
                         event.target.value = "";
                       }}

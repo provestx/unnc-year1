@@ -130,6 +130,6 @@ for (const isolated of [false, true])
     const changed = await service.original(principal, originalId);
     version = "v2";
     const changedReader = changed.body.getReader();
-    await changedReader.read(); // One already verified chunk may be queued.
-    await assert.rejects(changedReader.read());
+    // No speculative first read before the route's final authorization.
+    await assert.rejects(changedReader.read(), { code: "SOURCE_UNAVAILABLE" });
   });

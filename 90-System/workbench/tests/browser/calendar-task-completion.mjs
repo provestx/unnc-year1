@@ -1,18 +1,70 @@
 // Actual registered-account Worker + v2 receipts; synthetic tasks only.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "../ui120-engine.mjs";
 import { startNativeFixture } from "./native-fixture.mjs";
+
+// Compare the actual title hit area with and without the save receipt.
+async function mobileTitleWidths(page, row, withReceipt) {
+  const original = page.viewportSize();
+  const widths = [];
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    await row.evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    const layout = await row.evaluate((el) => {
+      const title = el.querySelector("[data-task-open]");
+      const area = title.getBoundingClientRect();
+      const toggle = el
+        .querySelector(".task-completion-check, .task-tick")
+        .getBoundingClientRect();
+      const status = el
+        .querySelector('[role="status"]')
+        ?.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return {
+        availableWidth:
+          el.clientWidth -
+          parseFloat(css.paddingLeft) -
+          parseFloat(css.paddingRight) -
+          toggle.width -
+          parseFloat(css.columnGap),
+        titleWidth: Math.round(area.width),
+        hitArea: Math.min(toggle.width, toggle.height),
+        overflow: el.scrollWidth - el.clientWidth,
+        statusBelow: status && status.top >= area.bottom - 1,
+        titleAccessible: title.contains(
+          document.elementFromPoint(area.left + area.width / 2, area.top + 12),
+        ),
+      };
+    });
+    assert.ok(
+      layout.titleWidth >= layout.availableWidth - 1,
+      JSON.stringify(layout),
+    );
+    assert.ok(layout.hitArea >= 44);
+    assert.ok(layout.overflow <= 1);
+    assert.equal(layout.titleAccessible, true);
+    if (withReceipt) assert.equal(layout.statusBelow, true);
+    widths.push(layout.titleWidth);
+  }
+  await page.setViewportSize(original);
+  return widths;
+}
+
 const f = await startNativeFixture({
     usernames: ["provest"],
     ownerUsername: "provest",
   }),
-  browser = await chromium.launch({
-    executablePath: "/usr/bin/chromium",
-    args: ["--no-sandbox"],
-  }),
-  context = await browser.newContext(),
-  page = await context.newPage();
+  browser = await launchBrowser(),
+  page = await localPage(browser),
+  context = page.context();
 const errors = [],
   results = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -30,7 +82,10 @@ try {
     ["receipt", 390],
   ]) {
     await page.setViewportSize({ width, height: 900 });
-    const title = "CHECKBOX_" + mode;
+    const title =
+      mode === "failure"
+        ? "复核会计报表 · Accounting and Finance 第 16 章"
+        : "CHECKBOX_" + mode;
     const created = await (
       await f.api(context, "/api/local/v2/tasks/save", {
         opId: randomUUID(),
@@ -125,6 +180,8 @@ try {
       assert.equal(await box.count(), 1);
       release();
     } else {
+      const row = page.locator(".calendar-task-row").filter({ has: box });
+      const widths = await mobileTitleWidths(page, row, false);
       await box.focus();
       await page.keyboard.press("Space");
       await page
@@ -134,6 +191,7 @@ try {
         .waitFor();
       assert.equal(await box.isChecked(), false);
       assert.equal(await box.isEnabled(), true);
+      assert.deepEqual(await mobileTitleWidths(page, row, true), widths);
       await box.focus();
       await page.keyboard.press("Space");
     }
@@ -152,11 +210,27 @@ try {
     );
     assert.equal(data.courses, undefined);
     await page.goto(f.url + "/tasks");
-    await page.getByLabel("任务完成状态", { exact: true }).selectOption("done");
-    await page
-      .locator(".task-center-card")
-      .filter({ hasText: title })
-      .waitFor();
+    const completion = page.getByLabel("任务完成状态", { exact: true });
+    await completion.waitFor({ state: "attached" });
+    if (!(await completion.isVisible()))
+      await page.getByRole("button", { name: /搜索与筛选/ }).click();
+    await completion.selectOption("done");
+    const card = page.locator(".task-center-card").filter({ hasText: title });
+    await card.waitFor();
+    if (mode === "failure") {
+      const widths = await mobileTitleWidths(page, card, false);
+      const failReopen = (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "synthetic unavailable" },
+        });
+      await page.route("**/api/local/v2/tasks/save", failReopen);
+      await card.locator(".task-tick").click();
+      await card.locator(".task-sync-status.failed").waitFor();
+      assert.equal(await card.getAttribute("data-completed"), "true");
+      assert.deepEqual(await mobileTitleWidths(page, card, true), widths);
+      await page.unroute("**/api/local/v2/tasks/save", failReopen);
+    }
     results.push({
       mode,
       width,

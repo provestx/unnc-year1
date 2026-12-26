@@ -123,3 +123,110 @@ test("partially configured parsers report each format independently", async (t) 
     image: false,
   });
 });
+
+test("large retry checks the saved operation before sending bytes and stops on stagnant receipts", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {stageLargeUpload,hashLargeUploadFile} from "./lib/intake/large-upload-client.ts";',
+  });
+  const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "Lecture.PDF", {
+    type: "application/octet-stream",
+  });
+  const signal = new AbortController().signal;
+  const operationId = crypto.randomUUID(),
+    courseId = crypto.randomUUID();
+  const settings = {
+    operationId,
+    courseId,
+    generateExercises: false,
+    reviewBeforeArchive: false,
+  };
+  const record = {
+    ...settings,
+    contractVersion: "unnc-stage2-v1",
+    revision: crypto.randomUUID(),
+    state: "uploading",
+    filename: file.name,
+    byteLength: file.size,
+    originalSha256: await api.hashLargeUploadFile(file, signal),
+    completedParts: 1,
+    totalParts: 2,
+  };
+  const calls = [];
+  const upload = (makeResponse) =>
+    api.stageLargeUpload(file, {
+      ...settings,
+      signal,
+      csrfToken: "synthetic",
+      restartRestored: true,
+      fetch: async (path, init) => {
+        const step = path.split("/").at(-1).split("?")[0];
+        calls.push([step, init.method, init.headers["X-Upload-Part-Number"]]);
+        assert.ok(calls.length <= 5, "unbounded replay");
+        return makeResponse(step, init);
+      },
+    });
+  const done = await upload((step, init) => {
+    if (step === "large-status") return Response.json(record);
+    if (step === "large-part") {
+      assert.equal(init.headers["X-Upload-Operation"], operationId);
+      assert.equal(init.body.byteLength, 1);
+      return Response.json({ ...record, completedParts: 2 });
+    }
+    assert.equal(step, "large-finish");
+    return Response.json({ ...record, completedParts: 2, state: "verified" });
+  });
+  assert.equal(done.state, "verified");
+  assert.deepEqual(calls, [
+    ["large-status", "GET", undefined],
+    ["large-part", "POST", "2"],
+    ["large-finish", "POST", undefined],
+  ]);
+  calls.length = 0;
+  const stalled = await upload(() => Response.json(record));
+  assert.equal(stalled.completedParts, 1);
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ["large-status", "large-part", "large-status"],
+  );
+  for (const patch of [
+    { originalSha256: "d".repeat(64) },
+    { courseId: crypto.randomUUID() },
+    { state: "verified" },
+    { filename: "other.pdf" },
+  ]) {
+    calls.length = 0;
+    await assert.rejects(
+      upload(() => Response.json({ ...record, ...patch })),
+      { code: "INVALID_RESPONSE" },
+    );
+    assert.deepEqual(
+      calls.map((c) => c[0]),
+      ["large-status"],
+    );
+  }
+  calls.length = 0;
+  await assert.rejects(
+    upload(() => new Response(null, { status: 403 })),
+    { status: 403 },
+  );
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ["large-status"],
+  );
+  calls.length = 0;
+  assert.equal(
+    (
+      await upload((step) =>
+        step === "large-status"
+          ? new Response(null, { status: 404 })
+          : Response.json({ ...record, state: "published", completedParts: 2 }),
+      )
+    ).state,
+    "published",
+  );
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ["large-status", "large-start"],
+  );
+});

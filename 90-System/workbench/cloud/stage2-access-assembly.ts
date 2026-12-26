@@ -85,6 +85,7 @@ export function createStage2AccessAssembly(
       identity: ReturnType<typeof createIdentityPort>;
       tasks: ReturnType<typeof createTaskConfirmationPort>;
     }) => {
+      exams?: Stage2Adapters["exams"];
       intake?: IntakePort;
       largeUpload?: Stage2Adapters["largeUpload"];
       largeUploadDispatch?: Stage2Adapters["largeUploadDispatch"];
@@ -230,11 +231,22 @@ export function createStage2AccessAssembly(
       remap(async () => {
         if (!input || typeof input !== "object" || Array.isArray(input))
           throw new AccessError("INVALID_INPUT", 422);
+        const service = options.learning ?? modules?.learning;
         return tasks.save(
           principal,
           input as Record<string, unknown>,
           undefined,
-          saveOptions,
+          !saveOptions && service
+            ? {
+                conflictingLegacyReview: (ids, links, restoringId) =>
+                  service.conflictingLegacyReview(
+                    principal,
+                    ids,
+                    links,
+                    restoringId,
+                  ),
+              }
+            : saveOptions,
         );
       }),
     intake,
@@ -253,6 +265,7 @@ export function createStage2AccessAssembly(
     coursePreferences: options.coursePreferences ?? modules?.coursePreferences,
     saveCoursePreference:
       options.saveCoursePreference ?? modules?.saveCoursePreference,
+    exams: modules?.exams,
     learning: options.learning ?? modules?.learning,
     learningBackground: modules?.learningBackground,
     calendarProvenance:

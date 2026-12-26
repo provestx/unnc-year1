@@ -19,10 +19,9 @@ test("admin maintenance lives on its own path", () => {
   assert.equal(APP_PAGES.includes("/admin"), true);
 });
 
-test("loading, course, and navigation shells use the agreed presentation", () => {
+test("loading and navigation shells use the agreed presentation", () => {
   const page = source("../app/page.tsx");
   const loading = source("../components/content-loading.tsx");
-  const courses = source("../app/courses-view.tsx");
   const materials = source("../app/stage2-workspace.tsx");
   const maintenance = source("../app/account/site-maintenance.tsx");
   const calendar = source("../app/account/TodayCalendar.tsx");
@@ -66,7 +65,7 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   );
   assert.match(page, /canOpenAdminShell\(/);
   assert.match(page, /view !== "monitor"/);
-  assert.match(queue, /layout="records"/);
+  assert.match(queue, /layout="queue"/);
   assert.match(queue, /正在读取你的处理队列/);
   assert.match(status, /readGeneration/);
   assert.match(page, /正在读取课程与资料…/);
@@ -74,13 +73,6 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(status, /正在刷新…/);
   assert.match(calendar, /正在核对任务来源…/);
   assert.match(monitor, /正在读取练习情况…/);
-  assert.match(
-    source("../app/intake/CoursePreferencesPanel.tsx"),
-    /管理课程/,
-  );
-  assert.match(courses, /处理队列/);
-  assert.doesNotMatch(courses, /更多课程操作/);
-  assert.doesNotMatch(courses, /查看处理队列/);
   assert.match(materials, /这个课程还没有资料/);
   assert.match(materials, /查看资料/);
   assert.match(materials, /练习本资料/);
@@ -88,4 +80,20 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.doesNotMatch(maintenance, /showControls && view === "sync"/);
   assert.match(status, /批改前会核对本轮题数，已保存的作答保留/);
   assert.doesNotMatch(status, /核对本轮题数和费用/);
+});
+
+test("course commands keep queue and search outside the mobile disclosure", () => {
+  const courses = source("../app/courses-view.tsx");
+  const style = source("../components/studio/workspace.css");
+  assert.match(source("../app/intake/CoursePreferencesPanel.tsx"), /管理课程/);
+  assert.match(courses, /aria-label="处理队列"/);
+  assert.doesNotMatch(courses, /查看处理队列/);
+  assert.match(courses, /aria-label="更多课程操作"/);
+  assert.match(courses, /aria-expanded=\{moreOpen\}/);
+  assert.match(courses, /aria-expanded=\{searchVisible\}/);
+  const secondary = courses.indexOf('className="catalog-secondary"');
+  assert.ok(secondary > courses.indexOf('aria-label="处理队列"'));
+  assert.ok(secondary > courses.indexOf("aria-expanded={searchVisible}"));
+  assert.ok(secondary < courses.indexOf("<CoursePreferencesPanel"));
+  assert.match(style, /\.catalog-secondary\[data-open="false"\]/);
 });

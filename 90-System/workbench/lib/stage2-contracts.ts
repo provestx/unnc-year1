@@ -394,6 +394,20 @@ export type RouteSpec = {
 };
 // Exact method+path matching. Unknown routes and other methods fail closed.
 export const STAGE2_ROUTES: readonly RouteSpec[] = [
+  {
+    method: "GET",
+    path: "/api/local/v2/exams",
+    module: "B",
+    capability: "own:learning:read",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/exams",
+    module: "B",
+    capability: "own:learning:grade",
+    scope: "self",
+  },
   ...["lifecycle", "trash"].map((name) => ({
     method: "GET" as const,
     path: "/api/local/v2/materials/" + name,

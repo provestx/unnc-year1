@@ -15,11 +15,17 @@ import {
 import { COURSE_ID } from "./fixtures/stage2-dataset.mjs";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 
-test("100 MB range upload uses isolated SQLite and R2 and refuses text-only completion without reviewed vision", async (t) => {
+test("90 MB range upload preserves the original and waits for confirmation", (t) =>
+  rangeUpload(t, false));
+test("100 MB legacy upload resumes and refuses exercise generation without reviewed vision", (t) =>
+  rangeUpload(t, true));
+
+async function rangeUpload(t, legacy) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "range-e2e-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const filePath = path.join(dir, "synthetic.pdf");
-  syntheticPdf(filePath, 100_000_000);
+  const size = legacy ? 100_000_000 : 90_000_000;
+  const originalSha256 = syntheticPdf(filePath, size);
   const mf = new Miniflare({
     modules: true,
     script: "export default {fetch(){return new Response('synthetic')}}",
@@ -48,7 +54,7 @@ test("100 MB range upload uses isolated SQLite and R2 and refuses text-only comp
   };
   const api = await stage2Api(t, {
     additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {configuredLargeUpload} from "./cloud/production-large-upload.ts";',
+      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {configuredLargeUpload} from "./cloud/production-large-upload.ts"; export {D1LargeUploadRepository} from "./cloud/intake/large-upload-repository.ts";',
   });
   const renderer = {
     async render() {
@@ -87,20 +93,21 @@ test("100 MB range upload uses isolated SQLite and R2 and refuses text-only comp
       });
     },
   });
-  const file = new File([await openAsBlob(filePath)], "synthetic.pdf", {
-    type: "application/pdf",
+  const file = new File([await openAsBlob(filePath)], "课程资料.PDF", {
+    type: "application/octet-stream",
   });
-  const oldFetch = globalThis.fetch,
-    oldFixed = globalThis.FixedLengthStream;
+  const oldFixed = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream {
     constructor() {
       super();
     }
   };
   try {
-    globalThis.fetch = async (url, init) => {
+    const actorFetch = async (url, init) => {
       const headers = { ...init.headers };
       delete headers["X-Workbench-CSRF"];
+      if (init.body instanceof ArrayBuffer)
+        headers["Content-Length"] = String(init.body.byteLength);
       return api.cloudRequest(
         await f.request(ALICE, String(url), {
           method: init.method,
@@ -111,27 +118,91 @@ test("100 MB range upload uses isolated SQLite and R2 and refuses text-only comp
       );
     };
     const operationId = crypto.randomUUID();
-    const staged = await api.stageLargeUpload(file, {
+    const input = {
       operationId,
       courseId: COURSE_ID,
-      generateExercises: false,
+      generateExercises: legacy,
       reviewBeforeArchive: true,
+    };
+    if (legacy) {
+      const upload = {
+        ...input,
+        byteLength: size,
+        filename: file.name,
+        originalSha256,
+      };
+      const refused = await f.call(ALICE, "/intake/large-start", {
+        method: "POST",
+        input: { contractVersion: "unnc-stage2-v1", ...upload },
+      });
+      assert.equal(refused.status, 413);
+      // Recreate a pre-limit reservation only. The client must still prove
+      // the original operation and write all parts via the authenticated API.
+      const repo = new api.D1LargeUploadRepository(
+        f.DB,
+        async (owner, course) => [
+          {
+            sql: "SELECT ?=? AND ?=?",
+            bindings: [owner, ALICE, course, COURSE_ID],
+          },
+        ],
+      );
+      const starting = await repo.create({
+        ownerId: ALICE,
+        ...upload,
+        requestHash: await api.requestHash({
+          domain: "large-intake-upload-v1",
+          ownerId: ALICE,
+          ...upload,
+        }),
+      });
+      const session = await range.largeOriginalStorage.begin({
+        ownerId: ALICE,
+        operationId,
+        attemptId: starting.attemptId,
+        byteLength: size,
+        originalSha256,
+      });
+      await repo.started(starting, session.uploadId);
+    }
+    const staged = await api.stageLargeUpload(file, {
+      ...input,
+      resumeExisting: legacy,
+      fetch: actorFetch,
       csrfToken: "fixture",
       signal: new AbortController().signal,
     });
-    assert.equal(staged.byteLength, 100_000_000);
+    assert.equal(staged.byteLength, size);
+    assert.equal(staged.originalSha256, originalSha256);
+    assert.equal(staged.completedParts, legacy ? 20 : 18);
+    assert.equal(staged.state, "verified");
     const published = await f.call(ALICE, "/intake/large-publish", {
       method: "POST",
       input: { contractVersion: "unnc-stage2-v1", operationId },
     });
     assert.equal(published.status, 200, await published.clone().text());
     const { intakeId } = await published.json();
+    const lateFinish = (actor) =>
+      f.call(actor, "/intake/large-finish", {
+        method: "POST",
+        input: { contractVersion: "unnc-stage2-v1", operationId },
+      });
+    assert.equal((await lateFinish(BOB)).status, 404);
+    const replay = await lateFinish(ALICE);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).state, "published");
     assert.equal(f.jobs.length, 1);
     await f.instance.process(f.jobs.shift());
     const status = await f.call(ALICE, "/intake/status?intakeId=" + intakeId);
     const ready = await status.json();
-    assert.equal(ready.state, "failed", JSON.stringify(ready));
-    assert.equal(ready.failure.code, "UNAVAILABLE");
+    if (legacy) {
+      assert.equal(ready.state, "failed", JSON.stringify(ready));
+      assert.equal(ready.failure.code, "UNAVAILABLE");
+    } else {
+      assert.equal(ready.state, "awaiting_confirmation", JSON.stringify(ready));
+      assert.equal(ready.receipt.serverSha256, originalSha256);
+      assert.equal(ready.document.unitCount, 1);
+    }
     const row = await f.DB.prepare(
       "SELECT payload FROM material_intakes WHERE owner_id=?",
     )
@@ -153,10 +224,9 @@ test("100 MB range upload uses isolated SQLite and R2 and refuses text-only comp
       count += part.value.length;
       hash.update(part.value);
     }
-    assert.equal(count, 100_000_000);
+    assert.equal(count, size);
     assert.equal(hash.digest("hex"), staged.originalSha256);
   } finally {
-    globalThis.fetch = oldFetch;
     globalThis.FixedLengthStream = oldFixed;
   }
-});
+}

@@ -106,6 +106,44 @@ test("history omits only exactly duplicated grade items and validates reconstruc
   await assert.rejects(f.repository.historySummaries(aliceId, 50));
 });
 
+test("history withholds malformed grades without losing the answer, granting completion or creating a retry", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const operation = mutation(saved);
+  await f.service.requestGrade(f.alice, operation);
+  await f.service.executeGrade(f.alice, saved.sessionId, operation.operationId);
+  const session = await f.repository.session(aliceId, saved.sessionId);
+  session.answers[0].grade.formatIssues = [
+    { field: "other", raw: "SYNTHETIC_INVALID_FIELD", truncated: false },
+  ];
+  session.job.validatedGrade.items = [
+    structuredClone(session.answers[0].grade),
+  ];
+  f.sql
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+    )
+    .run(JSON.stringify(session), aliceId, saved.sessionId);
+  const service = withMetadata(f);
+  for (const attempt of [1, 2]) {
+    const [entry] = await service.readHistory(f.alice, 50, true);
+    assert.equal(entry.summary.answeredQuestions, 1, String(attempt));
+    assert.equal(entry.summary.gradedQuestions, 0);
+    assert.equal(entry.summary.status, "unknown");
+    assert.equal(entry.summary.hasFeedback, false);
+    assert.doesNotMatch(JSON.stringify(entry), /SYNTHETIC_INVALID_FIELD/);
+  }
+  const { facts } = await f.repository.dashboardAnswerFacts(aliceId);
+  assert.equal(facts.length, 1);
+  assert.equal(facts[0].hasText, true);
+  assert.equal(facts[0].verdict, null);
+  assert.equal(facts[0].reviewGeneratedAt, null);
+  assert.deepEqual(
+    await f.repository.session(aliceId, saved.sessionId),
+    session,
+  );
+});
+
 test("large compacted history executes on isolated D1", async (t) => {
   const f = await setup(t);
   const saved = await answered(f);

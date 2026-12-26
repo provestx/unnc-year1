@@ -1,34 +1,41 @@
-// The same course keeps its ink and specimen in the catalogue and on Today.
+// The same course keeps its ink and clay vessel in the catalog and on Today.
+// Pot, stem and ochre details share a baseline even in a 32px-wide row.
 const specimens = [
-  // Ginkgo
+  // Ginkgo fan, round flask
   [
-    "M30 65Q34 49 32 39C20 34 9 35 5 19L9 18L10 14L14 14L16 10L20 11L25 8L32 23L35 7L40 9L44 8L46 12L51 12L53 16L58 17C55 30 42 36 32 39",
-    "M32 39Q24 27 11 18M32 39Q29 25 18 13M32 39L25 12M32 39L32 23M32 39L37 11M32 39Q38 20 45 13M32 39Q42 25 53 18M32 39Q43 32 52 24M32 39Q22 33 12 26",
+    "M25 40 Q32 41 39 40 L38 46 C54 51 49 66 37 67 H27 C13 66 12 50 26 46 Z",
+    "M32 40 Q34 31 30 26 C17 25 10 20 9 13 Q13 13 14 9 Q20 10 24 5 L30 17 L32 5 Q37 8 43 7 Q44 12 49 12 C47 19 40 24 30 26",
+    "M30 26 L19 14 M30 26 L38 13 M22 57 Q30 60 42 56",
   ],
-  // Bamboo
+  // Bamboo, tall cylinder
   [
-    "M15 66L26 43L34 23L42 5M23 43L29 45M31 23L37 25M34 24Q14 18 7 6Q25 10 34 24M33 26Q17 24 6 36Q23 35 33 26M27 44Q43 42 58 23Q40 27 27 44M28 45Q48 42 60 53Q42 54 28 45",
-    "M12 10L31 22M11 34L31 26M31 42L52 28M33 46L54 51",
+    "M20 37 Q31 39 44 37 L42 65 Q33 68 23 66 Z",
+    "M29 38 L39 6 M34 24 Q24 9 10 11 Q20 22 34 24 M35 19 Q45 8 55 11 Q47 18 35 19 M31 31 Q45 31 51 22 Q39 23 31 31",
+    "M30 25 L36 27 M21 44 Q32 46 43 44",
   ],
-  // Magnolia
+  // Magnolia, flared neck
   [
-    "M17 65Q32 49 30 32M30 37Q10 35 7 16Q23 18 30 37M30 37Q34 19 55 13Q53 32 30 37M21 20Q19 12 28 4Q37 11 38 22M30 53Q39 40 57 42Q48 57 30 53M24 55Q11 53 8 40Q23 42 24 55",
-    "M30 36Q22 24 12 20M30 36Q45 29 51 18M28 8L29 25M30 53L51 44M23 55L12 44",
+    "M22 41 Q29 43 41 41 L37 49 Q51 61 42 66 H22 Q12 60 27 49 Z",
+    "M32 42 Q32 34 29 27 Q14 25 13 11 Q22 12 29 23 Q35 11 47 10 Q44 28 29 27 M22 14 Q23 9 28 4 Q35 9 36 16 M32 37 Q40 25 54 27 Q46 37 32 37",
+    "M28 11 L29 21 M26 49 Q31 50 37 49",
   ],
-  // Fern
+  // Fern, shallow bowl
   [
-    "M12 66Q36 39 43 15M41 21Q36 11 48 4Q49 15 41 21M39 27Q26 24 26 9Q38 13 39 27M36 34Q43 18 58 19Q51 32 36 34M31 41Q18 36 16 21Q29 26 31 41M27 47Q40 33 53 36Q47 46 27 47M21 54Q8 50 5 36Q19 40 21 54M17 59Q31 49 43 54Q32 64 17 59",
-    "M39 27L29 14M36 34L52 22M30 40L20 27M27 47L47 38M21 54L10 41M17 59L37 55",
+    "M11 47 Q31 49 53 47 Q51 64 34 66 H29 Q13 63 11 47 Z",
+    "M26 48 Q28 30 42 14 Q41 7 51 4 Q51 12 42 14 M34 25 Q23 22 26 9 Q35 16 34 25 M31 31 Q39 19 55 22 Q46 31 31 31 M28 38 Q15 35 13 21 Q25 25 28 38 M27 43 Q35 33 49 36 Q39 45 27 43",
+    "M14 53 Q31 56 50 53",
   ],
-  // Lotus
+  // Lotus, footed cup
   [
-    "M28 66Q33 54 32 42M32 42Q10 45 3 28Q22 28 32 42M32 42Q52 46 61 28Q43 28 32 42M32 42Q12 30 13 15Q27 19 32 42M32 42Q50 31 51 15Q39 18 32 42M24 23Q25 13 32 5Q39 14 40 23M16 53Q32 48 54 53M6 58H22M38 59H51",
-    "M32 10V40M17 20L30 38M47 20L34 38M10 31L26 40M54 31L38 40",
+    "M15 43 Q33 45 49 43 Q48 57 36 60 L39 66 H24 L28 60 Q16 56 15 43 Z",
+    "M32 44 Q31 38 32 31 Q14 32 6 18 Q19 15 32 31 Q42 16 58 18 Q51 31 32 31 M32 31 Q18 18 32 5 Q45 18 32 31",
+    "M32 14 V29 M17 49 Q29 51 47 49",
   ],
-  // Olive / Laurel sprig
+  // Olive, narrow pitcher
   [
-    "M14 66Q31 46 47 8M25 51Q13 44 10 31Q23 34 25 51M28 47Q42 46 53 34Q41 34 28 47M34 36Q21 29 20 16Q32 20 34 36M37 32Q50 30 57 18Q46 19 37 32M43 18Q36 11 45 4Q51 11 43 18",
-    "M14 36L24 49M48 37L30 46M24 21L33 34M52 21L38 31",
+    "M24 39 Q32 40 39 38 L37 46 Q49 54 41 66 H23 Q14 54 27 46 Z M38 46 C54 39 56 56 44 58",
+    "M31 39 Q29 24 39 11 Q38 6 47 4 Q45 12 39 11 M34 21 Q21 19 20 7 Q31 11 34 21 M32 26 Q43 26 52 14 Q38 16 32 26 M31 34 Q16 34 11 22 Q23 23 31 34",
+    "M26 46 Q32 47 37 46 M21 58 Q31 60 43 57",
   ],
 ];
 
@@ -42,7 +49,10 @@ export function courseTone(id: string) {
 }
 
 export function CourseSprig({ tone }: { tone: number }) {
-  const [outline, veins] = specimens[((tone % specimens.length) + specimens.length) % specimens.length];
+  const [vessel, plant, detail] =
+    specimens[
+      ((tone % specimens.length) + specimens.length) % specimens.length
+    ];
   return (
     <svg
       className="course-sprig"
@@ -50,21 +60,26 @@ export function CourseSprig({ tone }: { tone: number }) {
       width="48"
       height="54"
       aria-hidden="true"
+      focusable="false"
       fill="none"
       stroke="currentColor"
+      strokeWidth="1.35"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
       <path
-        d={outline}
-        strokeWidth="1.6"
+        d={vessel}
+        vectorEffect="non-scaling-stroke"
         fill="currentColor"
-        fillOpacity=".09"
+        fillOpacity=".12"
       />
+      <path d={plant} vectorEffect="non-scaling-stroke" />
       <path
         className="sprig-detail"
-        d={veins}
-        strokeWidth=".9"
+        d={detail}
+        stroke="var(--clay-highlight, currentColor)"
+        strokeWidth="1.2"
+        vectorEffect="non-scaling-stroke"
         pathLength="1"
       />
     </svg>

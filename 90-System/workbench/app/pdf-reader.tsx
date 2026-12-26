@@ -250,6 +250,15 @@ export function PdfReader({
         pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
         const passiveOptions = {
           url,
+          // Keep private originals demand-driven when byte ranges are
+          // advertised. PDF.js falls back to the full response otherwise.
+          ...(url.startsWith("/api/local/v2/materials/original?")
+            ? {
+                rangeChunkSize: 1024 * 1024,
+                disableStream: true,
+                disableAutoFetch: true,
+              }
+            : {}),
           isEvalSupported: false,
           enableXfa: false,
           useWorkerFetch: false,

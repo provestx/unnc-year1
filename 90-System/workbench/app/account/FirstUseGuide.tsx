@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ControlIcon } from "../../components/control-icon";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
@@ -2061,12 +2062,20 @@ export function FirstUseGuide({
       <section
         className="first-use-guide first-practice-guide-idle"
         aria-label="新手练习引导"
+        data-paused={choice?.status === "paused" || undefined}
       >
         <span className="idle-guide-title">
-          {choice?.status === "paused" ? "练习引导已暂停" : "新手练习引导"}
+          {choice?.status === "paused" ? (
+            <>
+              <span className="guide-resume-detail">练习</span>引导已暂停
+            </>
+          ) : (
+            "新手练习引导"
+          )}
         </span>
         <button
           ref={resumeButton}
+          aria-label={choice?.status === "paused" ? "恢复本轮引导" : undefined}
           type="button"
           onClick={() => {
             beginFocus.current = true;
@@ -2076,7 +2085,13 @@ export function FirstUseGuide({
           <ControlIcon
             icon={choice?.status === "paused" ? RotateCcw : BookOpen}
           />
-          {choice?.status === "paused" ? "恢复本轮引导" : "带我完成一轮练习"}
+          {choice?.status === "paused" ? (
+            <>
+              恢复<span className="guide-resume-detail">本轮引导</span>
+            </>
+          ) : (
+            "带我完成一轮练习"
+          )}
         </button>
         {historyState === "failed" && (
           <button
@@ -2149,7 +2164,14 @@ export function FirstUseGuide({
   );
   return (
     <>
-      {guide}
+      {location.view === "tasks" && location.troute && !shownSpotlight ? (
+        <details className="task-guide">
+          <DisclosureSummary>练习引导 · 第 {step}/7 步</DisclosureSummary>
+          {guide}
+        </details>
+      ) : (
+        guide
+      )}
       {typeof document !== "undefined" &&
         createPortal(
           <div className="paper-workbench first-practice-context-host">

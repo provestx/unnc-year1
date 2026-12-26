@@ -481,6 +481,7 @@ try {
     await scenario(
       `${status} failure preserves title, course and deadline`,
       async ({ page, calls, plans }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
         const title = "保存失败仍保留输入";
         await newEditor(page, title);
         plans.push({ status });
@@ -499,6 +500,18 @@ try {
           (await editor(page).textContent()).includes("synthetic-failure"),
           false,
         );
+        const alert = editor(page).locator(
+          '.task-editor-footer [role="alert"]',
+        );
+        assert.equal(await alert.count(), 1);
+        if (status === 503) {
+          assert.match(await alert.innerText(), /结果尚未确认.*重试保存/);
+          assert.doesNotMatch(await editor(page).innerText(), /保存未成功/);
+          plans.push({});
+          await save(page).click();
+          await editor(page).waitFor({ state: "hidden" });
+          assert.deepEqual(calls[1].input, calls[0].input);
+        }
       },
     );
   }
@@ -513,7 +526,7 @@ try {
           { exact: true },
         )
         .waitFor();
-      for (const name of ["新增任务", "编辑", "完成", "删除"]) {
+      for (const name of ["新增任务", "编辑", "完成", "归档"]) {
         const buttons = await page
           .getByRole("button", { name, exact: true })
           .all();

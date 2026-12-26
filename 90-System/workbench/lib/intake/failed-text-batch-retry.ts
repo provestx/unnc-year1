@@ -12,14 +12,8 @@ export const FAILED_TEXT_BATCH_RETRY_ROUTE =
 export const FAILED_TEXT_BATCH_RETRY_QUOTE_PATH =
   "failed-text-batch-retry" as const;
 
-const finishReasons = [
-  "stop",
-  "length",
-  "content_filter",
-  "tool_calls",
-  "other",
-] as const;
-export type FailedTextBatchFinishReason = (typeof finishReasons)[number];
+export type FailedTextBatchFinishReason =
+  "stop" | "length" | "content_filter" | "tool_calls" | "other";
 
 export type FailedTextBatchExecution = {
   state?: string;
@@ -146,35 +140,49 @@ export function failedTextBatchRetryVisible(item: {
   return item.state === "failed" || item.state === "unknown";
 }
 
-export function failedTextBatchRetryQuoteStatus(
-  quote: z.infer<typeof failedTextBatchRetryQuoteSchema> | null,
-  loadFailed = false,
-): string {
-  if (loadFailed) return "无法确认这一批是否可重做。请稍后再看；不会自动发送。";
-  if (!quote) return "正在确认这一批是否可重做。";
-  if (quote.eligible) return "";
-  if (quote.refusal === "running")
-    return "后台仍在处理这份资料。确认完成前不会开放这一批重做。";
-  if (quote.refusal === "unknown_billing")
-    return "上次计费结果未确认，不能用这一入口重做。";
-  return "";
+type RetryQuote = z.infer<typeof failedTextBatchRetryQuoteSchema>;
+
+// The wire format intentionally supports refused quotes. Never turn an
+// incomplete or inconsistent quote into a one-click dispatch.
+export function failedTextBatchRetryMode(quote: RetryQuote | null) {
+  if (
+    !quote?.eligible ||
+    quote.refusal !== null ||
+    !quote.fingerprint ||
+    !quote.failedOperationId ||
+    quote.batchIndex === null ||
+    !quote.resumeKind ||
+    quote.captureRecoverable !== (quote.resumeKind === "capture")
+  )
+    return null;
+  return quote.resumeKind;
 }
 
-export function failedTextBatchRetryCopy(
-  quote: z.infer<typeof failedTextBatchRetryQuoteSchema> | null,
-) {
+export function failedTextBatchRetryQuoteStatus(
+  quote: RetryQuote | null,
+  loadFailed = false,
+): string {
+  if (loadFailed) return "暂时无法确认处理进度，请稍后再查。";
+  if (!quote) return "正在核对处理进度…";
+  if (failedTextBatchRetryMode(quote)) return "";
+  if (!quote.eligible && quote.refusal === "not_eligible") return "";
+  if (quote.refusal === "running") return "资料仍在处理中，请稍后查看进度。";
+  return "上次处理结果尚未确认。核对进度不会重复发送。";
+}
+
+export function failedTextBatchRetryCopy(quote: RetryQuote | null) {
+  const mode = failedTextBatchRetryMode(quote);
   return {
-    title: "只重做失败的这一批",
-    newCharge: quote?.captureRecoverable
-      ? "将尝试恢复已保存结果，不会新增模型调用。"
-      : quote?.resumeKind === "not_sent"
-        ? "上次没有发出。确认后只换这一批的新发送身份再试。取消则不发送。"
-        : "确认后才会为这一批创建新的发送身份并继续整理。取消或关闭则不会新发。",
-    syntax:
-      !quote || quote.reason === null
-        ? "无法从已保存记录还原具体语法位置。"
-        : `已保存的结构类别是 ${quote.reason}。这不能证明历史响应含有未转义换行。`,
-    confirm: quote?.captureRecoverable ? "确认恢复这一批" : "确认只重做这一批",
+    title: mode === "capture" ? "恢复已保存的结果" : "继续处理",
+    description:
+      mode === "capture"
+        ? "找到了上次的结果，可以直接恢复。"
+        : mode === "not_sent"
+          ? "上次请求没有发出。继续处理会把未完成的内容交给 AI，已完成的内容会保留。"
+          : "上次 AI 返回的内容不完整或无法使用。已完成的部分会保留。",
+    newCharge:
+      "继续处理会把失败的部分再次交给 AI，并产生新的费用。取消不会发送。",
+    confirm: "确认继续处理",
     cancel: "取消",
   };
 }
@@ -193,7 +201,7 @@ export function buildFailedTextBatchRetryConfirm(
   operationId: string,
 ): z.infer<typeof retryFailedTextBatchSchema> {
   if (
-    !quote.eligible ||
+    !failedTextBatchRetryMode(quote) ||
     quote.failedOperationId === null ||
     quote.batchIndex === null ||
     quote.fingerprint === null

@@ -417,6 +417,18 @@ export function TaskDetailView({
     href = safeLink(detail?.source.url),
     blocks = detail?.body.blocks || [],
     partial = detail?.body.state === "partial" || hasUnsupported(blocks);
+  const completion = task && (
+    <TaskCompletion
+      key={task.version}
+      task={task}
+      principal={principal}
+      csrfToken={csrfToken}
+      onSaved={() => {
+        read.refresh();
+        onChanged?.();
+      }}
+    />
+  );
   return (
     <div className="task-detail-view">
       <div className="task-detail-back">
@@ -465,16 +477,7 @@ export function TaskDetailView({
         task &&
         detail && (
           <>
-            <TaskCompletion
-              key={task.version}
-              task={task}
-              principal={principal}
-              csrfToken={csrfToken}
-              onSaved={() => {
-                read.refresh();
-                onChanged?.();
-              }}
-            />
+            {!task.reviewLink && completion}
             {read.loading && <p role="status">正在更新任务详情…</p>}
             {Boolean(read.error) && (
               <p role="status">
@@ -505,19 +508,39 @@ export function TaskDetailView({
                   "task-detail-status" + (task.completed ? " completed" : "")
                 }
               >
-                {task.completed ? "已完成" : "未完成"}
+                {task.archived
+                  ? task.reviewLink && !task.completed
+                    ? "已取消安排"
+                    : "已归档"
+                  : task.completed
+                    ? "已完成"
+                    : "未完成"}
               </span>
             </header>
-            <TaskOrigin task={task} source={detail?.source} />
             {task.reviewLink ? (
               <>
+                {principal?.kind === "account" &&
+                  csrfToken &&
+                  !task.completed &&
+                  !task.archived &&
+                  onOpenReview &&
+                  (ownedReviewMaterial ||
+                    (reviewMaterial && !reviewMaterial.unavailable)) && (
+                    <ReviewLinkedTaskStart
+                      accountId={principal.accountId}
+                      csrfToken={csrfToken}
+                      sessionId={task.reviewLink.sessionId}
+                      answerId={task.reviewLink.answerId}
+                      onOpen={onOpenReview}
+                    />
+                  )}
                 <dl className="task-detail-properties review-task-properties">
                   <div>
                     <dt>复习日期</dt>
                     <dd>
                       {task.due
                         ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                        : "尚未安排"}
+                        : "未定日"}
                     </dd>
                   </div>
                   <div>
@@ -528,6 +551,8 @@ export function TaskDetailView({
                     </dd>
                   </div>
                 </dl>
+                <TaskOrigin task={task} source={detail.source} />
+                {completion}
                 {principal?.kind === "account" && csrfToken ? (
                   <>
                     <ReviewTaskContext
@@ -536,19 +561,6 @@ export function TaskDetailView({
                       accountId={principal.accountId}
                       csrfToken={csrfToken}
                     />
-                    {!task.completed &&
-                      !task.archived &&
-                      onOpenReview &&
-                      (ownedReviewMaterial ||
-                        (reviewMaterial && !reviewMaterial.unavailable)) && (
-                        <ReviewLinkedTaskStart
-                          accountId={principal.accountId}
-                          csrfToken={csrfToken}
-                          sessionId={task.reviewLink.sessionId}
-                          answerId={task.reviewLink.answerId}
-                          onOpen={onOpenReview}
-                        />
-                      )}
                     {reviewMaterials.value &&
                       !ownedReviewMaterial &&
                       !reviewMaterial && (
@@ -608,7 +620,7 @@ export function TaskDetailView({
                     <p>关联资料暂时无法确认。</p>
                   )}
                 </section>
-                {onReviewCalendar && !task.archived && (
+                {onReviewCalendar && !task.archived && !task.completed && (
                   <button
                     type="button"
                     onClick={() => {
@@ -623,6 +635,7 @@ export function TaskDetailView({
               </>
             ) : (
               <>
+                <TaskOrigin task={task} source={detail.source} />
                 <dl className="task-detail-properties">
                   <div>
                     <dt>任务日期</dt>

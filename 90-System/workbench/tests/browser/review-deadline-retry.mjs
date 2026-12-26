@@ -161,13 +161,17 @@ try {
   await page.close();
   calls.length = 0;
   first = undefined;
+  async function editUndated(page) {
+    const ledger = page.getByRole("region", { name: "复习与复测" });
+    await ledger.locator(".ledger-toggle").click();
+    await ledger.getByRole("button", { name: /未定日/ }).click();
+    await ledger.getByRole("button", { name: "调整日期", exact: true }).click();
+  }
   const sourceCheck = await browser.newPage();
   await sourceCheck.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
-  await sourceCheck
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(sourceCheck);
   const sourceEdit = sourceCheck.getByRole("region", { name: "调整复习日期" });
   await sourceEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
   await sourceCheck.evaluate(() => window.setAvailable(false));
@@ -192,9 +196,7 @@ try {
     const auth = await browser.newPage();
     auth.setDefaultTimeout(5000);
     await auth.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
-    await auth
-      .getByRole("button", { name: "调整复习日期", exact: true })
-      .click();
+    await editUndated(auth);
     const edit = auth.getByRole("region", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
     await edit.getByRole("button", { name: "保存日期" }).click();
@@ -253,9 +255,7 @@ try {
     first = undefined;
     const pending = await browser.newPage();
     await pending.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
-    await pending
-      .getByRole("button", { name: "调整复习日期", exact: true })
-      .click();
+    await editUndated(pending);
     const edit = pending.getByRole("region", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
     await edit.getByRole("button", { name: "保存日期" }).click();
@@ -280,9 +280,7 @@ try {
   await conflictAfterUnknown.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
-  await conflictAfterUnknown
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(conflictAfterUnknown);
   const conflictEdit = conflictAfterUnknown.getByRole("region", {
     name: "调整复习日期",
   });
@@ -390,7 +388,7 @@ try {
     const ui = await browser.newPage();
     ui.setDefaultTimeout(5000);
     await ui.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
-    await ui.getByRole("button", { name: "调整复习日期", exact: true }).click();
+    await editUndated(ui);
     const edit = ui.getByRole("region", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
     await edit.getByRole("button", { name: "保存日期" }).click();
@@ -415,9 +413,7 @@ try {
   terminal = null;
   const isolated = await browser.newPage();
   await isolated.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
-  await isolated
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(isolated);
   await isolated.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
   await isolated
     .getByRole("region", { name: "调整复习日期" })
@@ -447,9 +443,7 @@ try {
   );
   await isolated.reload();
   await isolated.getByText(/待确认排期的本地记录不可读取/).waitFor();
-  await isolated
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(isolated);
   await isolated.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
   await isolated
     .getByRole("region", { name: "调整复习日期" })
@@ -477,9 +471,7 @@ try {
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
   await inaccessible.getByText(/待确认排期的本地记录不可读取/).waitFor();
-  await inaccessible
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(inaccessible);
   await inaccessible.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
   await inaccessible
     .getByRole("region", { name: "调整复习日期" })
@@ -496,9 +488,7 @@ try {
   await readonlyStorage.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
-  await readonlyStorage
-    .getByRole("button", { name: "调整复习日期", exact: true })
-    .click();
+  await editUndated(readonlyStorage);
   await readonlyStorage
     .getByLabel("复习日期", { exact: true })
     .fill("2026-12-13");

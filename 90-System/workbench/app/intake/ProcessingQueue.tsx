@@ -1,4 +1,5 @@
 "use client";
+import { ListPagination } from "../list-pagination";
 import {
   StudioLedger,
   StudioLedgerRow,
@@ -347,7 +348,7 @@ function VisualResumeButton({
                 setProgress(latest);
                 setMessage(
                   latest.resumable
-                    ? "尚未继续，请稍后重试同一次操作。"
+                    ? "暂未继续，已完成的页面会保留。可稍后重试。"
                     : "状态已变化，请查看最新进度。",
                 );
                 if (latest.revision !== attempt.revision)
@@ -1559,7 +1560,7 @@ export function ProcessingQueue({
     {
       id: "attention",
       title: "需要你处理",
-      description: "核对已有结果或了解暂停原因；不会自动重新识别。",
+      description: "查看进度不会重新识别。",
       items: remaining.filter((item) => attention(item)),
     },
     {
@@ -1583,7 +1584,34 @@ export function ProcessingQueue({
       ),
     },
   ];
-  const visibleGroups = groups.filter((group) => group.items.length > 0);
+  const resumingFiles = useRef(new Set<string>());
+  const queuePageSize = 5;
+  const pageScope = JSON.stringify([
+    filter,
+    courseFilter,
+    searchQuery,
+    sortMode,
+  ]);
+  const [groupPages, setGroupPages] = useRetainedState<{
+    scope: string;
+    pages: Record<string, number>;
+  }>("ui:queue:pages", { scope: pageScope, pages: {} });
+  const visibleGroups = groups
+    .filter((group) => group.items.length > 0)
+    .map((group) => {
+      const page = Math.min(
+        Math.ceil(group.items.length / queuePageSize),
+        groupPages.scope === pageScope ? (groupPages.pages[group.id] ?? 1) : 1,
+      );
+      return {
+        ...group,
+        page,
+        rows: group.items.slice(
+          (page - 1) * queuePageSize,
+          page * queuePageSize,
+        ),
+      };
+    });
   const summary = queueSummaryCounts(scopedItems);
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
@@ -1660,7 +1688,7 @@ export function ProcessingQueue({
         <StudioResponsiveSheet
           open
           title="核对本批归档"
-          description="仅归档下列原件，不生成练习题。每份资料独立确认。"
+          description="包含筛选结果的所有页。仅归档下列原件，不生成练习题或待办。每份资料独立确认。"
           onOpenChange={(open) => {
             if (!open) closePreview();
           }}
@@ -1768,16 +1796,22 @@ export function ProcessingQueue({
               </Button>
             )}
             {!unavailable && (
-              <Button variant="ghost" onClick={() => onCourses()}>
+              <Button
+                variant="ghost"
+                className="queue-library"
+                onClick={() => onCourses()}
+              >
                 <BookOpen size={15} aria-hidden="true" /> 课程资料
               </Button>
             )}
             <Button
               variant="outline"
+              className="queue-reload"
+              aria-label={busy ? "正在刷新…" : "刷新进度"}
+              title={busy ? "正在读取队列，请稍候" : "刷新进度"}
               data-first-practice="queue-refresh"
               disabled={busy}
               {...actionPendingProps(busy, { spinner: "icon" })}
-              title={busy ? "正在读取队列，请稍候" : undefined}
               onClick={() => {
                 refreshRequested.current = true;
                 setRefreshResult(null);
@@ -1789,9 +1823,11 @@ export function ProcessingQueue({
                 aria-hidden="true"
                 className={busy ? "spin" : ""}
               />
-              <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
-                刷新进度
-              </ActionPendingLabel>
+              <span className="queue-refresh-caption">
+                <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+                  刷新进度
+                </ActionPendingLabel>
+              </span>
             </Button>
             {!error && <ActionLive result={refreshResult} />}
           </div>
@@ -1969,6 +2005,7 @@ export function ProcessingQueue({
                     type="button"
                     variant="ghost"
                     disabled={busy}
+                    title={busy ? "正在读取队列，请稍候" : "刷新进度"}
                     data-first-practice="queue-refresh"
                     {...actionPendingProps(busy)}
                     onClick={() => {
@@ -2018,7 +2055,7 @@ export function ProcessingQueue({
                 </DisclosureSummary>
                 <p className="processing-group-copy">{group.description}</p>
                 <StudioLedger dense divided={false} className="processing-list">
-                  {group.items.map((item) => {
+                  {group.rows.map((item) => {
                     const isCompactArchived =
                       item.state === "archived" &&
                       !(item.reviewRequired && item.generateExercises);
@@ -2090,6 +2127,40 @@ export function ProcessingQueue({
                           ]
                         : []),
                     ];
+                    const fallback = item.errorCode !== "RECLAIMED" &&
+                      item.errorCode !== "CANCELLED" &&
+                      !visualRecognitionStopped(item) &&
+                      item.state !== "unknown" &&
+                      !item.recognitionProgress?.completed &&
+                      ((item.parseProgress &&
+                        ["failed", "paused"].includes(item.state)) ||
+                        (item.state === "failed" && !item.parseProgress)) && (
+                        <Button
+                          type="button"
+                          {...actionPendingProps(
+                            rowBusy[item.intakeId] === "resume",
+                          )}
+                          disabled={rowLocked}
+                          title={
+                            rowBusy[item.intakeId]
+                              ? "正在处理这条资料，请稍候"
+                              : undefined
+                          }
+                          onClick={() => void continueParse(item)}
+                        >
+                          <ControlIcon icon={RefreshCw} />
+                          <ActionPendingLabel
+                            pending={rowBusy[item.intakeId] === "resume"}
+                            pendingLabel={
+                              item.parseProgress
+                                ? "正在继续读取…"
+                                : "正在重新处理…"
+                            }
+                          >
+                            {item.parseProgress ? "继续读取" : "重新处理"}
+                          </ActionPendingLabel>
+                        </Button>
+                      );
                     return (
                       <QueueCardShell
                         key={item.intakeId}
@@ -2357,45 +2428,28 @@ export function ProcessingQueue({
                                     </ActionPendingLabel>
                                   </Button>
                                 )}
-                              {item.errorCode !== "RECLAIMED" &&
-                                item.errorCode !== "CANCELLED" &&
-                                !visualRecognitionStopped(item) &&
-                                ((item.parseProgress &&
-                                  ["failed", "paused", "unknown"].includes(
-                                    item.state,
-                                  )) ||
-                                  (item.state === "failed" &&
-                                    !item.parseProgress)) && (
-                                  <Button
-                                    type="button"
-                                    {...actionPendingProps(
-                                      rowBusy[item.intakeId] === "resume",
-                                    )}
-                                    disabled={Boolean(rowBusy[item.intakeId])}
-                                    title={
-                                      rowBusy[item.intakeId]
-                                        ? "正在处理这条资料，请稍候"
-                                        : undefined
-                                    }
-                                    onClick={() => void continueParse(item)}
-                                  >
-                                    <ControlIcon icon={RefreshCw} />
-                                    <ActionPendingLabel
-                                      pending={
-                                        rowBusy[item.intakeId] === "resume"
-                                      }
-                                      pendingLabel={
-                                        item.parseProgress
-                                          ? "正在继续读取…"
-                                          : "正在重新处理…"
-                                      }
-                                    >
-                                      {item.parseProgress
-                                        ? "继续读取"
-                                        : "重新处理"}
-                                    </ActionPendingLabel>
-                                  </Button>
-                                )}
+                              {item.recognitionProgress?.kind !== "visual" &&
+                              (!item.parseProgress ||
+                                item.recognitionProgress?.kind === "text" ||
+                                item.stage === "recognize") &&
+                              failedTextBatchRetryVisible(item) ? (
+                                <FailedTextBatchRetryButton
+                                  client={client}
+                                  intakeId={item.intakeId}
+                                  revision={item.updatedAt}
+                                  disabled={rowLocked}
+                                  fallback={
+                                    fallback || (
+                                      <span role="status">
+                                        已完成的部分会保留。请查看处理状态，确认剩余内容。
+                                      </span>
+                                    )
+                                  }
+                                  onRefresh={() => void refresh()}
+                                />
+                              ) : (
+                                fallback
+                              )}
                               {[
                                 "needs_review",
                                 "failed",
@@ -2449,101 +2503,87 @@ export function ProcessingQueue({
                                     <label className="background-upload-reselect">
                                       <FileUp size={16} aria-hidden="true" />
                                       <span>
-                                        {`请重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
+                                        选择原文件「{item.filename}」继续
                                       </span>
                                       <input
                                         type="file"
                                         accept=".pdf"
-                                        onChange={(event) => {
+                                        disabled={rowLocked}
+                                        onChange={async (event) => {
                                           const file = event.target.files?.[0];
                                           event.target.value = "";
-                                          if (!file) return;
-                                          const showMismatch = () =>
+                                          if (
+                                            !file ||
+                                            rowLocked ||
+                                            resumingFiles.current.has(
+                                              item.intakeId,
+                                            )
+                                          )
+                                            return;
+                                          resumingFiles.current.add(
+                                            item.intakeId,
+                                          );
+                                          const announce = (message: string) =>
                                             setCancelErrors((previous) => ({
                                               ...previous,
-                                              [item.intakeId]:
-                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                              [item.intakeId]: message,
                                             }));
+                                          announce("");
+                                          setNotice(
+                                            "正在核对原件和已保存进度…",
+                                          );
                                           try {
-                                            void background
-                                              .continueQueuedVisual(item, file)
-                                              .then(() =>
-                                                setNotice(
-                                                  `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
-                                                ),
-                                              )
-                                              .catch(showMismatch);
-                                          } catch {
-                                            showMismatch();
-                                          }
-                                        }}
-                                      />
-                                    </label>
-                                    <label className="background-upload-reselect">
-                                      <FileUp size={16} aria-hidden="true" />
-                                      <span>
-                                        仅当所有页面都有文字时，重选同一原件确认无需扫描页
-                                      </span>
-                                      <input
-                                        type="file"
-                                        accept=".pdf"
-                                        data-visual-reclassify=""
-                                        onChange={(event) => {
-                                          const file = event.target.files?.[0];
-                                          event.target.value = "";
-                                          if (!file) return;
-                                          const showMismatch = () =>
-                                            setCancelErrors((previous) => ({
-                                              ...previous,
-                                              [item.intakeId]:
-                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
-                                            }));
-                                          try {
-                                            void background
-                                              .releaseQueuedVisual(item, file)
-                                              .then(() => {
-                                                setNotice(
-                                                  "已确认无需扫描页，本条记录继续处理文字。",
-                                                );
-                                                void refresh();
-                                              })
-                                              .catch((error) => {
-                                                if (
+                                            try {
+                                              await background.releaseQueuedVisual(
+                                                item,
+                                                file,
+                                              );
+                                              setNotice(
+                                                "已核对原件，正在继续读取文字。",
+                                              );
+                                              void refresh();
+                                            } catch (error) {
+                                              // Only a fresh read of the same collecting revision permits
+                                              // continuation. Never fall through on a lost acknowledgement.
+                                              if (
+                                                !(
                                                   error instanceof
-                                                    IntakeClientError &&
-                                                  error.code ===
-                                                    "REVISION_CONFLICT"
-                                                ) {
-                                                  setCancelErrors(
-                                                    (previous) => ({
-                                                      ...previous,
-                                                      [item.intakeId]:
-                                                        error.reason ===
-                                                        "state-changed"
-                                                          ? "记录已更新或已取消，请刷新队列。不会新建上传。"
-                                                          : "这些页面仍需扫描页交接。不会新建上传。",
-                                                    }),
-                                                  );
-                                                  return;
-                                                }
-                                                showMismatch();
-                                              });
-                                          } catch {
-                                            showMismatch();
+                                                  IntakeClientError
+                                                ) ||
+                                                error.code !==
+                                                  "REVISION_CONFLICT" ||
+                                                error.reason
+                                              )
+                                                throw error;
+                                              await background.continueQueuedVisual(
+                                                item,
+                                                file,
+                                              );
+                                              setNotice(
+                                                `已核对原件，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续。`,
+                                              );
+                                            }
+                                          } catch (error) {
+                                            setNotice("");
+                                            announce(
+                                              error instanceof
+                                                IntakeClientError &&
+                                                [
+                                                  "INVALID_INPUT",
+                                                  "SOURCE_UNAVAILABLE",
+                                                ].includes(error.code)
+                                                ? `请选择内容与「${item.filename}」一致的原文件。不会新建上传。`
+                                                : "进度尚未确认，请刷新队列后再查看。没有新建上传。",
+                                            );
+                                          } finally {
+                                            resumingFiles.current.delete(
+                                              item.intakeId,
+                                            );
                                           }
                                         }}
                                       />
                                     </label>
                                   </ClientHandoff>
-                                )}
-                              {item.recognitionProgress?.kind !== "visual" &&
-                                failedTextBatchRetryVisible(item) && (
-                                  <FailedTextBatchRetryButton
-                                    client={client}
-                                    intakeId={item.intakeId}
-                                    revision={item.updatedAt}
-                                    onRefresh={() => void refresh()}
-                                  />
                                 )}
                               {item.state === "failed" &&
                                 item.failureDiagnostic === "model_not_sent" &&
@@ -2933,6 +2973,31 @@ export function ProcessingQueue({
                     );
                   })}
                 </StudioLedger>
+                {group.items.length > queuePageSize && (
+                  <ListPagination
+                    label={group.title + "翻页"}
+                    total={group.items.length}
+                    pageSize={queuePageSize}
+                    page={group.page}
+                    onPage={(page) => {
+                      setGroupPages((current) => ({
+                        scope: pageScope,
+                        pages: {
+                          ...(current.scope === pageScope ? current.pages : {}),
+                          [group.id]: page,
+                        },
+                      }));
+                      requestAnimationFrame(() => {
+                        const heading =
+                          queueRoot.current?.querySelector<HTMLElement>(
+                            `[data-group="${group.id}"] summary`,
+                          );
+                        heading?.focus({ preventScroll: true });
+                        heading?.scrollIntoView({ block: "start" });
+                      });
+                    }}
+                  />
+                )}
               </details>
             ))}
           </div>
@@ -2942,7 +3007,6 @@ export function ProcessingQueue({
             <Button
               variant="outline"
               disabled={busy}
-              title={busy ? "正在读取队列，请稍候" : undefined}
               onClick={() => void refresh(page.nextCursor!)}
             >
               <ControlIcon icon={RefreshCw} />

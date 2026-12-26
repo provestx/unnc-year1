@@ -1,3 +1,4 @@
+import { hasConfirmedGrade } from "./completion";
 import type { LearningSession } from "./domain";
 
 export type LearningProgress = {
@@ -55,7 +56,9 @@ export function learningProgress(
     };
   if (!job) return null;
   if (job.state === "complete" && job.validatedGrade?.failures?.length) {
-    const valid = job.validatedGrade.items.length;
+    const valid = job.validatedGrade.items.filter((grade) =>
+      hasConfirmedGrade({ grade }),
+    ).length;
     return {
       phase: "partial",
       title: valid
@@ -68,6 +71,14 @@ export function learningProgress(
   if (job.state === "complete" && session?.answers) {
     const latest = new Map<string, LearningSession["answers"][number]>();
     for (const answer of session.answers) latest.set(answer.questionId, answer);
+    if (
+      [...latest.values()].some((answer) => answer.grade?.formatIssues?.length)
+    )
+      return {
+        phase: "partial",
+        title: "批改反馈待核对",
+        detail: "异常反馈不计入已批改题数。原答已保存，可在报告中核对。",
+      };
     if (
       [...latest.values()].some((answer) => answer.text.trim() && !answer.grade)
     )

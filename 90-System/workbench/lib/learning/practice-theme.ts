@@ -28,7 +28,7 @@ export const PRACTICE_THEMES: Record<PracticeThemeKey, PracticeThemeInfo> = {
     backButton: "返回初次练习",
     prepareHeading: "准备初次练习",
     description:
-      "本课件的首次学习检测。作答结果将建立初始掌握度基线，并自动加入后续间隔复习计划。",
+      "本课件的首次学习检测。作答结果用于评估掌握情况，复习建议由你确认后才加入待办。",
     subtitle:
       "这是本课件的初次检测练习。可以分批保存，有文字作答的题可主动批改；空题和“不会”会单独保留。",
   },
@@ -37,12 +37,12 @@ export const PRACTICE_THEMES: Record<PracticeThemeKey, PracticeThemeInfo> = {
     kicker: "复测模块 · 间隔复习",
     badge: "复测模块",
     badgeVariant: "secondary",
-    title: "到期复测",
-    answerTitle: "到期复测 · 间隔复习",
+    title: "间隔复测",
+    answerTitle: "间隔复测",
     pickerLegend: "复测练习 · 选择题目（最多 20 题）",
-    startButton: "开始到期复测",
+    startButton: "开始间隔复测",
     backButton: "返回复测",
-    prepareHeading: "准备到期复测",
+    prepareHeading: "准备间隔复测",
     description:
       "针对此前作答与间隔复习安排的巩固复测。作答批改后将刷新艾宾浩斯记忆周期与课件掌握度。",
     subtitle:

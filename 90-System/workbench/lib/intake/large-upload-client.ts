@@ -3,10 +3,12 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
 import { CONTRACT_VERSION, sha256, uuid } from "../stage2-contracts";
 import { IntakeClientError } from "./client";
-import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
+import {
+  MAX_EXISTING_UPLOAD_BYTES as MAX_BYTES,
+  MAX_NEW_UPLOAD_BYTES,
+} from "./upload-limits";
 
 const PART_BYTES = 5 * 1024 * 1024;
-const MAX_BYTES = 100_000_000;
 // File/Blob data is immutable. Retain a digest only while the exact File
 // object remains alive, so background preparation and staging share one read.
 const fileDigests = new WeakMap<File, string>();
@@ -41,6 +43,8 @@ const progressSchema = z
     (value) =>
       value.completedParts <= value.totalParts &&
       value.totalParts === Math.ceil(value.byteLength / PART_BYTES) &&
+      (!["verified", "published"].includes(value.state) ||
+        value.completedParts === value.totalParts) &&
       (!value.restartRequired || value.state === "unknown"),
   );
 export type LargeUploadProgress = z.infer<typeof progressSchema>;
@@ -259,18 +263,33 @@ export async function stageLargeUpload(
     contractVersion: CONTRACT_VERSION,
     operationId: options.operationId,
   };
-  let current: LargeUploadProgress;
-  if (file.size > MAX_NEW_UPLOAD_BYTES || options.resumePublished) {
+  let restored: LargeUploadProgress | undefined;
+  if (
+    file.size > MAX_NEW_UPLOAD_BYTES ||
+    options.resumePublished ||
+    options.restartRestored
+  ) {
     // The authenticated status must bind the original operation, file digest,
     // owner and options before any old, larger upload can resume.
-    current = await status();
-    if (
-      options.resumePublished &&
-      (current.state !== "published" ||
-        current.completedParts !== current.totalParts)
-    )
+    try {
+      restored = await status();
+    } catch (failure) {
+      // A lost first request may have left no record. Only an authoritative
+      // absence permits a start, still bound to the original operation.
+      if (
+        !(failure instanceof IntakeClientError) ||
+        failure.status !== 404 ||
+        file.size > MAX_NEW_UPLOAD_BYTES ||
+        options.resumePublished
+      )
+        throw failure;
+    }
+    if (options.resumePublished && restored?.state !== "published")
       throw new IntakeClientError("INVALID_RESPONSE", true);
-  } else
+  }
+  let current: LargeUploadProgress;
+  if (restored) current = restored;
+  else
     try {
       current = await request(
         "large-start",
@@ -356,6 +375,10 @@ export async function stageLargeUpload(
         "X-Upload-Part-Number": String(number),
         "X-Upload-Part-Sha256": partSha,
       });
+      // A 2xx response without progress is not proof of receipt. Never
+      // upload the same bytes in an unbounded loop, or rewind accepted parts.
+      if (current.completedParts < number && current.state === "uploading")
+        throw new IntakeClientError("INVALID_RESPONSE", true);
       partAttempts = 0;
     } catch (failure) {
       try {
@@ -368,6 +391,13 @@ export async function stageLargeUpload(
         partAttempts = 0;
         continue;
       }
+      if (current.completedParts < number - 1)
+        throw new IntakeClientError("INVALID_RESPONSE", true);
+      if (
+        failure instanceof IntakeClientError &&
+        failure.code === "INVALID_RESPONSE"
+      )
+        return current;
       // A lost response or transient R2/network failure that left the exact
       // part claim resumable (without restartRequired) can be safely retried
       // with the same operationId and part hash.

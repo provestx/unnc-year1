@@ -578,8 +578,37 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.calendar-task-row .task-completion {
-  flex: 0 0 auto;
+/* A receipt belongs below the task, never in the checkbox column. */
+.calendar-task-row:has(> .task-completion) {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+.calendar-task-row > .task-completion {
+  display: contents;
+}
+.calendar-task-row:has(> .task-completion) > [data-task-open] {
+  grid-area: 1 / 2;
+}
+.calendar-task-row > .task-completion > :is([role="status"], button) {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.calendar-task-row:has(> .task-completion) > button:not([data-task-open]) {
+  grid-column: 2;
+  margin-left: 0;
+  justify-self: start;
+}
+@media (min-width: 761px) {
+  .calendar-task-row:has(> button:not([data-task-open])) {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .calendar-task-row:has(> .task-completion) > button:not([data-task-open]) {
+    grid-area: 1 / 3;
+  }
 }
 .calendar-task-row .task-completion-check span {
   position: absolute;

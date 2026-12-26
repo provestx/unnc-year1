@@ -24,6 +24,7 @@ test("PDF validators are owner/scope/content specific; range and non-PDF respons
     new Response(bytes, {
       headers: {
         "Content-Type": "application/pdf",
+        "Content-Length": String(bytes.byteLength),
         "Cache-Control": "private, no-store",
       },
     });
@@ -57,6 +58,44 @@ test("PDF validators are owner/scope/content specific; range and non-PDF respons
   assert.equal(range.status, 200);
   assert.equal(range.headers.get("Cache-Control"), "private, no-store");
 });
+test("the static PDF fallback does not prefetch large or unknown bodies and rejects size mismatches", async () => {
+  const request = new Request("https://synthetic.invalid/asset");
+  for (const length of [null, "90000000"]) {
+    let pulls = 0;
+    const response = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            pulls++;
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+      {
+        headers: {
+          "Content-Type": "application/pdf",
+          ...(length ? { "Content-Length": length } : {}),
+        },
+      },
+    );
+    const result = await revalidatedPrivatePdf(request, response, "synthetic");
+    assert.equal(result, response);
+    assert.equal(pulls, 0);
+    await result.body.cancel();
+  }
+  for (const length of [2, 4]) {
+    const response = new Response(new Uint8Array(3), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Length": String(length),
+      },
+    });
+    await assert.rejects(
+      revalidatedPrivatePdf(request, response, "synthetic"),
+      { code: "UNAVAILABLE" },
+    );
+  }
+});
 for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: conditional original reads still reject foreign ownership, source withdrawal and session revocation before 304`, async (t) => {
     const f = await runtimeFixture(t, {
@@ -86,9 +125,55 @@ for (const runtime of ["SQLite", "D1"])
     const route = "/materials/original?originalId=" + upload.receipt.originalId;
     const first = await f.call(ALICE, route);
     assert.equal(first.status, 200);
-    const bytes = (await first.arrayBuffer()).byteLength,
+    const data = new Uint8Array(await first.arrayBuffer());
+    assert.equal(first.headers.get("Accept-Ranges"), "none");
+    const bytes = data.byteLength,
       etag = first.headers.get("ETag");
     assert.ok(etag);
+    for (const [range, start, end] of [
+      ["bytes=0-4", 0, 5],
+      ["bytes=5-", 5, bytes],
+      ["bytes=-8", bytes - 8, bytes],
+      [`bytes=${bytes - 3}-${bytes + 2}`, bytes - 3, bytes],
+    ]) {
+      const part = await f.call(ALICE, route, {
+        headers: { Range: range, "If-Range": etag },
+      });
+      assert.equal(part.status, 206);
+      assert.equal(
+        part.headers.get("Content-Range"),
+        `bytes ${start}-${end - 1}/${bytes}`,
+      );
+      assert.equal(part.headers.get("Content-Length"), String(end - start));
+      assert.equal(part.headers.get("Cache-Control"), "private, no-store");
+      assert.deepEqual(
+        new Uint8Array(await part.arrayBuffer()),
+        data.subarray(start, end),
+      );
+    }
+    const stale = await f.call(ALICE, route, {
+      headers: { Range: "bytes=1-", "If-Range": '"expired"' },
+    });
+    assert.equal(stale.status, 200);
+    assert.deepEqual(new Uint8Array(await stale.arrayBuffer()), data);
+    for (const range of [
+      "bytes=3-2",
+      "bytes=-0",
+      `bytes=${bytes}-`,
+      "bytes=0-2,5-7",
+      "bytes=9007199254740993-",
+    ]) {
+      const bad = await f.call(ALICE, route, { headers: { Range: range } });
+      assert.equal(bad.status, 416);
+      assert.equal(bad.headers.get("Content-Range"), `bytes */${bytes}`);
+      assert.equal((await bad.arrayBuffer()).byteLength, 0);
+    }
+    const denied = await f.call(BOB, route, {
+      headers: { Range: "bytes=0-4", "If-Range": etag },
+    });
+    assert.equal(denied.status, 404);
+    assert.equal(denied.headers.get("Content-Range"), null);
+    assert.equal(denied.headers.get("ETag"), null);
     const cached = await f.call(ALICE, route, {
       headers: { "If-None-Match": etag },
     });
@@ -119,6 +204,11 @@ for (const runtime of ["SQLite", "D1"])
         .status,
       404,
     );
+    const withdrawnRange = await f.call(ALICE, route, {
+      headers: { Range: "bytes=-10" },
+    });
+    assert.equal(withdrawnRange.status, 404);
+    assert.equal(withdrawnRange.headers.get("Content-Range"), null);
     await f.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
     assert.equal(
       (await f.call(ALICE, route, { headers: { "If-None-Match": etag } }))

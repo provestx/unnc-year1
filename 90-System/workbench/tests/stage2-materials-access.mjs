@@ -298,7 +298,7 @@ test("personal descriptor still requires valid original version identity and res
     { materialVersionId: ids.otherVersion },
     { serverSha256: "invalid" },
     { byteLength: 0 },
-    { byteLength: 20 * 1024 * 1024 + 1 },
+    { byteLength: 100_000_001 },
     { pageCount: 2001 },
   ]) {
     const f = await setup();
@@ -306,6 +306,23 @@ test("personal descriptor still requires valid original version identity and res
     await assert.rejects(
       f.service.personalOriginal(principal(), ids.version),
       code("UNAVAILABLE"),
+    );
+    assert.deepEqual(f.calls.storageReads, []);
+  }
+});
+
+test("preview accepts matching large receipts through 100 MB without fetching the file", async () => {
+  for (const size of [20 * 1024 * 1024 + 1, 100_000_000]) {
+    const f = await setup();
+    f.version.byteLength = size;
+    assert.equal(
+      await f.service.personalOriginal(principal(), ids.version),
+      null,
+    );
+    f.receipt.byteLength = size;
+    assert.equal(
+      (await f.service.personalOriginal(principal(), ids.version)).originalId,
+      ids.original,
     );
     assert.deepEqual(f.calls.storageReads, []);
   }

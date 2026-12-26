@@ -127,6 +127,7 @@ export function createStage2Modules(
     parser: DocumentParser;
     dispatcher: ParseDispatcher;
     provider?: DraftProviderPort;
+    exams?: Stage2Package["exams"];
     modelDomainPorts?: ModelDomainPorts;
     learning?: { model?: LearningModelPort };
     privateLearningSource?: PrivateLearningSource;
@@ -543,6 +544,7 @@ export function createStage2Modules(
   )
     throw new IntakeError("UNAVAILABLE", 503);
   const modules: Stage2Package = {
+    ...(options.exams ? { exams: options.exams } : {}),
     provider,
     materialNames,
     ...(options.materialLifecycle

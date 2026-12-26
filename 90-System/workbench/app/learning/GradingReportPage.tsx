@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
+import { ListPagination } from "../list-pagination";
 import { ReviewSchedule, ReviewOverview } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
@@ -69,6 +70,7 @@ import {
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
+import { hasConfirmedGrade } from "../../lib/learning/completion";
 import { reportProgress } from "../../lib/learning/report-progress";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
@@ -92,24 +94,7 @@ function formatTechnicalDetail(raw: string): string {
 }
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
-// Resolve the submitted attempt before withholding malformed results. Stripping
-// a grade earlier could make reportAnswer fall back to a previous success.
-export function displayOverview(report: GradingReport, operationId?: string) {
-  const overview = reportOverview(report, operationId);
-  const invalid = overview.rows.filter(
-    ({ answer }) => answer?.grade?.formatIssues?.length,
-  );
-  if (!invalid.length) return overview;
-  const invalidQuestions = new Set(
-    invalid.map(({ question }) => question.questionId),
-  );
-  return {
-    ...overview,
-    graded: overview.graded - invalid.length,
-    pending: overview.pending + invalid.length,
-    gaps: overview.gaps.filter((gap) => !invalidQuestions.has(gap.questionId)),
-  };
-}
+export const displayOverview = reportOverview;
 
 export function GradingAnswerFeedback({
   answer,
@@ -412,7 +397,15 @@ export function GradingReportPage({
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const [planRevision, refreshPlan] = useState(0);
-  const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
+  const viewKey = `ui:report:${sessionId}:${operationId ?? ""}:${answerId ?? ""}`;
+  const [needsReviewOnly, setNeedsReviewOnly] = useRetainedState(
+    viewKey + ":filter",
+    false,
+  );
+  const [requestedPage, setRequestedPage] = useRetainedState<number | null>(
+    viewKey + ":page",
+    null,
+  );
   const historicalRequestKey = JSON.stringify([
     historicalKey,
     csrfToken,
@@ -669,11 +662,7 @@ export function GradingReportPage({
       : reported;
   const currentAnswersGraded = Boolean(
     report?.questions.length &&
-    report.questions.every(
-      (q) =>
-        q.answers.at(-1)?.grade &&
-        !q.answers.at(-1)?.grade?.formatIssues?.length,
-    ),
+    report.questions.every((q) => hasConfirmedGrade(q.answers.at(-1))),
   );
   useFirstPracticeEvidence(accountId, "report", {
     sessionId,
@@ -731,6 +720,26 @@ export function GradingReportPage({
         return [];
       return [{ question, index, answer, selectedAnswer, confirmedCorrect }];
     }) ?? [];
+  const pageSize = 3;
+  const targetIndex = visibleQuestions.findIndex((row) => row.selectedAnswer);
+  const questionPage = Math.min(
+    Math.max(1, Math.ceil(visibleQuestions.length / pageSize)),
+    requestedPage ?? Math.floor(Math.max(0, targetIndex) / pageSize) + 1,
+  );
+  const pageStart = (questionPage - 1) * pageSize;
+  const pageRows = visibleQuestions.slice(pageStart, pageStart + pageSize);
+  function goToQuestion(position: number, planId?: string) {
+    const index = visibleQuestions[position]?.index;
+    if (index === undefined) return;
+    setRequestedPage(Math.floor(position / pageSize) + 1);
+    requestAnimationFrame(() => {
+      const node =
+        (planId && document.getElementById("plan-" + planId)) ||
+        document.getElementById("report-question-" + index);
+      node?.focus({ preventScroll: true });
+      node?.scrollIntoView({ block: "start" });
+    });
+  }
   const responseCounts = overview && {
     dontKnow: overview.rows.filter(({ answer }) => answer?.kind === "dont_know")
       .length,
@@ -746,6 +755,15 @@ export function GradingReportPage({
         !failedFor(answer),
     ).length,
   };
+  const choiceOnly = Boolean(
+    state === "ready" &&
+    report &&
+    !report.jobState &&
+    responseCounts?.dontKnow &&
+    !overview?.graded &&
+    !responseCounts.pending &&
+    !responseCounts.failed,
+  );
   const canStartFollowup = (
     question: { prompt: string },
     answer: Answer | undefined,
@@ -824,6 +842,15 @@ export function GradingReportPage({
         <h2 ref={heading} tabIndex={-1}>
           批改报告
         </h2>
+        {pageRows.length > 0 && (
+          <button
+            className="report-jump"
+            type="button"
+            onClick={() => goToQuestion(pageStart)}
+          >
+            查看第 {pageRows[0].index + 1} 题 ↓
+          </button>
+        )}
         <StudioDisclosure
           className="studio-flow-provenance"
           summary="如何核对批改依据"
@@ -958,7 +985,11 @@ export function GradingReportPage({
               <div className="report-status-main">
                 <div className="report-status-heading">
                   <h3>
-                    {state === "failed" ? "批改状态读取中断" : progress.title}
+                    {state === "failed"
+                      ? "批改状态读取中断"
+                      : choiceOnly
+                        ? "本轮选择已保存"
+                        : progress.title}
                   </h3>
                   {progress.active && state !== "failed" && (
                     <span className="report-status-motion" aria-hidden="true" />
@@ -966,7 +997,9 @@ export function GradingReportPage({
                 </div>
                 {overview && (
                   <p className="report-summary-count">
-                    已批改 {overview.graded} / {report!.questions.length} 题
+                    {choiceOnly
+                      ? "本轮没有提交 AI 批改"
+                      : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
                     {responseCounts?.failed
                       ? ` · 批改未完成 ${responseCounts.failed} 题`
                       : ""}
@@ -982,13 +1015,14 @@ export function GradingReportPage({
                     {report!.state === "archived" ? " · 已归档" : ""}
                   </p>
                 )}
-                {(state === "failed" || progress.phase !== "complete") && (
-                  <p className="report-status-detail">
-                    {state === "failed"
-                      ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
-                      : progress.detail}
-                  </p>
-                )}
+                {!choiceOnly &&
+                  (state === "failed" || progress.phase !== "complete") && (
+                    <p className="report-status-detail">
+                      {state === "failed"
+                        ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
+                        : progress.detail}
+                    </p>
+                  )}
                 {state === "loading" && (
                   <p className="report-status-detail">
                     {report
@@ -1166,6 +1200,7 @@ export function GradingReportPage({
                         </>
                       )}
                     {!progress.active &&
+                      !choiceOnly &&
                       state !== "failed" &&
                       progress.phase !== "complete" && (
                         <button
@@ -1227,7 +1262,7 @@ export function GradingReportPage({
                   </div>
                 ) : null}
               </div>
-              {overview && responseCounts && report && (
+              {!choiceOnly && overview && responseCounts && report && (
                 <StudioMetricBar
                   className="studio-flow-results"
                   columns={3}
@@ -1308,7 +1343,7 @@ export function GradingReportPage({
                       csrfToken={csrfToken}
                       tasks={tasks}
                       onTasks={onTasks}
-                      rows={report.questions.map((question, index) => {
+                      rows={pageRows.map(({ question, index }) => {
                         const answer = reportAnswer(
                           report,
                           question,
@@ -1320,14 +1355,12 @@ export function GradingReportPage({
                         return { index, answer, failed: failedFor(answer) };
                       })}
                       onOpen={(index, id) => {
-                        setNeedsReviewOnly(false);
-                        requestAnimationFrame(() => {
-                          const node =
-                            document.getElementById("plan-" + id) ??
-                            document.getElementById("report-question-" + index);
-                          node?.focus({ preventScroll: true });
-                          node?.scrollIntoView({ block: "center" });
-                        });
+                        goToQuestion(
+                          visibleQuestions.findIndex(
+                            (row) => row.index === index,
+                          ),
+                          id,
+                        );
                       }}
                     />
                   )}
@@ -1340,7 +1373,10 @@ export function GradingReportPage({
                     <button
                       type="button"
                       aria-pressed={!needsReviewOnly}
-                      onClick={() => setNeedsReviewOnly(false)}
+                      onClick={() => {
+                        setNeedsReviewOnly(false);
+                        setRequestedPage(null);
+                      }}
                     >
                       <ControlIcon icon={List} />
                       全部题目
@@ -1348,7 +1384,10 @@ export function GradingReportPage({
                     <button
                       type="button"
                       aria-pressed={needsReviewOnly}
-                      onClick={() => setNeedsReviewOnly(true)}
+                      onClick={() => {
+                        setNeedsReviewOnly(true);
+                        setRequestedPage(null);
+                      }}
                     >
                       <ControlIcon icon={ListFilter} />
                       需复习或未完成
@@ -1368,31 +1407,51 @@ export function GradingReportPage({
                       id="report-index"
                       tabIndex={-1}
                     >
-                      {visibleQuestions.map(
-                        ({ question, index, confirmedCorrect, answer }) => (
-                          <button
-                            type="button"
-                            key={question.questionId}
-                            data-reviewed={confirmedCorrect}
-                            aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.grade ? "已批改" : answer ? "未批改" : "未作答"}`}
-                            onClick={() => {
-                              const target = document.getElementById(
-                                `report-question-${index}`,
-                              );
-                              target?.focus({ preventScroll: true });
-                              target?.scrollIntoView({ block: "start" });
-                            }}
-                          >
-                            {index + 1}
-                            {confirmedCorrect && (
-                              <span aria-hidden="true">✓</span>
-                            )}
-                          </button>
-                        ),
+                      {visibleQuestions.length > 6 && (
+                        <select
+                          aria-label="跳至题目"
+                          value=""
+                          onChange={(event) => {
+                            if (event.target.value)
+                              goToQuestion(Number(event.target.value));
+                          }}
+                        >
+                          <option value="">
+                            跳题 · 共 {visibleQuestions.length} 题
+                          </option>
+                          {visibleQuestions.map(({ index }, position) => (
+                            <option key={index} value={position}>
+                              第 {index + 1} 题
+                            </option>
+                          ))}
+                        </select>
                       )}
+                      {(visibleQuestions.length > 6
+                        ? pageRows
+                        : visibleQuestions
+                      ).map(({ question, index, confirmedCorrect, answer }) => (
+                        <button
+                          type="button"
+                          key={question.questionId}
+                          data-reviewed={confirmedCorrect}
+                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : failedFor(answer) ? "待核对" : hasConfirmedGrade(answer) ? "已批改" : answer?.text.trim() ? "未批改" : "未作答"}`}
+                          onClick={() => {
+                            goToQuestion(
+                              visibleQuestions.findIndex(
+                                (row) => row.index === index,
+                              ),
+                            );
+                          }}
+                        >
+                          {index + 1}
+                          {confirmedCorrect && (
+                            <span aria-hidden="true">✓</span>
+                          )}
+                        </button>
+                      ))}
                     </nav>
                   )}
-                  {visibleQuestions.map((row) => {
+                  {pageRows.map((row) => {
                     const {
                       question,
                       index,
@@ -1452,13 +1511,15 @@ export function GradingReportPage({
                             >
                               {confirmedCorrect
                                 ? "回答正确"
-                                : failedFor(answer)
-                                  ? "待核对"
-                                  : answer?.grade
-                                    ? "已批改"
-                                    : answer
-                                      ? "未批改"
-                                      : "未作答"}
+                                : answer?.kind === "dont_know"
+                                  ? "已标记不会"
+                                  : failedFor(answer)
+                                    ? "待核对"
+                                    : answer?.grade
+                                      ? "已批改"
+                                      : answer
+                                        ? "未批改"
+                                        : "未作答"}
                             </StatusPill>
                           </h3>
                           {visibleQuestions.length > 1 && (
@@ -1561,7 +1622,7 @@ export function GradingReportPage({
                                 ))}
                             {answer?.kind === "dont_know" && (
                               <p>
-                                可以先查看原资料，再返回练习继续作答；本题尚未批改。
+                                “不会”已记录，无需等待批改。可以查看原资料后再练。
                               </p>
                             )}
                           </section>
@@ -1661,6 +1722,15 @@ export function GradingReportPage({
                       </article>
                     );
                   })}
+                  {visibleQuestions.length > pageSize && (
+                    <ListPagination
+                      page={questionPage}
+                      pageSize={pageSize}
+                      total={visibleQuestions.length}
+                      label="报告题目翻页"
+                      onPage={(page) => goToQuestion((page - 1) * pageSize)}
+                    />
+                  )}
                 </div>
               </div>
               {sourcePage?.sessionId === sessionId &&
@@ -1685,14 +1755,31 @@ export function GradingReportPage({
                     </p>
                   )}
                 {overview && overview.gaps.length > 0 && (
-                  <details className="report-gaps" open>
+                  <details
+                    className="report-gaps"
+                    open={overview.gaps.length <= 3}
+                  >
                     <DisclosureSummary>查看本轮已记录的遗漏</DisclosureSummary>
                     <ul>
                       {overview.gaps.map((gap, i) => (
                         <li key={i}>
                           <a
                             href={`#report-question-${gap.index}`}
-                            onClick={() => setOverviewQuestion(gap.questionId)}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              setOverviewQuestion(gap.questionId);
+                              setNeedsReviewOnly(false);
+                              setRequestedPage(
+                                Math.floor(gap.index / pageSize) + 1,
+                              );
+                              requestAnimationFrame(() => {
+                                const target = document.getElementById(
+                                  "report-question-" + gap.index,
+                                );
+                                target?.focus({ preventScroll: true });
+                                target?.scrollIntoView({ block: "start" });
+                              });
+                            }}
                           >
                             第 {gap.index + 1} 题：
                             <StudyText>{gap.point}</StudyText> · 查看原答和反馈

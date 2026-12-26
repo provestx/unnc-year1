@@ -420,6 +420,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       reviewBeforeArchive: true,
     };
     for (const filename of [
+      "synthetic.ppt",
       "synthetic.docx",
       "synthetic.pptx",
       "synthetic.png",
@@ -615,12 +616,31 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     await service.part(who, retryInput, 1, hash, data);
     assert.equal((await service.finish(who, retryInput)).state, "complete");
     const apiInput = { ...input, operationId: randomUUID() };
-    const jsonRequest = (name, body) =>
+    const jsonRequest = (
+      name,
+      body,
+      type = "Application/JSON; charset=utf-8",
+    ) =>
       new Request(`https://example.invalid/api/local/v2/intake/${name}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": type },
         body: JSON.stringify(body),
       });
+    await assert.rejects(
+      dispatchLargeUpload(
+        jsonRequest(
+          "large-start",
+          {
+            contractVersion: "unnc-stage2-v1",
+            ...apiInput,
+          },
+          "text/plain",
+        ),
+        who,
+        service,
+      ),
+      { code: "INVALID_INPUT", status: 415 },
+    );
     const apiStart = await dispatchLargeUpload(
       jsonRequest("large-start", {
         contractVersion: "unnc-stage2-v1",
@@ -631,17 +651,21 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     );
     assert.equal(apiStart.state, "uploading");
     assert.equal(Object.hasOwn(apiStart, "uploadId"), false);
-    const partRequest = () =>
+    const partRequest = (type = "Application/Octet-Stream") =>
       new Request("https://example.invalid/api/local/v2/intake/large-part", {
         method: "POST",
         headers: {
-          "content-type": "application/octet-stream",
+          "content-type": type,
           "X-Upload-Operation": apiInput.operationId,
           "X-Upload-Part-Number": "1",
           "X-Upload-Part-Sha256": hash,
         },
         body: data,
       });
+    await assert.rejects(
+      dispatchLargeUpload(partRequest("application/pdf"), who, service),
+      { code: "INVALID_INPUT", status: 415 },
+    );
     await assert.rejects(
       dispatchLargeUpload(partRequest(), other, service),
       (error) => error.code === "NOT_FOUND",

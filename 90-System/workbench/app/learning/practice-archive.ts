@@ -178,8 +178,9 @@ export function usePracticeArchive(accountId: string, csrfToken: string) {
 
 export function confirmPracticeArchive(readOnly: boolean) {
   return window.confirm(
-    readOnly
+    (readOnly
       ? "删除这份练习记录？原资料和作答会保留，当前资料不可用时暂不能恢复。"
-      : "删除这份练习记录？原资料和作答会保留，记录可在保留期内恢复。",
+      : "删除这份练习记录？原资料和作答会保留，记录可在保留期内恢复。") +
+      "已安排的复习不会取消，可能暂时从日历隐藏。可到任务中心改期或取消。",
   );
 }

@@ -37,7 +37,11 @@ import {
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
-import { latestAnswers } from "../../lib/learning/completion";
+import {
+  learningAnswerCounts,
+  learningHistoryStatus,
+  pendingGradeLabel,
+} from "../../lib/learning/history-status";
 
 export const privatePracticeBlocked = () =>
   typeof document !== "undefined" &&
@@ -121,16 +125,7 @@ export function SavedPracticeDialog({
   const readOnly = session
     ? Boolean(session.readOnly)
     : entry.summary?.readOnly === true;
-  const latest = session ? latestAnswers(session) : null;
-  const dontKnow =
-    session?.source.questions.filter(
-      (q) => latest?.get(q.questionId)?.kind === "dont_know",
-    ).length ?? 0;
-  const written =
-    session?.source.questions.filter((q) => {
-      const answer = latest?.get(q.questionId);
-      return answer?.kind !== "dont_know" && answer?.text.trim();
-    }).length ?? 0;
+  const counts = session && learningAnswerCounts(session);
   return (
     <Dialog
       open
@@ -194,12 +189,17 @@ export function SavedPracticeDialog({
             重试读取练习
           </button>
         )}
-        {session && (
+        {session && counts && (
           <>
             <p>
-              已写 {written} 题 · 不会 {dontKnow} 题 · 未作答{" "}
-              {session.source.questions.length - written - dontKnow} 题
-              {` · 已批改 ${session.source.questions.filter((q) => latest?.get(q.questionId)?.grade).length} 题`}
+              已写 {counts.answeredQuestions} 题 · 不会{" "}
+              {counts.dontKnowQuestions} 题 · 未作答{" "}
+              {counts.totalQuestions -
+                counts.answeredQuestions -
+                counts.dontKnowQuestions}{" "}
+              题{` · 已批改 ${counts.gradedQuestions} 题`}
+              {counts.answeredQuestions > counts.gradedQuestions &&
+                ` · ${pendingGradeLabel(learningHistoryStatus(session))} ${counts.answeredQuestions - counts.gradedQuestions} 题`}
             </p>
             {(session.job?.state === "unknown" ||
               session.job?.delivery === "possibly_sent") && (
@@ -412,7 +412,7 @@ export function SavedPracticeDialog({
             {readOnly
               ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
               : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
-            已发送或结果待确认的批改不会自动重发或退额。
+            已发送或结果待确认的批改不会自动重发或退额。已安排的复习可能暂时从日历隐藏，仍需在任务中心改期或取消。
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>保留练习</AlertDialogCancel>

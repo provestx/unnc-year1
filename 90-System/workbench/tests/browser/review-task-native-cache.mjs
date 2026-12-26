@@ -155,8 +155,8 @@ test(
     await until(() => held, "grade POST intercepted");
     const duringStart = calls.length;
     await page
-      .locator('[aria-label="主要导航"]')
-      .getByRole("link", { name: "今天", exact: true })
+      .locator('[aria-label="书桌主导航"]')
+      .getByRole("button", { name: "今天", exact: true })
       .click();
     await page.waitForTimeout(1000);
     const taskRead = (c) =>
@@ -216,7 +216,8 @@ test(
       } catch {}
     });
     await page
-      .getByRole("button", { name: "刷新我的资料", exact: true })
+      .locator('[aria-label="书桌主导航"]')
+      .getByRole("button", { name: "刷新资料", exact: true })
       .click();
     await until(() => fetchStarted, "old account refresh held");
     const other = await context.newPage();

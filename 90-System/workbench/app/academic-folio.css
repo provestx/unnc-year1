@@ -1092,6 +1092,8 @@
   overflow: auto;
   min-height: 0;
   padding: clamp(16px, 4vw, 30px);
+  padding-bottom: 0;
+  scroll-padding-bottom: 80px;
   border-radius: 5px;
   background: #faf8f1;
   color: #152f47;
@@ -1153,8 +1155,22 @@
   position: sticky;
   bottom: 0;
   background: #faf8f1;
-  padding-block: 6px;
-  gap: 10px;
+  padding-block: 8px 14px;
+  gap: 6px 10px;
+}
+.folio-editor:has(.task-editor-footer [role="alert"]) {
+  scroll-padding-bottom: 9rem;
+}
+.folio-editor .task-editor-footer [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
+  color: #923d1e;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.folio-editor .task-editor-footer button {
+  min-height: 44px;
 }
 .folio-editor .task-editor-footer button:last-child {
   background: #193d5b;

@@ -123,6 +123,7 @@ const schema = [
   "cloud/migrations/0002-isolated-account-preview.sql",
   "cloud/migrations/0003-owner-task-content.sql",
   "cloud/migrations/0004-student-email.sql",
+  "cloud/migrations/0006-stage2-identity-audit.sql",
   "cloud/migrations/0007-stage2-materials.sql",
   "cloud/migrations/0008-stage2-intake-sharing.sql",
   "cloud/migrations/0015-task-manual-material.sql",

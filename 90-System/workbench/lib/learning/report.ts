@@ -1,4 +1,5 @@
 import { storedRecallModeSchema } from "./legacy-mode";
+import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
 import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
 import { recoverEncodedGradeDisplay } from "./decode-grade-json";
@@ -269,15 +270,19 @@ export function reportOverview(report: GradingReport, operationId?: string) {
     index,
     answer: reportAnswer(report, question, operationId),
   }));
-  const graded = rows.filter(({ answer }) => answer?.grade).length;
+  // First bind each question to the submitted attempt. Only then filter out
+  // malformed feedback so an earlier successful grade cannot replace it.
+  const confirmed = rows.filter(({ answer }) => hasConfirmedGrade(answer));
+  const graded = confirmed.length;
   return {
     rows,
     graded,
     pending: rows.length - graded,
     missingUnknown: rows.filter(
-      ({ answer }) => !answer?.grade?.report?.missingPoints,
+      ({ answer }) =>
+        !hasConfirmedGrade(answer) || !answer?.grade?.report?.missingPoints,
     ).length,
-    gaps: rows
+    gaps: confirmed
       .flatMap(({ question, index, answer }) =>
         (answer?.grade?.report?.missingPoints ?? []).map((point) => ({
           questionId: question.questionId,

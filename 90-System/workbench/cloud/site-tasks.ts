@@ -11,6 +11,7 @@ import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import {
   reviewTaskLinkSchema,
   sameReviewCycle,
+  sameReviewQuestion,
   type ReviewTaskLink,
   type ReviewTaskCheck,
 } from "./review-task-link";
@@ -29,6 +30,11 @@ type SiteTask = Task & {
 };
 export type SiteTaskSaveOptions = {
   replayOnly?: boolean;
+  conflictingLegacyReview?: (
+    ids: readonly string[],
+    links: readonly ReviewTaskLink[],
+    restoringId?: string,
+  ) => Promise<boolean>;
   reviewLink?: ReviewTaskLink;
   checks?: readonly ReviewTaskCheck[];
   preChecks?: readonly ReviewTaskCheck[];
@@ -585,13 +591,66 @@ export async function saveSiteTask(
       throw new SiteTaskInputError("任务不存在或不属于此空间");
     if (!create && existing?.version !== input.baseVersion)
       throw new SiteTaskConflict("任务已在其他页面改变，请刷新后重新编辑");
-    let patch;
+    let patch: Partial<Task>;
     try {
       patch = sitePatchValues(input.patch, data.courses, create, existing);
     } catch (error) {
       throw new SiteTaskInputError(
         error instanceof Error ? error.message : "任务字段无效",
       );
+    }
+    // A new receipt or a manual restore must not create a second open
+    // commitment for this exact source version and question. Closing either
+    // of two historical duplicates must always remain possible.
+    const restoring =
+      existing &&
+      (existing.completed || existing.archived) &&
+      !(patch.completed ?? existing.completed) &&
+      !(patch.archived ?? existing.archived);
+    if (reviewLink || restoring) {
+      const active = state.tasks.filter(
+        (t) => t !== existing && !t.completed && !t.archived,
+      );
+      const activating = reviewLink ?? existing?.reviewLink;
+      const conflict = "这道题已有未完成的复习安排，请先查看原任务";
+      if (
+        activating &&
+        active.some(
+          (other) =>
+            other.reviewLink &&
+            sameReviewQuestion(other.reviewLink, activating),
+        )
+      )
+        throw new SiteTaskConflict(conflict);
+      // A pre-upgrade task may have no explicit link on either side.
+      if (active.length && saveOptions.conflictingLegacyReview) {
+        const links = activating
+          ? [activating]
+          : active.flatMap((t) => (t.reviewLink ? [t.reviewLink] : []));
+        const legacyId = (task: SiteTask) => {
+          const id = taskKey(task);
+          return !task.reviewLink &&
+            id?.startsWith("site_") &&
+            uuid(id.slice(5))
+            ? id
+            : null;
+        };
+        const restoringId = !activating && existing ? legacyId(existing) : null;
+        const ids = active
+          .map(legacyId)
+          .filter((id): id is string => id !== null);
+        if (restoringId) ids.push(restoringId);
+        if (
+          (activating || restoringId) &&
+          ids.length &&
+          (await saveOptions.conflictingLegacyReview(
+            ids,
+            links,
+            restoringId ?? undefined,
+          ))
+        )
+          throw new SiteTaskConflict(conflict);
+      }
     }
     const time = new Date().toISOString(),
       task = projected(
