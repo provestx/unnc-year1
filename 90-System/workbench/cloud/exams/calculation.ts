@@ -121,6 +121,42 @@ function consistent(a: Value, b: Value, approximate: boolean) {
   return (diff < zero ? -diff : diff) * BigInt(2) * scale <= a.d * b.d;
 }
 
+function arithmetic(fragment: string) {
+  return fragment
+    .replace(/\\(?:left|right|boxed)\b|\\[,;! ]|&/gu, " ")
+    .replace(/\\(?:dfrac|tfrac)(?![a-zA-Z])/gu, "\\frac")
+    .replace(/\\frac\s*(\d)(\d)(?!\d)/gu, "\\frac{$1}{$2}")
+    .replace(/\\(?:times|cdot)(?![a-zA-Z])|[×·]/gu, "*")
+    .replace(/\\div(?![a-zA-Z])|÷/gu, "/")
+    .replace(/[−－]/gu, "-")
+    .replace(/\\(?:approx|simeq)(?![a-zA-Z])/gu, "≈")
+    .replace(/\\%/gu, "%")
+    .replace(/(\d),(?=\d)/gu, "$1_");
+}
+
+function unwrap(text: string) {
+  return splitStudyMath(text)
+    .map((p) => p.expression ?? p.raw)
+    .join(" ")
+    .trim();
+}
+
+// Exact value key for closed arithmetic options only. Keep units and
+// symbolic options on the caller's existing comparison path.
+export function scalarKey(text: string): string | undefined {
+  if (text.length > 600 || text.includes("&")) return;
+  const value = numeric(arithmetic(unwrap(text)));
+  if (!value) return;
+  let a = value.n < zero ? -value.n : value.n,
+    b = value.d;
+  while (b) {
+    const remainder = a % b;
+    a = b;
+    b = remainder;
+  }
+  return String(value.n / a) + "/" + String(value.d / a);
+}
+
 type Assignment = { name: string; value: Value; approximate: boolean };
 function inspect(text: string, assignments?: Assignment[]): boolean {
   if (!/[=≈]|\\(?:approx|simeq)/u.test(text)) return true;
@@ -134,16 +170,7 @@ function inspect(text: string, assignments?: Assignment[]): boolean {
   }
   fragments.push(prose);
   for (const fragment of fragments) {
-    const plain = fragment
-      .replace(/\\(?:left|right|boxed)\b|\\[,;! ]|&/gu, " ")
-      .replace(/\\(?:dfrac|tfrac)(?![a-zA-Z])/gu, "\\frac")
-      .replace(/\\frac\s*(\d)(\d)(?!\d)/gu, "\\frac{$1}{$2}")
-      .replace(/\\(?:times|cdot)(?![a-zA-Z])|[×·]/gu, "*")
-      .replace(/\\div(?![a-zA-Z])|÷/gu, "/")
-      .replace(/[−－]/gu, "-")
-      .replace(/\\(?:approx|simeq)(?![a-zA-Z])/gu, "≈")
-      .replace(/\\%/gu, "%")
-      .replace(/(\d),(?=\d)/gu, "$1_");
+    const plain = arithmetic(fragment);
     for (const clause of plain.split(
       /[;；，。,:：\n]|\\\\|\\(?:quad|qquad|implies|Rightarrow)\b|\.(?=\s|$)/gu,
     )) {
@@ -190,22 +217,104 @@ export function checkCalculations(text: string): boolean {
   return inspect(text);
 }
 
+// Require one complete statement. Never fish a number out of a sentence
+// about an intermediate quantity, a list of roots, or an option label.
+function conclusion(text: string) {
+  const sentence = arithmetic(unwrap(text))
+    .replace(/[.。]$/u, "")
+    .trim();
+  const prefix =
+    /^(?:(?:the\s+)?(?:final\s+)?(?:answer|result|solution)(?:\s+is\b|\s*[:=：])|(?:答案|结果)(?:是|为|[:：])|(?:therefore|thus|hence|finally|so)\b[,\s]*|(?:所以|因此|故)[，,]?)\s*/iu;
+  const plain = sentence.replace(prefix, "");
+  const approx = /^(?:≈|approximately\b|about\b|约为?)\s*/iu;
+  const chain = plain.replace(approx, "").split(/([=≈])/u);
+  const name = /^[a-zA-Z]$/u.test(chain[0].trim()) ? chain[0].trim() : "";
+  const values = chain
+    .slice(name ? 2 : 0)
+    .filter((_, i) => i % 2 === 0)
+    .map(numeric);
+  const value = values[0];
+  if (!value || values.some((v) => !v)) return;
+  return {
+    name,
+    value,
+    approximate: approx.test(plain) || chain.includes("≈"),
+    explicit: plain !== sentence,
+    chain: values.length > 1,
+  };
+}
+
+function matches(source: Assignment, answer: Assignment) {
+  const a = source.value.places,
+    b = answer.value.places;
+  // A scalar answer printed with fewer decimal places may be rounded.
+  const rounded = a !== undefined && b !== undefined && b > 0 && b < a;
+  return (
+    consistent(source.value, answer.value, answer.approximate || rounded) ||
+    (source.approximate && consistent(answer.value, source.value, true))
+  );
+}
+
 export function checkWorkedAnswer(
   answer: string,
   steps: { text: string }[],
+  ask?: string,
 ): boolean {
   const final: Assignment[] = [],
     working: Assignment[] = [];
   if (!inspect(answer, final) || !steps.every((s) => inspect(s.text, working)))
     return false;
-  if (final.length !== 1) return true;
-  const target = final[0];
-  const values = working.filter((w) => w.name === target.name);
-  // No inference from unrelated numbers, intermediate variables or multiple roots.
-  if (values.length !== 1 || values[0].value.places !== undefined) return true;
-  return consistent(
-    values[0].value,
-    target.value,
-    target.approximate || values[0].approximate,
-  );
+  const target =
+    conclusion(answer) ?? (final.length === 1 ? final[0] : undefined);
+  if (!target || !steps.length) return true;
+  const terminal = steps[steps.length - 1].text;
+  const end = splitStudyMath(
+    terminal
+      .trim()
+      .replace(/[。.]$/u, "")
+      .trim(),
+  ).at(-1);
+  const last =
+    conclusion(terminal) ??
+    (end?.expression ? conclusion(end.expression) : undefined);
+  const task = unwrap(ask ?? "");
+  const variable =
+    /(?:\b(?:find|compute|determine|solve for|calculate|what is|value of)\s+(?:the value of\s+)?|(?:求出?|计算)\s*)([a-z])\s*(?:的值)?(?=\s*(?:[.。?？!！,，]|$|\b(?:when|given|if|for)\b))/iu.exec(
+      task,
+    )?.[1];
+  if (!target.name && variable && last?.name && variable !== last.name)
+    return true;
+  if (
+    !target.name &&
+    !variable &&
+    /(?:roots?\b|solutions\b|possible values|多解|各根|所有解|可能的值)/iu.test(
+      task,
+    )
+  )
+    return true;
+
+  // Match an explicitly named answer to its own variable. A bare number
+  // requires a single terminal calculation, never an earlier assignment.
+  if (!target.name && !variable && !last) return true;
+  const name = target.name || last?.name || (!last ? variable : undefined);
+  if (name) {
+    const values = working.filter((w) => w.name === name);
+    if (last?.name === name) values.push(last);
+    if (!values.length) return true;
+    // Distinct values for the same name could be multiple roots or cases.
+    const first = last?.name === name ? last : values[0];
+    if (values.some((v) => !matches(first, v) && !matches(v, first)))
+      return true;
+    if (
+      !target.name &&
+      !variable &&
+      !last?.explicit &&
+      !last?.chain &&
+      working.some((w) => w.name !== name)
+    )
+      return true;
+    return matches(first, target);
+  }
+  if (!last || (!last.explicit && !last.chain)) return true;
+  return matches(last, target);
 }

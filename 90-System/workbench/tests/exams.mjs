@@ -14,6 +14,9 @@ const {
   generation,
   validatePlan,
   parseIntakeModelJson,
+  quoteExamFractions,
+  checkLinearChart,
+  checkLinearChoice,
   createConfiguredModelEvidenceRoot,
   createReviewedModelProofAuthority,
   previewTextModelBody,
@@ -24,6 +27,8 @@ const {
   {
     additionalExports: `
     export * from "./lib/exams/contract.ts";
+    export { quoteExamFractions } from "./cloud/exams/fractions.ts";
+    export { checkLinearChoice, checkLinearChart } from "./cloud/exams/linear.ts";
     export { parseIntakeModelJson } from "./cloud/model-response.ts";
     export { CONTRACT_VERSION } from "./lib/stage2-contracts.ts";
     export { createConfiguredModelEvidenceRoot, createReviewedModelProofAuthority, previewTextModelBody } from "./cloud/model-request-proof.ts";
@@ -1058,4 +1063,514 @@ test("reject verifiably wrong solved arithmetic in notes, solutions and worked s
   assert.throws(() => validateNotes(document), unsafe);
   document.questions[0].parts[0].answer = "$m=\\frac{14}{3}$";
   validateNotes(document);
+});
+
+test("a short provider response persists each valid position through repeated partial repairs", () => {
+  const selected = { ...plan, sections: [{ ...choice, count: 10 }] };
+  const job = { input, plan: selected, progress: 1, count: 1 };
+  const start = (pending) => generation(job, pages, [], pending);
+  const second = { ...select, stem: "River levels rise after rainfall." };
+  const third = { ...select, stem: "A faucet slowly fills a metal basin." };
+  const fourth = { ...select, stem: "A well supplies a greenhouse." };
+  const work = start();
+  assert.equal(work.unit.start, 6);
+  assert.throws(() => work.validate(one(select)), unsafe);
+  const partial = work.validate(one(select), true);
+  assert.deepEqual(partial.questions, []);
+  assert.deepEqual(partial.pending.slots.map(Boolean), [
+    true,
+    false,
+    false,
+    false,
+  ]);
+  const repair = start(structuredClone(partial.pending));
+  assert.deepEqual(repair.unit.indices, [7, 8, 9]);
+  assert.throws(() => repair.validate(one(select), true), unsafe);
+  const partialAgain = repair.validate({ questions: [null, third] }, true);
+  assert.deepEqual(partialAgain.pending.slots.map(Boolean), [
+    true,
+    false,
+    true,
+    false,
+  ]);
+  const last = start(structuredClone(partialAgain.pending));
+  assert.deepEqual(last.unit.indices, [7, 9]);
+  assert.equal(last.unit.size, 2);
+  assert.equal(last.source.includes(select.parts[0].review), false);
+  const output = last.validate({ questions: [second, fourth] }, true);
+  assert.equal(output.pending, undefined);
+  assert.deepEqual(
+    output.questions.map((q) => q.stem),
+    [select, second, third, fourth].map((q) => q.stem),
+  );
+  assert.throws(
+    () => last.validate({ questions: [second, third, fourth] }, true),
+    unsafe,
+  );
+  assert.throws(
+    () => start().validate({ questions: [{ ...select, correct: 1 }] }, true),
+    unsafe,
+  );
+});
+
+test("final scalar answers agree with the worked result across answer and choice documents", () => {
+  const solved = (answer, text = "$x=10/2=5$", ask = "Solve for $x$.") => ({
+    stem: "An unknown value doubles to ten.",
+    options: [],
+    refs: [ref],
+    parts: [
+      {
+        ask,
+        answer,
+        marks: 5,
+        steps: [{ text, marks: 5 }],
+        review: "Check by substitution.",
+      },
+    ],
+  });
+  for (const answer of ["4", "$4$", "The answer is 4.", "$x=4$", "x=4"]) {
+    assert.throws(
+      () => request(1).validate(one(solved(answer))),
+      unsafe,
+      answer,
+    );
+    assert.throws(
+      () => validateNotes({ ...handout, ...one(solved(answer)) }),
+      unsafe,
+      answer,
+    );
+  }
+  for (const value of ["$x=5$", "$x=10/2=5$. Therefore $x=5$."]) {
+    assert.throws(() => request(1).validate(one(solved("x=4", value))), unsafe);
+    request(1).validate(one(solved("5", value)));
+  }
+  request(1).validate(one(solved("5")));
+  request(1).validate(one(solved("4.67", "$x=14/3$")));
+  request(1).validate(one(solved("$y=4$", "$x=10/2=5$", "Find $y$.")));
+  const q = solved("4");
+  const options = ["4", "5", "6"];
+  const mc = {
+    ...q,
+    options,
+    correct: 1,
+    parts: [
+      {
+        ...q.parts[0],
+        marks: 2,
+        steps: [{ ...q.parts[0].steps[0], marks: 2 }],
+      },
+    ],
+  };
+  assert.throws(() => request().validate(one(mc)), unsafe);
+  const corrected = {
+    ...mc,
+    correct: 2,
+    parts: [{ ...mc.parts[0], answer: "5" }],
+  };
+  request().validate(one(corrected));
+  for (const repeated of ["$10/2$", "2+3", "$\\frac{15}{3}$"]) {
+    assert.throws(
+      () =>
+        request().validate(
+          one({ ...corrected, options: [repeated, "5", "6"] }),
+        ),
+      unsafe,
+    );
+  }
+});
+
+test("short concrete formula tasks cannot be copied or re-numbered across mock pages or papers", () => {
+  const solve = (stem, ask) =>
+    one({
+      stem,
+      options: [],
+      refs: [ref],
+      parts: [
+        {
+          ...analysis.parts[0],
+          ask,
+          marks: 5,
+          answer: "4",
+          steps: [{ marks: 5, text: "Isolate the unknown." }],
+        },
+      ],
+    });
+  const check = (sample, response, copied) => {
+    const sources = [{ ...pages[0], text: sample }, pages[1]];
+    for (const work of [
+      generation({ input, plan, count: 1, progress: 1 }, sources, []),
+      request(1, [sample]),
+    ]) {
+      if (copied) assert.throws(() => work.validate(response), unsafe, sample);
+      else work.validate(response);
+    }
+  };
+  const result = solve("Given $2x+3=11$.", "Find $x$.");
+  check("Solve 2x + 3 = 11.", result, true);
+  check("Q3. Solve $5x+7=27$ for x. [2 marks]", result, true);
+  check("求解方程 $3x+1=13$。", result, true);
+  check("Find x: $2x=8$.", solve("$3x=12$", "Solve."), true);
+  check("Evaluate $2+2$.", solve("Calculate $3+1$.", "Give the value."), true);
+  check(
+    "Differentiate $x^2+2x$.",
+    solve("Consider $x^{2}+2x$.", "Find its derivative."),
+    true,
+  );
+  check(
+    "Differentiate $x^2+2x$.",
+    solve("Consider $x^{2}+2x$.", "Integrate."),
+    false,
+  );
+  check("Solve $2x^2+3=11$.", result, false);
+  check(
+    "Use $y=mx+c$ to represent parcel fees.",
+    solve("Use $y=mx+c$ to represent a ticket price.", "Find the intercept."),
+    false,
+  );
+  check(
+    "A factory outputs $q=2t+3$ units. Find the demand slope.",
+    solve(
+      "A water meter displays $q=3t+4$ after a reset.",
+      "Find the maximum flow.",
+    ),
+    false,
+  );
+});
+
+test("citations preserve signs and token boundaries in captured quotes and numbered lines", () => {
+  const example = (text) =>
+    generation({ input, count: 0, progress: 0 }, [{ ...pages[0], text }], []);
+  const cite = (w, r) =>
+    w.validate({
+      plan,
+      evidence: [{ topic: 1, ref: { source: 1, page: 3, ...r } }],
+    }).evidence[0].ref.excerpt;
+  const data = example(
+    "A rise is not expected. A non-binding cap. The slope is −12.50% per day. 损失为- 43.5个百分点。",
+  );
+  for (const excerpt of [
+    "12.50% per day",
+    "2.50% per day",
+    "−12.50",
+    "binding cap",
+    "expec",
+    "43.5个百分点",
+  ]) {
+    assert.throws(() => cite(data, { excerpt }), unsafe, excerpt);
+  }
+  for (const excerpt of [
+    "−12.50% per day",
+    "non-binding cap",
+    "- 43.5个百分点",
+  ]) {
+    assert.equal(cite(data, { excerpt }), excerpt);
+  }
+  const repeated = example("Rate = −8.25% previously. Now 8.25% annually.");
+  assert.equal(cite(repeated, { excerpt: "8.25%" }), "8.25%");
+  for (const mark of ["-", "−", "− ", "负"]) {
+    for (let pad = 88; pad <= 104; pad++) {
+      const token = mark + "123.45%";
+      const text =
+        "例".repeat(pad) +
+        token +
+        "为本节课给出的相对变化率，每年进行一次调整。";
+      const work = example(text);
+      const fragments = Object.values(JSON.parse(work.source).pages[0].lines);
+      assert.equal(fragments.join(""), text);
+      const index = fragments.findIndex((line) => line.includes(token));
+      assert.ok(index >= 0, token + " split after " + pad);
+      assert.ok(cite(work, { line: index + 1 }).includes(token));
+    }
+  }
+});
+
+test("bounded difficulty descriptions survive planning and confirmation without truncation", () => {
+  for (const size of [172, 196, 400]) {
+    const difficulty = "A".repeat(size);
+    const result = proposal().validate({
+      plan: { ...plan, difficulty },
+      evidence: [{ topic: 1, ref }],
+    });
+    const cmd = {
+      contractVersion: CONTRACT_VERSION,
+      id,
+      action: "confirm",
+      plan: result.plan,
+      count: 2,
+      revision,
+    };
+    assert.equal(writeExam.parse(cmd).plan.difficulty, difficulty);
+  }
+  assert.ok(
+    !blueprint.safeParse({ ...plan, difficulty: "A".repeat(401) }).success,
+  );
+});
+
+test("a provable two-point model must have exactly one valid answer and consistent working", () => {
+  const question = {
+    stem: "A line passes through $(1,6)$ and $(4,15)$.",
+    options: ["$h=3t+3$", "$h=3t-3$", "$h=t+5$", "$h=4t+2$"],
+    correct: 1,
+    refs: [ref],
+    parts: [
+      {
+        ask: "Which model gives the height?",
+        answer: "$h=3t+3$",
+        steps: [
+          { text: "$m=(15-6)/(4-1)=3$", marks: 1 },
+          { text: "$h=3t+3$", marks: 1 },
+        ],
+        marks: 2,
+        review: "检查两个坐标。",
+      },
+    ],
+  };
+  const incorrect = {
+    ...question,
+    options: ["$h=3t+4$", ...question.options.slice(1)],
+    parts: [{ ...question.parts[0], answer: "$h=3t+4$" }],
+  };
+  const duplicate = {
+    ...question,
+    options: [...question.options.slice(0, 3), "$h=3(t+1)$"],
+  };
+  for (const invalid of [incorrect, duplicate])
+    assert.throws(() => request().validate(one(invalid)), unsafe);
+  request().validate(one(question));
+  for (const stem of [
+    "The function has $h(1)=6$, $h(4)=15$.",
+    "At $t=1$, $h=6$ and at $t=4$, $h=15$.",
+    question.stem,
+  ]) {
+    for (const [q, ok] of [
+      [question, true],
+      [incorrect, false],
+      [duplicate, false],
+    ]) {
+      const { ask, steps } = q.parts[0];
+      assert.equal(
+        checkLinearChoice(stem, ask, q.options, q.correct, steps),
+        ok,
+        stem,
+      );
+    }
+    assert.equal(
+      checkLinearChoice(stem, question.parts[0].ask, question.options, 1, [
+        { text: "$h=3t+1$" },
+      ]),
+      false,
+    );
+  }
+  const job = {
+    input,
+    progress: 0,
+    count: 1,
+    plan: { ...plan, sections: [{ ...choice, count: 2, optionCount: 4 }] },
+  };
+  const group = generation(job, pages, []);
+  assert.equal(JSON.parse(group.source).unit.required.questions, 2);
+  const other = { ...select, options: [...select.options, "12 L/s"] };
+  const raw = { questions: [incorrect, other, question, duplicate] };
+  assert.throws(() => group.validate(raw), unsafe);
+  const checked = group.validate(raw, true);
+  assert.deepEqual(
+    checked.questions.map((q) => q.stem),
+    [question.stem, other.stem],
+  );
+  assert.equal(checked.questions[0].parts[0].answer, "$h=3t+3$");
+  const repair = group.validate(
+    { questions: [incorrect, other, duplicate, incorrect] },
+    true,
+  );
+  assert.deepEqual(repair.pending.slots.map(Boolean), [false, true]);
+});
+
+test("repair only bare rational coordinates and answer literals before strict parsing", () => {
+  const quote = quoteExamFractions;
+  const raw =
+    '{"xs":[0,1/2,2/3,3/4,4/5,5/6,6/7,7/8,8/9,9/10,10/11,11/12],"ys":[-1 / 2,0.5],"answer":14/3}';
+  assert.throws(() => parseIntakeModelJson(raw));
+  assert.equal(
+    quote(String.raw`{"answer":"$\frac{12}{5}$"}`),
+    String.raw`{"answer":"$\\frac{12}{5}$"}`,
+  );
+  const fixed = quote(raw);
+  assert.equal(quote(fixed), fixed);
+  const parsed = parseIntakeModelJson(fixed);
+  assert.equal(parsed.xs[11], "11/12");
+  assert.equal(parsed.ys[0], "-1/2");
+  assert.equal(parsed.answer, "14/3");
+  const untouched = JSON.stringify({
+    citation: '"xs":[2/3]',
+    answer: "$\\frac{2}{3}$",
+    name: "3/4",
+  });
+  assert.equal(quote(untouched), untouched);
+  for (const invalid of [
+    '{"xs":[1/0]}',
+    '{"xs":[1/3 +2]}',
+    '{"marks":1/3}',
+    '{"xs":[1/2],"xs":[1/2]}',
+    '{"ys":[1/2]} another',
+  ])
+    assert.throws(() => parseIntakeModelJson(quote(invalid)));
+  const value = structuredClone(select);
+  value.chart.lines[0].xs = [0, "4/2", 4];
+  const inputText = JSON.stringify(one(value)).replace('"4/2"', "4/2");
+  const result = request().validate(parseIntakeModelJson(quote(inputText)));
+  assert.deepEqual(
+    result.questions[0].chart.lines[0].points,
+    plotted.lines[0].points,
+  );
+  for (const bad of ["1/0", "Math.random()", "2+2", "4/2 xyz"]) {
+    value.chart.lines[0].xs[1] = bad;
+    assert.throws(() => request().validate(one(value)), unsafe);
+  }
+});
+
+test("supply and demand data must satisfy each explicit equation on the labelled axes", () => {
+  const fig = {
+    x: "Quantity (Q)",
+    y: "Price (P)",
+    lines: [
+      {
+        name: "Demand",
+        points: [
+          [0, 50],
+          [40, 30],
+          [100, 0],
+        ],
+      },
+      {
+        name: "Supply",
+        points: [
+          [20, 0],
+          [40, 10],
+          [80, 30],
+        ],
+      },
+    ],
+  };
+  const incorrect = structuredClone(fig);
+  incorrect.lines[0].points[1][1] = 29;
+  for (const text of [
+    "$Q_d=100-2P$ and $Q_s=20+2P$.",
+    "需求 $Q_{d}=100-2P$，供给 $Q_{s}=20+2P$。",
+    "Inverse demand P=50-Q/2 and supply P=Q/2-10.",
+  ]) {
+    assert.equal(checkLinearChart(text, fig), true);
+    assert.equal(checkLinearChart(text, incorrect), false, text);
+  }
+  const notes = structuredClone(handout);
+  const topic = notes.chapter.concepts[0];
+  topic.example = "Demand $Q_d=100-2P$ and supply $Q_s=20+2P$.";
+  topic.chart = {
+    title: "Supply",
+    x: fig.x,
+    y: fig.y,
+    lines: [{ name: "Supply", xs: [20, 40, 80], ys: [0, 10, 30] }],
+  };
+  validateNotes(notes);
+  topic.chart.lines[0].ys[2] = 31;
+  assert.throws(() => validateNotes(notes), unsafe);
+});
+
+test("bilingual explanations include reasoning and Chinese review, while an English-only plan stays English", () => {
+  const notePlan = {
+    ...notes,
+    language: "English questions, bilingual English and Chinese explanations",
+  };
+  const validate = (d) => request(0, [], notePlan, "notes").validate(d);
+  const d = structuredClone(handout);
+  d.chapter.concepts[0].body += " 先求体积变化，再除以时间。";
+  const p = d.questions[0].parts[0];
+  const second = d.questions[0].parts[1];
+  second.steps[0].text += " 列出到达指定体积时的方程。";
+  p.answer = "The volume grows steadily.\n体积匀速增加。";
+  p.steps[0].text += " Use the initial value and slope.";
+  validate(d);
+  for (const override of [
+    { review: "Check the rate." },
+    { answer: "The volume grows steadily." },
+    { steps: [{ marks: 2, text: "Use the slope and intercept." }] },
+  ]) {
+    const fail = structuredClone(d);
+    Object.assign(fail.questions[0].parts[0], override);
+    assert.throws(() => validate(fail), unsafe);
+    request(0, [], { ...notes, language: "English only" }, "notes").validate(
+      fail,
+    );
+  }
+});
+
+test("a derived equation must agree with the selected model even for narrative measurements", () => {
+  const options = ["$h=2.5t+3$", "$h=3t+2.5$", "$h=6t+3$", "$h=24t+3$"];
+  const steps = [
+    { text: "The rate is $m=(27-3)/8=3$." },
+    { text: "Hence $h=3t+3$. 因此得到直线方程。" },
+  ];
+  for (const stem of [
+    "The height rises linearly from $(0,3)$ to $(8,27)$.",
+    "A tank starts at height 3 and reaches height 27 after eight minutes at a constant rate.",
+  ]) {
+    const verify = (answers, working) =>
+      checkLinearChoice(
+        stem,
+        "Which expression gives the height?",
+        answers,
+        1,
+        working,
+      );
+    assert.equal(verify(options, steps), false);
+    const fixed = ["$h=3(t+1)$", ...options.slice(1)];
+    assert.equal(
+      verify(fixed, [...steps, { text: "Reject $h=2.5t+3$." }]),
+      true,
+    );
+    assert.equal(verify([...fixed.slice(0, 3), "$h(t)=3+3t$"], steps), false);
+  }
+});
+
+test("price controls leave labelled demand and supply equations in force", () => {
+  const area =
+    "Demand $Q_d=24-2P$ and supply $Q_s=3P-6$. After a ceiling at $P=4$, compare demand and supply.";
+  const correct = {
+    x: "Quantity",
+    y: "Price",
+    lines: [
+      {
+        name: "$Q_d$",
+        points: [
+          [0, 12],
+          [12, 6],
+          [16, 4],
+          [24, 0],
+        ],
+      },
+      {
+        name: "$Q_s$",
+        points: [
+          [0, 2],
+          [6, 4],
+          [12, 6],
+        ],
+      },
+    ],
+  };
+  assert.equal(checkLinearChart(area, correct), true);
+  for (const [index, points] of [
+    [
+      [5, 7],
+      [12, 0],
+    ],
+    [
+      [0, -2],
+      [5, 1],
+      [14, 4],
+    ],
+  ].entries()) {
+    const wrong = structuredClone(correct);
+    wrong.lines[index].points = points;
+    assert.equal(checkLinearChart(area, wrong), false);
+  }
 });

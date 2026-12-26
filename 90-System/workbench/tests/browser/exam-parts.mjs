@@ -49,7 +49,7 @@ try {
   const first = sections.first(),
     second = sections.last();
   await first.locator("summary").click();
-  await first.getByLabel("题数", { exact: true }).fill("2");
+  await first.getByLabel("题数", { exact: true }).fill("3");
   await first.getByLabel("选项数量", { exact: true }).selectOption("3");
   await first.locator("summary").click();
   await second.locator("summary").click();
@@ -119,12 +119,20 @@ try {
   const read = async (part) =>
     (await (await get(part)).json()).reading.questions;
   const answers = await read("key");
-  assert.equal(answers.length, 3);
+  assert.equal(answers.length, 4);
   assert.match(answers[0].stem, /workshop/);
   assert.match(answers[1].stem, /painter/);
+  assert.match(answers[2].stem, /bakery/);
+  const slope = (7 - 19) / (6 - 2);
+  const expected = "$m=" + slope + "$";
   assert.deepEqual(
-    answers.slice(0, 2).map((q) => q.options[q.correct - 1]),
-    ["2 kites", "30 credits"],
+    answers[2].options.filter((o) => o === expected),
+    [expected],
+  );
+  assert.ok(answers[2].parts[0].steps.at(-1).text.includes("=" + slope + "$"));
+  assert.deepEqual(
+    answers.slice(0, 3).map((q) => q.options[q.correct - 1]),
+    ["2 kites", "30 credits", expected],
   );
   for (const [i, q] of answers.entries()) {
     for (const p of q.parts)
@@ -132,13 +140,13 @@ try {
         p.marks,
         p.steps.reduce((sum, v) => sum + v.marks, 0),
       );
-    if (i < 2) assert.equal(q.parts[0].answer, q.options[q.correct - 1]);
+    if (i < 3) assert.equal(q.parts[0].answer, q.options[q.correct - 1]);
   }
   for (const part of ["paper", "sheet", "key", "review"]) {
     const questions = await read(part);
     assert.deepEqual(
       questions.map((q) => q.parts.map((p) => p.marks)),
-      [[2], [2], [4, 6]],
+      [[2], [2], [2], [4, 6]],
     );
     if (part === "paper" || part === "sheet")
       assert.doesNotMatch(
@@ -164,7 +172,7 @@ try {
     await (await download).saveAs(path.join(out, "parts-" + part + ".pdf"));
   }
   console.log(
-    "320px · 2 + 2 + (4 + 6) preserved. 5 synthetic calls including plan. Two refreshes; retry requested only missing MCQ index 1, then only failed written question.",
+    "320px · 2 + 2 + 2 + (4 + 6) preserved. 5 synthetic calls including plan. After each refresh, retry requested only the invalid and missing MCQs [1,2], then only the failed written question.",
   );
   failed = false;
 } finally {

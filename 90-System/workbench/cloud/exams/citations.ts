@@ -11,29 +11,83 @@ export const ref = z.union([
   z.object({ ...locator, excerpt: z.string().trim().min(4).max(100) }).strict(),
 ]);
 
-// Lines are deterministic, one-based and lossless. Prefer sentence and word
-// boundaries; avoid dividing UTF-16 surrogate pairs or generating orphan tails.
+// A cut is a UTF-16 offset *between* characters. Keep words and signed
+// quantities intact, including when Chinese text has no separating spaces.
+function blockedCuts(text: string) {
+  const blocked = new Uint8Array(text.length + 1);
+  for (const token of [
+    /(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu,
+    /(?=(\p{L}['’‐‑-]\p{L}))/gu,
+    /(?:[+−﹣－±负-]\s*)?(?:[$£€¥￥]\s*)?(?:\p{Nd}+(?:[.,，．]\p{Nd}+)*|[.．]\p{Nd}+)(?:[eE][+−-]?\p{Nd}+)?(?:\s*[%％‰])?/gu,
+    /[+−﹣－±-]\s*[\p{L}\p{N}]/gu,
+    /[\u{10000}-\u{10ffff}]/gu,
+  ]) {
+    for (const m of text.matchAll(token)) {
+      const end = m.index + (m[1] ?? m[0]).length;
+      blocked.fill(1, m.index + 1, end);
+    }
+  }
+  return blocked;
+}
+
+// Keep the wire format lossless, even for one unbroken token longer than
+// the line limit. Such a fragment alone cannot serve as a quotation.
 function lines(text: string) {
   const result: Record<number, string> = {};
+  const excerpts: Record<number, string> = {};
+  const blocked = blockedCuts(text);
   let cursor = 0;
   for (let i = 1; cursor < text.length; i++) {
-    const left = text.length - cursor;
-    let n = Math.min(100, left);
-    if (left > 100) {
-      const chunk = text.slice(cursor, cursor + Math.min(100, left - 10));
+    const max = Math.min(cursor + 100, text.length);
+    let end = max;
+    if (max < text.length) {
+      const preferred = Math.min(max, text.length - 10);
+      const chunk = text.slice(cursor, preferred);
       const sentence = Math.max(
         ...[". ", "? ", "! ", "。", "？", "！", "\n"].map((s) =>
           chunk.lastIndexOf(s),
         ),
       );
-      n = sentence >= 35 ? sentence + 1 : chunk.lastIndexOf(" ");
-      if (n < 35) n = chunk.length;
-      if (/[\ud800-\udbff]/.test(chunk[n - 1])) n--;
+      const space = chunk.lastIndexOf(" ");
+      const cut =
+        sentence >= 35 ? sentence + 1 : space >= 35 ? space : chunk.length;
+      end = cursor + cut;
+      while (end > cursor && blocked[end]) end--;
+      if (!text.slice(cursor, end).trim()) {
+        end = max;
+        while (end > cursor && blocked[end]) end--;
+        if (end === cursor) {
+          end = max;
+          if (/[\ud800-\udbff]/.test(text[end - 1])) end--;
+        }
+      }
     }
-    result[i] = text.slice(cursor, cursor + n);
-    cursor += n;
+    while (end < max && /\s/.test(text[end]) && !blocked[end + 1]) end++;
+    result[i] = text.slice(cursor, end);
+    let a = cursor,
+      b = end;
+    while (a < b && blocked[a]) a++;
+    while (a < b && blocked[b]) b--;
+    excerpts[i] = text.slice(a, b).trim();
+    cursor = end;
   }
-  return result;
+  return { result, excerpts };
+}
+
+function quoteFrom(text: string, quote: string) {
+  const blocked = blockedCuts(text);
+  const options = [quote];
+  if (/^(?:A|An|The) [a-zA-Z]/.test(quote))
+    options.push(quote[0].toLowerCase() + quote.slice(1));
+  for (const literal of options) {
+    let at = text.indexOf(literal);
+    while (at >= 0) {
+      const end = at + literal.length;
+      if (!blocked[at] && !blocked[end]) return text.slice(at, end);
+      at = text.indexOf(literal, at + 1);
+    }
+  }
+  return reject();
 }
 
 function reject(): never {
@@ -41,10 +95,11 @@ function reject(): never {
 }
 
 export function citations(pages: Page[]) {
-  const numbered = pages.map(({ text, ...page }) => ({
-    ...page,
-    lines: lines(text),
-  }));
+  const fragments = pages.map(({ text, ...page }) => {
+    const { result, excerpts } = lines(text);
+    return { numbered: { ...page, lines: result }, excerpts };
+  });
+  const numbered = fragments.map((f) => f.numbered);
   function bind(r: z.infer<typeof ref>): Reference {
     const i = numbered.findIndex(
       (p) => p.source === r.source && p.page === r.page,
@@ -53,22 +108,12 @@ export function citations(pages: Page[]) {
     const page = numbered[i];
     let excerpt: string;
     if ("line" in r) {
-      excerpt = page.lines[r.line]?.trim();
+      excerpt = fragments[i].excerpts[r.line];
       if (!excerpt) return reject();
     } else {
       const quote = r.excerpt.replace(/\s+/g, " ");
       const text = pages[i].text.replace(/\s+/g, " ");
-      let at = text.indexOf(quote);
-      // A sentence fragment can have its first letter capitalised, e.g.
-      // "A binding ceiling" inside "At a binding ceiling". Keep exact case
-      // for variables, units, proper symbols and every other word.
-      if (at < 0 && /^(?:A|An|The) [a-zA-Z]/.test(quote)) {
-        const literal = quote[0].toLowerCase() + quote.slice(1);
-        at = text.indexOf(literal);
-        if (at > 0 && /[\p{L}\p{N}]/u.test(text[at - 1])) return reject();
-      }
-      if (at < 0) return reject();
-      excerpt = text.slice(at, at + quote.length);
+      excerpt = quoteFrom(text, quote);
     }
     return { source: page.source, page: page.page, unit: page.unit, excerpt };
   }

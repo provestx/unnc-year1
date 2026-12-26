@@ -45,7 +45,7 @@ export const blueprint = z
     excluded: z.string().max(800),
     unknown: z.string().max(800),
     language: label,
-    difficulty: label,
+    difficulty: z.string().trim().min(1).max(400),
     minutes: z.number().int().min(0).max(600),
     sections: z.array(section).max(20),
   })
