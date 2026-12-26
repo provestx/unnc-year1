@@ -473,7 +473,7 @@ export function Blueprint({
                 <input
                   required
                   list="exam-levels"
-                  maxLength={140}
+                  maxLength={400}
                   value={plan.difficulty}
                   onChange={(e) => patch({ difficulty: e.target.value })}
                 />

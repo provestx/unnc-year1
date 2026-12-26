@@ -95,11 +95,11 @@ function reject(): never {
 }
 
 export function citations(pages: Page[]) {
-  const fragments = pages.map((p) => lines(p.text));
-  const numbered = pages.map(({ text, ...page }, i) => ({
-    ...page,
-    lines: fragments[i].result,
-  }));
+  const fragments = pages.map(({ text, ...page }) => {
+    const { result, excerpts } = lines(text);
+    return { numbered: { ...page, lines: result }, excerpts };
+  });
+  const numbered = fragments.map((f) => f.numbered);
   function bind(r: z.infer<typeof ref>): Reference {
     const i = numbered.findIndex(
       (p) => p.source === r.source && p.page === r.page,

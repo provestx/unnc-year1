@@ -242,7 +242,10 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
               marks: 2,
               answer: "30 credits",
               steps: [
-                { text: "Use the amount of the forgone commission.", marks: 2 },
+                {
+                  text: "Use the amount of the forgone commission. 按放弃的委托金额计算。",
+                  marks: 2,
+                },
               ],
               review: "考虑放弃的收入。",
             },

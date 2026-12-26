@@ -147,7 +147,7 @@ function stress() {
       {
         heading: "Clearing price · 均衡价格",
         body: [
-          "x ≤ 5，x ≥ −3，x ≠ 0。符号表 ≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅ αβπΔ ℃",
+          "x ≤ 5，x ≥ −3，x ≠ 0。符号表 ≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅ αβπΔ ℃‰",
           formula,
           ...Array.from(
             { length: 16 },
@@ -312,7 +312,7 @@ async function check(file, part) {
       assert.ok(joined.includes("Figure1") && joined.includes("市场均衡"));
       if (part === "notes") {
         assert.ok(joined.includes("Case16.") && joined.includes("即时自测"));
-        assert.ok(joined.includes("≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅αβπΔ"));
+        assert.ok(joined.includes("≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅αβπΔ℃‰"));
       }
       if (part === "index")
         assert.ok(tablePages >= 2 && joined.includes("Model20"));

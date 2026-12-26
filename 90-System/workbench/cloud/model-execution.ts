@@ -176,6 +176,9 @@ export type ModelExecutionOptions = {
     signal?: AbortSignal,
   ): Promise<void>;
   isScanBatch?(request: PreparedModelRequest): boolean;
+  // Optional domain-specific cleanup before strict decoding. The capture,
+  // its hash and the provider usage always refer to the original response.
+  normalizeIntakeContent?(content: string): string;
   validateOutput(
     output: Record<string, unknown>,
     request: PreparedModelRequest,
@@ -809,7 +812,9 @@ function executor(
         if (state.purpose === "intake_draft")
           return options.isScanBatch?.(request)
             ? parseScanBatchJson(content)
-            : parseIntakeModelJson(content);
+            : parseIntakeModelJson(
+                options.normalizeIntakeContent?.(content) ?? content,
+              );
         if (state.purpose !== "private_learning_grade")
           return parseStrictModelJson(content);
         try {

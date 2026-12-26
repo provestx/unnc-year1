@@ -267,7 +267,16 @@ export function checkWorkedAnswer(
   const target =
     conclusion(answer) ?? (final.length === 1 ? final[0] : undefined);
   if (!target || !steps.length) return true;
-  const last = conclusion(steps[steps.length - 1].text);
+  const terminal = steps[steps.length - 1].text;
+  const end = splitStudyMath(
+    terminal
+      .trim()
+      .replace(/[。.]$/u, "")
+      .trim(),
+  ).at(-1);
+  const last =
+    conclusion(terminal) ??
+    (end?.expression ? conclusion(end.expression) : undefined);
   const task = unwrap(ask ?? "");
   const variable =
     /(?:\b(?:find|compute|determine|solve for|calculate|what is|value of)\s+(?:the value of\s+)?|(?:求出?|计算)\s*)([a-z])\s*(?:的值)?(?=\s*(?:[.。?？!！,，]|$|\b(?:when|given|if|for)\b))/iu.exec(
@@ -287,7 +296,7 @@ export function checkWorkedAnswer(
   // Match an explicitly named answer to its own variable. A bare number
   // requires a single terminal calculation, never an earlier assignment.
   if (!target.name && !variable && !last) return true;
-  const name = target.name || last?.name || variable;
+  const name = target.name || last?.name || (!last ? variable : undefined);
   if (name) {
     const values = working.filter((w) => w.name === name);
     if (last?.name === name) values.push(last);

@@ -2,6 +2,8 @@
 /// <reference types="vite/client" />
 import { unzlibSync } from "fflate";
 import PDFDocument from "pdfkit/js/pdfkit.standalone";
+import units from "@fontsource/noto-serif-sc/files/noto-serif-sc-107-400-normal.woff?url";
+import accents from "@fontsource/noto-serif-sc/files/noto-serif-sc-91-400-normal.woff?url";
 import symbols from "@fontsource/noto-sans-math/files/noto-sans-math-math-400-normal.woff?url";
 import regular from "@fontsource/noto-serif-sc/files/noto-serif-sc-chinese-simplified-400-normal.woff?url";
 import bold from "@fontsource/noto-serif-sc/files/noto-serif-sc-chinese-simplified-700-normal.woff?url";
@@ -79,10 +81,12 @@ export async function createPaper(
   title: string,
   header: string,
 ) {
-  const [roman, heavy, math, equations] = await Promise.all([
+  const [roman, heavy, math, unitFont, extra, equations] = await Promise.all([
     localFont(regular),
     localFont(bold),
     localFont(symbols),
+    localFont(units),
+    localFont(accents),
     typesetMath(input),
   ]);
   const doc = new PDFDocument({
@@ -99,6 +103,8 @@ export async function createPaper(
   doc.registerFont("SC", roman);
   doc.registerFont("SC-Bold", heavy);
   doc.registerFont("Symbols", math);
+  doc.registerFont("Units", unitFont);
+  doc.registerFont("Extra", extra);
   const chunks: BlobPart[] = [];
   const content = new Promise<Blob>((resolve, reject) => {
     doc.on("data", (chunk: Uint8Array) => chunks.push(new Uint8Array(chunk)));
@@ -171,7 +177,10 @@ export class Paper {
         if (/^\s$/u.test(t)) t = " ";
         else if (/\p{Cf}|[\ufe0e\ufe0f]/u.test(t)) return;
         else if (!this.supports(font, t)) {
-          if (this.supports("Symbols", t)) font = "Symbols";
+          const fallback = ["Symbols", "Units", "Extra"].find((name) =>
+            this.supports(name, t),
+          );
+          if (fallback) font = fallback;
           else {
             actual = t;
             if (/[₀-₉₊₋₌₍₎⁰⁴-⁹⁺⁻⁼⁽⁾]/u.test(t)) {
