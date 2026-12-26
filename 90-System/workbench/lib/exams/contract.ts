@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { validLayout } from "./parts";
+export { sectionParts } from "./parts";
 import { CONTRACT_VERSION, uuid } from "../stage2-contracts";
 
 const label = z.string().trim().min(1).max(140);
@@ -31,8 +33,11 @@ const section = z
     count: z.number().int().min(1).max(60),
     marks: z.number().int().min(1).max(300),
     instructions: z.string().max(300),
+    partMarks: z.array(z.number().int().min(1).max(300)).max(15).optional(),
+    optionCount: z.number().int().min(3).max(6).optional(),
   })
-  .strict();
+  .strict()
+  .refine(validLayout);
 export const blueprint = z
   .object({
     topics: z.array(label).min(1).max(24),

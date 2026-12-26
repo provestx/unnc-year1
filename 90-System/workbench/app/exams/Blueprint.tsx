@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldGroup, Field } from "@/components/ui/field";
-import { Plus, RotateCcw } from "lucide-react";
+import { Plus, RotateCcw, X } from "lucide-react";
 import {
   blueprint,
   score,
+  sectionParts,
   type Batch,
   type Plan,
   type Reference,
 } from "../../lib/exams/contract";
+import { validLayout } from "../../lib/exams/parts";
 import { unitName } from "./client";
 export function Citations({
   refs,
@@ -100,6 +102,156 @@ export function Distribution({ plan }: { plan: Plan }) {
     </div>
   );
 }
+type Section = Plan["sections"][number];
+const sum = (marks: number[]) => marks.reduce((a, b) => a + b, 0);
+const positive = (value: number, max: number) =>
+  Number.isInteger(value) && value >= 1 && value <= max;
+
+function sectionIssue(s: Section) {
+  if (!positive(s.count, 60)) return "题数需为 1 至 60 的整数。";
+  const parts = s.choice ? undefined : sectionParts(s);
+  if (parts?.some((n) => !positive(n, 300)))
+    return "每问请填写 1 至 300 的整数分值。";
+  if (!positive(s.marks, 300)) return "每题合计需为 1 至 300 的整数分值。";
+  if (validLayout(s)) return "";
+  if (s.choice) return "单选题不设分问。请删除题型名称或要求中的分问说明。";
+  const mismatch = "请核对题型名称或要求中的分问数量，确保与每题设置一致。";
+  if (!parts?.length) return mismatch;
+  if (parts.length > 15) return "每题最多 15 问，请减少分问。";
+  if (sum(parts) !== s.marks)
+    return "分问合计与每题分值不同，请调整分问分值或题型要求。";
+  const original = sectionParts({ ...s, partMarks: undefined });
+  if (original?.length && original.join() !== parts.join()) {
+    return (
+      "题型名称或要求中仍写有 " +
+      original.join(" + ") +
+      " 分，请修改或删除旧分值。"
+    );
+  }
+  return mismatch;
+}
+
+function PartsEditor({
+  section,
+  parts,
+  change,
+}: {
+  section: Section;
+  parts: number[];
+  change: (changes: Partial<Section>) => void;
+}) {
+  const original = sectionParts({ ...section, partMarks: undefined });
+  const total = sum(parts);
+  const valid = parts.length
+    ? parts.every((n) => positive(n, 300))
+    : positive(section.marks, 300);
+  function apply(next: number[]) {
+    change(
+      next.length
+        ? { partMarks: next, marks: sum(next) }
+        : { partMarks: undefined },
+    );
+  }
+  function add() {
+    const next = parts.length ? [...parts] : [section.marks];
+    const largest = Math.max(...next);
+    // Keep the total stable when the current allocation can be split.
+    if (largest > 1) {
+      next[next.indexOf(largest)] = Math.ceil(largest / 2);
+      next.push(Math.floor(largest / 2));
+    } else if (parts.length) next.push(1);
+    apply(next);
+  }
+  return (
+    <fieldset className="exam-parts">
+      <legend>每题分问</legend>
+      {!!parts.length && (
+        <>
+          <p role="status">
+            {parts.length} 问 · 每题 {total} 分 · 本题型共{" "}
+            {total * section.count} 分
+          </p>
+          {valid && (
+            <div className="exam-bar" aria-hidden="true">
+              {parts.map((value, j) => (
+                <span key={j} style={{ flex: value }} />
+              ))}
+            </div>
+          )}
+          <div className="exam-parts-grid">
+            {parts.map((value, j) => (
+              <div key={j} className="exam-part">
+                <label>
+                  ({String.fromCharCode(97 + j)})
+                  <input
+                    type="number"
+                    required
+                    inputMode="numeric"
+                    min={1}
+                    max={300}
+                    aria-label={"第 " + (j + 1) + " 问分值"}
+                    aria-invalid={!positive(value, 300)}
+                    value={value || ""}
+                    onChange={(e) =>
+                      apply(
+                        parts.map((n, k) => (k === j ? +e.target.value : n)),
+                      )
+                    }
+                  />
+                  分
+                </label>
+                {!(parts.length === 1 && original?.length) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={"删除第 " + (j + 1) + " 问"}
+                    onClick={() => apply(parts.filter((_, k) => k !== j))}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {!parts.length && <p>可按每题分值拆分，或按题型要求生成。</p>}
+      {original?.length ? (
+        <small>
+          名称或要求中的分值为 {original.join(" + ")}{" "}
+          分。取消限定时请一并删除原有分值。
+        </small>
+      ) : null}
+      <div className="exam-row">
+        {parts.length < 15 && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!valid}
+            onClick={add}
+          >
+            <Plus />
+            {parts.length ? "添加分问" : "设置分问"}
+          </Button>
+        )}
+        {section.partMarks?.length && !original?.length ? (
+          <Button type="button" variant="ghost" onClick={() => apply([])}>
+            不限定分问
+          </Button>
+        ) : null}
+        {original?.length &&
+        (original.join() !== parts.join() ||
+          sum(original) !== section.marks) ? (
+          <Button type="button" variant="ghost" onClick={() => apply(original)}>
+            按要求还原
+          </Button>
+        ) : null}
+      </div>
+    </fieldset>
+  );
+}
+
 export function Blueprint({
   batch,
   busy,
@@ -118,7 +270,10 @@ export function Blueprint({
   const full = plan.topics.length >= 24;
   const duplicate = plan.topics.includes(draft);
   const canAdd = !!draft && !duplicate && !full && !busy;
+  const issues = mock ? plan.sections.map(sectionIssue) : [];
+  const invalidSection = issues.findIndex(Boolean);
   const valid =
+    invalidSection === -1 &&
     !draft &&
     blueprint.safeParse(plan).success &&
     (!mock ||
@@ -332,92 +487,146 @@ export function Blueprint({
           </FieldGroup>
           {mock ? (
             <>
-              {plan.sections.map((s, i) => (
-                <details className="exam-item" key={i}>
-                  <summary>
-                    {i + 1}　{s.type} · {s.count} 题 × {s.marks} 分 ·{" "}
-                    {levels[s.level]}
-                  </summary>
-                  <div className="exam-fields">
-                    <label>
-                      题型名称
-                      <input
-                        value={s.type}
-                        maxLength={140}
-                        onChange={(e) => edit(i, { type: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      作答形式
-                      <select
-                        value={s.choice ? "one" : "open"}
-                        onChange={(e) =>
-                          edit(i, { choice: e.target.value === "one" })
-                        }
-                      >
-                        <option value="one">单选</option>
-                        <option value="open">分步作答</option>
-                      </select>
-                    </label>
-                    <label>
-                      题数
-                      <input
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={s.count || ""}
-                        onChange={(e) => edit(i, { count: +e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      每题分值
-                      <input
-                        type="number"
-                        min={1}
-                        max={300}
-                        value={s.marks || ""}
-                        onChange={(e) => edit(i, { marks: +e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      难度分组
-                      <select
-                        value={s.level}
-                        onChange={(e) =>
-                          edit(i, { level: e.target.value as typeof s.level })
-                        }
-                      >
-                        {Object.entries(levels).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      字数、图表与分问要求
-                      <textarea
-                        value={s.instructions}
-                        maxLength={300}
-                        onChange={(e) =>
-                          edit(i, { instructions: e.target.value })
-                        }
-                      />
-                    </label>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() =>
-                      patch({
-                        sections: plan.sections.filter((_, n) => n !== i),
-                      })
-                    }
-                  >
-                    移除此题型
-                  </Button>
-                </details>
-              ))}
+              {plan.sections.map((s, i) => {
+                const parts = s.choice ? [] : (sectionParts(s) ?? []);
+                return (
+                  <details className="exam-item" key={i}>
+                    <summary>
+                      {i + 1}　{s.type} · {s.count} 题 × {s.marks} 分 ·{" "}
+                      {levels[s.level]}
+                      {!!parts.length && (
+                        <small className="exam-parts-summary">
+                          每题 {parts.join(" + ")} 分
+                        </small>
+                      )}
+                      {s.choice && s.optionCount && (
+                        <small className="exam-parts-summary">
+                          每题 {s.optionCount} 个选项
+                        </small>
+                      )}
+                      {issues[i] && (
+                        <span className="exam-parts-issue" role="status">
+                          {issues[i]}
+                        </span>
+                      )}
+                    </summary>
+                    <div className="exam-fields">
+                      <label>
+                        题型名称
+                        <input
+                          value={s.type}
+                          maxLength={140}
+                          onChange={(e) => edit(i, { type: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        作答形式
+                        <select
+                          aria-label="作答形式"
+                          value={s.choice ? "one" : "open"}
+                          onChange={(e) =>
+                            edit(i, {
+                              choice: e.target.value === "one",
+                              partMarks: undefined,
+                              optionCount: undefined,
+                            })
+                          }
+                        >
+                          <option value="one">单选</option>
+                          <option value="open">分步作答</option>
+                        </select>
+                      </label>
+                      <label>
+                        题数
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          value={s.count || ""}
+                          onChange={(e) => edit(i, { count: +e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        每题分值
+                        <input
+                          type="number"
+                          min={1}
+                          max={300}
+                          value={s.marks || ""}
+                          aria-label="每题分值"
+                          readOnly={!!parts.length}
+                          onChange={(e) => edit(i, { marks: +e.target.value })}
+                        />
+                        {!!parts.length && <small>按下方分问自动合计</small>}
+                      </label>
+                      <label>
+                        难度分组
+                        <select
+                          value={s.level}
+                          onChange={(e) =>
+                            edit(i, { level: e.target.value as typeof s.level })
+                          }
+                        >
+                          {Object.entries(levels).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {s.choice ? (
+                        <label>
+                          选项数量
+                          <select
+                            aria-label="选项数量"
+                            value={s.optionCount ?? ""}
+                            onChange={(e) =>
+                              edit(i, {
+                                optionCount: +e.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">不限定</option>
+                            {[3, 4, 5, 6].map((n) => (
+                              <option key={n} value={n}>
+                                {n} 个（A–{String.fromCharCode(64 + n)}）
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <PartsEditor
+                          section={s}
+                          parts={parts}
+                          change={(changes) => edit(i, changes)}
+                        />
+                      )}
+                      <label className="exam-requirements">
+                        字数、图表与分问要求
+                        <textarea
+                          aria-label="字数、图表与分问要求"
+                          value={s.instructions}
+                          maxLength={300}
+                          onChange={(e) =>
+                            edit(i, { instructions: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      onClick={() =>
+                        patch({
+                          sections: plan.sections.filter((_, n) => n !== i),
+                        })
+                      }
+                    >
+                      移除此题型
+                    </Button>
+                  </details>
+                );
+              })}
               <Button
                 type="button"
                 variant="outline"
@@ -453,11 +662,16 @@ export function Blueprint({
         <small>
           {draft
             ? "请先添加主题或清空输入框"
-            : !valid
-              ? mock
-                ? "请核对范围与蓝图，单卷最多 80 题"
-                : "请至少选择一个主题，填写语言与难度"
-              : "自主练习，不会添加待办或排期。"}
+            : invalidSection !== -1
+              ? "请检查第 " +
+                (invalidSection + 1) +
+                " 个题型。" +
+                issues[invalidSection]
+              : !valid
+                ? mock
+                  ? "请核对范围与蓝图，单卷最多 80 题"
+                  : "请至少选择一个主题，填写语言与难度"
+                : "自主练习，不会添加待办或排期。"}
         </small>
         <Button
           type="button"

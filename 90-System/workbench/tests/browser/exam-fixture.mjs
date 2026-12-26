@@ -2,6 +2,7 @@
 export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let failedOnce = false;
+let mergedOnce = false;
 export async function examResponse({ pages, mode, unit, plan }) {
   if (
     !unit &&
@@ -197,6 +198,61 @@ export async function examResponse({ pages, mode, unit, plan }) {
   if (mode === "mock") {
     choice.topic = topics[0];
     written.topic = topics[1];
+    if (plan.sections[0].count === 2 && plan.sections[1]?.marks === 10) {
+      // The first transaction settles with a valid item and an invalid item.
+      // A repair must ask for precisely the bad position. Next, try to replace
+      // the agreed 4 + 6 split with a single 10-mark answer.
+      if (unit.section === 0) {
+        if (!unit.indices)
+          return { questions: [choice, { ...choice, correct: 3 }] };
+        if (unit.size !== 1 || JSON.stringify(unit.indices) !== "[1]")
+          throw Error("Unexpected repair scope");
+        const extra = {
+          ...choice,
+          stem: "A painter chooses a mural instead of a commission worth thirty credits. No other offers exist.",
+          options: ["30 credits", "60 credits", "Zero credits"],
+          correct: 1,
+          eliminations: [
+            "The commission was forgone.",
+            "This doubles the lost fee.",
+            "The forgone alternative has value.",
+          ],
+          parts: [
+            {
+              ask: "How much income did the painter forgo?",
+              marks: 2,
+              answer: "30 credits",
+              steps: [
+                { text: "Use the amount of the forgone commission.", marks: 2 },
+              ],
+              review: "考虑放弃的收入。",
+            },
+          ],
+        };
+        return { questions: [extra] };
+      }
+      if (!mergedOnce) {
+        mergedOnce = true;
+        return {
+          questions: [
+            {
+              ...written,
+              parts: [
+                {
+                  ...written.parts[0],
+                  marks: 10,
+                  steps: [{ text: "A single merged task.", marks: 10 }],
+                },
+              ],
+            },
+          ],
+        };
+      }
+      written.parts[0].marks = 4;
+      written.parts[0].steps[1].marks = 3;
+      written.parts[1].marks = 6;
+      written.parts[1].steps[1].marks = 5;
+    }
     if (!failedOnce && unit.book === 2 && unit.section === 0) {
       failedOnce = true;
       choice.options[0] = choice.options[1];

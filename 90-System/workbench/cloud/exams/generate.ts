@@ -2,11 +2,15 @@ import { z } from "zod";
 import {
   blueprint,
   schedule,
+  sectionParts,
+  type Question,
   type Batch,
   type Reading,
   type Plan,
   type Reference,
 } from "../../lib/exams/contract";
+import { matchesLayout, validLayout } from "../../lib/exams/parts";
+import { originality } from "./originality";
 import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
 import { IntakeError } from "../../lib/intake/errors";
 import type { ModelTemplate } from "../model-request-proof";
@@ -29,7 +33,7 @@ Use valid KaTeX inside $...$ or $$...$$ for mathematics. Double backslashes in J
 const planning = `Propose one editable plan for the chosen mode. Read syllabus pages for scope and explicit exclusions, mock papers for assessed objectives, structure, wording constraints, marks and time, and course material for what can actually be taught. Respect source roles. Keep topic order close to the syllabus or source chapters. If evidence conflicts, describe it in unknown and prefer explicit scope over inferred frequency. Do not treat an omission as an exclusion. Label estimates, incomplete coverage and course-only scope as provisional in unknown.
 Return {"plan":{"topics":["short title"],"excluded":"","unknown":"","language":"English questions, English and Chinese explanations and notes","difficulty":"short description","minutes":0,"rules":[],"sections":[]},"evidence":[{"topic":"exact topic title","ref":R}]}.
 Use 1–24 distinct teachable topics, one exact title and one strongest supporting R per topic. Keep labels within 140 characters each, unknown and excluded within 800 each. Give one topic per coherent chapter or learning goal. Do not force a fixed number. Suggest English paper text with bilingual explanations and notes unless the evidence calls for another language. No solutions or answer hints.
-For notes use sections=[], rules=[], minutes=0. For mock infer 1–20 sections in paper order. A section has exactly {type:string,level:"foundation"|"standard"|"stretch",choice:boolean,count:integer 1–60,marks:integer 1–300,instructions:string}. Only single-answer multiple choice uses choice=true. Marks are PER question. Group equal-weight items of the same type and level. Split differing marks into separate sections. Verify total questions (at most 80) and sum(count × marks) against the evidence. In instructions include any subpart, diagram, word-length or choice constraints within 300 characters. Use minutes 1–600, or 0 if unknown. Provide up to 8 distinct, source-backed rules for the practice cover (each at most 200 characters) e.g. applicable answer format or allowed aids. Use [] if unsupported. Never present these as official requirements.`;
+For notes use sections=[], rules=[], minutes=0. For mock infer 1–20 sections in paper order. A section has exactly {type:string,level:"foundation"|"standard"|"stretch",choice:boolean,count:integer 1–60,marks:integer 1–300,instructions:string,partMarks?:integer[],optionCount?:integer}. Only single-answer multiple choice uses choice=true. Marks are PER question. Group only items of the same type, level, mark total and subpart layout. Split differing layouts into separate sections. For a written question with known subdivisions, partMarks must list each positive integer award IN ORDER and sum to marks, e.g. [4,6] for a 10-mark two-part question. Never merge or reverse these awards. For a choice section include optionCount (3–6) when known. Omit unsupported fields rather than guessing. Keep scores in structured fields, not repeated in prose. Verify total questions (at most 80) and sum(count × marks) against the evidence. In instructions include any subpart, diagram, word-length or choice constraints within 300 characters. Use minutes 1–600, or 0 if unknown. Provide up to 8 distinct, source-backed rules for the practice cover (each at most 200 characters) e.g. applicable answer format or allowed aids. Use [] if unsupported. Never present these as official requirements.`;
 
 const writing = `Create only the assigned unit, under 6000 output tokens. Respect the confirmed plan's topics, exclusions, difficulty, language, rules and section constraints. English stems, prompts and options are the default. Give worked explanations in English and Chinese and concise Chinese review guidance unless plan.language says otherwise. Teach and assess the same objectives using original examples, reasoning paths and values across books. Never paraphrase, translate, swap numbers in, or repeat a question from pages or previous. No solutions or hints in the paper, graph labels, captions, rules or formula sheet.
 Output shapes:
@@ -43,7 +47,7 @@ Use only these keys. Omit absent optional fields, never null. Nonempty text up t
 For every Q give topic (copy one plan.topics title exactly), self-contained context in stem and 1–15 distinct tasks in parts, one ask per actual subquestion. Do not include question numbers or marks in the text. Reference the underlying method, not a solved example. Use positive integer marks. Sum 1–20 non-overlapping step awards to each part's marks. State the answer with units and precision. Each step must demonstrate the calculation or argument earning its marks. Derive results, state assumptions and domain restrictions, check by substitution or an independent calculation and round only at the end. For written analysis give claim, supporting reasoning, relevant evidence and evaluation criteria when needed. For each part give a specific misconception and corrective check in review. Include a Chinese strategy (≤600 characters) on how to start, approach, check and allocate time for this question. Time suggestions must be estimates proportional to marks, never exam rules.
 Single-answer choice: one part, 3–6 parallel, mutually exclusive options (≤600 characters each) without letters, numbering, ticks or hints. Solve independently, verify exactly one option including equivalent units, fractions and rounding, and vary the correct position. Set correct to its ONE-based index and answer to that option's EXACT text. Provide eliminations, one distinct explanation per option in the same order (≤600 characters each, no letter prefixes). Explain why the true option follows and the precise misconception or contradiction for each distractor. No other question may use correct or eliminations. For those questions options=[].
 Use G where needed for reasoning or teaching. Supply neutral caption (≤300 characters), quantities and units on both axes, named series with axis labels and series names ≤40 characters. Each of 1–4 distinct series has paired xs and ys arrays of equal length (2–16 finite numbers each, magnitude ≤10000000), x strictly increasing. Verify intercepts, slopes, intersections, units and all plotted points against the question, solution or example. Use exact coordinates where answers depend on them. Label synthetic illustrations as hypothetical. Omit charts that cannot be supported. Never emit SVG.
-Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
+Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. When partMarks is specified, parts must have exactly those marks in that order, one distinct ask and its own answer and rubric per award. When optionCount is specified, use exactly that many options. If unit.indices exists, generate only those zero-based positions in the listed order. Omit completed items. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
 Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Use a bilingual heading, then explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–4 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
 
 export const templates: ModelTemplate[] = [
@@ -254,6 +258,7 @@ export function validatePlan(
   if (new Set(rules.map(normal)).size !== rules.length) unsafe();
   rules.forEach(checkVisible);
   for (const section of plan.sections) {
+    if (!validLayout(section)) unsafe();
     checkVisible(section.type);
     checkVisible(section.instructions);
   }
@@ -264,11 +269,44 @@ export function validatePlan(
   )
     unsafe();
 }
-export function generation(batch: Batch, pages: Page[], previous: string[]) {
+// Stored only in the current unfinished step. Never expose solutions on a
+// batch response or include them in the next provider prompt.
+export type PendingChoices = {
+  slots: (Question | null)[];
+  formulae?: Reading["formulae"];
+};
+export function generation(
+  batch: Batch,
+  pages: Page[],
+  previous: string[],
+  pending?: PendingChoices,
+) {
   const mode = batch.input.mode;
-  const unit = batch.plan
+  const target = batch.plan
     ? schedule(mode, batch.plan, batch.count)[batch.progress]
     : undefined;
+  if (
+    pending &&
+    (!target ||
+      !batch.plan?.sections[target.section]?.choice ||
+      pending.slots.length !== target.size)
+  )
+    unsafe();
+  const holes = pending?.slots.flatMap((q, i) => (q ? [] : [i]));
+  const unit =
+    target && holes
+      ? {
+          ...target,
+          size: holes.length,
+          indices: holes.map((i) => target.start + i),
+        }
+      : target;
+  if (pending)
+    previous = previous.concat(
+      pending.slots.flatMap((q) =>
+        q ? q.parts.map((p) => q.stem + " " + p.ask) : [],
+      ),
+    );
   // Reuse the full ordered material and confirmed plan prefix. Only the
   // assigned segment and bounded prompt history vary between successive calls.
   const source = JSON.stringify({
@@ -301,7 +339,7 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
       unsafe();
     return { ...v, refs: references };
   };
-  function validate(raw: unknown) {
+  function validate(raw: unknown, keepValid = false) {
     const seen = new Set(previous.map(scenario));
     try {
       if (!unit) {
@@ -323,15 +361,18 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
           result.evidence.length !== result.plan.topics.length
         )
           unsafe();
+        for (const s of result.plan.sections) {
+          const parts = sectionParts(s);
+          if (parts) s.partMarks = parts;
+        }
         return {
           plan: result.plan,
           evidence: result.evidence.map((e) => ({ ...e, ref: bind(e.ref) })),
         };
       }
-      validateText(raw);
       const data = z
         .object({
-          questions: z.array(question).min(1).max(6),
+          questions: z.array(z.unknown()).min(1).max(6),
           chapter: chapter.optional(),
           formulae: z.array(entry).max(8).optional(),
         })
@@ -344,7 +385,12 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
           : !data.chapter || data.formulae || data.questions.length > 4
       )
         unsafe();
-      const questions = data.questions.map((q) => {
+      validateText(data.chapter);
+      validateText(data.formulae);
+      const original = originality(pages, previous);
+      const validateQuestion = (item: unknown) => {
+        validateText(item);
+        const q = question.parse(item);
         if (
           q.topic &&
           (section
@@ -371,8 +417,15 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
           q.eliminations
         )
           unsafe();
-        const total = q.parts.reduce((a, p) => a + p.marks, 0);
-        if (section && total !== section.marks) unsafe();
+        if (
+          section &&
+          !matchesLayout(
+            section,
+            q.parts.map((p) => p.marks),
+            q.options.length,
+          )
+        )
+          unsafe();
         const exposed = [
           q.stem,
           ...q.options,
@@ -384,12 +437,14 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
           ...(q.chart?.lines.map((l) => l.name) ?? []),
         ];
         exposed.forEach(checkVisible);
+        const current = new Set<string>();
         for (const p of q.parts) {
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks) unsafe();
           const key = normal(q.stem + " " + p.ask);
           const pattern = scenario(q.stem + " " + p.ask);
           if (
             seen.has(pattern) ||
+            current.has(pattern) ||
             (pattern.length >= 16 &&
               examples.some((m) => m.includes(pattern))) ||
             [q.stem, p.ask].some(
@@ -406,19 +461,50 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
             key.includes(normal(p.answer))
           )
             unsafe();
-          seen.add(pattern);
+          current.add(pattern);
         }
-        return cite(q);
-      });
+        const checked = cite(q);
+        if (!original(q)) unsafe();
+        for (const pattern of current) seen.add(pattern);
+        return checked;
+      };
+      const slots: (Question | null)[] = pending ? [...pending.slots] : [];
+      for (const [i, item] of data.questions.entries()) {
+        const index = holes?.[i] ?? i;
+        try {
+          slots[index] = validateQuestion(item);
+        } catch (e) {
+          if (!keepValid || !section?.choice || data.questions.length < 2)
+            throw e;
+          slots[index] = null;
+        }
+      }
+      const questions = slots.filter((q): q is Question => q !== null);
       if (!data.chapter) {
-        if (!data.formulae) return { questions };
-        const formulae = data.formulae.map((item) => {
+        const added = data.formulae?.map((item) => {
           checkVisible(item.name);
           checkVisible(item.detail);
           item.refs.forEach((r) => checkVisible(r.excerpt));
           return cite(item);
         });
-        return { questions, formulae };
+        const formulae = pending?.formulae
+          ? formulaSheet([
+              { questions: [], formulae: pending.formulae },
+              { questions: [], formulae: added },
+            ]).slice(0, 8)
+          : added;
+        if (questions.length !== slots.length) {
+          if (
+            questions.length <=
+            (pending ? pending.slots.filter(Boolean).length : 0)
+          )
+            unsafe();
+          return {
+            questions: [],
+            pending: { slots, ...(formulae ? { formulae } : {}) },
+          };
+        }
+        return { questions, ...(formulae ? { formulae } : {}) };
       }
       return {
         questions,

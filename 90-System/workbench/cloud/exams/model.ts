@@ -158,7 +158,7 @@ export async function executeExam(
     revalidate: authorize,
     beforeNewSend: beforeSend,
     async validateOutput(raw) {
-      return work.validate(raw);
+      return work.validate(raw, true);
     },
     async verifySettlement({ usage, captureHash }) {
       if (luna ? !validLunaUsage(usage) : !validDeepSeekUsage(usage))

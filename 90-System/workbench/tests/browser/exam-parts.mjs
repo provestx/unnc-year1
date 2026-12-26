@@ -1,0 +1,175 @@
+// Real UI and local Worker, with a controlled malformed provider response.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+import { startNativeFixture } from "./native-fixture.mjs";
+
+const f = await startNativeFixture({
+  exams: true,
+  usernames: ["native_alice"],
+});
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+});
+const page = await browser.newPage({ viewport: { width: 320, height: 810 } });
+const out = process.env.EXAM_SAMPLES || f.temp;
+fs.mkdirSync(out, { recursive: true });
+const button = (name) =>
+  page
+    .getByRole("button", { name, exact: true })
+    .filter({ visible: true })
+    .first();
+const snap = async (name) =>
+  page.screenshot({ path: path.join(out, name + ".png") });
+const sent = () =>
+  fs
+    .readFileSync(path.join(f.temp, "worker.log"), "utf8")
+    .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
+const result = () =>
+  page
+    .waitForResponse(
+      (r) =>
+        r.url().endsWith("/v2/exams") &&
+        r.request().method() === "POST" &&
+        r.request().postDataJSON().action === "advance",
+    )
+    .then((r) => r.json());
+let failed = true;
+try {
+  await f.login(page, "native_alice");
+  const seed = await f.seedLearning(page.context());
+  await page.goto(f.url + "/exams");
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
+  await button("分析范围与蓝图").click();
+  const confirm = button("确认生成 1 套");
+  await confirm.waitFor();
+  const sections = page.locator("form section details.exam-item");
+  const first = sections.first(),
+    second = sections.last();
+  await first.locator("summary").click();
+  await first.getByLabel("题数", { exact: true }).fill("2");
+  await first.getByLabel("选项数量", { exact: true }).selectOption("3");
+  await first.locator("summary").click();
+  await second.locator("summary").click();
+  await button("设置分问").click();
+  await page.getByLabel("第 1 问分值").fill("4");
+  await page.getByLabel("第 2 问分值").fill("6");
+  assert.equal(
+    await second.getByLabel("每题分值", { exact: true }).inputValue(),
+    "10",
+  );
+  const instructions = second.getByLabel("字数、图表与分问要求", {
+    exact: true,
+  });
+  await instructions.fill("Two parts worth 6 + 4 marks.");
+  assert.equal(await confirm.isDisabled(), true);
+  await instructions.fill("Two parts worth 4 + 6 marks.");
+  assert.equal(await confirm.isEnabled(), true);
+  await page
+    .getByLabel("第 1 问分值")
+    .evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+  await snap("part-marks-320");
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
+  let wait = result();
+  await confirm.click();
+  const { batch } = await wait;
+  assert.equal(batch.state, "failed");
+  assert.ok(!JSON.stringify(batch).includes("kites"));
+  assert.ok(!JSON.stringify(batch).includes("pending"));
+  assert.equal(batch.progress, 0);
+  assert.equal(sent(), 2);
+  const query = "?id=" + batch.id + "&book=1&part=";
+  const get = (part) =>
+    f.api(page.context(), "/api/local/v2/exams" + query + part);
+  assert.equal((await get("key")).status(), 404);
+  for (const progress of [0, 1]) {
+    await page.reload();
+    await page.locator(".exam-history").first().click();
+    await button("重试").waitFor();
+    if (progress === 0) {
+      const partial = result();
+      await button("重试").click();
+      const merged = result();
+      const step = (await partial).batch;
+      assert.equal(step.progress, 1);
+      const rejected = (await merged).batch;
+      assert.equal(rejected.progress, 1);
+      assert.equal(rejected.state, "failed");
+      assert.equal(rejected.done, 0);
+      assert.equal((await get("key")).status(), 404);
+      assert.equal(sent(), 4);
+    } else {
+      wait = result();
+      await button("重试").click();
+      const repaired = (await wait).batch;
+      assert.equal(repaired.state, "complete");
+      assert.equal(repaired.done, 1);
+    }
+  }
+  assert.equal(sent(), 5);
+  const read = async (part) =>
+    (await (await get(part)).json()).reading.questions;
+  const answers = await read("key");
+  assert.equal(answers.length, 3);
+  assert.match(answers[0].stem, /workshop/);
+  assert.match(answers[1].stem, /painter/);
+  assert.deepEqual(
+    answers.slice(0, 2).map((q) => q.options[q.correct - 1]),
+    ["2 kites", "30 credits"],
+  );
+  for (const [i, q] of answers.entries()) {
+    for (const p of q.parts)
+      assert.equal(
+        p.marks,
+        p.steps.reduce((sum, v) => sum + v.marks, 0),
+      );
+    if (i < 2) assert.equal(q.parts[0].answer, q.options[q.correct - 1]);
+  }
+  for (const part of ["paper", "sheet", "key", "review"]) {
+    const questions = await read(part);
+    assert.deepEqual(
+      questions.map((q) => q.parts.map((p) => p.marks)),
+      [[2], [2], [4, 6]],
+    );
+    if (part === "paper" || part === "sheet")
+      assert.doesNotMatch(
+        JSON.stringify(questions),
+        /"(?:correct|answer|review|steps|refs|strategy|eliminations)"/,
+      );
+  }
+  await page
+    .locator(".exam-document")
+    .getByText(/painter/)
+    .first()
+    .waitFor();
+  for (const [label, part] of [
+    ["试卷", "paper"],
+    ["答题卡", "sheet"],
+    ["分步答案", "key"],
+  ]) {
+    await button(label).click();
+    await page.locator(".exam-document").waitFor();
+    const download = page.waitForEvent("download");
+    await button("下载 PDF").click();
+    await (await download).saveAs(path.join(out, "parts-" + part + ".pdf"));
+  }
+  console.log(
+    "320px · 2 + 2 + (4 + 6) preserved. 5 synthetic calls including plan. Two refreshes; retry requested only missing MCQ index 1, then only failed written question.",
+  );
+  failed = false;
+} finally {
+  if (failed) {
+    console.log((await page.locator("body").innerText()).slice(-600));
+    await snap("part-error");
+  }
+  await browser.close();
+  await f.close({ failed });
+}

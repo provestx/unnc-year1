@@ -796,3 +796,161 @@ test("only explicit plotting tasks get a blank drawing area, with no prompt disc
     asks.map((ask) => ({ ask, marks: 2 })),
   );
 });
+
+test("confirmed ordered marks enforce each part, not just the total", () => {
+  const withMarks = (n, i) => ({
+    ...analysis.parts[i],
+    marks: n,
+    steps: [{ text: "Apply the stated rate.", marks: n }],
+  });
+  const shape = (...values) =>
+    one({ ...analysis, parts: values.map(withMarks) });
+  const structured = { ...written, marks: 10 };
+  for (const constraint of [
+    { partMarks: [4, 6] },
+    { instructions: "Two parts: 4 marks and 6 marks." },
+    { instructions: "Two subquestions worth 4 and 6 marks respectively." },
+    { instructions: "两问，分值 4＋6 分" },
+    { instructions: "(a) 4 marks (b) 6 marks" },
+    { instructions: "两小问，分别 4 分和 6 分" },
+    { instructions: "Part (a) [4], part (b) [6]." },
+  ]) {
+    const layout = { ...plan, sections: [{ ...structured, ...constraint }] };
+    assert.ok(blueprint.safeParse(layout).success, JSON.stringify(constraint));
+    const proposalOutput = proposal().validate({
+      plan: layout,
+      evidence: [{ topic: "Rates", ref }],
+    });
+    assert.deepEqual(
+      proposalOutput.plan.sections[0].partMarks,
+      [4, 6],
+      JSON.stringify(constraint),
+    );
+    const { validate } = request(0, [], layout);
+    for (const wrong of [[10], [6, 4], [5, 5], [4, 5]])
+      assert.throws(() => validate(shape(...wrong)), unsafe);
+    const result = validate(shape(4, 6));
+    for (const part of ["paper", "sheet", "key", "review"])
+      assert.deepEqual(
+        project([result], part).questions[0].parts.map((p) => p.marks),
+        [4, 6],
+      );
+    assert.deepEqual(
+      project([result], "key").questions[0].parts.map((p) => p.answer),
+      analysis.parts.map((p) => p.answer),
+    );
+  }
+  for (const section of [
+    { ...structured, partMarks: [5, 6] },
+    { ...structured, partMarks: [10, 0] },
+    { ...structured, partMarks: [4, 6], instructions: "6 + 4 marks" },
+    { ...structured, partMarks: [4, 6], instructions: "Three subquestions" },
+    { ...choice, partMarks: [1, 1] },
+    { ...choice, optionCount: 8 },
+    { ...structured, optionCount: 4 },
+  ])
+    assert.equal(
+      blueprint.safeParse({ ...plan, sections: [section] }).success,
+      false,
+    );
+  const equal = request(0, [], {
+    ...plan,
+    sections: [
+      { ...structured, instructions: "Include two 5-mark subquestions." },
+    ],
+  });
+  assert.throws(() => equal.validate(shape(4, 6)), unsafe);
+  assert.ok(equal.validate(shape(5, 5)));
+  const countOnly = request(0, [], {
+    ...plan,
+    sections: [{ ...structured, instructions: "Answer two parts." }],
+  });
+  assert.throws(() => countOnly.validate(shape(10)), unsafe);
+  assert.ok(countOnly.validate(shape(4, 6)));
+  assert.throws(
+    () =>
+      request(0, [], {
+        ...plan,
+        sections: [{ ...choice, optionCount: 4 }],
+      }).validate(one(select)),
+    unsafe,
+  );
+});
+
+test("a settled partially valid group keeps good answers private and requests only the missing positions", () => {
+  const selected = {
+    ...plan,
+    sections: [{ ...choice, count: 3, optionCount: 3 }],
+  };
+  const job = { input, progress: 0, count: 1, plan: selected };
+  const first = structuredClone(select);
+  const third = {
+    ...select,
+    stem: "Visitors compare the daily water consumption of two fountains.",
+  };
+  const bad = { ...select, correct: 3 };
+  const work = generation(job, pages, []);
+  const raw = { questions: [first, bad, third] };
+  assert.throws(() => work.validate(raw), unsafe);
+  const saved = work.validate(raw, true);
+  assert.deepEqual(saved.questions, []);
+  assert.equal(saved.pending.slots[1], null);
+  assert.equal(saved.pending.slots[0].parts[0].answer, "2 L/s");
+  const retry = generation(
+    job,
+    pages,
+    [],
+    JSON.parse(JSON.stringify(saved.pending)),
+  );
+  const prompt = JSON.parse(retry.source);
+  assert.equal(prompt.unit.size, 1);
+  assert.deepEqual(prompt.unit.indices, [1]);
+  assert.equal(prompt.previous.length, 2);
+  assert.ok(!retry.source.includes(first.parts[0].review));
+  assert.throws(() => retry.validate(raw, true), unsafe);
+  assert.throws(() => retry.validate(one(first), true), unsafe);
+  assert.throws(() => retry.validate(one(bad), true), unsafe);
+  const replace = {
+    ...select,
+    stem: "A windy day changes the delivery rate of a mechanical sprinkler.",
+  };
+  const finished = retry.validate(one(replace), true);
+  assert.deepEqual(
+    finished.questions.map((q) => q.stem),
+    [first.stem, replace.stem, third.stem],
+  );
+  assert.equal(finished.pending, undefined);
+});
+
+test("light rewrites of sample and prior scenarios are rejected without banning generic math tasks", () => {
+  const before =
+    "A craft workshop produces 30 baskets and 5 wooden toys during each shift. Find productivity.";
+  const similar = {
+    ...select,
+    stem: "During each shift a craft workshop produces 20 baskets and four wooden toys.",
+  };
+  assert.throws(() => request(0, [before]).validate(one(similar)), unsafe);
+  const changed = structuredClone(pages);
+  changed[0].text = "Q1. " + before + " (4 marks)";
+  assert.throws(
+    () =>
+      generation({ input, progress: 0, count: 1, plan }, changed, []).validate(
+        one(similar),
+      ),
+    unsafe,
+  );
+  assert.throws(
+    () =>
+      request(0, [
+        "某手工车间每班生产30个篮子和5件木制玩具。求产量。",
+      ]).validate(
+        one({ ...select, stem: "某手工车间每班生产20个篮子和四件木制玩具。" }),
+      ),
+    unsafe,
+  );
+  assert.ok(
+    request(0, ["已知函数 $f(x)=x^2$，请计算它的导数。"]).validate(
+      one({ ...select, stem: "已知函数 $g(x)=3x$。" }),
+    ),
+  );
+});

@@ -15,7 +15,12 @@ import {
 import type { AccessIdentityPort } from "../access/identity";
 import { executeExam, mayRetry, type ExamEnvironment } from "./model";
 import { collect, preview } from "./sources";
-import { generation, project, validatePlan } from "./generate";
+import {
+  generation,
+  project,
+  validatePlan,
+  type PendingChoices,
+} from "./generate";
 
 const missing = (): never => {
   throw new IntakeError("NOT_FOUND", 404);
@@ -58,7 +63,7 @@ export function examService(
     async function change(
       b: Batch,
       patch: Partial<Batch>,
-      step?: { book: number; output: Reading },
+      step?: { book: number; output: Reading & { pending?: PendingChoices } },
     ) {
       const next = { ...b, ...patch, revision: revision() };
       const guard = await checks();
@@ -82,7 +87,9 @@ export function examService(
               db
                 .prepare(
                   `INSERT INTO exam_steps(owner_id,batch_id,ordinal,book,output)
-       SELECT owner_id,batch_id,?,?,? FROM exam_batches WHERE owner_id=? AND batch_id=? AND revision=?`,
+       SELECT owner_id,batch_id,?,?,? FROM exam_batches WHERE owner_id=? AND batch_id=? AND revision=?
+       ON CONFLICT(owner_id,batch_id,ordinal) DO UPDATE SET output=excluded.output
+       WHERE exam_steps.book=excluded.book AND json_type(exam_steps.output,'$.pending')='object' `,
                 )
                 .bind(
                   b.progress,
@@ -130,14 +137,23 @@ export function examService(
           .prepare(
             `SELECT json_extract(q.value,'$.stem') AS stem,json_extract(p.value,'$.ask') AS ask
          FROM exam_steps s,json_each(s.output,'$.questions') q,json_each(q.value,'$.parts') p
-         WHERE owner_id=? AND batch_id=? ORDER BY ordinal,q.key,p.key`,
+         WHERE owner_id=? AND batch_id=? AND ordinal<? ORDER BY ordinal,q.key,p.key`,
           )
-          .bind(owner, b.id)
+          .bind(owner, b.id, b.progress)
           .all<{ stem: string; ask: string }>();
+        const partial = b.plan?.sections.some((s) => s.choice && s.count > 1)
+          ? await db
+              .prepare(
+                "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND ordinal=?",
+              )
+              .bind(owner, b.id, b.progress)
+              .first<{ output: string }>()
+          : null;
         const work = generation(
           b,
           pages,
           rows.results.map((q) => q.stem + " " + q.ask),
+          partial ? JSON.parse(partial.output).pending : undefined,
         );
         const output = await executeExam(
           env,
@@ -161,6 +177,15 @@ export function examService(
             attempt: undefined,
           });
         if (!work.unit || !output.questions) return invalid();
+        if (output.pending) {
+          // A settled partial response is saved at the current ordinal. Only
+          // a deliberate retry can fill the missing positions.
+          return await change(
+            b,
+            { state: "failed", failure: "invalid", attempt: undefined },
+            { book: work.unit.book, output },
+          );
+        }
         const progress = b.progress + 1;
         const next = schedule(b.input.mode, b.plan!, b.count)[progress];
         return await change(
