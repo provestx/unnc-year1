@@ -7,6 +7,13 @@ import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 
 export const TEST_SCHEMA_VERSION = "0015";
+// Native Worker tests share the same forward SQL as deploy:quick. The
+// historical "current" plan is also used to rehearse 0015 restores.
+const nativeFiles = [
+  "cloud/migrations/0018-tutorial-completion.sql",
+  "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
+  "drizzle/migrations/0026-exams.sql",
+];
 const baseFiles = Object.freeze([
   "schema.sql",
   "migrations/0002-isolated-account-preview.sql",
@@ -90,13 +97,26 @@ export function createTestSchema({ profile = "current" } = {}) {
       sql: ocrSql,
       statements: statements(ocrSql),
     });
+  } else if (profile === "native") {
+    for (const name of nativeFiles) {
+      const sql = fs.readFileSync(
+        new URL("../../" + name, import.meta.url),
+        "utf8",
+      );
+      steps.push({ name, sql, statements: statements(sql) });
+    }
   } else if (profile !== "current") {
     throw Error("Unknown disposable test schema profile: " + profile);
   }
   const sql = steps.map((step) => step.sql).join("\n");
   return Object.freeze({
     profile,
-    version: profile === "before-0015" ? "0014" : TEST_SCHEMA_VERSION,
+    version:
+      profile === "native"
+        ? "0026"
+        : profile === "before-0015"
+          ? "0014"
+          : TEST_SCHEMA_VERSION,
     files: Object.freeze(steps.map((step) => step.name)),
     steps: Object.freeze(
       steps.map(({ name, statements }) =>

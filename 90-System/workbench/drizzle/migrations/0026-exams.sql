@@ -1,6 +1,6 @@
--- Apply once to the native account database before enabling the exam entry.
+-- Additive only. Wrangler records this filename in d1_migrations.
 -- Independent of the task, learning session, and material lifecycles.
-CREATE TABLE exam_batches (
+CREATE TABLE IF NOT EXISTS exam_batches (
  owner_id TEXT NOT NULL REFERENCES auth_users(id),
  batch_id TEXT NOT NULL,
  course_id TEXT NOT NULL REFERENCES course_catalog(course_id),
@@ -9,8 +9,8 @@ CREATE TABLE exam_batches (
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(owner_id,batch_id)
 );
-CREATE INDEX exam_course ON exam_batches(owner_id,course_id,created_at DESC);
-CREATE TABLE exam_steps (
+CREATE INDEX IF NOT EXISTS exam_course ON exam_batches(owner_id,course_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS exam_steps (
  owner_id TEXT NOT NULL,
  batch_id TEXT NOT NULL,
  ordinal INTEGER NOT NULL,
@@ -19,7 +19,7 @@ CREATE TABLE exam_steps (
  PRIMARY KEY(owner_id,batch_id,ordinal),
  FOREIGN KEY(owner_id,batch_id) REFERENCES exam_batches(owner_id,batch_id)
 );
-CREATE TABLE exam_attempts (
+CREATE TABLE IF NOT EXISTS exam_attempts (
  owner_id TEXT NOT NULL,
  batch_id TEXT NOT NULL,
  attempt_id TEXT NOT NULL,

@@ -38,6 +38,7 @@ export async function startNativeFixture({
     ]),
   );
   const worker = await testWorker({
+    schemaProfile: "native",
     runtime: path.join(import.meta.dirname, "native-worker-runtime.mjs"),
     async configure({
       config,
@@ -57,25 +58,7 @@ export async function startNativeFixture({
         config.vars.EXAM_LIVE_PORT = String(examLive.port);
         config.vars.EXAM_LIVE_TOKEN = examLive.token;
       }
-      let seed = exams
-        ? fs.readFileSync(
-            path.join(import.meta.dirname, "../../cloud/exams/schema.sql"),
-            "utf8",
-          )
-        : "";
-      // Native upload quota and tutorial reads use these later schemas. Keep
-      // the shared historical fixture profile unchanged for compatibility tests.
-      for (const migration of [
-        "0018-tutorial-completion.sql",
-        "stage3-drafts/0023-archived-ocr-revisions.sql",
-      ])
-        seed +=
-          "\n" +
-          fs.readFileSync(
-            path.join(import.meta.dirname, "../../cloud/migrations", migration),
-            "utf8",
-          ) +
-          "\n";
+      let seed = "";
       if (emailLoginFixture)
         seed +=
           "\nCREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL);\n";
