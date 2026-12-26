@@ -38,7 +38,7 @@ const states = {
   confirm: "待确认范围",
   complete: "已完成",
   failed: "需要处理",
-  uncertain: "投递待核实",
+  uncertain: "正在确认结果",
   cancelled: "已停止",
 };
 const roles = { mock: "参考模考题", course: "课程资料", syllabus: "考纲" };
@@ -158,6 +158,8 @@ export default function Exams({
   const [reload, refresh] = useState(0);
   const op = useRef({ key: "", id: "" });
   const active = useRef(0);
+  const readTarget = useRef("");
+  const stopTarget = useRef<Batch | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let open = true;
@@ -209,7 +211,10 @@ export default function Exams({
           showLibrary(false);
         }
       } catch (e) {
-        if (active.current === seq) fail(errorText(e));
+        if (active.current === seq) {
+          showLibrary(false);
+          fail(stopTarget.current ? "尚未确认停止，请重试。" : errorText(e));
+        }
       } finally {
         if (active.current === seq) setBusy(false);
       }
@@ -226,7 +231,11 @@ export default function Exams({
     [run, client],
   );
   const read = useCallback(
-    (id: string) => run(async () => (await client.get({ id })).batch),
+    (id: string) => {
+      readTarget.current = id;
+      stopTarget.current = null;
+      return run(async () => (await client.get({ id })).batch);
+    },
     [client, run],
   );
   useEffect(() => {
@@ -253,7 +262,22 @@ export default function Exams({
       heading.current?.scrollIntoView({ block: "start" });
     }
   }, [step]);
+  function stop(b: Batch) {
+    stopTarget.current = b;
+    void run(async () => {
+      const stopped = await client.post({
+        action: "cancel",
+        id: b.id,
+        revision: b.revision,
+      });
+      if (!["cancelled", "complete"].includes(stopped.state)) throw Error();
+      stopTarget.current = null;
+      return stopped;
+    });
+  }
   function reset() {
+    stopTarget.current = null;
+    readTarget.current = "";
     active.current++;
     setBatch(undefined);
     setBusy(false);
@@ -268,6 +292,7 @@ export default function Exams({
     const data = { ...input, courseId: course };
     const key = JSON.stringify(data);
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
+    readTarget.current = op.current.id;
     void run(() =>
       client.post({ action: "create", input: data, id: op.current.id }),
     );
@@ -321,12 +346,12 @@ export default function Exams({
             variant="outline"
             onClick={() => {
               fail("");
-              if (batch) void read(batch.id);
-              else if (!catalog || !history) refresh((n) => n + 1);
-              else create();
+              if (stopTarget.current) stop(stopTarget.current);
+              else if (readTarget.current) void read(readTarget.current);
+              else refresh((n) => n + 1);
             }}
           >
-            重新读取
+            {stopTarget.current ? "重试" : "查看进度"}
           </Button>
         </div>
       )}
@@ -529,6 +554,7 @@ export default function Exams({
           </div>
           {batch.state === "confirm" ? (
             <Blueprint
+              key={batch.id}
               batch={batch}
               busy={busy}
               confirm={(plan, count) =>
@@ -556,13 +582,13 @@ export default function Exams({
                       </span>
                     )}
                   </div>
-                  {batch.state === "failed" && (
+                  {batch.state === "failed" && batch.failure !== "source" && (
                     <Button
                       type="button"
                       disabled={busy}
                       onClick={() => action(batch, "retry")}
                     >
-                      重试当前步骤
+                      重试
                     </Button>
                   )}
                   {batch.state === "uncertain" && (
@@ -571,7 +597,7 @@ export default function Exams({
                       disabled={busy}
                       onClick={() => action(batch, "recover")}
                     >
-                      核对回执
+                      查看进度
                     </Button>
                   )}
                   {(working ||
@@ -581,19 +607,9 @@ export default function Exams({
                       variant="outline"
                       type="button"
                       disabled={busy}
-                      onClick={async () => {
-                        await run(async () => {
-                          const current = (await client.get({ id: batch.id }))
-                            .batch;
-                          return client.post({
-                            action: "cancel",
-                            id: batch.id,
-                            revision: current.revision,
-                          });
-                        });
-                      }}
+                      onClick={() => stop(batch)}
                     >
-                      停止剩余
+                      停止生成
                     </Button>
                   )}
                 </div>
@@ -606,14 +622,14 @@ export default function Exams({
                 )}
                 {working && (
                   <small>
-                    请保持页面打开。离开后可从考试库继续。停止会保留已完成项，已发出的请求可能仍会执行。
+                    保持本页打开可连续生成。离开后可从考试库继续。停止后保留已完成的内容，已发出的请求可能仍会执行。
                   </small>
                 )}
                 {batch.state === "uncertain" ? (
-                  <p>暂时无法确认模型投递，只核对原回执，不会重新发送。</p>
+                  <p>暂时无法确认生成结果。查看进度不会重新发送资料。</p>
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
-                    {failure[batch.failure]} 重试只生成当前步骤，会发起新请求。
+                    {failure[batch.failure]} 已完成的内容会保留。
                   </p>
                 ) : null}
               </div>

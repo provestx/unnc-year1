@@ -5,13 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
-import { officeSample } from "../fixtures/stage2-dataset.mjs";
+import { officeSample, SOURCE } from "../fixtures/stage2-dataset.mjs";
 import { testWorker } from "./fixture.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
   usernames = ["native_alice", "native_bob"],
   ownerUsername,
+  exams = false,
   questionCount = 2,
   learningDelayMs = 0,
   reviewSuggestions = false,
@@ -49,7 +50,12 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
-      let seed = "";
+      let seed = exams
+        ? fs.readFileSync(
+            path.join(import.meta.dirname, "../../cloud/exams/schema.sql"),
+            "utf8",
+          )
+        : "";
       // Native upload quota and tutorial reads use these later schemas. Keep
       // the shared historical fixture profile unchanged for compatibility tests.
       for (const migration of [
@@ -240,7 +246,16 @@ export async function startNativeFixture({
     ).json();
     const filename =
       "native-learning-" + crypto.randomUUID().slice(0, 8) + ".docx";
-    const bytes = officeSample("docx");
+    let bytes = officeSample("docx");
+    if (exams) {
+      const { unzipSync, zipSync, strToU8, strFromU8 } = await import("fflate");
+      const { lesson } = await import("./exam-fixture.mjs");
+      const parts = unzipSync(bytes);
+      parts["word/document.xml"] = strToU8(
+        strFromU8(parts["word/document.xml"]).replace(SOURCE, lesson),
+      );
+      bytes = zipSync(parts);
+    }
     const uploaded = await context.request.post(
       worker.url + "/api/local/v2/intake/upload",
       {

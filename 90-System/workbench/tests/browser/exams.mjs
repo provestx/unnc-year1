@@ -1,0 +1,257 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { startNativeFixture } from "./native-fixture.mjs";
+import fs from "node:fs";
+import path from "node:path";
+
+const f = await startNativeFixture({ exams: true });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+});
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+page.setDefaultTimeout(15000);
+const out = process.env.EXAM_SAMPLES || f.temp;
+fs.mkdirSync(out, { recursive: true });
+const snap = async (name) =>
+  page.screenshot({ path: path.join(out, name + ".png"), fullPage: true });
+const button = (name) =>
+  page
+    .getByRole("button", { name, exact: true })
+    .filter({ visible: true })
+    .first();
+const exam = (q = "", body, context = page.context()) =>
+  f.api(context, "/api/local/v2/exams" + q, body);
+const view = page.locator(".exam-document");
+const pdf = async (name) => {
+  await page.evaluate(() => document.fonts.ready);
+  await page.pdf({
+    path: path.join(out, name + "-print.pdf"),
+    preferCSSPageSize: true,
+  });
+  const wait = page.waitForEvent("download");
+  await button("下载 PDF").click();
+  const download = await wait;
+  await download.saveAs(path.join(out, name + ".pdf"));
+  assert.ok(fs.statSync(path.join(out, name + ".pdf")).size > 10000);
+};
+async function mobile(name) {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 810 });
+    await page.waitForTimeout(220);
+    await snap(name + "-" + width);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+      "No overflow " + name + " " + width,
+    );
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+let failed = true;
+const trace = [];
+page.on("response", async (r) => {
+  if (r.url().includes("/v2/exams")) {
+    const body = await r.json().catch(() => ({}));
+    const b = body.batch;
+    trace.push({
+      status: r.status(),
+      state: b?.state,
+      failure: b?.failure,
+      action:
+        r.request().method() === "POST"
+          ? r.request().postDataJSON().action
+          : "read",
+      id: b?.id,
+      progress: b?.progress,
+    });
+  }
+});
+page.on("pageerror", (err) => console.error("pageerror", err.message));
+try {
+  await f.login(page);
+  const seed = await f.seedLearning(page.context());
+  await page.goto(f.url + "/");
+  await page
+    .locator(".studio-nav-tab[aria-label='课程与资料']:visible")
+    .click();
+  await button("考试").click();
+  await page.waitForURL(/\/exams/);
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
+  await button("预览").click();
+  await page
+    .getByText(/Opportunity cost is the value/)
+    .first()
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await snap("selection");
+  await mobile("selection");
+  await button("分析范围与蓝图").click();
+  await button("确认生成 1 套").waitFor();
+  await page.getByLabel("套数", { exact: true }).fill("2");
+  await snap("blueprint");
+  await mobile("blueprint");
+  await button("确认生成 2 套").click();
+  await view.waitFor();
+  await button("重试").waitFor();
+  await snap("failure");
+  await button("重试").click();
+  await page.getByText("已完成", { exact: true }).first().waitFor();
+  const id = trace.find((t) => t.state === "confirm").id;
+  const batch = (await (await exam("?id=" + id)).json()).batch;
+  assert.equal(batch.done, 2);
+  assert.equal(batch.progress, 4);
+  assert.equal(batch.state, "complete");
+  for (const part of ["paper", "sheet"]) {
+    const r = await exam("?id=" + id + "&book=1&part=" + part);
+    assert.equal(r.status(), 200);
+    assert.doesNotMatch(
+      await r.text(),
+      /"(?:steps|correct|review|answer|refs)"|分子分母/,
+    );
+  }
+  await snap("paper");
+  await mobile("paper");
+  await pdf("paper");
+  await button("答题卡").click();
+  await page.locator(".exam-lines").waitFor();
+  await pdf("sheet");
+  await button("答案与复盘").click();
+  await view
+    .getByText(/分子分母/)
+    .first()
+    .waitFor();
+  assert.equal(await view.locator(".study-math-fallback").count(), 0);
+  assert.ok((await view.locator(".katex").count()) >= 2);
+  assert.equal(await view.locator("figure svg").count(), 1);
+  await mobile("key");
+  await pdf("key");
+  await button("返回选材").click();
+  await button("考前讲义").click();
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
+  await button("分析范围与蓝图").click();
+  await button("确认生成 2 章").click();
+  await view.getByText(/机会成本取决于/).waitFor();
+  await page.getByText("已完成", { exact: true }).first().waitFor();
+  await snap("notes");
+  await mobile("notes");
+  await pdf("notes");
+  await button("公式与图表").click();
+  await view.getByText("本章速查").waitFor();
+  await pdf("index");
+  await button("独立练习").click();
+  await view.getByText(/opportunity cost of one lamp/).waitFor();
+  assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  await page.reload();
+  await button("考试库").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /模拟试卷/ })
+    .click();
+  await view.getByText(/opportunity cost of one lamp/).waitFor();
+  assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  const bob = await browser.newPage();
+  await f.login(bob, "native_bob");
+  for (const q of [
+    "?id=" + id,
+    "?id=" + id + "&book=1&part=key",
+    "?courseId=" + batch.input.courseId + "&preview=" + seed.materialVersionId,
+  ]) {
+    assert.ok(
+      [403, 404].includes((await exam(q, undefined, bob.context())).status()),
+    );
+  }
+  const create = {
+    id: crypto.randomUUID(),
+    action: "create",
+    input: batch.input,
+  };
+  assert.ok(
+    [403, 404].includes((await exam("", create, bob.context())).status()),
+  );
+  assert.equal(
+    (
+      await exam(
+        "",
+        { id, revision: batch.revision, action: "cancel" },
+        bob.context(),
+      )
+    ).status(),
+    404,
+  );
+  const same = await Promise.all([exam("", create), exam("", create)]);
+  const [a, b] = await Promise.all(
+    same.map(async (r) => (await r.json()).batch),
+  );
+  assert.equal(a.revision, b.revision);
+  const sends = () =>
+    fs
+      .readFileSync(path.join(f.temp, "worker.log"), "utf8")
+      .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
+  const before = sends();
+  const cmd = { id: a.id, revision: a.revision, action: "advance" };
+  await Promise.all([exam("", cmd), exam("", cmd)]);
+  await exam("", cmd);
+  assert.equal(sends(), before + 1);
+  const current = (await (await exam("?id=" + a.id)).json()).batch;
+  assert.equal(current.state, "confirm");
+  const confirmed = (
+    await (
+      await exam("", {
+        id: a.id,
+        action: "confirm",
+        revision: current.revision,
+        count: 2,
+        plan: current.plan,
+      })
+    ).json()
+  ).batch;
+  let stop = confirmed;
+  for (let i = 0; i < 2; i++)
+    stop = (
+      await (
+        await exam("", { id: a.id, action: "advance", revision: stop.revision })
+      ).json()
+    ).batch;
+  assert.equal(stop.done, 1);
+  const inFlight = exam("", {
+    id: a.id,
+    action: "advance",
+    revision: stop.revision,
+  });
+  await new Promise((r) => setTimeout(r, 450));
+  const running = (await (await exam("?id=" + a.id)).json()).batch;
+  const cancelled = (
+    await (
+      await exam("", { id: a.id, action: "cancel", revision: running.revision })
+    ).json()
+  ).batch;
+  assert.equal(cancelled.state, "cancelled");
+  assert.equal((await (await inFlight).json()).batch.state, "cancelled");
+  assert.equal(
+    (await exam("?id=" + a.id + "&book=1&part=paper")).status(),
+    200,
+  );
+  assert.equal(
+    (await exam("?id=" + a.id + "&book=2&part=paper")).status(),
+    404,
+  );
+  console.log(
+    "Exam native UI + worker passed",
+    sends(),
+    "synthetic exam calls",
+  );
+  failed = false;
+} finally {
+  if (failed) {
+    console.error(trace);
+    console.error((await page.locator("body").innerText()).slice(-1150));
+    await snap("error");
+    console.error(
+      fs.readFileSync(path.join(f.temp, "worker.log"), "utf8").slice(-2300),
+    );
+  }
+  await browser.close();
+  await f.close({ failed });
+}

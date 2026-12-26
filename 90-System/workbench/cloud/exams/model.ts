@@ -1,4 +1,7 @@
-import { createModelExecutor } from "../model-execution";
+import {
+  createModelExecutor,
+  consumeSettledIntakeFailure,
+} from "../model-execution";
 import { createProductionDeepSeekTransport } from "../production-deepseek";
 import { createProductionOpenAITransport } from "../production-openai";
 import {
@@ -33,6 +36,7 @@ export type ExamEnvironment = {
   GRADER_API_KEY?: string;
   OPENAI_API_KEY?: string;
 };
+const settled = new WeakSet<object>();
 const deny = (): never => {
   throw new IntakeError("FORBIDDEN", 403);
 };
@@ -167,21 +171,36 @@ export async function executeExam(
     },
   });
   const quote = quoteModelRequest(request, Date.now(), true);
-  const receipt = await executor.execute(
-    request,
-    quote,
-    issueModelExecutionPermit(
+  try {
+    const receipt = await executor.execute(
+      request,
       quote,
-      new Date(Date.now() + 120000).toISOString(),
-    ),
-    { capturedOnly: recover },
-  );
-  return receipt.output as ReturnType<typeof work.validate>;
+      issueModelExecutionPermit(
+        quote,
+        new Date(Date.now() + 120000).toISOString(),
+      ),
+      { capturedOnly: recover },
+    );
+    return receipt.output as ReturnType<typeof work.validate>;
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      consumeSettledIntakeFailure(err, executor, request)
+    )
+      settled.add(err);
+    throw err;
+  }
 }
 
 // Only definitive pre-dispatch or settled invalid responses permit a new
 // attempt. A lost acknowledgment recovers from the original capture only.
-export async function mayRetry(db: D1Database, owner: string, batch: Batch) {
+export async function mayRetry(
+  db: D1Database,
+  owner: string,
+  batch: Batch,
+  error: unknown,
+) {
+  if (error instanceof Error && settled.has(error)) return true;
   const raw = await new D1BudgetStateStore(db).read(
     "execution." + owner + "." + batch.attempt!.operation,
   );
@@ -189,9 +208,6 @@ export async function mayRetry(db: D1Database, owner: string, batch: Batch) {
   const record = JSON.parse(raw);
   return (
     record.attemptId === batch.attempt!.id &&
-    (["not_sent", "claimed", "reserved"].includes(record.state) ||
-      (record.state === "unknown" &&
-        record.result?.billing === "reported" &&
-        record.result?.outcome !== "succeeded"))
+    ["not_sent", "claimed", "reserved"].includes(record.state)
   );
 }

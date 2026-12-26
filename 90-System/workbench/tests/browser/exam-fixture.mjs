@@ -1,0 +1,182 @@
+// Hand-written, disposable training data. Only native-worker-runtime imports this.
+export const lesson =
+  "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
+let failedOnce = false;
+export async function examResponse({ pages, mode, unit, plan }) {
+  const topics = [
+    "Opportunity cost · 机会成本",
+    "Production frontier · 生产边界",
+  ];
+  const ref = {
+    source: 1,
+    page: 1,
+    excerpt:
+      "Opportunity cost is the value of the next best alternative forgone.",
+  };
+  const slope = {
+    source: 1,
+    page: 1,
+    excerpt: "A linear production frontier has a constant slope.",
+  };
+  if (!unit)
+    return {
+      plan: {
+        topics,
+        excluded: "Trade policy · 贸易政策",
+        unknown: "样题未指定难度，建议先按基础与进阶分配。",
+        language: "英文题目，中英双语解析与讲义",
+        difficulty: "基础与应用",
+        minutes: mode === "mock" ? 30 : 0,
+        sections:
+          mode === "mock"
+            ? [
+                {
+                  type: "Multiple choice",
+                  level: "foundation",
+                  choice: true,
+                  count: 1,
+                  marks: 2,
+                  instructions: "Choose one answer.",
+                },
+                {
+                  type: "Analysis",
+                  level: "standard",
+                  choice: false,
+                  count: 1,
+                  marks: 6,
+                  instructions: "Show both steps.",
+                },
+              ]
+            : [],
+      },
+      evidence: topics.map((topic, i) => ({ topic, ref: i ? slope : ref })),
+    };
+  if (pages[0].text !== lesson) throw Error("Unexpected synthetic lecture");
+  if (unit.book === 2) await new Promise((r) => setTimeout(r, 900));
+  const rate = unit.book + 1;
+  const chart = {
+    title: "Production possibilities",
+    x: "Lamps per day",
+    y: "Kites per day",
+    lines: [
+      {
+        name: "Frontier",
+        xs: [0, 2, 4, 6],
+        ys: [6 * rate, 4 * rate, 2 * rate, 0],
+      },
+    ],
+  };
+  const choice = {
+    stem:
+      "A workshop can exchange one lamp for " +
+      rate +
+      " kites at a constant rate.",
+    options: ["1 kite", rate + " kites", rate * 2 + " kites"],
+    correct: 2,
+    parts: [
+      {
+        ask: "What is the opportunity cost of one lamp?",
+        answer: rate + " kites",
+        marks: 2,
+        steps: [
+          {
+            text: "Measure what is forgone. 放弃的风筝数量为 " + rate + "。",
+            marks: 2,
+          },
+        ],
+        review:
+          "Count the alternative forgone, not the output gained. 注意比较方向。",
+      },
+    ],
+    refs: [ref],
+  };
+  const written = {
+    stem:
+      "A studio uses all its resources on the frontier shown in Figure " +
+      unit.book +
+      ".",
+    options: [],
+    chart,
+    refs: [slope],
+    parts: [
+      {
+        ask: "Find the slope of this frontier.",
+        marks: 3,
+        answer: "$m=-" + rate + "$",
+        steps: [
+          { text: "Read both intercepts. 取两端截距。", marks: 1 },
+          {
+            text: "$m=\\frac{0-" + rate * 6 + "}{6-0}=-" + rate + "$",
+            marks: 2,
+          },
+        ],
+        review:
+          "Keep the order of the points consistent. 分子分母需保持相同方向。",
+      },
+      {
+        ask: "Interpret the trade-off if lamp output rises by two units.",
+        marks: 3,
+        answer:
+          "The studio gives up " +
+          rate * 2 +
+          " kites. 少生产 " +
+          rate * 2 +
+          " 只风筝。",
+        steps: [
+          { text: "Take the absolute slope. 取斜率绝对值。", marks: 1 },
+          { text: "$2\\times" + rate + "=" + rate * 2 + "$ kites", marks: 2 },
+        ],
+        review: "State the units. 不要忽略单位。",
+      },
+    ],
+  };
+  if (mode === "mock") {
+    if (!failedOnce && unit.book === 2 && unit.section === 0) {
+      failedOnce = true;
+      choice.options[0] = choice.options[1];
+    }
+    return {
+      questions: [plan.sections[unit.section].choice ? choice : written],
+    };
+  }
+  return {
+    chapter: {
+      concepts: [
+        {
+          heading: unit.topic,
+          body:
+            unit.book === 1
+              ? "The best forgone alternative is the opportunity cost. 机会成本取决于放弃的最佳替代方案。"
+              : "A linear frontier has a constant trade-off. 直线边界的斜率不随产量变化。",
+          example:
+            "Example · A workshop trades " +
+            rate +
+            " kites for one lamp. 每增加一盏灯，需放弃 " +
+            rate +
+            " 只风筝。",
+          check:
+            "Would the cost double for two lamps? Yes, because slope is constant. 斜率不变，成本翻倍。",
+          refs: [ref, slope],
+          chart,
+        },
+      ],
+      index: [
+        {
+          kind: "formula",
+          name: "Slope · 斜率",
+          detail: "$m=\\frac{\\Delta y}{\\Delta x}$",
+          refs: [slope],
+        },
+        {
+          kind: "term",
+          name: "Opportunity cost",
+          detail:
+            "Value of the next best alternative forgone. 放弃的最佳替代方案的价值。",
+          refs: [ref],
+        },
+      ],
+      gaps: "No evidence for variable costs. 缺少可变成本的资料。",
+    },
+    questions: [unit.book === 1 ? choice : written],
+  };
+}

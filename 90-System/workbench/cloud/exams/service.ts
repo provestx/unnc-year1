@@ -181,7 +181,7 @@ export function examService(
               : code === "USAGE_LIMIT"
                 ? "quota"
                 : "service";
-        const safe = await mayRetry(db, owner, b);
+        const safe = await mayRetry(db, owner, b, err);
         return change(b, { state: safe ? "failed" : "uncertain", failure });
       }
     }
@@ -225,15 +225,18 @@ export function examService(
         return found;
       }
       const b = await load(cmd.id);
-      // Duplicate delivery or an old tab observes current state, never dispatches
-      // the next step on the strength of a stale revision.
+      // Stop follows this owner-bound batch across a racing step completion.
+      // No terminal state can be reopened. Generation always requires an exact CAS.
+      if (cmd.action === "cancel") {
+        let current = b;
+        for (let i = 0; i < 4; i++) {
+          if (["complete", "cancelled"].includes(current.state)) return current;
+          current = await change(current, { state: "cancelled" });
+        }
+        if (["complete", "cancelled"].includes(current.state)) return current;
+        return conflict();
+      }
       if (b.revision !== cmd.revision) return b;
-      if (
-        cmd.action === "cancel" &&
-        b.state !== "complete" &&
-        b.state !== "cancelled"
-      )
-        return change(b, { state: "cancelled" });
       if (cmd.action === "confirm" && b.state === "confirm") {
         validatePlan(cmd.plan, b.input.mode, true);
         await collect(db, owner, b.input, b.sources);
