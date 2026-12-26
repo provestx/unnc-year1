@@ -129,6 +129,7 @@ export type Batch = {
   plan?: Plan;
   count: number;
   done: number;
+  formulaBooks?: number[];
   progress: number;
   total: number;
   attempt?: { id: string; operation: string; since: number };

@@ -194,6 +194,12 @@ export function examService(
             state: next ? "queued" : "complete",
             progress,
             done: next ? next.book - 1 : b.count,
+            ...(b.formulaBooks &&
+            "formulae" in output &&
+            output.formulae?.length &&
+            !b.formulaBooks.includes(work.unit.book)
+              ? { formulaBooks: [...b.formulaBooks, work.unit.book] }
+              : {}),
             attempt: undefined,
           },
           { book: work.unit.book, output },
@@ -286,7 +292,13 @@ export function examService(
         const count =
           b.input.mode === "notes" ? cmd.plan.topics.length : cmd.count;
         const total = schedule(b.input.mode, cmd.plan, count).length;
-        return change(b, { state: "queued", plan: cmd.plan, count, total });
+        return change(b, {
+          state: "queued",
+          plan: cmd.plan,
+          count,
+          total,
+          ...(b.input.mode === "mock" ? { formulaBooks: [] } : {}),
+        });
       }
       if (cmd.action === "retry" && b.state === "failed")
         return change(b, {

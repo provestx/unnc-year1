@@ -49,8 +49,9 @@ export class ExamError extends Error {
   }
 }
 export function examClient(owner: string, csrf: string) {
-  async function send(path: string, body?: object) {
+  async function send(path: string, body?: object, signal?: AbortSignal) {
     const r = await fetch("/api/local/v2/" + path, {
+      signal,
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
@@ -99,10 +100,13 @@ export function examClient(owner: string, csrf: string) {
       }
       return { courses, materials };
     },
-    async get(params: Record<string, string | number>): Promise<Result> {
+    async get(
+      params: Record<string, string | number>,
+      signal?: AbortSignal,
+    ): Promise<Result> {
       const query = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) query.set(k, String(v));
-      return send("exams?" + query);
+      return send("exams?" + query, undefined, signal);
     },
     async post(body: object): Promise<Batch> {
       return (await send("exams", body)).batch;

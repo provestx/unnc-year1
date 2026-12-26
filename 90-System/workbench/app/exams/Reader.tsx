@@ -1,8 +1,5 @@
-import { useEffect, useState } from "react";
-import { Download, Printer } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { StudyText as Text } from "@/components/StudyText";
-import { SegmentedControl } from "@/components/ui/studio";
+import { labels as names } from "./files";
 import {
   score,
   type Batch,
@@ -14,7 +11,7 @@ import {
   type Question,
   type Reading,
 } from "../../lib/exams/contract";
-import { type Client, errorText, unitName } from "./client";
+import { unitName } from "./client";
 
 function Figure({ chart }: { chart: Chart }) {
   const points = chart.lines.flatMap((l) => l.points);
@@ -98,15 +95,6 @@ function Figure({ chart }: { chart: Chart }) {
     </figure>
   );
 }
-const names: Record<Part, string> = {
-  paper: "试卷",
-  sheet: "答题卡",
-  key: "分步答案",
-  notes: "讲义",
-  index: "公式与图表",
-  review: "中文复盘",
-  formula: "公式表",
-};
 const letter = (i: number) => String.fromCharCode(65 + i);
 const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
 
@@ -281,7 +269,7 @@ function SheetPart({ part }: { part: Question["parts"][number] }) {
     </div>
   );
 }
-function DocumentPage({
+export function DocumentPage({
   batch,
   part,
   book,
@@ -560,142 +548,5 @@ function DocumentPage({
       })}
       <footer>AI 生成 · 请结合原文核对推导、图形与评分建议。</footer>
     </>
-  );
-}
-export function Reader({
-  client,
-  batch,
-  course,
-}: {
-  client: Client;
-  batch: Batch;
-  course: string;
-}) {
-  const mock = batch.input.mode === "mock";
-  const [book, choose] = useState(1);
-  const first = mock ? "paper" : "notes";
-  const [part, show] = useState<Part>(first);
-  const [loaded, set] = useState<{ id: string; reading: Reading }>();
-  const [error, fail] = useState("");
-  const [refresh, retry] = useState(0);
-  const [busy, wait] = useState(false);
-
-  const id =
-    batch.id +
-    "." +
-    book +
-    "." +
-    part +
-    (part === "index" ? "." + batch.done : "");
-  const reading = loaded?.id === id ? loaded.reading : null;
-  useEffect(() => {
-    let open = true;
-    client
-      .get({ id: batch.id, book, part })
-      .then((r) => {
-        if (open) set({ id, reading: r.reading });
-      })
-      .catch((e) => {
-        if (open) fail(errorText(e));
-      });
-    return () => {
-      open = false;
-    };
-  }, [batch.id, book, client, id, part, refresh]);
-  const parts: Part[] = mock
-    ? ["paper", "sheet", "key", "review", "formula"]
-    : ["notes", "paper", "key", "index"];
-  return (
-    <div className="exam-reader">
-      <div className="exam-row">
-        <select
-          aria-label="阅读目录"
-          value={book}
-          onChange={(e) => {
-            choose(+e.target.value);
-            show(first);
-            fail("");
-          }}
-          disabled={busy}
-        >
-          {Array.from({ length: batch.done }, (_, i) => (
-            <option key={i} value={i + 1}>
-              {mock
-                ? "模拟卷 " + (i + 1)
-                : "第 " + (i + 1) + " 章 · " + batch.plan!.topics[i]}
-            </option>
-          ))}
-        </select>
-        <div className="exam-row">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!reading || busy}
-            onClick={() => window.print()}
-          >
-            <Printer />
-            打印
-          </Button>
-          <Button
-            type="button"
-            disabled={!reading || busy}
-            onClick={async () => {
-              if (!reading) return;
-              wait(true);
-              fail("");
-              try {
-                await (
-                  await import("./pdf")
-                ).downloadPdf({ batch, course, book, part, reading });
-              } catch {
-                fail("当前浏览器无法直接下载，请使用打印中的“另存为 PDF”。");
-              } finally {
-                wait(false);
-              }
-            }}
-          >
-            <Download />
-            {busy ? "准备中…" : "下载 PDF"}
-          </Button>
-        </div>
-      </div>
-      <SegmentedControl
-        label="阅读内容"
-        value={part}
-        options={parts.map((p) => ({
-          id: p,
-          label: !mock && p === "paper" ? "独立练习" : names[p],
-          disabled: busy,
-        }))}
-        onValueChange={(p: Part) => {
-          show(p);
-          fail("");
-        }}
-      />
-      {error && (
-        <p role="alert">
-          {error}
-          {!reading && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                fail("");
-                retry((n) => n + 1);
-              }}
-            >
-              重试读取
-            </Button>
-          )}
-        </p>
-      )}
-      {reading ? (
-        <article className="exam-document" key={id}>
-          <DocumentPage {...{ reading, part, book, batch, course }} />
-        </article>
-      ) : !error ? (
-        <p role="status">正在读取…</p>
-      ) : null}
-    </div>
   );
 }

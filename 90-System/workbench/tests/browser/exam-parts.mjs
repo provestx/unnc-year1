@@ -146,20 +146,21 @@ try {
         /"(?:correct|answer|review|steps|refs|strategy|eliminations)"/,
       );
   }
+  await button("预览试卷").click();
   await page
     .locator(".exam-document")
     .getByText(/painter/)
     .first()
     .waitFor();
+  await button("返回文件").click();
   for (const [label, part] of [
     ["试卷", "paper"],
     ["答题卡", "sheet"],
     ["分步答案", "key"],
   ]) {
-    await button(label).click();
-    await page.locator(".exam-document").waitFor();
+    assert.equal(await page.locator(".exam-document").count(), 0);
     const download = page.waitForEvent("download");
-    await button("下载 PDF").click();
+    await button("下载" + label + " PDF").click();
     await (await download).saveAs(path.join(out, "parts-" + part + ".pdf"));
   }
   console.log(

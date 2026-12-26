@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { startNativeFixture } from "./native-fixture.mjs";
@@ -40,27 +41,234 @@ const button = (name) =>
 const exam = (q = "", body, context = page.context()) =>
   f.api(context, "/api/local/v2/exams" + q, body);
 const view = page.locator(".exam-document");
+const files = page.locator(".exam-downloads");
+const archives = page.getByRole("checkbox", {
+  name: "包含答案与复盘",
+  exact: true,
+});
+const range = page.getByLabel("打包范围", { exact: true });
+const downloads = [];
+let writes = 0;
+page.on("download", (d) => downloads.push(d.suggestedFilename()));
+const sends = () =>
+  fs
+    .readFileSync(path.join(f.temp, "worker.log"), "utf8")
+    .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
+
+async function preview(label) {
+  await button("预览" + label).click();
+  await view.waitFor();
+}
+async function closePreview() {
+  await button("返回文件").click();
+  await view.waitFor({ state: "hidden" });
+  await archives.waitFor();
+}
+function assertPdf(data) {
+  assert.equal(data.subarray(0, 5).toString(), "%PDF-");
+  assert.equal(data.subarray(-6).toString().trim(), "%%EOF");
+  assert.ok(data.length > 5000);
+}
+async function savedFile(action, name, extension, mime) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 90000 }),
+    action.click(),
+  ]);
+  const destination = path.join(out, name + "." + extension);
+  await download.saveAs(destination);
+  const data = fs.readFileSync(destination);
+  assert.equal(await download.failure(), null);
+  assert.match(download.suggestedFilename(), / /);
+  assert.deepEqual(
+    await page.evaluate((url) => window.pdfBlobs.get(url), download.url()),
+    { size: data.length, type: mime },
+  );
+  return { name: download.suggestedFilename(), data };
+}
+async function savePdf(action, name) {
+  const result = await savedFile(action, name, "pdf", "application/pdf");
+  assert.match(result.name, /\p{Script=Han}.*\.pdf$/u);
+  assertPdf(result.data);
+}
+
 const pdf = async (name) => {
   await page.evaluate(() => document.fonts.ready);
   await page.pdf({
     path: path.join(out, name + "-print.pdf"),
     preferCSSPageSize: true,
   });
-  const wait = page.waitForEvent("download");
-  await button("下载 PDF").click();
-  const download = await wait;
-  await download.saveAs(path.join(out, name + ".pdf"));
-  const data = fs.readFileSync(path.join(out, name + ".pdf"));
-  assert.match(download.suggestedFilename(), /\p{Script=Han}.*\.pdf$/u);
-  assert.match(download.suggestedFilename(), / /);
-  assert.deepEqual(
-    await page.evaluate((url) => window.pdfBlobs.get(url), download.url()),
-    { size: data.length, type: "application/pdf" },
-  );
-  assert.equal(data.subarray(0, 5).toString(), "%PDF-");
-  assert.equal(data.subarray(-6).toString().trim(), "%%EOF");
-  assert.ok(data.length > 5000);
+  await savePdf(button("下载 PDF"), name);
+  await closePreview();
 };
+
+// Check the actual archive from the browser, independently of editions().
+const mockFiles = [
+  "01 试卷.pdf",
+  "02 答题卡.pdf",
+  "03 公式表.pdf",
+  "04 分步答案.pdf",
+  "05 中文复盘.pdf",
+];
+const noteFiles = ["01 讲义.pdf", "02 独立练习.pdf", "03 分步答案.pdf"];
+function expectedFiles(mock, answers, one) {
+  const names = mock ? mockFiles : noteFiles;
+  const expected = (one ? ["02"] : ["01", "02"]).flatMap((n) => {
+    const folder = mock ? "模拟卷 " + n : "第 " + n + " 章";
+    return names
+      .filter((name) => answers || !/答案|复盘/.test(name))
+      .map((name) => folder + "/" + name);
+  });
+  if (!mock && !one) expected.push("总览/01 术语、公式与图表.pdf");
+  return expected;
+}
+const zipButton = (n) => button("打包下载 ZIP · " + n + " 份");
+async function saveZip(mock, answers, one, retry = false) {
+  const expected = expectedFiles(mock, answers, one);
+  const name =
+    (mock ? "mock" : "notes") +
+    (one ? "-02" : "-all") +
+    (answers ? "-solutions" : "-practice");
+  const read = [];
+  function record(r) {
+    const url = new URL(r.url());
+    if (url.pathname.endsWith("/v2/exams") && url.searchParams.has("part")) {
+      read.push(
+        url.searchParams.get("book") + ":" + url.searchParams.get("part"),
+      );
+    }
+  }
+  page.on("request", record);
+  const zip = await savedFile(
+    retry ? button("重试下载") : zipButton(expected.length),
+    name,
+    "zip",
+    "application/zip",
+  );
+  page.off("request", record);
+  assert.match(zip.name, answers ? /含答案\.zip$/u : /练习版\.zip$/u);
+  assert.equal(zip.data.readUInt32LE(0), 0x04034b50);
+  assert.equal(zip.data.readUInt32LE(zip.data.length - 22), 0x06054b50);
+  assert.equal(zip.data.readUInt16LE(zip.data.length - 12), expected.length);
+  const entries = unzipSync(zip.data);
+  assert.deepEqual(Object.keys(entries).sort(), expected.sort());
+  for (const bytes of Object.values(entries)) assertPdf(Buffer.from(bytes));
+  assert.equal(read.length, expected.length);
+  if (!answers)
+    assert.ok(
+      read.every((key) => !/:key$|:review$/.test(key)),
+      "Practice archive must not fetch answers",
+    );
+  if (one)
+    assert.ok(
+      read.every((key) => key.startsWith("2:")),
+      "Read only the selected volume",
+    );
+  console.log("ZIP", name, expected.length, "PDFs", zip.data.length, "bytes");
+}
+async function checkDownloads(mock) {
+  const posts = writes,
+    before = sends();
+  await archives.waitFor();
+  assert.equal(await archives.isChecked(), false);
+  assert.equal(await range.inputValue(), "all");
+  await files.scrollIntoViewIfNeeded();
+  await snap(mock ? "mock-files" : "notes-files");
+  await mobile(mock ? "mock-files" : "notes-files");
+  await saveZip(mock, false, false);
+  await archives.check();
+  await saveZip(mock, true, false);
+  await archives.uncheck();
+  const nav = files.getByRole("navigation", {
+    name: mock ? "模拟卷目录" : "讲义目录",
+  });
+  const item = (n) =>
+    nav.getByRole("button", {
+      name: new RegExp(mock ? "^模拟卷 0" + n + "$" : "^第 0" + n + " 章"),
+    });
+  await item(2).click();
+  assert.equal(await item(2).getAttribute("aria-current"), "true");
+  await item(1).click();
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.getByLabel("文件目录", { exact: true }).selectOption("2");
+  await range.selectOption("one");
+  assert.equal(
+    await range.locator("option:checked").innerText(),
+    mock ? "第 2 套" : "第 2 章",
+  );
+  const action = zipButton(mock ? 3 : 2);
+  await action.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: path.join(out, mock ? "mock-02-pack.png" : "notes-02-pack.png"),
+  });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  if (mock) {
+    const count = downloads.length;
+    // Fail after the paper was read. A retry must only repeat local packing.
+    await page.route(
+      (url) =>
+        url.pathname.endsWith("/v2/exams") &&
+        url.searchParams.get("part") === "sheet" &&
+        url.searchParams.get("book") === "2",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "UNAVAILABLE" } },
+        }),
+      { times: 1 },
+    );
+    await action.click();
+    await files
+      .getByRole("alert")
+      .filter({ hasText: "文件没有打包完成" })
+      .waitFor();
+    assert.equal(downloads.length, count);
+    await saveZip(true, false, true, true);
+  } else await saveZip(false, false, true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await item(2).getAttribute("aria-current"), "true");
+  await range.selectOption("all");
+  assert.equal(writes, posts, "Downloads must never enqueue generation");
+  assert.equal(sends(), before, "No provider calls while packing or retrying");
+}
+
+async function checkOwnerChange(id) {
+  // Simulate a session change on the final pre-save read after rendering.
+  const count = downloads.length,
+    posts = writes,
+    before = sends();
+  let checked = false;
+  await range.selectOption("one");
+  await page.route(
+    (url) =>
+      url.pathname.endsWith("/v2/exams") &&
+      url.searchParams.get("id") === id &&
+      !url.searchParams.has("part"),
+    async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      checked = data.batch?.id === id;
+      await route.fulfill({
+        response,
+        json: { ...data, owner: "synthetic-different-owner" },
+      });
+    },
+    { times: 1 },
+  );
+  await zipButton(3).click();
+  await files.getByRole("alert").waitFor({ timeout: 90000 });
+  assert.ok(checked, "Final account check must precede ZIP delivery");
+  assert.equal(
+    downloads.length,
+    count,
+    "A stale session must not receive an archive",
+  );
+  assert.equal(writes, posts);
+  assert.equal(sends(), before);
+}
 async function mobile(name) {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 810 });
@@ -101,6 +309,7 @@ const submissions = [];
 page.on("request", (request) => {
   if (request.method() !== "POST" || !request.url().includes("/v2/exams"))
     return;
+  writes++;
   const cmd = request.postDataJSON();
   if (cmd.action === "confirm") submissions.push(cmd.plan.topics);
 });
@@ -198,7 +407,7 @@ try {
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await button("确认生成 2 套").click();
-  await view.waitFor();
+  await preview("试卷");
   await button("重试").waitFor();
   assert.equal(submissions.length, 1);
   assert.equal(submissions[0].filter((t) => t === manual).length, 1);
@@ -206,7 +415,9 @@ try {
   await snap("failure");
   await page.reload();
   await page.locator(".exam-history").first().click();
+  await preview("试卷");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
+  await closePreview();
   await button("重试").click();
   await page.getByText("已完成", { exact: true }).first().waitFor();
   const id = trace.find((t) => t.state === "confirm").id;
@@ -222,13 +433,14 @@ try {
       /"(?:steps|correct|review|answer|refs)"|分子分母/,
     );
   }
+  await preview("试卷");
   await snap("paper");
   await mobile("paper");
   await pdf("paper");
-  await button("答题卡").click();
+  await preview("答题卡");
   await page.locator(".exam-lines").first().waitFor();
   await pdf("sheet");
-  await button("分步答案").click();
+  await preview("分步答案");
   await view
     .getByText(/Read both intercepts/)
     .first()
@@ -238,35 +450,36 @@ try {
   assert.equal(await view.locator("figure svg").count(), 1);
   await mobile("key");
   await pdf("key");
-  await button("中文复盘").click();
+  await preview("中文复盘");
   await view
     .getByText(/分子分母/)
     .first()
     .waitFor();
   await pdf("review");
-  await button("公式表").click();
+  await preview("公式表");
   await view.getByText(/Slope/).first().waitFor();
   await pdf("formula");
-  await page.getByLabel("阅读目录").selectOption("2");
+  await checkDownloads(true);
+  await preview("试卷");
   await view.getByText(/craft fair/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
   await pdf("paper2");
-  await button("答题卡").click();
+  await preview("答题卡");
   await view.locator(".exam-lines").first().waitFor();
   await pdf("sheet2");
-  await button("分步答案").click();
+  await preview("分步答案");
   await view
     .getByText(/Read both intercepts/)
     .first()
     .waitFor();
   await pdf("key2");
-  await button("中文复盘").click();
+  await preview("中文复盘");
   await view
     .getByText(/分子分母/)
     .first()
     .waitFor();
   await pdf("review2");
-  await button("公式表").click();
+  await preview("公式表");
   await view.getByText(/Slope/).first().waitFor();
   await pdf("formula2");
   await button("返回选材").click();
@@ -274,35 +487,37 @@ try {
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
   await button("分析范围与蓝图").click();
   await button("确认生成 2 章").click();
+  await preview("讲义");
   await view.getByText(/机会成本取决于/).waitFor();
   await page.getByText("已完成", { exact: true }).first().waitFor();
   await snap("notes");
   await mobile("notes");
   await pdf("notes");
-  await button("公式与图表").click();
+  await preview("术语、公式与图表");
   await view
     .getByText(/第 2 章/)
     .first()
     .waitFor();
   assert.equal(await view.locator(".exam-index").count(), 2);
   await pdf("index");
-  await button("独立练习").click();
+  await preview("独立练习");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
   await pdf("exercise");
-  await button("分步答案").click();
+  await preview("分步答案");
   await view
     .getByText(/错因复盘/)
     .first()
     .waitFor();
   await pdf("solution");
-  await page.getByLabel("阅读目录").selectOption("2");
+  await checkDownloads(false);
+  await preview("讲义");
   await view.getByText(/直线边界/).waitFor();
   await pdf("notes2");
-  await button("独立练习").click();
+  await preview("独立练习");
   await view.getByText(/festival/).waitFor();
   await pdf("exercise2");
-  await button("分步答案").click();
+  await preview("分步答案");
   await view
     .getByText(/分子分母/)
     .first()
@@ -314,13 +529,12 @@ try {
     .getByRole("dialog")
     .getByRole("button", { name: /模拟试卷/ })
     .click();
+  await preview("试卷");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
   await pdf("paper-refresh");
-  const sends = () =>
-    fs
-      .readFileSync(path.join(f.temp, "worker.log"), "utf8")
-      .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
+  await savePdf(button("下载试卷 PDF"), "paper-direct-refresh");
+  await checkOwnerChange(id);
   const beforeFault = sends();
   await button("返回选材").click();
   await page.setViewportSize({ width: 320, height: 810 });

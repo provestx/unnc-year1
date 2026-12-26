@@ -558,7 +558,13 @@ test("offline DeepSeek envelope preserves the full material and plan prefix betw
       "unit",
       "previous",
     ]);
-    assert.deepEqual(JSON.parse(source).pages, pages);
+    assert.deepEqual(
+      JSON.parse(source).pages.map(({ lines, ...meta }) => ({
+        ...meta,
+        text: Object.values(lines).join(""),
+      })),
+      pages,
+    );
     assert.deepEqual(JSON.parse(source).plan, plan);
     const boundary = user.content.indexOf(',\\"unit\\":{');
     assert.ok(boundary > 0);
@@ -953,4 +959,103 @@ test("light rewrites of sample and prior scenarios are rejected without banning 
       one({ ...select, stem: "已知函数 $g(x)=3x$。" }),
     ),
   );
+});
+
+test("line references resolve against selected originals and support several citations per topic", () => {
+  const examples = [
+    {
+      ...pages[0],
+      text: "At a binding ceiling, sales cannot exceed available supply.",
+    },
+    pages[1],
+  ];
+  const work = generation({ input, count: 0, progress: 0 }, examples, []);
+  const cited = { source: 1, page: 3, line: 1 };
+  const answer = work.validate({
+    plan: { ...plan, topics: ["Markets", "Rates"] },
+    evidence: [
+      { topic: 2, ref },
+      { topic: 1, ref: cited },
+      { topic: "Markets", ref },
+      { topic: "Markets", ref: cited },
+      { topic: "Rates", ref: cited },
+      { topic: 2, ref: { source: 2, page: 4, line: 1 } },
+    ],
+  });
+  assert.deepEqual(
+    answer.evidence.map((e) => e.topic),
+    ["Markets", "Markets", "Rates", "Rates", "Rates"],
+  );
+  assert.equal(answer.evidence[0].ref.excerpt, examples[0].text);
+  const quote = work.validate({
+    plan,
+    evidence: [
+      { topic: 1, ref: { source: 1, page: 3, excerpt: "A binding ceiling" } },
+    ],
+  }).evidence[0].ref;
+  assert.equal(quote.excerpt, "a binding ceiling");
+  for (const bad of [
+    { topic: 2, ref },
+    { topic: "unlisted", ref },
+    { topic: 1, ref: { ...cited, line: 2 } },
+    { topic: 1, ref: { ...cited, excerpt: "untrusted" } },
+    { topic: 1, ref: { source: 1, page: 3, excerpt: "A non-binding ceiling" } },
+  ]) {
+    assert.throws(() => work.validate({ plan, evidence: [bad] }), unsafe);
+  }
+});
+
+test("retain all material including supplementary characters and the final sentence in numbered lines", () => {
+  const text =
+    ("This is a long sentence. 这是合成的页码与数值。" + "𝛼".repeat(52)).repeat(
+      12,
+    ) + " The very last sentence.";
+  const work = generation(
+    { input, count: 0, progress: 0 },
+    [{ ...pages[0], text }],
+    [],
+  );
+  const lines = Object.values(JSON.parse(work.source).pages[0].lines);
+  assert.equal(lines.join(""), text);
+  assert.ok(lines.every((s) => s.length <= 100 && s.isWellFormed()));
+  const result = work.validate({
+    plan,
+    evidence: [{ topic: 1, ref: { source: 1, page: 3, line: lines.length } }],
+  });
+  assert.ok(result.evidence[0].ref.excerpt.endsWith("last sentence."));
+});
+
+test("negative endorsement statements are not claims of official status", () => {
+  for (const unknown of [
+    "This is not an official exam.",
+    "Not official exam material.",
+    "本练习不是官方试卷，不代表学校官方命题。",
+    "This is a non-official paper.",
+  ])
+    validatePlan({ ...plan, unknown }, "mock");
+  for (const unknown of [
+    "An official paper",
+    "This is not official exam material. Official answer key.",
+    "非官方试卷。官方命题。",
+  ])
+    assert.throws(() => validatePlan({ ...plan, unknown }, "mock"), unsafe);
+});
+
+test("reject verifiably wrong solved arithmetic in notes, solutions and worked steps", () => {
+  for (const expression of [
+    "$m=\\frac{17-3}{8-5}=\\frac{14}{3}=4$",
+    "$2(4)+3=12$",
+    "$14/3\\approx 4.6$",
+  ]) {
+    const wrong = structuredClone(handout);
+    wrong.chapter.concepts[0].example = expression;
+    assert.throws(() => validateNotes(wrong), unsafe);
+  }
+  const document = structuredClone(handout);
+  document.chapter.concepts[0].example = "$14/3\\approx 4.67$";
+  document.questions[0].parts[0].answer = "$m=4$";
+  document.questions[0].parts[0].steps[0].text = "$m=14/3$";
+  assert.throws(() => validateNotes(document), unsafe);
+  document.questions[0].parts[0].answer = "$m=\\frac{14}{3}$";
+  validateNotes(document);
 });

@@ -43,7 +43,12 @@ const names = mock
       review: "中文复盘",
       formula: "公式表",
     }
-  : { notes: "讲义", paper: "独立练习", key: "分步答案", index: "公式与图表" };
+  : {
+      notes: "讲义",
+      paper: "独立练习",
+      key: "分步答案",
+      index: "术语、公式与图表",
+    };
 const subjects = subject === "both" ? ["math", "economics"] : [subject];
 const folder = (s) => path.join(root, s + "-" + mode);
 fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -379,13 +384,17 @@ async function run(subject) {
       const parts = {};
       result.books.push(parts);
       if (!apiOnly && book > 1)
-        await page.getByLabel("阅读目录").selectOption(String(book));
+        await page
+          .locator(".exam-file-grid nav button")
+          .nth(book - 1)
+          .click();
       for (const [part, label] of Object.entries(names)) {
         if (part === "index" && book !== 2) continue;
         parts[part] = (await get({ id: batch.id, book, part })).reading;
         save();
-        if (apiOnly) continue;
-        if (part !== Object.keys(names)[0]) await button(label).click();
+        if (apiOnly || (part === "formula" && !parts[part].formulae?.length))
+          continue;
+        await button("预览" + label).click();
         await view.waitFor();
         await page.evaluate(() => document.fonts.ready);
         const stem = book + "-" + part;
@@ -410,6 +419,7 @@ async function run(subject) {
           fallback: el.querySelectorAll(".study-math-fallback").length,
         }));
         result.documents.push({ book, part, bytes: bytes.length, ...rendered });
+        await button("返回文件").click();
         save();
       }
     }

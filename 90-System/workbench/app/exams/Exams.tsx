@@ -30,7 +30,7 @@ import {
   type Preview,
 } from "./client";
 import { Blueprint, Scope } from "./Blueprint";
-import { Reader } from "./Reader";
+import { Downloads } from "./Downloads";
 import "./exams.css";
 
 const states = {
@@ -390,7 +390,7 @@ export default function Exams({
         }
       />
       <div className="exam-steps" ref={heading} tabIndex={-1}>
-        {["选择资料", "核对蓝图", "阅读与导出"].map((s, i) => (
+        {["选择资料", "核对蓝图", "下载文件"].map((s, i) => (
           <span key={s} aria-current={i + 1 === step ? "step" : undefined}>
             <b aria-hidden>0{i + 1}</b> {s}
           </span>
@@ -485,8 +485,8 @@ export default function Exams({
               </h2>
               <p>
                 {input.mode === "mock"
-                  ? "提取题型与分值，另编新题。"
-                  : "按章节整理概念、例题和自测。"}
+                  ? "参考题型与分值另编新卷，试卷、答题卡与答案分开下载。"
+                  : "按章生成讲义，习题和答案分别下载。"}
                 可另选考纲限定范围。所选页文本将交给 {provider}
                 ，长资料可能只读取节选。
               </p>
@@ -596,7 +596,7 @@ export default function Exams({
               </Button>
             </section>
             <aside>
-              <h2>最近的考试包</h2>
+              <h2>最近的文件包</h2>
               {historyContent(4)}
               <p>请在生成前核对资料和范围。仅供自主练习，非官方试卷。</p>
             </aside>
@@ -750,8 +750,9 @@ export default function Exams({
                 )}
               </details>
               {!!batch.done && (
-                <Reader
+                <Downloads
                   key={batch.id}
+                  onCourses={() => onCourses(course)}
                   client={client}
                   batch={batch}
                   course={title}
@@ -791,7 +792,7 @@ function History({
 }) {
   if (!history) return <p role="status">读取中…</p>;
   if (!history.length)
-    return <p>生成的试卷和讲义会保存在这里。离开后可以继续。</p>;
+    return <p>生成的文件会保存在这里，可随时回来下载或继续生成。</p>;
   return (
     <div>
       {history.map((b) => (

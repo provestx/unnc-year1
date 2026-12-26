@@ -3,7 +3,11 @@ export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let failedOnce = false;
 let mergedOnce = false;
-export async function examResponse({ pages, mode, unit, plan }) {
+export async function examResponse({ pages: inputs, mode, unit, plan }) {
+  const pages = inputs.map((p) => ({
+    ...p,
+    text: Object.values(p.lines).join(""),
+  }));
   if (
     !unit &&
     mode === "mock" &&
@@ -58,13 +62,12 @@ export async function examResponse({ pages, mode, unit, plan }) {
   const ref = {
     source: 1,
     page: 1,
-    excerpt:
-      "Opportunity cost is the value of the next best alternative forgone.",
+    line: 1,
   };
   const slope = {
     source: 1,
     page: 1,
-    excerpt: "A linear production frontier has a constant slope.",
+    line: 2,
   };
   if (!unit)
     return {

@@ -419,15 +419,20 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   return { file: await p.finish(), name };
 }
 
-export async function downloadPdf(edition: Edition) {
-  const { file, name } = await makePdf(edition);
+export function saveFile(file: Blob, name: string, extension: "pdf" | "zip") {
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download =
-    Array.from(name.replace(/[\\/:*?"<>|]/g, "-"))
-      .slice(0, 90)
-      .join("") + ".pdf";
+  const safe = Array.from(name.replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu, "-"))
+    .slice(-60)
+    .join("");
+  a.download = safe + "." + extension;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export async function downloadPdf(edition: Edition, signal?: AbortSignal) {
+  const { file, name } = await makePdf(edition);
+  signal?.throwIfAborted();
+  saveFile(file, name, "pdf");
 }
