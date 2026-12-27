@@ -86,7 +86,29 @@ export function bindGradeSources(
           Object.hasOwn(item, "sources")
         )
           return item;
-        return { ...item, sources: structuredClone(questions[0].sources) };
+        const sources = structuredClone(questions[0].sources);
+        // An EXPLAIN response may put the optional example next to the
+        // explanation object. Preserve its text for the same strict length
+        // and safety checks. Never overwrite nested data or drop extra keys.
+        const explanation = item.understanding;
+        if (
+          request.understanding &&
+          !request.understanding.checkPrompt &&
+          !request.guided &&
+          explanation &&
+          typeof explanation === "object" &&
+          !Array.isArray(explanation) &&
+          !Object.hasOwn(explanation, "example") &&
+          typeof item.example === "string"
+        ) {
+          const { example, ...rest } = item;
+          return {
+            ...rest,
+            understanding: { ...explanation, example },
+            sources,
+          };
+        }
+        return { ...item, sources };
       }
       // Only ordinary, uniquely matched feedback is projected. Claimed model
       // sources are ignored; the original authorized references always win.

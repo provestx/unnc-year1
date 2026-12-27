@@ -3542,6 +3542,26 @@ test("translation permits moving anchored intervals and locations, preserving ne
     translationTask({
       questions: [{ options: [], parts: [{ answer }] }],
     }).apply({ translations: [zh] }, () => {}).questions[0].parts[0].answerZh;
+  const maximum = "The maximum depth is 10 metres at $x=3$ metres.";
+  const depth = "最大深度是在[[2]]米处的[[1]]米。";
+  assert.equal(apply(maximum, depth), "最大深度是在$x=3$米处的10米。");
+  assert.throws(() => apply(maximum, depth.replace("米处", "秒处")), unsafe);
+  assert.throws(() => apply(maximum, "最大深度是[[2]]米，即[[1]]米。"), unsafe);
+  const bound =
+    "The depth is at least 2 metres exactly when $x>3$. The range is $x>3$, i.e. beyond 3 metres.";
+  const movedCondition =
+    "当且仅当[[2]]时，深度至少为[[1]]米。范围是[[3]]，即超过[[4]]米。";
+  assert.equal(
+    apply(bound, movedCondition),
+    "当且仅当$x>3$时,深度至少为2米。范围是$x>3$,即超过3米。",
+  );
+  for (const wrong of [
+    movedCondition.replace("至少", "至多"),
+    movedCondition.replace("当且仅当", "在"),
+    movedCondition.replace("[[3]]", "[[1]]"),
+    movedCondition.replace("[[3]]，即超过[[4]]", "[[4]]，即超过[[3]]"),
+  ])
+    assert.throws(() => apply(bound, wrong), unsafe);
   const bill = "A bill is 48 credits for 6 hours.";
   assert.equal(apply(bill, "[[2]]小时为[[1]]信用点。"), "6小时为48信用点。");
   assert.throws(() => apply(bill, "[[2]]信用点为[[1]]小时。"), unsafe);

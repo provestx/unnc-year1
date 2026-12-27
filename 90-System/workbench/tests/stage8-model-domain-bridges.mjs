@@ -32,6 +32,7 @@ await build({
       'export {createProductionOpenAITransport} from "./cloud/production-openai.ts";',
       'export {learningSourceFingerprint} from "./cloud/learning/source.ts";',
       'export {strictGradeValidator} from "./lib/learning/validation.ts";',
+      'export {bindGradeSources} from "./cloud/learning/source-binding.ts";',
       'export {LearningError} from "./lib/learning/domain.ts";',
       'export {PrivateLearningService} from "./cloud/learning/service.ts";',
       'export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";',
@@ -3584,6 +3585,67 @@ test("previous source-first grading format replays the original complete receipt
   assert.equal(f.sends(), 1);
 });
 
+test("only a matched explanation may move a sibling example inside understanding", async (t) => {
+  const { learning } = await fixture(t);
+  const { answerId, questionId } = learning.answers[0];
+  const q = learning.source.questions[0];
+  q.sourceText = [{ ...q.sources[0], text: "Slope gives the unit cost." }];
+  const context = {
+    ...learning,
+    understanding: { question: "How does slope work?" },
+  };
+  const sample = "For example, the cost is two kites per lamp.";
+  const item = {
+    answerId,
+    questionId,
+    verdict: "incorrect",
+    errorKind: "core",
+    feedback: "Explanation",
+    nextPrompt: "What is the opportunity cost?",
+    understanding: {
+      explanation: "Use the absolute slope.",
+      limitation: "Only for this frontier.",
+    },
+    example: sample,
+  };
+  const bind = (row, request = context) =>
+    api.bindGradeSources(
+      { schemaVersion: "unnc-private-grade-v1", items: [row] },
+      request,
+    );
+  const normalized = bind(item).items[0];
+  const accepted = await api.strictGradeValidator.validate(bind(item), context);
+  assert.equal(accepted.items[0].understanding.example, sample);
+  assert.equal(normalized.understanding.example, sample);
+  assert.equal(Object.hasOwn(normalized, "example"), false);
+  assert.deepEqual(normalized.sources, learning.source.questions[0].sources);
+  assert.deepEqual(bind({ ...item, answerId: id() }).items[0].example, sample);
+  assert.equal(
+    bind(item, {
+      ...context,
+      understanding: { ...context.understanding, checkPrompt: "Check?" },
+    }).items[0].example,
+    sample,
+  );
+  assert.equal(
+    bind(item, { ...learning, guided: {} }).items[0].example,
+    sample,
+  );
+  for (const extra of [
+    { example: ["not text"] },
+    { example: "x".repeat(801) },
+    { example: "Bad\u202eexample" },
+    {
+      understanding: { ...item.understanding, example: "Conflicting example." },
+    },
+    { authority: "owner" },
+    { sourceOrigin: "foreign" },
+  ])
+    await assert.rejects(() =>
+      api.strictGradeValidator.validate(bind({ ...item, ...extra }), context),
+    );
+});
+
 test("understanding sends an identical help thread only once, preserving excerpt and the full subsequent check context", async (t) => {
   for (const checking of [false, true]) {
     const f = await fixture(t);
@@ -3653,6 +3715,7 @@ test("understanding sends an identical help thread only once, preserving excerpt
             Object.assign(item, {
               verdict: "incorrect",
               errorKind: "core",
+              example: "For example, hold speed constant.",
               understanding: {
                 explanation: "A fixed factor matters.",
                 limitation: "Only this excerpt is confirmed.",
@@ -3672,6 +3735,11 @@ test("understanding sends an identical help thread only once, preserving excerpt
       async () => {},
     );
     assert.equal(first.items[0].nextPrompt, checkPrompt);
+    if (!checking)
+      assert.equal(
+        first.items[0].understanding.example,
+        "For example, hold speed constant.",
+      );
     assert.deepEqual(
       await f
         .bridge({ ...wiring, templates: upgraded })

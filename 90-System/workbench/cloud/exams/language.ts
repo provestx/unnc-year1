@@ -162,6 +162,16 @@ function alignedOrder(source: string, target: string) {
     if (zh)
       for (const match of s.matchAll(/(\[\[\d+\]\])\s*处的/gu))
         result.add(match[1]);
+    // Moving a measured coordinate or an iff clause is safe only if
+    // the translated marker still carries the same unit or condition.
+    const metres = zh
+      ? /(?:位于|在)\s*(\[\[\d+\]\])\s*米处/gu
+      : /\bat\s*(\[\[\d+\]\])\s*met(?:re|er)s?\b/giu;
+    const condition = zh
+      ? /当且仅当\s*(\[\[\d+\]\])\s*时/gu
+      : /\b(?:exactly when|if and only if)\s*(\[\[\d+\]\])/giu;
+    for (const match of s.matchAll(metres)) result.add("metres:" + match[1]);
+    for (const match of s.matchAll(condition)) result.add("iff:" + match[1]);
     for (const pattern of [span, location])
       for (const match of s.matchAll(pattern))
         result.add(match.slice(1).join(","));
@@ -169,7 +179,7 @@ function alignedOrder(source: string, target: string) {
   };
   const sections = (s: string) =>
     s.split(/[.!?。！？\n]/u).filter((t) => ids(t).length);
-  const original = sections(source),
+  const original = sections(source.replace(/\b(?:i\.e|e\.g)\./giu, " ")),
     translated = sections(target);
   return (
     original.length === translated.length &&
