@@ -1,0 +1,170 @@
+import { z } from "zod";
+import {
+  examReasons,
+  modelOutputDiagnostic,
+  unsafeModelOutput,
+  type ExamIssue,
+} from "../../lib/model-output-diagnostics";
+
+export const correction: Record<ExamIssue, string> = {
+  exam_format:
+    "Use one complete JSON object. Shorten prose. Escape quotes, newlines and mathematical backslashes.",
+  exam_schema:
+    "Use the exact field names and types in the requested shape. Omit unused optional fields.",
+  exam_reference:
+    "Use exact source, page and line numbers from the supplied pages. In notes cite course evidence on every item.",
+  exam_math:
+    "Use simple valid KaTeX inside dollar delimiters. Spell out currency and keep operators inside the delimiters.",
+  exam_chart:
+    "Check axes, ordered paired points, slopes and intercepts against the example or task.",
+  exam_answer:
+    "Recompute every equality and solution from the final givens. Verify distinct choices and their key.",
+  exam_language:
+    "Match the confirmed language, preserving each number, sign, condition and placeholder.",
+  exam_layout:
+    "Match the assigned number of questions, options, part marks and step totals exactly.",
+  exam_originality:
+    "Choose a different scenario and reasoning path from the source and previous questions.",
+  exam_scope: "Use the exact assigned topic title and learning objective.",
+  exam_leak: "Keep answers and hints out of prompts, charts and paper fields.",
+};
+
+export function examIssue(error: unknown) {
+  if (error instanceof z.ZodError) {
+    const path = error.issues[0]?.path ?? [];
+    if (path.includes("refs") || path.includes("ref")) return "exam_reference";
+    if (path.includes("chart")) return "exam_chart";
+    return "exam_schema";
+  }
+  const reason = modelOutputDiagnostic(error)?.reason;
+  if (
+    reason === "forbidden_text" ||
+    reason === "json_duplicate_key" ||
+    reason === "envelope_finish" ||
+    reason === "envelope_tools"
+  )
+    return "blocked";
+  if (reason?.startsWith("json_") || reason === "output_bound")
+    return "exam_format";
+  return examReasons.find((value) => value === reason);
+}
+
+export function rejectOutput(error: unknown, fallback: ExamIssue): never {
+  if (modelOutputDiagnostic(error)) throw error;
+  return unsafeModelOutput(
+    error instanceof z.ZodError ? (examIssue(error) as ExamIssue) : fallback,
+  );
+}
+
+type Fields = Record<string, unknown>;
+const object = (v: unknown): v is Fields =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const integer = (v: unknown) =>
+  typeof v === "string" && /^[1-9]\d{0,5}$/u.test(v.trim()) ? Number(v) : v;
+
+// Normalize only unambiguous representations of provider fields. Do not
+// coerce user commands or guess an answer, page, award or quotation. The
+// strict schemas and all semantic checks still see every unknown field.
+export function normalizeExamUnit(raw: unknown, notes: boolean) {
+  if (!object(raw)) return raw;
+  const unit = structuredClone(raw);
+  // Some bilingual replies encode a literal backslash-n at the paragraph
+  // boundary. Do not touch reference strings or commands such as \\neq.
+  function paragraphs(row: unknown) {
+    if (!object(row)) return;
+    for (const key of [
+      "body",
+      "example",
+      "check",
+      "detail",
+      "gaps",
+      "answer",
+      "review",
+      "text",
+      "strategy",
+      "stem",
+      "ask",
+    ]) {
+      const text = row[key];
+      if (typeof text === "string")
+        row[key] = text.replace(
+          /(?<!\\)(?:\\r)?\\n(?=\s|\p{Script=Han}|(?:Chinese|English):)/gu,
+          "\n",
+        );
+    }
+  }
+  if (notes && !("questions" in unit) && "exercises" in unit) {
+    unit.questions = unit.exercises;
+    delete unit.exercises;
+  }
+  if (notes && object(unit.chapter)) {
+    const c = unit.chapter;
+    paragraphs(c);
+    if (!("questions" in unit) && "questions" in c) {
+      unit.questions = c.questions;
+      delete c.questions;
+    }
+    c.index ??= [];
+    c.gaps ??= "";
+    if (Array.isArray(unit.formulae) && !unit.formulae.length)
+      delete unit.formulae;
+  }
+  if (object(unit.questions)) unit.questions = [unit.questions];
+  if (!notes && unit.formulae === null) delete unit.formulae;
+  function fields(value: unknown) {
+    if (!object(value)) return;
+    paragraphs(value);
+    if (object(value.refs)) value.refs = [value.refs];
+    if (Array.isArray(value.refs))
+      for (const r of value.refs) {
+        if (object(r))
+          for (const key of ["source", "page", "line"])
+            if (key in r) r[key] = integer(r[key]);
+      }
+    if (value.chart === null) delete value.chart;
+    if (object(value.chart) && Array.isArray(value.chart.lines))
+      for (const line of value.chart.lines) {
+        if (!object(line)) continue;
+        for (const key of ["xs", "ys"])
+          if (Array.isArray(line[key]))
+            line[key] = line[key].map((v) =>
+              typeof v === "string" &&
+              /^-?(?:0|[1-9]\d{0,7})(?:\.\d{1,12})?$/u.test(v)
+                ? Number(v)
+                : v,
+            );
+      }
+  }
+  const chapter = object(unit.chapter) ? unit.chapter : undefined;
+  for (const list of [chapter?.concepts, chapter?.index, unit.formulae])
+    if (Array.isArray(list)) list.forEach(fields);
+  if (Array.isArray(unit.questions))
+    for (const q of unit.questions) {
+      if (!object(q)) continue;
+      fields(q);
+      if ("model" in q) continue;
+      for (const key of ["strategy", "eliminations", "correct"])
+        if (q[key] === null) delete q[key];
+      q.options ??= [];
+      if ("correct" in q)
+        q.correct =
+          typeof q.correct === "string" && /^[A-F]$/u.test(q.correct)
+            ? q.correct.charCodeAt(0) - 64
+            : integer(q.correct);
+      if (Array.isArray(q.parts))
+        for (const part of q.parts) {
+          if (!object(part)) continue;
+          paragraphs(part);
+          part.marks = integer(part.marks);
+          if (Number.isSafeInteger(part.answer))
+            part.answer = String(part.answer);
+          if (Array.isArray(part.steps))
+            for (const step of part.steps)
+              if (object(step)) {
+                paragraphs(step);
+                step.marks = integer(step.marks);
+              }
+        }
+    }
+  return unit;
+}

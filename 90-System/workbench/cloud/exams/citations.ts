@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Reference } from "../../lib/exams/contract";
-import { IntakeError } from "../../lib/intake/errors";
+import { unsafeModelOutput } from "../../lib/model-output-diagnostics";
 import type { Page } from "./generate";
 
 const positive = z.number().int().positive();
@@ -101,7 +101,7 @@ function quoteFrom(text: string, quote: string) {
 }
 
 function reject(): never {
-  throw new IntakeError("UNSAFE_OUTPUT", 422);
+  return unsafeModelOutput("exam_reference");
 }
 
 export function citations(pages: Page[]) {

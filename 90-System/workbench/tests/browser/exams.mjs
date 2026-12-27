@@ -408,7 +408,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   await button("确认生成 2 套").click();
   await preview("试卷");
-  await button("重试").waitFor();
+  await button("继续生成本套").waitFor();
   assert.equal(submissions.length, 1);
   assert.equal(submissions[0].filter((t) => t === manual).length, 1);
   await view.getByText(/opportunity cost of one lamp/).waitFor();
@@ -418,7 +418,7 @@ try {
   await preview("试卷");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   await closePreview();
-  await button("重试").click();
+  await button("继续生成本套").click();
   await page.getByText("已完成", { exact: true }).first().waitFor();
   const id = trace.find((t) => t.state === "confirm").id;
   const batch = (await (await exam("?id=" + id)).json()).batch;
@@ -542,7 +542,7 @@ try {
   await page.getByLabel("难度", { exact: true }).first().fill("模拟服务中断");
   await button("确认生成 1 套").click();
   await button("查看进度").waitFor();
-  assert.equal(await button("重试").count(), 0);
+  assert.equal(await button("继续生成本套").count(), 0);
   const check = page.waitForResponse(
     (r) =>
       r.url().endsWith("/v2/exams") &&

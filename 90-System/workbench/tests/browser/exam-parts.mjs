@@ -81,13 +81,18 @@ try {
     true,
   );
   let wait = result();
+  const exhausted = result("failed");
   await confirm.click();
-  const { batch } = await wait;
+  const firstPartial = (await wait).batch;
+  assert.equal(firstPartial.state, "queued");
+  assert.equal(firstPartial.missing, "questions");
+  assert.ok(firstPartial.repair);
+  const { batch } = await exhausted;
   assert.equal(batch.state, "failed");
   assert.ok(!JSON.stringify(batch).includes("kites"));
   assert.ok(!JSON.stringify(batch).includes("pending"));
   assert.equal(batch.progress, 0);
-  assert.equal(sent(), 2);
+  assert.equal(sent(), 3);
   const query = "?id=" + batch.id + "&book=1&part=";
   const get = (part) =>
     f.api(page.context(), "/api/local/v2/exams" + query + part);
@@ -95,11 +100,12 @@ try {
   for (const progress of [0, 1]) {
     await page.reload();
     await page.locator(".exam-history").first().click();
-    await button("重试").waitFor();
+    const resume = button(progress ? "继续生成本套" : "补全题目");
+    await resume.waitFor();
     if (progress === 0) {
       const partial = result("queued");
       const merged = result("failed");
-      await button("重试").click();
+      await resume.click();
       const step = (await partial).batch;
       assert.equal(
         step.state,
@@ -112,16 +118,16 @@ try {
       assert.equal(rejected.state, "failed");
       assert.equal(rejected.done, 0);
       assert.equal((await get("key")).status(), 404);
-      assert.equal(sent(), 4);
+      assert.equal(sent(), 6);
     } else {
       wait = result();
-      await button("重试").click();
+      await resume.click();
       const repaired = (await wait).batch;
       assert.equal(repaired.state, "complete");
       assert.equal(repaired.done, 1);
     }
   }
-  assert.equal(sent(), 5);
+  assert.equal(sent(), 7);
   const read = async (part) =>
     (await (await get(part)).json()).reading.questions;
   const answers = await read("key");
@@ -240,7 +246,7 @@ try {
     await job.destroy();
   }
   console.log(
-    "320px · 2 + 2 + 2 + (4 + 6) preserved. 5 synthetic calls including plan. After each refresh, retry requested only the invalid and missing MCQs [1,2], then only the failed written question.",
+    "320px · 2 + 2 + 2 + (4 + 6) preserved. 7 synthetic calls including plan and two bounded auto-repairs. After each refresh, retry requested only the invalid and missing MCQs [1,2], then only the failed written question.",
   );
   failed = false;
 } finally {

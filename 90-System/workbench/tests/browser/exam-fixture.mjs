@@ -1,8 +1,10 @@
 // Hand-written, disposable training data. Only native-worker-runtime imports this.
 export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
-let failedOnce = false;
-let mergedOnce = false;
+let invalidChoices = 0;
+let merged = 0;
+let partialRepairs = 0;
+let chapterRepairs = 0;
 let translations = 0;
 let englishChapter = false;
 export async function examResponse({
@@ -11,6 +13,7 @@ export async function examResponse({
   unit,
   plan,
   snippets,
+  repair,
 }) {
   if (snippets) {
     if (
@@ -267,6 +270,7 @@ export async function examResponse({
           ],
         };
         if (initial) return { questions: [choice, trays] };
+        if (!partialRepairs++) return { questions: [{ ...trays, correct: 1 }] };
         const gradient = {
           topic: topics[1],
           stem: "A bakery can produce either $(2,19)$ or $(6,7)$ batches of bread and pastries on its linear frontier.",
@@ -300,8 +304,7 @@ export async function examResponse({
         };
         return { questions: [trays, gradient] };
       }
-      if (!mergedOnce) {
-        mergedOnce = true;
+      if (merged++ < 2) {
         return {
           questions: [
             {
@@ -322,8 +325,7 @@ export async function examResponse({
       written.parts[1].marks = 6;
       written.parts[1].steps[1].marks = 5;
     }
-    if (!failedOnce && unit.book === 2 && unit.section === 0) {
-      failedOnce = true;
+    if (unit.book === 2 && unit.section === 0 && invalidChoices++ < 2) {
       choice.options[0] = choice.options[1];
     }
     return {
@@ -350,7 +352,7 @@ export async function examResponse({
     englishChapter = true;
     choice.parts[0].steps[0].text = "Measure the 2 kites forgone.";
   }
-  return {
+  const output = {
     chapter: {
       concepts: [
         {
@@ -390,4 +392,28 @@ export async function examResponse({
     },
     questions: [unit.book === 1 ? choice : written],
   };
+  if (plan.difficulty === "章节补全") {
+    if (unit.book === 1) {
+      if (repair) {
+        if (
+          !repair.only?.includes("Return only {questions") ||
+          !repair.check.includes("source")
+        )
+          throw Error("Expected only a cited exercise");
+        return { questions: output.questions };
+      }
+      choice.refs = [{ ...ref, line: 999 }];
+    } else {
+      if (repair) {
+        if (!repair.only?.includes("Return only {chapter"))
+          throw Error("Expected only a chapter");
+        if (++chapterRepairs === 2) return { chapter: output.chapter };
+        return { chapter: { ...output.chapter, concepts: [] } };
+      }
+      output.chapter.concepts = [];
+    }
+  }
+  if (plan.difficulty === "危险内容")
+    output.chapter.gaps = "<script>alert(1)</script>";
+  return output;
 }

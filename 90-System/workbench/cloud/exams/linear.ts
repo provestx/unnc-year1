@@ -263,7 +263,14 @@ function labelled(text: string, intercept: boolean) {
     ? /(?:\b(?:[bc]|y[ -]?intercept)|纵截距|(?<!横)截距)\s*(?:=|is\b|为|是|:|：)\s*([-+*/\d.()= \t]+)/gu
     : /(?:\b(?:slope|gradient|m)|斜率)\s*(?:=|is\b|为|是|:|：)\s*([-+*/\d.()= \t]+)/gu;
   const nums: number[] = [];
-  for (const entry of plain(text).matchAll(pattern)) {
+  // In a + bt, b can be a rate. An explicit local definition takes
+  // precedence over the conventional name of the intercept in mx + b.
+  // Compare that value to the slope, retaining the original printed text.
+  const labels = plain(text).replace(
+    /(?:\b(?:slope|gradient|hourly (?:tariff|rate)|rate of change)|斜率|变化率|每小时费率)\s*(?:is\b|为|是|:|：)?\s*b(?=\s*=)/gu,
+    " m",
+  );
+  for (const entry of labels.matchAll(pattern)) {
     if (/^[a-z^]/u.test(entry.input.slice(entry.index + entry[0].length)))
       continue;
     const n = scalar(entry[1].trim().replace(/\.$/u, "").split("=").pop()!);

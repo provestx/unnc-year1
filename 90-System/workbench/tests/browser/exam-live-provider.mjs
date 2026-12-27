@@ -4,14 +4,13 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
-export async function startExamProvider() {
-  if (
-    process.env.EXAM_LIVE !== "1" ||
-    !(process.env.GRADER_API_KEY || process.env.DEEPSEEK_API_KEY)
-  )
-    throw Error(
-      "Missing authorized GRADER_API_KEY or DEEPSEEK_API_KEY for live exams",
-    );
+export async function startExamProvider({ languageSteps = false } = {}) {
+  const key =
+    process.env.GRADER_API_KEY ||
+    process.env.DEEPSEEK_API_KEY ||
+    process.env.DEEPSEEK_API_TOKEN;
+  if (process.env.EXAM_LIVE !== "1" || !key)
+    throw Error("Missing authorized DeepSeek credential for live exams");
   const token = randomUUID();
   let available = 8;
   const server = createServer(async (req, res) => {
@@ -36,12 +35,21 @@ export async function startExamProvider() {
       const body = Buffer.concat(parts);
       const request = JSON.parse(body.toString("utf8"));
       const data = JSON.parse(JSON.parse(request.messages[1].content).source);
+      const translation =
+        languageSteps &&
+        request.messages[0].content.startsWith(
+          "UNNCStudy | document translation v1",
+        ) &&
+        Object.keys(data).sort().join(",") === "domain,mode,snippets" &&
+        Array.isArray(data.snippets) &&
+        data.snippets.length > 0 &&
+        data.snippets.every((s) => typeof s === "string" && s.length <= 3000);
       if (
         data.domain !== "unnc-exams-v1" ||
         request.messages.length !== 2 ||
         !request.messages[0].content.includes("UNNCStudy") ||
         !["mock", "notes"].includes(data.mode) ||
-        !Array.isArray(data.pages) ||
+        (!translation && !Array.isArray(data.pages)) ||
         request.stream !== false ||
         !Number.isInteger(request.max_tokens) ||
         request.max_tokens > 8192
@@ -56,9 +64,7 @@ export async function startExamProvider() {
           redirect: "error",
           headers: {
             "Content-Type": "application/json",
-            Authorization:
-              "Bearer " +
-              (process.env.GRADER_API_KEY || process.env.DEEPSEEK_API_KEY),
+            Authorization: "Bearer " + key,
           },
           signal: AbortSignal.timeout(89000),
           body,

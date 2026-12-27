@@ -28,7 +28,7 @@ import { account, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { Batch } from "../../lib/exams/contract";
-import { quoteExamFractions } from "./fractions";
+import { normalizeExamContent } from "./fractions";
 import { templates, languageTemplates, type generation } from "./generate";
 
 export type ExamEnvironment = {
@@ -164,7 +164,15 @@ export async function executeExam(
       : createProductionDeepSeekTransport(env),
     revalidate: authorize,
     beforeNewSend: beforeSend,
-    normalizeIntakeContent: quoteExamFractions,
+    normalizeIntakeContent: normalizeExamContent,
+    cachePurpose: () =>
+      translating
+        ? "exam_language"
+        : !work.unit
+          ? "exam_plan"
+          : batch.input.mode === "mock"
+            ? "exam_mock"
+            : "exam_notes",
     async validateOutput(raw) {
       return work.validate(raw, true);
     },
@@ -200,6 +208,10 @@ export async function executeExam(
   }
 }
 
+export function settledExamFailure(error: unknown) {
+  return error instanceof Error && settled.has(error);
+}
+
 // Only definitive pre-dispatch or settled invalid responses permit a new
 // attempt. A lost acknowledgment recovers from the original capture only.
 export async function mayRetry(
@@ -208,7 +220,7 @@ export async function mayRetry(
   batch: Batch,
   error: unknown,
 ) {
-  if (error instanceof Error && settled.has(error)) return true;
+  if (settledExamFailure(error)) return true;
   const raw = await new D1BudgetStateStore(db).read(
     "execution." + owner + "." + batch.attempt!.operation,
   );

@@ -2,17 +2,21 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 
 const f = await startNativeFixture({
   exams: true,
   usernames: ["native_alice"],
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
-});
+const browser =
+  process.env.TEST_BROWSER === "webkit"
+    ? await webkit.launch()
+    : await chromium.launch({
+        executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+      });
 const page = await browser.newPage({
+  ignoreHTTPSErrors: Boolean(process.env.TEST_TLS_CERT),
   isMobile: true,
   hasTouch: true,
   viewport: { width: 390, height: 844 },

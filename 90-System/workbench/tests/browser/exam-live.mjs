@@ -15,12 +15,14 @@ const {
     mode,
     "api-only": apiOnly,
     "language-steps": languageSteps,
+    "repair-steps": repairSteps,
   },
 } = parseArgs({
   options: {
     subject: { type: "string" },
     mode: { type: "string" },
     "language-steps": { type: "boolean", default: false },
+    "repair-steps": { type: "boolean", default: false },
     "api-only": { type: "boolean", default: false },
   },
 });
@@ -173,7 +175,7 @@ async function run(subject) {
   const save = () => write("result.json", result);
   save();
   const { startExamProvider } = await import("./exam-live-provider.mjs");
-  const provider = await startExamProvider();
+  const provider = await startExamProvider({ languageSteps });
   let f, browser, page;
   try {
     f = await startNativeFixture({
@@ -181,7 +183,16 @@ async function run(subject) {
       examLive: { port: provider.port, token: provider.token },
       usernames: ["native_alice"],
     });
+    const browserEnv = { ...process.env };
+    for (const name of [
+      "GRADER_API_KEY",
+      "DEEPSEEK_API_KEY",
+      "DEEPSEEK_API_TOKEN",
+      "CLOUDFLARE_API_TOKEN",
+    ])
+      delete browserEnv[name];
     browser = await chromium.launch({
+      env: browserEnv,
       executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
     });
     page = await browser.newPage({ viewport: { width: 1280, height: 1150 } });
@@ -290,6 +301,9 @@ async function run(subject) {
         state: batch?.state,
         progress: batch?.progress,
         failure: batch?.failure,
+        repair: batch?.repair,
+        missing: batch?.missing,
+        translating: batch?.translating,
         error: error?.code,
       });
       result.batch = batch;
@@ -371,11 +385,22 @@ async function run(subject) {
     await button(mock ? "确认生成 2 套" : "确认生成 2 章").click();
     for (let i = 1; i < maxCalls; i++) {
       let b = await next;
+      if (b.repair) {
+        assert.ok(
+          repairSteps && permitted < 8,
+          "Repair not authorised or exhausted",
+        );
+        assert.equal(b.progress, i - 1);
+        assert.equal(b.state, "queued");
+        permitted++;
+        b = await advance();
+        assert.ok(!b.repair);
+      }
       if (b.translating) {
         // Only an explicitly authorised, language-only continuation may
         // add a provider request. Never retry a failed generation.
         assert.ok(
-          languageSteps && permitted < maxCalls + 2,
+          languageSteps && permitted < 8,
           "Language continuation not authorised or exhausted",
         );
         assert.equal(b.progress, i - 1);

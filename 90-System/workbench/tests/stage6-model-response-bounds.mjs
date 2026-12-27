@@ -699,9 +699,12 @@ test("envelope: accepts optional metadata and empty reasoning/tool alternatives"
 });
 
 test("only scan output tolerates identical escaped duplicate members", () => {
-  const raw = '{"visualPages":[{"p\\u0061ge":17,"page":17,"text":"A","text":"A"}],"draft":{}}';
+  const raw =
+    '{"visualPages":[{"p\\u0061ge":17,"page":17,"text":"A","text":"A"}],"draft":{}}';
   assert.throws(() => parseIntakeModelJson(raw), unsafe);
-  assert.deepEqual(parseScanBatchJson(raw).visualPages, [{ page: 17, text: "A" }]);
+  assert.deepEqual(parseScanBatchJson(raw).visualPages, [
+    { page: 17, text: "A" },
+  ]);
   for (const invalid of [
     raw.replace('"page":17', '"page":18'),
     raw.replace('"text":"A"', '"text":"B"'),
@@ -709,11 +712,13 @@ test("only scan output tolerates identical escaped duplicate members", () => {
     raw.replace('"draft":{}', '"draft":{},"draft":{"warnings":[]}'),
     raw + "{}",
     raw + " ".repeat(INTAKE_MODEL_JSON_MAX_BYTES),
-  ]) assert.throws(() => parseScanBatchJson(invalid), unsafe);
+  ])
+    assert.throws(() => parseScanBatchJson(invalid), unsafe);
 });
 
 test("conflicting suggestions leave independent OCR and other fields intact", () => {
-  const raw = '{"visualPages":[{"page":17,"text":"A"}],"draft":{"classification":{"title":"bad1","title":"bad2"},"tasks":[],"recallQuestions":[{"q":"bad3","q":"bad4"}],"warnings":["prior"]}}';
+  const raw =
+    '{"visualPages":[{"page":17,"text":"A"}],"draft":{"classification":{"title":"bad1","title":"bad2"},"tasks":[],"recallQuestions":[{"q":"bad3","q":"bad4"}],"warnings":["prior"]}}';
   const result = parseScanBatchJson(raw);
   assert.deepEqual(result.visualPages, [{ page: 17, text: "A" }]);
   assert.equal(result.draft.classification.confidence, "low");
@@ -723,4 +728,47 @@ test("conflicting suggestions leave independent OCR and other fields intact", ()
   assert.match(result.draft.warnings[1], /前后不一致/);
   assert.doesNotMatch(JSON.stringify(result), /bad/);
   assert.throws(() => parseIntakeModelJson(raw), unsafe);
+});
+
+test("intake and scan repair one bounded JSON wrapper while retaining duplicate-key and syntax checks", () => {
+  const value = {
+    text: 'quoted ",} and ,] content',
+    flags: [true, false, null],
+  };
+  const raw = JSON.stringify(value).replace("null]}", "null,],}");
+  for (const parse of [parseIntakeModelJson, parseScanBatchJson]) {
+    for (const input of [
+      "\uFEFF~~~ JSON\r\n" + raw + "\r\n~~~",
+      "```application/json\n" + raw + "\n```",
+      JSON.stringify(raw),
+      JSON.stringify("```json\n" + raw + "\n```"),
+    ])
+      assert.deepEqual(parse(input), value);
+    for (const input of [
+      '{"x":[,]}',
+      '{"x":[1,,]}',
+      '{"x":true,"x":false,}',
+      "{}\n{}",
+      "~~~json\n{}\n~~~\n~~~json\n{}\n~~~",
+      "before {} after",
+    ]) {
+      assert.throws(() => parse(input), { code: "UNSAFE_OUTPUT" });
+    }
+  }
+  assert.throws(() => parseStrictModelJson(raw, 4096), {
+    code: "UNSAFE_OUTPUT",
+  });
+});
+
+test("JSON-control collisions are repaired only for known commands inside delimited math", () => {
+  const text = String.raw`$\frac{1}{2}\times\beta$ and \(\theta\neq\rho\) and \[\sqrt{x}\]`;
+  assert.equal(parseIntakeModelJson('{"body":"' + text + '"}').body, text);
+  assert.equal(parseIntakeModelJson(JSON.stringify({ text })).text, text);
+  assert.equal(
+    parseIntakeModelJson(String.raw`{"v":"one\ntwo\tthree"}`).v,
+    "one\ntwo\tthree",
+  );
+  assert.throws(() => parseIntakeModelJson(String.raw`{"v":"$\guess{x}$"}`), {
+    code: "UNSAFE_OUTPUT",
+  });
 });

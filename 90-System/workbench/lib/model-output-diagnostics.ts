@@ -1,6 +1,21 @@
 import { IntakeError } from "./intake/errors";
 
+export const examReasons = [
+  "exam_format",
+  "exam_schema",
+  "exam_reference",
+  "exam_math",
+  "exam_chart",
+  "exam_answer",
+  "exam_language",
+  "exam_layout",
+  "exam_originality",
+  "exam_scope",
+  "exam_leak",
+] as const;
+export type ExamIssue = (typeof examReasons)[number];
 const reasons = [
+  ...examReasons,
   "json_structure",
   "json_expected_key",
   "json_expected_colon",

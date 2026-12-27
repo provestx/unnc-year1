@@ -186,13 +186,17 @@ function scanJson(
   return parsed as Record<string, unknown>;
 }
 
-// Preserve every legal JSON escape. Only unambiguous, recognized LaTeX command
-// names beginning with an otherwise illegal JSON escape are normalized.
+// Only restore a command that collides with a JSON escape (e.g. form feed in
+// frac, tab in times) inside delimited math. Never rewrite doubled slashes,
+// literal newlines encoded as \n, arbitrary escape names or Unicode escapes.
 export function sanitizeModelJsonEscapes(raw: string): string {
   const commands =
     /^(?:alpha|gamma|delta|epsilon|lambda|mu|pi|sigma|omega|sum|int|infty|cdot|cdots|cos|sin|log|lim|Gamma|Delta|Sigma|Omega|Phi|Psi|LaTeX)(?![A-Za-z])/u;
+  const mathCommand =
+    /^(?:(?:frac|dfrac|tfrac|sqrt|text|mathrm|mathbf|mathbb|mathcal|binom|begin|end|overline|bar|hat|vec|underbrace|overbrace|boxed)(?=\{)|(?:left|right|times|div|pm|mp|le|leq|ge|geq|neq?|approx|equiv|propto|to|rightarrow|Rightarrow|in|notin|subseteq|cap|cup|partial|nabla|prod|ln|exp|tan|theta|beta|rho|tau|nu|phi|varepsilon|varphi|xi|eta|zeta|forall|exists|quad|qquad|big|Big|ldots|dots)(?![A-Za-z])|[,;!%_{} ])/u;
   let out = "",
-    inString = false;
+    inString = false,
+    math = "";
   for (let i = 0; i < raw.length; i++) {
     const char = raw[i];
     if (!inString) {
@@ -202,7 +206,15 @@ export function sanitizeModelJsonEscapes(raw: string): string {
     }
     if (char === '"') {
       inString = false;
+      math = "";
       out += char;
+      continue;
+    }
+    if (char === "$" && (!math || math.startsWith("$"))) {
+      const delimiter = raw[i + 1] === "$" ? "$$" : "$";
+      math = math === delimiter ? "" : delimiter;
+      out += delimiter;
+      i += delimiter.length - 1;
       continue;
     }
     if (char !== "\\") {
@@ -210,7 +222,22 @@ export function sanitizeModelJsonEscapes(raw: string): string {
       continue;
     }
     const next = raw[i + 1];
-    if (next !== undefined && '"\\/bfnrtu'.includes(next)) {
+    const doubled = next === "\\";
+    const bracket = raw[i + (doubled ? 2 : 1)];
+    if (bracket && "()[]".includes(bracket) && (!math || math === bracket)) {
+      if (bracket === "(" || bracket === "[")
+        math = bracket === "(" ? ")" : "]";
+      else if (math === bracket) math = "";
+      else {
+        out += doubled ? "\\\\" : char;
+        if (doubled) i++;
+        continue;
+      }
+      out += "\\\\" + bracket;
+      i += doubled ? 2 : 1;
+    } else if (math && mathCommand.test(raw.slice(i + 1, i + 33))) {
+      out += "\\\\";
+    } else if (next !== undefined && '"\\/bfnrtu'.includes(next)) {
       out += char + next;
       i++;
     } else if (next !== undefined && commands.test(raw.slice(i + 1, i + 33))) {
@@ -222,22 +249,54 @@ export function sanitizeModelJsonEscapes(raw: string): string {
   return out;
 }
 
-// Intake accepts only a complete JSON object, optionally enclosed in a single
-// JSON fence. All duplicate-key, depth, size and business checks still apply.
-function intakeContent(raw: string) {
+// Only the inner draft is flexible. A single matching wrapper may contain
+// one complete object. Never choose between candidates or parse via eval.
+function intakeContent(raw: string, normalize?: (content: string) => string) {
   insist(typeof raw === "string");
   insist(
     new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES,
     "json_size",
   );
+  const text = unwrapJsonStringLayers(raw);
   const fence =
-    /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(raw);
-  return sanitizeModelJsonEscapes(fence ? fence[1] : raw);
+    /^(`{3,6}|~{3,6})[\t ]*(?:json|application\/json)?[\t ]*\r?\n([\s\S]*?)\r?\n[\t ]*\1$/iu.exec(
+      text,
+    );
+  const body = fence ? unwrapJsonStringLayers(fence[2]) : text;
+  const json = sanitizeModelJsonEscapes(normalize ? normalize(body) : body);
+  // Permit a trailing comma after a value, never a missing array element.
+  // Walk strings once, including escaped quotes and embedded ",}" text.
+  let quoted = false,
+    last = "",
+    start = 0,
+    result = "";
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (!/[ \t\n\r]/u.test(c)) {
+      if (c === '"') quoted = true;
+      if (c === "," && /[\d"\]}el]/u.test(last)) {
+        let next = i + 1;
+        while (next < json.length && /[ \t\n\r]/u.test(json[next])) next++;
+        if (json[next] === "}" || json[next] === "]") {
+          result += json.slice(start, i);
+          start = i + 1;
+        }
+      }
+      last = c;
+    }
+  }
+  return result + json.slice(start);
 }
 
-export function parseIntakeModelJson(raw: string): Record<string, unknown> {
+export function parseIntakeModelJson(
+  raw: string,
+  normalize?: (content: string) => string,
+): Record<string, unknown> {
   return parseStrictModelJson(
-    intakeContent(raw),
+    intakeContent(raw, normalize),
     INTAKE_MODEL_JSON_MAX_BYTES,
     true,
   );
@@ -246,10 +305,15 @@ export function parseIntakeModelJson(raw: string): Record<string, unknown> {
 // Only for signed v3 OCR requests. Preserve literal quotes, newlines and
 // backslashes. validateVisualDraft checks exact page count, numbers and safety.
 export function parsePlainScan(raw: string) {
-  insist(new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES, "json_size");
+  insist(
+    new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES,
+    "json_size",
+  );
   const pages: { page: number; unit: "page"; text: string }[] = [];
   let start = 0;
-  for (const match of raw.matchAll(/^[ \t]*\[PAGE[ \t]+([1-9]\d*)\][ \t]*$/gim)) {
+  for (const match of raw.matchAll(
+    /^[ \t]*\[PAGE[ \t]+([1-9]\d*)\][ \t]*$/gim,
+  )) {
     const text = raw.slice(start, match.index).trim();
     if (pages.length) pages[pages.length - 1].text = text;
     else insist(!text, "visual_pages");

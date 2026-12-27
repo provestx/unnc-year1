@@ -48,11 +48,50 @@ const roles = { mock: "参考模考题", course: "课程资料", syllabus: "考�
 const modes = { mock: "模拟试卷", notes: "考前讲义" };
 type Catalog = Awaited<ReturnType<Client["catalog"]>>;
 const failure = {
-  invalid: "生成结果未通过内容或格式校验。",
-  service: "本次未能生成。",
+  invalid: "上一轮没有生成完整内容。可从这里继续，无需重新选材。",
+  exam_schema: "本次内容不完整，可补齐缺少的部分。",
+  exam_format: "本次内容没有完整返回，可继续生成。",
+  exam_math: "有公式无法正确显示，可重新生成这一部分。",
+  exam_reference: "有引用与所选原文不符。请核对下方资料范围后继续。",
+  exam_chart: "图表数据与题目或示例不一致，可重新生成这一部分。",
+  exam_answer: "计算或答案未能核对一致，可重新生成这一部分。",
+  exam_language: "中英文内容未能核对一致，可继续补全。",
+  exam_layout: "题量、分问或分值与蓝图不符，可继续补全。",
+  exam_scope: "内容偏离了确认的主题，可按原范围继续生成。",
+  exam_originality: "有题目与已有内容重复，可换一道新题。",
+  exam_leak: "题面提前给出了答案，可重新生成这一部分。",
+  blocked:
+    "返回内容含有无法安全使用或互相冲突的信息。请返回选材，缩小资料范围。",
+  response: "生成服务返回的信息不完整。请稍后从此处继续。",
+  service: "暂时无法连接生成服务，请稍后再试。",
   quota: "用量已达限制，请稍后继续。",
   source: "资料发生变化，请重新选择。",
 };
+
+function progressLabel(batch: Batch, waiting: boolean) {
+  if (waiting) return "已保存进度";
+  if (batch.state === "failed" && batch.done) return "部分完成";
+  if (batch.state !== "running" && batch.state !== "queued")
+    return states[batch.state];
+  if (batch.translating) return "正在补全中文解析";
+  if (batch.missing === "chapter") return "正在补全讲义正文";
+  if (batch.missing === "questions") return "正在补全题目";
+  if (batch.repair) return "正在修正本次内容";
+  if (!batch.plan) return "正在分析范围与蓝图";
+  return (
+    "正在生成第 " +
+    (batch.done + 1) +
+    (batch.input.mode === "mock" ? " 套" : " 章")
+  );
+}
+
+function resumeLabel(batch: Batch) {
+  if (batch.translating) return "继续补译";
+  if (!batch.plan) return "重新分析范围";
+  if (batch.missing === "chapter") return "补全讲义正文";
+  if (batch.missing === "questions") return "补全题目";
+  return batch.input.mode === "notes" ? "继续生成本章" : "继续生成本套";
+}
 
 function PreviewSheet({
   client,
@@ -814,21 +853,7 @@ export default function Exams({
               >
                 <div className="exam-row">
                   <div role="status">
-                    <strong>
-                      {waiting
-                        ? "已保存进度"
-                        : working
-                          ? batch.translating
-                            ? "正在补全中文解析"
-                            : batch.plan
-                              ? "正在生成第 " +
-                                (batch.done + 1) +
-                                (batch.input.mode === "mock" ? " 套" : " 章")
-                              : "正在分析范围与蓝图"
-                          : batch.state === "failed" && batch.done
-                            ? "部分完成"
-                            : states[batch.state]}
-                    </strong>
+                    <strong>{progressLabel(batch, waiting)}</strong>
                     {batch.total > 0 && (
                       <span>
                         {" · "}
@@ -849,18 +874,20 @@ export default function Exams({
                       继续生成
                     </Button>
                   )}
-                  {batch.state === "failed" && batch.failure !== "source" && (
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        pause(false);
-                        void action(batch, "retry");
-                      }}
-                    >
-                      重试
-                    </Button>
-                  )}
+                  {batch.state === "failed" &&
+                    batch.failure !== "source" &&
+                    batch.failure !== "blocked" && (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          pause(false);
+                          void action(batch, "retry");
+                        }}
+                      >
+                        {resumeLabel(batch)}
+                      </Button>
+                    )}
                   {(batch.state === "uncertain" ||
                     (batch.state === "cancelled" && batch.attempt)) && (
                     <Button
@@ -905,7 +932,16 @@ export default function Exams({
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
                     {failure[batch.failure]}
-                    {batch.done ? " 已完成的内容已保留。" : ""}
+                    {batch.missing === "chapter"
+                      ? " 本章练习已保留。"
+                      : batch.missing === "questions" &&
+                          batch.input.mode === "notes"
+                        ? " 本章正文已保留。"
+                        : ""}
+                    {batch.done ? " 已完成的内容可在下方下载。" : ""}
+                    {batch.failure !== "source" &&
+                      batch.failure !== "blocked" &&
+                      " 继续生成会使用 AI。"}
                   </p>
                 ) : null}
               </div>
