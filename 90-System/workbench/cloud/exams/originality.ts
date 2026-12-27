@@ -1,4 +1,4 @@
-import { market } from "./linear";
+import { gapMeasure, market, marketAtPrice } from "./linear";
 type Question = { stem: string; parts: { ask: string }[] };
 
 // The caller separately checks exact and number-masked equations. Here a
@@ -111,6 +111,25 @@ function exercises(text: string) {
   return keys;
 }
 
+// In short generated questions, the two schedules alone look like the
+// same "solve" task. Only distinguish explicit goals in a solvable market.
+// Never infer a different task for a source paper or an ambiguous prompt.
+function marketGoal(text: string) {
+  if (!/\bshortage\b|短缺/iu.test(text) || /[?？]\s*\S/u.test(text)) return;
+  const values = marketAtPrice(text);
+  if (!values) return;
+  const target = gapMeasure(text, true, false, values, values.clearingPrice);
+  if (typeof target === "object" && target.kind === "price") return "price";
+  if (
+    target === "gap" &&
+    /(?:\b(?:what is|calculate|find|determine) (?:the )?shortage\b|(?:求|计算)短缺量|短缺量(?:是|为)?多少)[?？.。]?\s*$/iu.test(
+      text,
+    )
+  )
+    return "gap";
+}
+type MarketGoal = ReturnType<typeof marketGoal>;
+
 // Each stored part is the full compiled stem + " " + ask, without model
 // metadata. Match the visible numerical givens and the specific operation
 // emitted by numerical.ts. A template alone is not a repeated problem.
@@ -219,13 +238,20 @@ export function originality(
       if (start + span >= words.length) break;
     }
   }
-  const knownExercises = new Set<string>();
+  const knownExercises = new Map<string, MarketGoal>();
+  function rememberExercise(key: string, goal: MarketGoal) {
+    // Once both operations occur, any further match is a duplicate.
+    if (knownExercises.has(key) && knownExercises.get(key) !== goal)
+      goal = undefined;
+    knownExercises.set(key, goal);
+  }
   const knownModels = new Set<string>();
   function indexQuestion(text: string, previous = false) {
     remember(terms(text), previous ? schedules(text) : undefined);
     const model = numericalKey(text);
     if (model) knownModels.add(model);
-    for (const key of exercises(text)) knownExercises.add(key);
+    const goal = previous ? marketGoal(text) : undefined;
+    for (const key of exercises(text)) rememberExercise(key, goal);
   }
   for (const page of pages) if (page.role === "mock") indexQuestion(page.text);
   for (const last of previous) indexQuestion(last, true);
@@ -279,7 +305,7 @@ export function originality(
     const stem = terms(question.stem);
     const context = [...new Set(stem)];
     const parts = question.parts.map(({ ask }) => terms(ask));
-    const keys = new Set<string>();
+    const keys: [string, MarketGoal][] = [];
     if (!structured && substantial(context, 10)) {
       for (let i = 0; i < stem.length; i += span / 2) {
         const chunk = stem.slice(i, i + span / 2);
@@ -294,15 +320,19 @@ export function originality(
         return false;
     } else if (!structured) {
       for (const { ask } of question.parts) {
-        for (const key of exercises(question.stem + " " + ask)) {
-          if (knownExercises.has(key)) return false;
-          keys.add(key);
+        const text = question.stem + " " + ask;
+        const goal = marketGoal(text);
+        for (const key of exercises(text)) {
+          const prior = knownExercises.get(key);
+          if (knownExercises.has(key) && (!prior || !goal || prior === goal))
+            return false;
+          keys.push([key, goal]);
         }
       }
     }
     // Commit only after every part has passed, including for retries.
     for (const key of models) if (key) knownModels.add(key);
-    for (const key of keys) knownExercises.add(key);
+    for (const [key, goal] of keys) rememberExercise(key, goal);
     for (const part of parts) remember([...stem, ...part], schedulesKey);
     return true;
   };

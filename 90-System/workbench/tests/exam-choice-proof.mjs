@@ -14,6 +14,7 @@ const {
   project,
   choiceProof,
   marketAtPrice,
+  originality,
   documentPlan,
   timeBudget,
   reviewAdvice,
@@ -25,6 +26,7 @@ const {
   { after },
   {
     additionalExports: [
+      'export { originality } from "./cloud/exams/originality";',
       'export { generation, project } from "./cloud/exams/generate";',
       'export { choiceProof } from "./cloud/exams/choice-proof";',
       'export { marketAtPrice } from "./cloud/exams/linear";',
@@ -112,6 +114,69 @@ test("Seminar 2: independently calculate B +1.4% and excess demand 30 − 10 = 2
     );
   }
 });
+test("repairing a shortage question after a clearing price does not duplicate the earlier calculation", () => {
+  const stem = "Demand is $Q_d=60-2P$ and supply is $Q_s=2P$.";
+  const price = choice(
+    stem,
+    "At a price ceiling of 10, what price clears the shortage?",
+    ["20 credits", "15 credits", "0 credits", "50 credits"],
+    2,
+    ["Set demand equal to supply.", "$60-2P=2P$ gives $P=15$."],
+    "Use the requested measure.",
+  );
+  const shortage = choice(
+    stem,
+    "At a price ceiling of 10, what is the shortage?",
+    [
+      "A shortage of 20 units",
+      "A surplus of 12 units",
+      "A shortage of 10 units",
+      "A surplus of 10 units",
+    ],
+    1,
+    [
+      "At the given price, $Q_d=40$, $Q_s=20$.",
+      "The shortage is $40-20=20$ units.",
+    ],
+    "Check quantities at the ceiling.",
+  );
+  const missing = structuredClone(shortage);
+  missing.parts[0].answer = missing.options[0] = "A shortage of 12 units";
+  const initial = work().validate({ questions: [price, missing] }, true);
+  assert.deepEqual(initial.pending.slots.map(Boolean), [true, false]);
+  const fixed = work(initial.pending).validate({ questions: [shortage] }, true);
+  assert.equal(fixed.pending, undefined);
+  assert.deepEqual(fixed.questions[0], initial.pending.slots[0]);
+  assert.deepEqual(
+    project([fixed], "key").questions.map((q) => q.correct),
+    [2, 1],
+  );
+  assert.deepEqual(
+    work().validate({ questions: [price, shortage] }, true).questions,
+    fixed.questions,
+  );
+  const stored = (q) => q.stem + " " + q.parts[0].ask;
+  for (const [q, other] of [
+    [price, shortage],
+    [shortage, price],
+  ]) {
+    const gate = originality([], [stored(q)]);
+    assert.equal(gate(other), true);
+    assert.equal(gate(q), false);
+    assert.equal(gate(other), false);
+    const changed = structuredClone(q);
+    changed.stem = stem.replace("60", "64");
+    assert.equal(originality([], [stored(q)])(changed), false);
+    assert.equal(
+      originality([{ role: "mock", text: stored(q) }], [])(other),
+      false,
+    );
+    const vague = structuredClone(other);
+    vague.parts[0].ask = "What is the market outcome?";
+    assert.equal(originality([], [stored(q)])(vague), false);
+  }
+});
+
 test("answer evidence rejects duplicate equivalents, changed equations and wrong keys", () => {
   const changes = [
     [
