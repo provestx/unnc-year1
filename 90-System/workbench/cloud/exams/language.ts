@@ -101,6 +101,7 @@ function compatible(source: string, target: string) {
     /\b(?:no|not|never|without|cannot|neither|avoid)\b|n['’]t\b/iu.test(source);
   const denied =
     keepDirection.test(target) ||
+    /[?？]\s*不\s*[，,：:。!！]/u.test(target) ||
     /不(?:是|要|应|能|可|会|再|得|等于|成立|存在|正确|产生|增加|减少|上升|下降|足以|需要|计算|用)|并非|没有|无需|无须|切勿|禁止|避免|绝非|未能|并不|未出现/u.test(
       forNegation.replace(
         /供不应求|不要忘记|不要忘了|不能忽略|不要忽略|不可忽略/gu,
@@ -138,6 +139,16 @@ function compatible(source: string, target: string) {
 function alignedOrder(source: string, target: string) {
   const ids = (s: string) =>
     Array.from(s.matchAll(/\[\[(\d+)\]\]/gu), (m) => m[1]);
+  // A charge "X credits for Y hours" naturally reads "Y 小时为 X 积分".
+  // Compare the same adjacent pair in canonical order only when both
+  // unit labels and both identities match. Never change the actual text.
+  target = target.replace(
+    /(\[\[\d+\]\])\s*小时\s*(?:为|是|收费|费用为)\s*(\[\[\d+\]\])\s*(?:信用点|积分)/gu,
+    (pair, hours: string, cost: string) =>
+      source.includes(cost + " credits for " + hours + " hours")
+        ? cost + hours
+        : pair,
+  );
   const order = ids(target);
   if (order.every((id, i) => id === String(i + 1))) return true;
   const markers = (s: string, zh: boolean) => {
@@ -148,6 +159,9 @@ function alignedOrder(source: string, target: string) {
     const location = zh
       ? /(?:位于|在|当)\s*(\[\[\d+\]\])\s*(?:处|时)/gu
       : /\bat\s*(\[\[\d+\]\])/giu;
+    if (zh)
+      for (const match of s.matchAll(/(\[\[\d+\]\])\s*处的/gu))
+        result.add(match[1]);
     for (const pattern of [span, location])
       for (const match of s.matchAll(pattern))
         result.add(match.slice(1).join(","));

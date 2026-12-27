@@ -3491,6 +3491,29 @@ test("translation permits moving anchored intervals and locations, preserving ne
     translationTask({
       questions: [{ options: [], parts: [{ answer }] }],
     }).apply({ translations: [zh] }, () => {}).questions[0].parts[0].answerZh;
+  const bill = "A bill is 48 credits for 6 hours.";
+  assert.equal(apply(bill, "[[2]]小时为[[1]]信用点。"), "6小时为48信用点。");
+  assert.throws(() => apply(bill, "[[2]]信用点为[[1]]小时。"), unsafe);
+  assert.throws(
+    () => apply("A bill is 48 credits for 6 days.", "[[2]]小时为[[1]]信用点。"),
+    unsafe,
+  );
+  assert.equal(
+    apply("The cost is $20$ at $t=0$.", "[[2]]处的费用是[[1]]。"),
+    "$t=0$处的费用是$20$。",
+  );
+  assert.equal(
+    apply("Below the tariff? No: both are higher.", "低于费率吗？不：都更高。"),
+    "低于费率吗?不:都更高。",
+  );
+  assert.throws(
+    () =>
+      apply(
+        "Below the tariff? No: both are higher.",
+        "低于费率吗？是：都更低。",
+      ),
+    unsafe,
+  );
   const moved =
     "在[[2]]处的高度为[[1]]米。从[[4]]到[[5]]米的净空至少为[[3]]米。";
   assert.equal(
