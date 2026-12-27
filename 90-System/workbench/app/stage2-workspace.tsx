@@ -216,7 +216,11 @@ type WorkspaceProps = {
   onFollowupBack?: () => void;
   followupBackLabel?: string;
   onPracticeSessionClose?: () => boolean | void;
-  onViewReport?: (sessionId: string, operationId?: string) => void;
+  onViewReport?: (
+    sessionId: string,
+    operationId?: string,
+    answerId?: string,
+  ) => void;
   reportOpen?: boolean;
   active?: boolean;
   onPractice?: (
@@ -3115,7 +3119,24 @@ function WorkspaceSession({
                     : drillTarget?.basis
                   : undefined
               }
-              onSessionOpen={(id) => {
+              onOriginal={
+                onViewReport &&
+                ((basis) =>
+                  onViewReport(basis.sessionId, undefined, basis.answerId))
+              }
+              materialName={(id) => {
+                const item = presentLibrary.find(
+                  (m) => m.materialVersionId === id,
+                );
+                if (!item) return undefined;
+                const course = courses.find(
+                  (c) => c.courseId === item.courseId,
+                )?.name;
+                return [course, item.displayName ?? item.filename]
+                  .filter(Boolean)
+                  .join(" · ");
+              }}
+              onSessionOpen={(id, advance) => {
                 setRetainedPractice((previous) =>
                   previous.drill?.sessionId === id
                     ? previous
@@ -3134,8 +3155,11 @@ function WorkspaceSession({
                   rootPresentation.current.active &&
                   rootPresentation.current.presentation === "practice" &&
                   rootPresentation.current.mode === "drill"
-                )
-                  onPracticeSessionOpen?.(id, "drill");
+                ) {
+                  if (advance && onPractice)
+                    onPractice(id, "drill", practiceMaterialVersionId);
+                  else onPracticeSessionOpen?.(id, "drill");
+                }
               }}
               onSessionClose={onPracticeSessionClose}
               onProtectionChange={protectFollowup}

@@ -30,6 +30,7 @@ import { account, canonical, requestHash } from "../../lib/intake/primitives";
 import {
   openSchema,
   saveSchema,
+  gradeRequestSchema,
   mutationSchema,
   followupCursorSchema,
   followupHistoryCursorSchema,
@@ -56,6 +57,12 @@ import {
   LearningModelFailure,
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
+import {
+  defaultGuidedTarget,
+  guidedForModel,
+  guidedPriorAnswers,
+  sameGuidedTarget,
+} from "../../lib/learning/guided-answers";
 import { followupContext } from "../../lib/learning/followup-context";
 import { DailyUsageError } from "../intake/daily-usage";
 import {
@@ -1127,8 +1134,19 @@ export class PrivateLearningService {
     // Expose only answers bound to this submitted operation. Other draft or
     // later-replaced answers in the old snapshot are not this report's data.
     const answerIds = new Set(historical.job.answerIds);
+    if (historical.guided) {
+      // A supplement's prior text is part of this check, but never include
+      // an unrelated draft, failed version, or superseded full response.
+      const answer = historical.answers.find((a) => answerIds.has(a.answerId));
+      for (const prior of guidedPriorAnswers(
+        historical.answers,
+        answer?.guidedSubmission,
+      ))
+        answerIds.add(prior.answerId);
+    }
     return {
       ...historical,
+      guidedDraft: undefined,
       answers: historical.answers.filter((answer) =>
         answerIds.has(answer.answerId),
       ),
@@ -1490,6 +1508,68 @@ export class PrivateLearningService {
     }
     await this.actor(principal);
     return candidates;
+  }
+  async readFollowupRound(
+    principal: TrustedPrincipal,
+    sourceSessionId: string,
+    materialVersionId?: string,
+  ) {
+    const parent = await this.owned(principal, parse(uuid, sourceSessionId));
+    account(principal, "own:learning:read");
+    const selection = parent.source.selection;
+    if (materialVersionId && materialVersionId !== selection.materialVersionId)
+      throw new LearningError("NOT_FOUND", 404);
+    if (parent.mode === "drill" || parent.mode === "understanding")
+      return { candidates: [], passedAnswerIds: [] };
+    const candidates = await this.readFollowups(
+      principal,
+      selection.materialVersionId,
+      undefined,
+      sourceSessionId,
+    );
+    const passed = new Set(
+      this.deps.repository.passedFollowupAnswerIds
+        ? await this.deps.repository.passedFollowupAnswerIds(
+            parent.ownerId,
+            sourceSessionId,
+          )
+        : await Promise.all(
+            parent.answers.map(async ({ answerId }) =>
+              (await this.passed(parent.ownerId, {
+                sessionId: sourceSessionId,
+                answerId,
+              }))
+                ? answerId
+                : null,
+            ),
+          ),
+    );
+    await this.actor(principal);
+    // Only the current parent's selected questions can count toward this
+    // round. Lack of an available prompt is not evidence of a passed drill.
+    const passedAnswerIds = parent.answers
+      .filter(
+        (answer) =>
+          passed.has(answer.answerId) &&
+          hasConfirmedGrade(answer) &&
+          answer.grade?.verdict !== "correct",
+      )
+      .map((answer) => answer.answerId);
+    const current = selection.questionIds.flatMap((id) => {
+      const answer = parent.answers.findLast(
+        (item) => item.questionId === id && item.grade,
+      );
+      return answer ? [answer.answerId] : [];
+    });
+    return {
+      candidates: current.flatMap((id) =>
+        candidates.filter((c) => c.basis.answerId === id && !passed.has(id)),
+      ),
+      // Older versions still carry their own badges on the report. Only
+      // the latest graded version of a selected question counts here.
+      completedAnswerIds: current.filter((id) => passedAnswerIds.includes(id)),
+      passedAnswerIds,
+    };
   }
   async readFollowupsPage(
     principal: TrustedPrincipal,
@@ -2875,6 +2955,37 @@ export class PrivateLearningService {
       throw new LearningError("REVISION_CONFLICT", 409);
     if (!old.source.questions.some((q) => q.questionId === request.questionId))
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    if (
+      request.guidedSubmission &&
+      (!old.guided || !request.draft || guidedUnknown)
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    if (old.guided && request.draft && !guidedUnknown) {
+      const target = request.guidedSubmission ?? { mode: "full" as const };
+      if (
+        !request.answer.trim() ||
+        request.questionId !== old.guided.questionId ||
+        (target.mode === "supplement" &&
+          !sameGuidedTarget(target, defaultGuidedTarget(old.answers)))
+      )
+        throw new LearningError("INVALID_INPUT", 422);
+      const next = this.next(old);
+      next.guidedDraft = {
+        text: request.answer,
+        target,
+        updatedAt: next.updatedAt,
+      };
+      return (
+        await this.commit(
+          principal,
+          "save",
+          request.operationId,
+          hash,
+          old,
+          next,
+        )
+      ).receipt;
+    }
     // Autosave updates an ungraded draft in place. Answers referenced by a job
     // and graded originals remain immutable evidence.
     const draftIndex = old.answers.findLastIndex(
@@ -2913,7 +3024,11 @@ export class PrivateLearningService {
     if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413, false, true);
     const next = this.next(old);
-    if (next.guided) next.guided.state = "answering";
+    if (next.guided) {
+      next.guided.state = "answering";
+      if (guidedUnknown && next.guidedDraft) next.guidedDraft.paused = true;
+      else delete next.guidedDraft;
+    }
     // A previous answer's feedback, or a guided question, is known assistance.
     // Never allow a later client declaration to erase that evidence within the
     // same session. Legacy answers with no declaration stay unknown.
@@ -2971,7 +3086,7 @@ export class PrivateLearningService {
     input: unknown,
     backgroundExecution = false,
   ): Promise<Receipt> {
-    const request = parse(mutationSchema, input),
+    const request = parse(gradeRequestSchema, input),
       hash = await requestHash(request);
     const { old, receipt } = await this.mutation(
       principal,
@@ -2991,14 +3106,54 @@ export class PrivateLearningService {
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
-    const latest = gradableAnswers(old);
-    if (!latest.length) throw new LearningError("INVALID_INPUT");
+    if (old.guided?.state === "passed")
+      throw new LearningError("REVISION_CONFLICT", 409);
+    const next = this.next(old);
+    const draft = old.guidedDraft;
+    if (old.guided && draft) {
+      if (
+        draft.paused ||
+        (draft.target.mode === "supplement" &&
+          (!sameGuidedTarget(draft.target, defaultGuidedTarget(old.answers)) ||
+            draft.target.baseAnswerId !== request.confirmedBaseAnswerId))
+      )
+        throw new LearningError("INVALID_INPUT", 422);
+      if (old.answers.length >= 100)
+        throw new LearningError("INVALID_INPUT", 413, false, true);
+      // The revision-bound draft, answer version, job and matching receipt
+      // change in one commit. A lost receipt cannot create a second answer.
+      next.answers.push({
+        answerId: crypto.randomUUID(),
+        questionId: old.guided.questionId,
+        text: draft.text,
+        guidedSubmission: draft.target,
+        condition: "hinted",
+        savedAt: next.updatedAt,
+        grade: null,
+      });
+      next.guided!.state = "answering";
+      delete next.guidedDraft;
+    }
+    const latest = gradableAnswers(next);
+    if (!latest.length)
+      throw new LearningError("INVALID_INPUT", old.guided ? 422 : 400);
+    if (
+      request.confirmedBaseAnswerId &&
+      (!next.guided ||
+        latest[0].guidedSubmission?.mode !== "supplement" ||
+        latest[0].guidedSubmission.baseAnswerId !==
+          request.confirmedBaseAnswerId)
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     if (old.job?.delivery === "possibly_sent")
       throw new LearningError("GRADE_UNCERTAIN", 409);
     if (sameAnswersAsUncertainJob(old.job, latest, old.answers))
       throw new LearningError("GRADE_UNCERTAIN", 409);
-    const next = this.next(old),
-      attemptId = crypto.randomUUID();
+    // Replays returned the original receipt above. A fresh operation must
+    // promote a fresh draft, never reuse an already submitted version.
+    if (!draft && latest[0].guidedSubmission)
+      throw new LearningError("INVALID_INPUT", 422);
+    const attemptId = crypto.randomUUID();
     const modelRequest: LearningModelRequest = {
       actor: principal,
       sessionId: old.sessionId,
@@ -3007,7 +3162,7 @@ export class PrivateLearningService {
       requestHash: "",
       source: old.source,
       answers: latest,
-      ...(old.guided ? { guided: old.guided } : {}),
+      ...(next.guided ? { guided: guidedForModel(next) } : {}),
       ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     next.job = {
@@ -3138,7 +3293,7 @@ export class PrivateLearningService {
         if (!answer) throw new LearningError("UNAVAILABLE", 503);
         return structuredClone(answer);
       }),
-      ...(old.guided ? { guided: old.guided } : {}),
+      ...(old.guided ? { guided: guidedForModel(old) } : {}),
       ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     try {
@@ -3290,7 +3445,7 @@ export class PrivateLearningService {
         if (!answer) throw new LearningError("UNAVAILABLE", 503);
         return answer;
       }),
-      ...(old.guided ? { guided: old.guided } : {}),
+      ...(old.guided ? { guided: guidedForModel(old) } : {}),
       ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     if ((await learningModelHash(request)) !== request.requestHash)

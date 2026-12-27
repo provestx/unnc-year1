@@ -229,6 +229,11 @@ const exactGradeValidator: LearningGradeValidatorPort = {
       if (unsafe(item.feedback)) reject("forbidden_text", "items.[].feedback");
       if (unsafe(item.nextPrompt))
         reject("forbidden_text", "items.[].nextPrompt");
+      if (
+        (item.keyPoints?.length ?? 0) > 3 &&
+        !(request.guided && answer.guidedSubmission)
+      )
+        reject("grade_guided_keypoints", "items.[].keyPoints");
       if (item.keyPoints?.some(unsafe))
         reject("forbidden_text", "items.[].keyPoints.[]");
       if (request.understanding) {
@@ -264,6 +269,19 @@ const exactGradeValidator: LearningGradeValidatorPort = {
         item.report?.allPoints?.some(unsafe)
       )
         reject("forbidden_text", "items.[].report");
+      if (item.guidedPoints) {
+        if (!request.guided) reject("grade_guided_context", "items");
+        const { passed, missing } = item.guidedPoints;
+        if ([...passed, ...missing].some(unsafe))
+          reject("forbidden_text", "items.[].guidedPoints");
+        // Auxiliary labels cannot override a verdict or invent completion.
+        if (
+          (item.verdict === "correct" && missing.length) ||
+          (item.verdict === "partial" && (!passed.length || !missing.length)) ||
+          passed.some((point) => missing.includes(point))
+        )
+          delete item.guidedPoints;
+      }
       if (request.guided && !item.keyPoints?.length)
         reject("grade_guided_keypoints", "items.[].keyPoints");
       ids.add(item.answerId);
@@ -278,6 +296,7 @@ const exactGradeValidator: LearningGradeValidatorPort = {
       ) {
         item.verdict = "incorrect";
         item.errorKind = "core";
+        delete item.guidedPoints;
         item.feedback = request.understanding
           ? "尚未完成这道理解检查，请尝试用自己的话补答。"
           : "已显示当前小问要点，请补答后再继续。";

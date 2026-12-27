@@ -448,10 +448,9 @@ test("guided background execution claims an explicitly accepted job and saves on
       ),
     )
   ).session;
-  assert.deepEqual(
-    verified.answers.map((answer) => answer.text),
-    ["SYNTHETIC_GUIDED"],
-  );
+  assert.deepEqual(verified.answers, []);
+  assert.equal(verified.guidedDraft.text, "SYNTHETIC_GUIDED");
+  assert.equal(verified.guidedDraft.target.mode, "full");
   drill = await json(
     await f.call(ALICE, "/learning/answer", {
       method: "POST",
@@ -490,8 +489,10 @@ test("guided background execution claims an explicitly accepted job and saves on
   );
   assert.deepEqual(
     verified.answers.map((answer) => answer.text),
-    ["SYNTHETIC_GUIDED", ""],
+    [""],
   );
+  assert.equal(verified.guidedDraft.text, "SYNTHETIC_GUIDED");
+  assert.equal(verified.guidedDraft.paused, true);
   assert.equal(
     (
       await f.call(ALICE, "/learning/grade", {
@@ -585,6 +586,12 @@ test("guided background execution claims an explicitly accepted job and saves on
   ).session;
   assert.equal(completed.job.state, "complete");
   assert.equal(completed.guided.state, "passed");
+  assert.equal(completed.guidedDraft, undefined);
+  assert.deepEqual(
+    completed.answers.map((answer) => answer.text),
+    ["", "SYNTHETIC_GUIDED"],
+  );
+  assert.equal(completed.answers.at(-1).condition, "hinted");
   assert.equal(f.sendCount, 2);
   await f.instance.reconcileLearning(false);
   await json(await submit());
@@ -1235,4 +1242,227 @@ for (const runtime of ["SQLite", "D1"])
         .first();
       assert.equal(JSON.parse(row.payload).job.state, "validated");
     }
+  });
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: only confirmed supplements include prior text, with one immutable version per accepted grade`, async (t) => {
+    const calls = [];
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        calls.push(request);
+        const answer = request.answers[0];
+        const verdict = !request.guided
+          ? "incorrect"
+          : request.guided.priorAnswers
+            ? "correct"
+            : "partial";
+        return {
+          output: {
+            schemaVersion: "unnc-private-grade-v1",
+            items: [
+              {
+                answerId: answer.answerId,
+                questionId: answer.questionId,
+                verdict,
+                errorKind:
+                  verdict === "correct"
+                    ? "none"
+                    : verdict === "partial"
+                      ? "minor"
+                      : "core",
+                feedback: "SYNTHETIC_FEEDBACK",
+                nextPrompt: "Where does it happen and what is used?",
+                ...(request.guided
+                  ? { keyPoints: ["location", "purpose"] }
+                  : {}),
+                ...(verdict === "partial"
+                  ? {
+                      guidedPoints: {
+                        passed: ["location"],
+                        missing: ["purpose"],
+                      },
+                    }
+                  : {}),
+                sources: request.source.questions[0].sources,
+              },
+            ],
+          },
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    await json(await f.submit());
+    await f.instance.reconcileLearning(false);
+    const original = (await json(await f.read())).session;
+    const roundPath =
+      "/learning/followups?round=1&materialVersionId=" +
+      original.source.selection.materialVersionId +
+      "&sourceSessionId=" +
+      original.sessionId;
+    const round = await json(await f.call(ALICE, roundPath));
+    assert.equal(round.candidates.length, 1);
+    assert.deepEqual(round.passedAnswerIds, []);
+    const { source, basis, questionId } = round.candidates[0];
+    assert.equal((await f.call(BOB, roundPath)).status, 404);
+    assert.equal(
+      (
+        await f.call(
+          ALICE,
+          roundPath.replace(source.materialVersionId, crypto.randomUUID()),
+        )
+      ).status,
+      404,
+    );
+    const post = (route, input, actor = ALICE) =>
+      f.call(actor, "/learning/" + route, {
+        method: "POST",
+        headers: {
+          "X-Learning-Readback": "session",
+          "X-Guided-Answer-Contract": "2",
+          ...(route === "grade"
+            ? { "X-Learning-Execution": "background" }
+            : {}),
+        },
+        input: { contractVersion: version, ...input },
+      });
+    let drill = (
+      await json(
+        await post("open", {
+          mode: "drill",
+          basis,
+          source,
+          operationId: crypto.randomUUID(),
+        }),
+      )
+    ).session;
+    const read = async () =>
+      (
+        await json(
+          await f.call(ALICE, "/learning/session?sessionId=" + drill.sessionId),
+        )
+      ).session;
+    const mutation = () => ({
+      operationId: crypto.randomUUID(),
+      sessionId: drill.sessionId,
+      expectedRevision: drill.revision,
+    });
+    const save = async (answer, guidedSubmission) => {
+      const input = {
+        ...mutation(),
+        questionId,
+        answer,
+        draft: true,
+        guidedSubmission,
+      };
+      drill = (await json(await post("answer", input))).session;
+      assert.equal(drill.guidedDraft.text, answer);
+      assert.deepEqual(drill.guidedDraft.target, guidedSubmission);
+      assert.equal(
+        (await json(await post("answer", input))).receipt.revision,
+        drill.revision,
+      );
+    };
+    const check = async (confirmedBaseAnswerId) => {
+      const input = {
+        ...mutation(),
+        ...(confirmedBaseAnswerId ? { confirmedBaseAnswerId } : {}),
+      };
+      const accepted = await json(await post("grade", input));
+      assert.equal(accepted.session.job.state, "queued");
+      assert.equal(accepted.session.answers.length, drill.answers.length + 1);
+      assert.equal(accepted.session.guidedDraft, undefined);
+      assert.equal(
+        (await json(await post("grade", input))).receipt.revision,
+        accepted.receipt.revision,
+      );
+      assert.equal(
+        (await post("grade", { ...input, operationId: crypto.randomUUID() }))
+          .status,
+        409,
+      );
+      await f.instance.reconcileLearning(false);
+      drill = await read();
+      assert.equal(drill.job.state, "complete");
+      assert.equal(drill.answers.at(-1).condition, "hinted");
+      assert.deepEqual(drill.job.answerIds, [drill.answers.at(-1).answerId]);
+    };
+    const full = { mode: "full" };
+    await save("unfinished", full);
+    const stale = mutation();
+    await save("first place", full);
+    assert.equal((await post("grade", stale)).status, 409);
+    assert.equal((await post("grade", mutation(), BOB)).status, 404);
+    assert.equal((await read()).answers.length, 0);
+    assert.equal(calls.length, 1);
+    await check();
+    const first = drill.answers[0];
+    assert.deepEqual(first.grade.guidedPoints, {
+      passed: ["location"],
+      missing: ["purpose"],
+    });
+    assert.equal(calls.at(-1).guided.priorAnswers, undefined);
+    const invalid = {
+      ...mutation(),
+      questionId,
+      answer: "wrong base",
+      draft: true,
+      guidedSubmission: { mode: "supplement", baseAnswerId: basis.answerId },
+    };
+    assert.equal((await post("answer", invalid)).status, 422);
+    await save("revised place", full);
+    assert.deepEqual(drill.answers, [first]);
+    await check();
+    assert.equal(
+      calls.at(-1).guided.priorAnswers,
+      undefined,
+      "full rewrite resets earlier contributions",
+    );
+    const baseAnswerId = drill.answers.at(-1).answerId;
+    await save("only purpose", { mode: "supplement", baseAnswerId });
+    assert.equal((await post("grade", mutation())).status, 422);
+    assert.equal(
+      (
+        await post("grade", {
+          ...mutation(),
+          confirmedBaseAnswerId: first.answerId,
+        })
+      ).status,
+      422,
+    );
+    assert.equal(calls.length, 3);
+    assert.equal((await read()).answers.length, 2);
+    await check(baseAnswerId);
+    assert.equal(calls.length, 4);
+    assert.equal(calls.at(-1).answers.length, 1);
+    assert.deepEqual(calls.at(-1).guided.priorAnswers, ["revised place"]);
+    assert.equal(calls.at(-1).answers[0].text, "only purpose");
+    assert.equal(drill.guided.state, "passed");
+    assert.deepEqual(
+      drill.answers.map((a) => a.text),
+      ["first place", "revised place", "only purpose"],
+    );
+    assert.deepEqual(drill.answers[0], first);
+    assert.equal((await post("grade", mutation())).status, 409);
+    const done = await json(await f.call(ALICE, roundPath));
+    const reportPath =
+      "/learning/grade-report?sessionId=" +
+      drill.sessionId +
+      "&operationId=" +
+      drill.job.operationId;
+    const historical = (await json(await f.call(ALICE, reportPath))).session;
+    assert.deepEqual(
+      historical.answers.map((a) => a.text),
+      ["revised place", "only purpose"],
+    );
+    assert.equal(historical.guidedDraft, undefined);
+    assert.equal((await f.call(BOB, reportPath)).status, 404);
+    assert.deepEqual(done.passedAnswerIds, [basis.answerId]);
+    assert.deepEqual(done.completedAnswerIds, [basis.answerId]);
+    assert.deepEqual(done.candidates, []);
+    assert.deepEqual(
+      (await json(await f.read())).session.answers,
+      original.answers,
+    );
+    assert.equal(f.sendCount, 4);
   });

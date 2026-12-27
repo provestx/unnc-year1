@@ -1,3 +1,4 @@
+import { validGuidedVersions, sameGuidedTarget } from "./guided-answers";
 import { understandingContextSchema } from "./understanding";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { z } from "zod";
@@ -13,12 +14,15 @@ import {
   gradeSchema,
   isGuidedUnknownAnswer,
   guidedSchema,
+  guidedDraftSchema,
+  guidedSubmissionSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
   followupCandidateSchema,
   followupCursorSchema,
   followupHistoryCursorSchema,
   initialSetSchema,
+  gradeRequestSchema,
   mutationSchema,
   openSchema,
   saveSchema,
@@ -66,6 +70,7 @@ const sessionSchema = z
       .union([storedRecallModeSchema, z.literal("understanding")])
       .optional(),
     guided: guidedSchema.optional(),
+    guidedDraft: guidedDraftSchema.optional(),
     reviewBasis: guidedBasisSchema.optional(),
     reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
@@ -80,6 +85,7 @@ const sessionSchema = z
             condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: timestamp,
             grade: gradeSchema.shape.items.element.nullable(),
+            guidedSubmission: guidedSubmissionSchema.optional(),
           })
           .strict(),
       )
@@ -329,6 +335,7 @@ export function validatedLearningSession(
     (session.understanding &&
       (session.source.questions.length !== 1 || session.guided)) ||
     (session.mode === "drill") !== !!session.guided ||
+    !validGuidedVersions(session) ||
     (session.reviewLegacyTask &&
       (!session.reviewBasis ||
         session.reviewLegacyTask.taskId !==
@@ -400,7 +407,7 @@ export type LearningRoute =
   "open" | "answer" | "grade" | "cancel" | "archive" | "restore";
 type Open = z.infer<typeof openSchema>;
 type Save = z.infer<typeof saveSchema>;
-type Mutation = z.infer<typeof mutationSchema>;
+type Mutation = z.infer<typeof gradeRequestSchema>;
 export type LearningMutationInput =
   | Omit<Open, "operationId">
   | Omit<Save, "operationId">
@@ -532,7 +539,9 @@ export function createLearningClient(options: {
         ? openSchema
         : route === "answer"
           ? saveSchema
-          : mutationSchema;
+          : route === "grade"
+            ? gradeRequestSchema
+            : mutationSchema;
     const input = schema.parse(payload);
     const hash = await requestHash(input);
     let value: unknown;
@@ -578,6 +587,39 @@ export function createLearningClient(options: {
       options.accountId,
       receipt.sessionId,
     );
+    const saved = route === "answer" ? saveSchema.parse(input) : undefined;
+    if (
+      saved &&
+      session.guided &&
+      saved.draft &&
+      saved.answerKind !== "dont_know"
+    ) {
+      const draft = session.guidedDraft;
+      if (
+        !draft ||
+        draft.paused ||
+        draft.text !== saved.answer ||
+        session.guided.questionId !== saved.questionId ||
+        !sameGuidedTarget(
+          draft.target,
+          saved.guidedSubmission ?? { mode: "full" },
+        )
+      )
+        throw invalid();
+    } else if (saved) {
+      const answer = session.answers.findLast(
+        (item) => item.questionId === saved.questionId,
+      );
+      const unknown =
+        session.mode === "drill" &&
+        saved.answerKind === "dont_know" &&
+        isGuidedUnknownAnswer(answer);
+      if (
+        answer?.text !== saved.answer ||
+        (!unknown && (answer.kind ?? "text") !== (saved.answerKind ?? "text"))
+      )
+        throw invalid();
+    }
     // A grade receipt acknowledges acceptance; its job may already have advanced
     // through settlement/completion. Every other embedded snapshot must be the
     // exact committed revision. Later concurrent revisions use GET recovery.
@@ -586,29 +628,7 @@ export function createLearningClient(options: {
         ? session.job?.operationId !== receipt.operationId
         : session.revision !== receipt.revision) ||
       ("source" in input &&
-        canonical(session.source.selection) !== canonical(input.source)) ||
-      (route === "answer" &&
-        "questionId" in input &&
-        "answer" in input &&
-        session.answers.findLast(
-          (answer) => answer.questionId === input.questionId,
-        )?.text !== input.answer) ||
-      (route === "answer" &&
-        "questionId" in input &&
-        !(
-          session.mode === "drill" &&
-          "answerKind" in input &&
-          input.answerKind === "dont_know" &&
-          isGuidedUnknownAnswer(
-            session.answers.findLast(
-              (answer) => answer.questionId === input.questionId,
-            ),
-          )
-        ) &&
-        (session.answers.findLast(
-          (answer) => answer.questionId === input.questionId,
-        )?.kind ?? "text") !==
-          (("answerKind" in input ? input.answerKind : undefined) ?? "text"))
+        canonical(session.source.selection) !== canonical(input.source))
     )
       throw invalid();
     return { receipt, session };
@@ -667,6 +687,53 @@ export function createLearningClient(options: {
       )
         throw invalid();
       return parsed.data.history;
+    },
+    async followupRound(sourceSessionId: string, materialVersionId?: string) {
+      uuid.parse(sourceSessionId);
+      const query = new URLSearchParams({ sourceSessionId, round: "1" });
+      if (materialVersionId)
+        query.set("materialVersionId", uuid.parse(materialVersionId));
+      const parsed = z
+        .object({
+          ...envelope,
+          candidates: z.array(followupCandidateSchema).max(20),
+          passedAnswerIds: z.array(uuid).max(100),
+          completedAnswerIds: z.array(uuid).max(20).optional(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followups?" + query,
+            undefined,
+            LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.candidates.some(
+          (candidate) =>
+            candidate.basis.sessionId !== sourceSessionId ||
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
+            candidate.source.questionIds.length !== 1 ||
+            candidate.source.questionIds[0] !== candidate.questionId,
+        )
+      )
+        throw invalid();
+      const { candidates, passedAnswerIds, completedAnswerIds } = parsed.data;
+      const completed = completedAnswerIds ?? passedAnswerIds;
+      if (
+        new Set(completed).size !== completed.length ||
+        completed.some((id) => !passedAnswerIds.includes(id)) ||
+        candidates.some((candidate) =>
+          passedAnswerIds.includes(candidate.basis.answerId),
+        ) ||
+        new Set(candidates.map((candidate) => candidate.questionId)).size !==
+          candidates.length ||
+        completed.length + candidates.length > 20
+      )
+        throw invalid();
+      return { candidates, passedAnswerIds, completedAnswerIds: completed };
     },
     async followups(
       materialVersionId?: string,
@@ -1010,7 +1077,9 @@ export class LearningMutationQueue {
         ? openSchema
         : route === "answer"
           ? saveSchema
-          : mutationSchema;
+          : route === "grade"
+            ? gradeRequestSchema
+            : mutationSchema;
     this.pending = {
       route,
       backgroundGrade: options?.backgroundGrade,

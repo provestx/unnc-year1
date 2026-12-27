@@ -17,6 +17,8 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const { chromium } = require("playwright");
 const owner = randomUUID(),
   material = randomUUID(),
+  otherMaterial = randomUUID(),
+  otherParent = randomUUID(),
   setId = randomUUID(),
   parentId = randomUUID(),
   drillId = randomUUID();
@@ -148,10 +150,20 @@ const fresh = (target = basis) => ({
   archivedAt: null,
   retentionUntil: null,
 });
+// Match the app shell's box sizing and icon alignment in the isolated UI.
+// The remaining global stylesheet includes Next-specific build directives.
+const globalCss = fs.readFileSync(path.join(app, "app/globals.css"), "utf8");
+const controlsCss = globalCss.slice(
+  globalCss.indexOf(".control-icon {"),
+  globalCss.indexOf("::view-transition {"),
+);
+fs.writeFileSync(path.join(temp, "controls.css"), controlsCss);
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
 import { useState } from 'react'; import { createRoot } from 'react-dom/client';
+import ${JSON.stringify(require.resolve("tailwindcss/preflight.css"))};
+import "./controls.css";
 import { GradingReportPage } from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import { RecallAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
@@ -196,6 +208,8 @@ function App(){
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
     <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} materialVersionId={route.mid||undefined} onBack={()=>report(parent.sessionId)} backLabel='返回批改报告'
+      materialName={id=>id===${JSON.stringify(otherMaterial)}?'经济学 · Seminar 2':undefined}
+      onOriginal={basis=>{const next={...route,view:'report',rroute:basis.sessionId,raid:basis.answerId};history.pushState(null,'',locationHref(next));setRoute(next);setView('report');}}
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
       onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
@@ -448,6 +462,19 @@ const server = http.createServer(async (request, response) => {
   if (url.pathname.endsWith("/followup-context")) {
     const sessionId = url.searchParams.get("sessionId");
     const answerId = url.searchParams.get("answerId");
+    if (scenario === "automatic-round" && sessionId === otherParent) {
+      const other = structuredClone(parent);
+      other.sessionId = otherParent;
+      other.source.selection.materialVersionId = otherMaterial;
+      other.source.questions[0].prompt = "Explain opportunity cost.";
+      Object.assign(other.answers[0].grade, {
+        feedback: "Other material",
+        nextPrompt: "What is the opportunity cost?",
+        verdict: "incorrect",
+        errorKind: "core",
+      });
+      return json({ context: displayContext(other, { sessionId, answerId }) });
+    }
     if (scenario === "context-stalled") {
       state.contextAttempts = (state.contextAttempts ?? 0) + 1;
       if (state.contextAttempts === 1) {
@@ -480,14 +507,47 @@ const server = http.createServer(async (request, response) => {
     });
   }
   if (url.pathname.endsWith("/followups")) {
+    if (scenario === "round-with-more" && url.searchParams.has("round")) {
+      assert.equal(url.searchParams.get("sourceSessionId"), parentId);
+      assert.equal(url.searchParams.get("materialVersionId"), material);
+      return json({
+        candidates: [
+          { ...candidate, prompt: "Another question in this report?" },
+        ],
+        completedAnswerIds: [basis.answerId],
+        passedAnswerIds: [basis.answerId],
+      });
+    }
+    if (scenario === "automatic-round" && !url.searchParams.has("round"))
+      return json({
+        candidates: [
+          {
+            ...candidate,
+            basis: { ...candidate.basis, sessionId: otherParent },
+            source: { ...candidate.source, materialVersionId: otherMaterial },
+            prompt: "What is the opportunity cost?",
+          },
+        ],
+        nextCursor: null,
+      });
     if (scenario === "report-followup-stalled" && !state.followupReleased)
       await new Promise((resolve) => {
         state.releaseFollowups = resolve;
       });
+    if (
+      url.searchParams.get("round") === "1" &&
+      state.session?.guided.state === "passed"
+    )
+      return json({
+        candidates: [],
+        passedAnswerIds: [state.session.guided.basis.answerId],
+      });
     return json({
       ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
+      ...(url.searchParams.has("round") ? { passedAnswerIds: [] } : {}),
       candidates: [
         scenario === "ordinary" ||
+        scenario === "automatic-round" ||
         scenario === "in-progress-lists" ||
         scenario.startsWith("entry-") ||
         scenario.startsWith("report-")
@@ -504,6 +564,32 @@ const server = http.createServer(async (request, response) => {
   }
   if (url.pathname.endsWith("/session")) {
     const id = url.searchParams.get("sessionId");
+    if (scenario === "round-with-more" && id === drillId && !state.session) {
+      const first = fresh();
+      const answerId = randomUUID();
+      first.guided.state = "passed";
+      first.answers = [
+        {
+          answerId,
+          questionId: "Q2",
+          savedAt: date,
+          text: "done",
+          condition: "hinted",
+          guidedSubmission: { mode: "full" },
+          grade: {
+            answerId,
+            questionId: "Q2",
+            verdict: "correct",
+            errorKind: "none",
+            feedback: "Done",
+            nextPrompt: "What next?",
+            keyPoints: ["A"],
+            sources,
+          },
+        },
+      ];
+      state.session = first;
+    }
     if (
       id === parentId ||
       (scenario.startsWith("cross-state") && id === drillId)
@@ -592,6 +678,14 @@ const server = http.createServer(async (request, response) => {
             ? "SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE"
             : "SYNTHETIC_FEEDBACK_CONFIRMED",
         nextPrompt: "Which condition was missing?",
+        ...(scenario === "automatic-round" && state.session.answers.length === 1
+          ? {
+              guidedPoints: {
+                passed: ["发生部位正确"],
+                missing: ["还需要说明用途"],
+              },
+            }
+          : {}),
         sources,
       };
       state.session.job.state = "complete";
@@ -657,6 +751,11 @@ const server = http.createServer(async (request, response) => {
     });
   }
   if (route === "open") {
+    if (scenario === "round-with-more") {
+      assert.deepEqual(body.source, candidate.source);
+      assert.deepEqual(body.basis, candidate.basis);
+      return failure("SOURCE_UNAVAILABLE", 403);
+    }
     if (scenario === "open-conflict") {
       if (!state.session) {
         const answerId = randomUUID();
@@ -698,16 +797,25 @@ const server = http.createServer(async (request, response) => {
     if (scenario === "presentation-failure") return failure();
     if (scenario === "polish")
       await new Promise((resolve) => setTimeout(resolve, 250));
-    state.session.answers.push({
-      answerId: randomUUID(),
-      questionId: "Q2",
-      text: body.answer,
-      ...(body.answerKind === "dont_know"
-        ? { kind: "text", condition: "unknown" }
-        : {}),
-      savedAt: date,
-      grade: null,
-    });
+    if (body.draft) {
+      state.session.guidedDraft = {
+        text: body.answer,
+        target: body.guidedSubmission,
+        updatedAt: date,
+      };
+    } else {
+      if (state.session.guidedDraft) state.session.guidedDraft.paused = true;
+      state.session.answers.push({
+        answerId: randomUUID(),
+        questionId: "Q2",
+        text: body.answer,
+        ...(body.answerKind === "dont_know"
+          ? { kind: "text", condition: "unknown" }
+          : {}),
+        savedAt: date,
+        grade: null,
+      });
+    }
     state.session.revision = randomUUID();
   } else if (route === "archive") {
     state.session.state = "archived";
@@ -720,14 +828,26 @@ const server = http.createServer(async (request, response) => {
       return posts(scenario, "grade").length === 1
         ? failure()
         : failure("MODEL_DISABLED", 503);
+    if (state.session.guidedDraft) {
+      const { text, target } = state.session.guidedDraft;
+      if (target.mode === "supplement")
+        assert.equal(body.confirmedBaseAnswerId, target.baseAnswerId);
+      state.session.answers.push({
+        answerId: randomUUID(),
+        questionId: "Q2",
+        text,
+        condition: "hinted",
+        guidedSubmission: target,
+        savedAt: date,
+        grade: null,
+      });
+      delete state.session.guidedDraft;
+    }
     state.session.job = {
       operationId: body.operationId,
       attemptId: randomUUID(),
       requestHash: "d".repeat(64),
-      answerIds:
-        scenario === "automatic-unknown-draft"
-          ? [state.session.answers.at(-1).answerId]
-          : state.session.answers.map((answer) => answer.answerId),
+      answerIds: [state.session.answers.at(-1).answerId],
       state: scenario === "unsent-preparation" ? "failed" : "unknown",
       delivery:
         scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
@@ -917,13 +1037,14 @@ test("an in-progress followup cannot switch questions from its lists and keeps i
       1,
     );
     // The submitted answer now lives in the round history as read-only text;
-    // the prep-page box is for the next round, labelled 我的补答 and empty.
+    // the prep-page box is for the next round, labelled 我的作答 and empty.
     await page
+      .locator(".followup-round")
       .getByText("SYNTHETIC_IN_PROGRESS_ANSWER", { exact: true })
       .waitFor();
     assert.equal(
       await page
-        .getByRole("textbox", { name: "我的补答", exact: true })
+        .getByRole("textbox", { name: "我的作答", exact: true })
         .inputValue(),
       "",
     );
@@ -1030,7 +1151,7 @@ test("a matching saved answer does not discard a local draft during recovery", a
     });
     await page.reload();
     const restored = page.getByRole("textbox", {
-      name: "我的补答",
+      name: "我的作答",
       exact: true,
     });
     await restored.waitFor();
@@ -1655,7 +1776,7 @@ test("focused practice isolates the workspace, preserves exit/reload drafts, and
         await capture("feedback");
         await page.reload();
         await page
-          .getByRole("textbox", { name: "我的补答", exact: true })
+          .getByRole("textbox", { name: "我的补充", exact: true })
           .waitFor();
         assert.equal(posts(scenario, "grade").length, 1);
       }
@@ -1828,12 +1949,10 @@ test("followup help and finish are visible and describe the submitted text", asy
       .getByText("选择后会保存当前状态，可以稍后再尝试。", { exact: false })
       .waitFor();
     await page
-      .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
-        exact: true,
-      })
-      .waitFor();
-    await page
-      .getByText("本次检查占 1 次练习额度。", { exact: true })
+      .getByText(
+        "本次检查占 1 次练习额度；作答可先保存，检查时会实时核对当天剩余额度。",
+        { exact: true },
+      )
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 0);
     assert.equal(posts(scenario, "grade").length, 0);
@@ -1860,11 +1979,15 @@ test("guided unknown preserves saved draft and checks only the restored text", a
       .fill("SAVED_GUIDED_DRAFT");
     await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await f.page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
       .waitFor();
     await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
     await f.page
-      .getByText("已记录暂时不会，可以继续作答。", { exact: true })
+      .getByText("草稿已保留，已记录暂时不会。可恢复草稿继续作答。", {
+        exact: true,
+      })
       .waitFor();
     assert.equal(
       await f.page
@@ -1875,14 +1998,31 @@ test("guided unknown preserves saved draft and checks only the restored text", a
     assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(
       states.get(scenario).session.answers.map((answer) => answer.text),
-      ["SAVED_GUIDED_DRAFT", ""],
+      [""],
     );
+    assert.equal(
+      states.get(scenario).session.guidedDraft.text,
+      "SAVED_GUIDED_DRAFT",
+    );
+    const help = f.page.getByRole("region", { name: "暂时不会时的帮助" });
+    await help.getByText("给我一个提示", { exact: true }).click();
+    await help.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
+    await help
+      .getByRole("button", { name: "看原文 · 第 1 页", exact: true })
+      .click();
+    await f.page.getByRole("dialog", { name: "查看题目来源" }).waitFor();
+    await f.page.getByRole("button", { name: "关闭并返回题目" }).click();
+    assert.equal(
+      await help.getByRole("button", { name: "稍后再试" }).isVisible(),
+      true,
+    );
+    assert.equal(posts(scenario, "grade").length, 0);
     await f.page
-      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .getByRole("button", { name: "恢复之前的草稿", exact: true })
       .click();
     assert.equal(
       await f.page
-        .getByRole("textbox", { name: "我的补答", exact: true })
+        .getByRole("textbox", { name: "我的作答", exact: true })
         .inputValue(),
       "SAVED_GUIDED_DRAFT",
     );
@@ -1921,7 +2061,7 @@ test("guided unknown saves an unsaved draft before marking unknown", async () =>
     );
     await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
     await f.page
-      .getByText("已保存当前作答并记为暂时不会，之后可以恢复之前的作答。", {
+      .getByText("草稿已保留，已记录暂时不会。可恢复草稿继续作答。", {
         exact: true,
       })
       .waitFor();
@@ -1936,14 +2076,18 @@ test("guided unknown saves an unsaved draft before marking unknown", async () =>
     assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(
       states.get(scenario).session.answers.map((answer) => answer.text),
-      ["UNSAVED_GUIDED_DRAFT", ""],
+      [""],
+    );
+    assert.equal(
+      states.get(scenario).session.guidedDraft.text,
+      "UNSAVED_GUIDED_DRAFT",
     );
     await f.page
-      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .getByRole("button", { name: "恢复之前的草稿", exact: true })
       .click();
     assert.equal(
       await f.page
-        .getByRole("textbox", { name: "我的补答", exact: true })
+        .getByRole("textbox", { name: "我的作答", exact: true })
         .inputValue(),
       "UNSAVED_GUIDED_DRAFT",
     );
@@ -2146,7 +2290,7 @@ test("a GET-confirmed preparation not_sent preserves the saved answer and unlock
     );
     assert.ok(states.get("unsent-preparation").sessionReads >= 1);
     const correction = f.page.getByRole("textbox", {
-      name: "我的补答",
+      name: "我的作答",
       exact: true,
     });
     assert.equal(await correction.isEnabled(), true);
@@ -2414,6 +2558,188 @@ test("ordinary next-question opening also records drill psid and resumes without
   }
 });
 
+test("only the next question from this report is offered and a failed open retains completed feedback", async () => {
+  const scenario = "round-with-more";
+  const f = await open(scenario, `/practice/drill?psid=${drillId}`);
+  const { page } = f;
+  try {
+    await page.getByText("本次补练已通过 1/2 题", { exact: true }).waitFor();
+    assert.equal(posts(scenario, "open").length, 0);
+    await page
+      .getByRole("button", { name: /下一题 · Another question in this report/ })
+      .click();
+    await page.getByRole("alert").first().waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.equal(new URL(page.url()).searchParams.get("psid"), drillId);
+    assert.equal(
+      await page.getByText("Done", { exact: true }).isVisible(),
+      true,
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("one report question stays in its round, saves editable drafts, checks only confirmed supplements and returns to the exact answer", async () => {
+  const scenario = "automatic-round";
+  const f = await open(scenario, `/practice/reports/${parentId}`);
+  const { page } = f;
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const input = (name) => page.getByRole("textbox", { name, exact: true });
+  try {
+    await button("从第 2 题开始补练").click();
+    await start(page).click();
+    await input("我的作答").fill("在叶绿体的基质中。");
+    await button("保存草稿").click();
+    await page
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
+      .waitFor();
+    const state = states.get(scenario);
+    assert.equal(state.session.answers.length, 0);
+    assert.equal(await page.locator(".followup-round").count(), 0);
+    assert.equal(await input("我的作答").inputValue(), "在叶绿体的基质中。");
+    await page.reload();
+    await input("我的作答").waitFor();
+    assert.equal(await input("我的作答").inputValue(), "在叶绿体的基质中。");
+    await input("我的作答").fill("在叶绿体基质中。");
+    await button("提交并检查").click();
+    await page.getByText("发生部位正确", { exact: true }).waitFor();
+    await page.getByText("还需要说明用途", { exact: true }).waitFor();
+    assert.equal(state.session.answers.length, 1);
+    const base = state.session.answers[0];
+    assert.equal(base.text, "在叶绿体基质中。");
+    const check = button("检查补充 · 1 次");
+    const confirm = page.getByRole("checkbox", {
+      name: "两部分没有矛盾，可以一起检查",
+    });
+    await input("我的补充").fill("其实在类囊体。");
+    assert.equal(await check.isDisabled(), true);
+    assert.equal(posts(scenario, "grade").length, 1);
+    await page.getByText("前后矛盾，选择以哪一版为准", { exact: true }).click();
+    await button("以原答为准，修改补充").click();
+    assert.equal(await check.isDisabled(), true);
+    await button("以新答为准，完整重答").click();
+    assert.equal(await input("我的完整重答").inputValue(), "其实在类囊体。");
+    await button("改成补充原答").click();
+    const add = "消耗 ATP 和 NADPH，将二氧化碳转化成糖。";
+    await input("我的补充").fill(add);
+    await confirm.check();
+    await input("我的补充").fill(add + " ");
+    assert.equal(await confirm.isChecked(), false);
+    await button("保存草稿").click();
+    await page
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
+      .waitFor();
+    await page.reload();
+    await input("我的补充").waitFor();
+    assert.equal(await input("我的补充").inputValue(), add + " ");
+    assert.equal(await check.isDisabled(), true);
+    assert.equal(state.session.answers.length, 1);
+    await confirm.check();
+    await check.click();
+    await page.getByText("本次补练 1/1 已完成", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /下一题/ }).count(), 0);
+    assert.equal(await button("返回原题").isVisible(), true);
+    const cross = page.getByRole("link", { name: /换到 经济学 · Seminar 2/ });
+    assert.ok(
+      (await cross.getAttribute("href")).includes("pbsid=" + otherParent),
+    );
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "grade").length, 2);
+    assert.equal(
+      posts(scenario, "grade")[1].body.confirmedBaseAnswerId,
+      base.answerId,
+    );
+    assert.deepEqual(
+      state.session.answers.map((a) => a.text),
+      [base.text, add + " "],
+    );
+    assert.deepEqual(
+      state.session.answers.map((a) => a.condition),
+      ["hinted", "hinted"],
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await cross.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => scrollY);
+    await cross.click();
+    await start(page).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("pbsid"), otherParent);
+    assert.equal(
+      posts(scenario, "open").length,
+      1,
+      "cross-material selection only previews the new basis",
+    );
+    await page.goBack();
+    await page.getByText("本次补练 1/1 已完成", { exact: true }).waitFor();
+    await page.waitForFunction(
+      (expected) => Math.abs(scrollY - expected) < 80,
+      before,
+    );
+    assert.equal(posts(scenario, "grade").length, 2);
+    await button("返回原题").click();
+    await page
+      .getByText("首次未答对 · 补练已通过（有提示）", { exact: true })
+      .waitFor();
+    await page
+      .getByRole("region", { name: "批改报告" })
+      .getByText("ORIGINAL_FEEDBACK_2", { exact: true })
+      .waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("raid"), basis.answerId);
+    assert.equal(await button("从第 2 题开始补练").count(), 0);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a queued full rewrite keeps its mode until the new result arrives", async () => {
+  const scenario = "automatic-rewrite";
+  const f = await open(scenario);
+  const { page } = f;
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("First place.");
+    await button("提交并检查").click();
+    await page
+      .getByRole("textbox", { name: "我的补充", exact: true })
+      .fill("Only the purpose.");
+    await button("改成完整重答").click();
+    await button("检查完整重答 · 1 次").click();
+    await page.getByText("等待开始批改", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("textbox", { name: "我的完整重答", exact: true })
+        .isVisible(),
+      true,
+    );
+    assert.equal(await button("检查补充 · 1 次").count(), 0);
+    assert.deepEqual(posts(scenario, "answer")[1].body.guidedSubmission, {
+      mode: "full",
+    });
+    assert.equal(
+      posts(scenario, "grade")[1].body.confirmedBaseAnswerId,
+      undefined,
+    );
+    assert.equal(posts(scenario, "grade").length, 2);
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("submitted followup displays background feedback without another action and never re-submits", async () => {
   const scenario = "automatic-feedback";
   const f = await open(scenario);
@@ -2514,7 +2840,7 @@ test("a reload keeps an unknown grade blocked until its matching job appears", a
       .waitFor();
     assert.equal(
       await f.page
-        .getByRole("button", { name: "提交并检查", exact: true })
+        .getByRole("button", { name: /^(提交并检查|检查补充 · 1 次)$/ })
         .isDisabled(),
       true,
     );
@@ -2558,7 +2884,7 @@ test("a rejected disabled model unlocks the saved answer without retaining a gra
       })
       .waitFor();
     assert.equal(
-      states.get(scenario).session.answers.at(-1).text,
+      states.get(scenario).session.guidedDraft.text,
       "SYNTHETIC_MODEL_DISABLED",
     );
     assert.equal(
@@ -2591,7 +2917,9 @@ test("a grade interrupted before sending recovers with the original operation an
       .fill("SYNTHETIC_BEFORE_SEND");
     await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await f.page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
       .waitFor();
     const session = states.get(scenario).session;
     const operationId = randomUUID();
@@ -3019,9 +3347,14 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="3"]').waitFor();
     await capture("followup-04-correction-mobile");
     await page
-      .getByRole("textbox", { name: "我的补答", exact: true })
+      .getByRole("textbox", { name: "我的补充", exact: true })
       .fill("SYNTHETIC_CORRECTION");
-    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("checkbox", { name: "两部分没有矛盾，可以一起检查" })
+      .check();
+    await page
+      .getByRole("button", { name: "检查补充 · 1 次", exact: true })
+      .click();
     await page
       .getByText("等待开始批改", {
         exact: true,
@@ -3034,7 +3367,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     assert.equal(posts("polish", "answer").length, 2);
     assert.equal(posts("polish", "grade").length, 2);
     const returnToReport = page.getByRole("button", {
-      name: "返回批改报告",
+      name: "返回原题",
       exact: true,
     });
     assert.equal(await returnToReport.isVisible(), true);
@@ -3068,10 +3401,12 @@ test("device-cached followup is immediate but read-only until revalidated; cache
       .fill("SYNTHETIC_CACHE_SAVED");
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
       .waitFor();
     assert.equal(
-      (await page.evaluate(() => window.__readCache())).answers.at(-1).text,
+      (await page.evaluate(() => window.__readCache())).guidedDraft.text,
       "SYNTHETIC_CACHE_SAVED",
     );
     assert.equal(
@@ -3090,7 +3425,7 @@ test("device-cached followup is immediate but read-only until revalidated; cache
       .waitFor();
     assert.equal(
       await page
-        .getByRole("textbox", { name: "我的补答", exact: true })
+        .getByRole("textbox", { name: "我的作答", exact: true })
         .evaluate((el) => el.readOnly),
       true,
     );
@@ -3122,31 +3457,33 @@ test("device-cached followup is immediate but read-only until revalidated; cache
       })
       .waitFor({ state: "hidden" });
     const correction = page.getByRole("textbox", {
-      name: "我的补答",
+      name: "我的作答",
       exact: true,
     });
     assert.equal(await correction.isEnabled(), true);
-    await page.evaluate(() => {
+    await page.evaluate((owner) => {
       for (let i = 0; i < 25; i++)
         sessionStorage.setItem(
-          `learning:followup-draft:synthetic:${i}`,
+          `learning:followup-draft:${owner}:${i}`,
           JSON.stringify({
             text: "Synthetic bounded draft",
             updatedAt: Date.now() - i * 1000,
           }),
         );
       sessionStorage.setItem(
-        "learning:followup-draft:synthetic:expired",
+        `learning:followup-draft:${owner}:expired`,
         JSON.stringify({ text: "Expired", updatedAt: Date.now() - 86400001 }),
       );
-    });
+    }, owner);
     await correction.fill("SYNTHETIC_DRAFT_TO_CLEAR");
-    state.session.answers.at(-1).text = "SYNTHETIC_BACKGROUND_CONFIRMED";
+    state.session.guidedDraft.text = "SYNTHETIC_BACKGROUND_CONFIRMED";
     state.session.revision = randomUUID();
     await page.evaluate(() => window.__revalidateCache());
-    await page
-      .getByText("SYNTHETIC_BACKGROUND_CONFIRMED", { exact: true })
-      .waitFor();
+    await page.waitForFunction(
+      () =>
+        window.__readCache()?.guidedDraft?.text ===
+        "SYNTHETIC_BACKGROUND_CONFIRMED",
+    );
     assert.equal(
       await correction.inputValue(),
       "SYNTHETIC_DRAFT_TO_CLEAR",
@@ -3161,15 +3498,17 @@ test("device-cached followup is immediate but read-only until revalidated; cache
     await readStarted;
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
+        exact: true,
+      })
       .waitFor();
     await page.waitForTimeout(350);
     assert.equal(
-      (await page.evaluate(() => window.__readCache())).answers.at(-1).text,
+      (await page.evaluate(() => window.__readCache())).guidedDraft.text,
       "SYNTHETIC_DRAFT_TO_CLEAR",
       "a pre-mutation GET cannot replace the confirmed write cache",
     );
-    assert.equal(await correction.inputValue(), "");
+    assert.equal(await correction.inputValue(), "SYNTHETIC_DRAFT_TO_CLEAR");
     state.captureReads = false;
     state.delayReads = 0;
     await correction.fill("SYNTHETIC_NEW_LOCAL_DRAFT_TO_CLEAR");
@@ -3182,8 +3521,10 @@ test("device-cached followup is immediate but read-only until revalidated; cache
       ),
     );
     assert.equal(
-      await page.evaluate(() =>
-        sessionStorage.getItem("learning:followup-draft:synthetic:expired"),
+      await page.evaluate(
+        (owner) =>
+          sessionStorage.getItem(`learning:followup-draft:${owner}:expired`),
+        owner,
       ),
       null,
     );
@@ -3210,7 +3551,7 @@ test("device-cached followup is immediate but read-only until revalidated; cache
     );
     await page.reload();
     await page
-      .getByRole("textbox", { name: "我的补答", exact: true })
+      .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
     assert.equal(
       await page

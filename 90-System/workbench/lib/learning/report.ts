@@ -1,7 +1,13 @@
+import { validGuidedVersions } from "./guided-answers";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
-import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
+import {
+  guidedSubmissionSchema,
+  gradeSchema,
+  gradeFailureSchema,
+  type ValidatedGrade,
+} from "./domain";
 import { recoverEncodedGradeDisplay } from "./decode-grade-json";
 import { z } from "zod";
 import { uuid, sourceUnitSchema } from "../stage2-contracts";
@@ -99,6 +105,7 @@ const reportSchema = z
                       .optional(),
                     savedAt: z.string().datetime({ offset: true }),
                     grade: gradeSchema.shape.items.element.nullable(),
+                    guidedSubmission: guidedSubmissionSchema.optional(),
                   })
                   .strict(),
               )
@@ -130,16 +137,22 @@ export function cachedGradingReport(
     new Set(value.questions.map((q) => q.questionId)).size !==
       value.questions.length ||
     value.questions.reduce((n, q) => n + q.answers.length, 0) > 100 ||
-    value.questions.some((q) =>
-      q.answers.some(
-        (a) =>
-          a.questionId !== q.questionId ||
-          (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
-          (a.grade &&
-            (!a.text.trim() ||
-              a.grade.answerId !== a.answerId ||
-              a.grade.questionId !== q.questionId)),
-      ),
+    value.questions.some(
+      (q) =>
+        !validGuidedVersions({
+          answers: q.answers,
+          guided:
+            value.mode === "drill" ? { questionId: q.questionId } : undefined,
+        }) ||
+        q.answers.some(
+          (a) =>
+            a.questionId !== q.questionId ||
+            (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
+            (a.grade &&
+              (!a.text.trim() ||
+                a.grade.answerId !== a.answerId ||
+                a.grade.questionId !== q.questionId)),
+        ),
     ) ||
     (value.failures &&
       (new Set(value.failures.map((item) => item.answerId)).size !==

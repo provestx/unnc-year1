@@ -19,7 +19,7 @@ const { build, transform } = createRequire(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts";export * from "./lib/learning/history-status.ts";export {learningContinuation} from "./lib/learning/continuation.ts";export {isGuidedUnknownAnswer} from "./lib/learning/domain.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
+      'export * from "./lib/learning/client.ts";export {sameGuidedTarget} from "./lib/learning/guided-answers.ts";export * from "./lib/learning/history-status.ts";export {learningContinuation} from "./lib/learning/continuation.ts";export {isGuidedUnknownAnswer} from "./lib/learning/domain.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -34,6 +34,7 @@ const {
   ConfirmedUnsentGrade,
   RejectedUnsentGrade,
   isGuidedUnknownAnswer,
+  sameGuidedTarget,
   learningAnswerCounts,
   learningHistoryStatus,
   learningContinuation,
@@ -230,19 +231,38 @@ function fixture(factory = privateFactory, drill = false) {
       current = {
         ...current,
         revision: crypto.randomUUID(),
-        ...(route === "answer"
+        ...(route === "answer" && drill
           ? {
-              answers: [
-                ...current.answers,
-                {
-                  answerId: crypto.randomUUID(),
-                  questionId: input.questionId,
-                  text: input.answer,
-                  grade: null,
-                },
-              ],
+              guidedDraft: {
+                text: input.answer,
+                target: input.guidedSubmission,
+              },
             }
-          : {}),
+          : route === "grade" && drill
+            ? {
+                guidedDraft: undefined,
+                answers: [
+                  {
+                    answerId: crypto.randomUUID(),
+                    questionId: "SYN-Q1",
+                    text: current.guidedDraft.text,
+                    grade: null,
+                  },
+                ],
+              }
+            : route === "answer"
+              ? {
+                  answers: [
+                    ...current.answers,
+                    {
+                      answerId: crypto.randomUUID(),
+                      questionId: input.questionId,
+                      text: input.answer,
+                      grade: null,
+                    },
+                  ],
+                }
+              : {}),
       };
       return { sessionId: current.sessionId, revision: current.revision };
     },
@@ -268,6 +288,10 @@ function fixture(factory = privateFactory, drill = false) {
     retainedGrade: { current: null },
     unreadableGradeMarker: { current: null },
     isGuidedUnknownAnswer,
+    sameGuidedTarget,
+    target: { mode: "full" },
+    draftProtected: true,
+    confirmed: false,
     learningAnswerCounts,
     learningHistoryStatus,
     learningContinuation,
@@ -397,6 +421,8 @@ function fixture(factory = privateFactory, drill = false) {
     "Remaining",
     "Answer",
     "Draft",
+    "TargetOverride",
+    "Confirmed",
     "QuestionId",
     "History",
     "Candidates",
@@ -749,7 +775,8 @@ test("guided submit preserves answer/grade readbacks and unlocks before candidat
   f.call("session").resolve();
   await tick();
   assert.equal(f.context.busy, true);
-  assert.equal(f.context.draft, "");
+  assert.equal(f.context.draft, "synthetic followup answer");
+  assert.equal(f.context.session.answers.length, 0);
   f.call("POST grade").resolve();
   await tick();
   assert.equal(f.context.busy, true);

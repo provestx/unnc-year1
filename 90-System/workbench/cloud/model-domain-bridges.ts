@@ -36,10 +36,12 @@ import {
   selectionSchema,
   initialSetSchema,
   gradeSchema,
-  guidedSchema,
+  guidedSubmissionSchema,
   LearningError,
   type ValidatedGrade,
 } from "../lib/learning/domain";
+import { guidedPrompt } from "./learning/guided-prompt";
+import { guidedModelSchema } from "../lib/learning/guided-answers";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { bindGradeSources } from "./learning/source-binding";
 import { gradeOutputTokens } from "./learning/grading-plan";
@@ -273,7 +275,7 @@ const learningSchema = z
     attemptId: uuid,
     requestHash: sha256,
     source: sourceSchema,
-    guided: guidedSchema.optional(),
+    guided: guidedModelSchema.optional(),
     understanding: understandingContextSchema.optional(),
     answers: z
       .array(
@@ -286,6 +288,7 @@ const learningSchema = z
             condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: z.string().datetime({ offset: true }),
             grade: gradeSchema.shape.items.element.nullable(),
+            guidedSubmission: guidedSubmissionSchema.optional(),
           })
           .strict(),
       )
@@ -1124,11 +1127,7 @@ function bridge(
           domain: "unnc-learning-model-v1",
           source: { questions, ...sourceMetadata },
           actorHash,
-          guided: guided && {
-            prompt: guided.prompt,
-            questionId: guided.questionId,
-            state: guided.state,
-          },
+          guided: guidedPrompt(guided, Boolean(answers[0]?.guidedSubmission)),
           understanding: understanding && {
             excerpt: understanding.excerpt,
             question: repeatedHelp ? undefined : understanding.question,
