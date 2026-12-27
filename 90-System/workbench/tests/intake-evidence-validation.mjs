@@ -104,6 +104,7 @@ test("OCR and citations preserve spaced comparisons without allowing actual tags
     "x < p > 1 javascript:alert(1)",
     "x < p > 1 </p>",
     "0 < input < 10. <input name=evil>",
+    "0 <input < 10 onfocus=alert(1)>",
     "Source File: cost.docx. file:///private",
     "Data file: ../private.pdf",
     "File: cost.pdf/secret",

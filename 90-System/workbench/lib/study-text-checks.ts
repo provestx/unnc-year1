@@ -38,9 +38,12 @@ export function fileLabelCheckText(value: string) {
 }
 
 export function comparisonCheckText(value: string) {
+  // HTML can parse a stray "<" as part of an attribute name. Leave a
+  // literal input start tag with a closing ">" visible even in that case.
+  const tagStart = value.search(/<input\s/iu);
+  if (tagStart >= 0 && value.includes(">", tagStart)) return value;
   // Both prose and TeX can express a bounded input. Require a left operand,
-  // a second comparison and a right operand. An input tag or its attributes
-  // cannot satisfy that shape. Do not consume the second comparison.
+  // a second comparison and a right operand. Leave the second operator intact.
   return value
     .replace(
       /([\p{L}\p{N}_)]\s*)<(?=\s*input\s*(?:<=?|≤|\\leq?\b)\s*[+−-]?(?:\p{L}|\d|\.\d))/giu,
