@@ -23,10 +23,12 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
+import { guideMarks, legend } from "./notes-figure";
 import { NotesReader } from "./notes-reader";
 import "./notes-reader.css";
 
-function Figure({ chart }: { chart: Chart }) {
+function Figure({ chart, guide = false }: { chart: Chart; guide?: boolean }) {
+  const marks = guide ? guideMarks(chart) : [];
   const points = chart.lines.flatMap((l) => l.points);
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
@@ -92,6 +94,43 @@ function Figure({ chart }: { chart: Chart }) {
             ))}
           </g>
         ))}
+        {marks.length === 3 && (
+          <line
+            x1={x(marks[1].x)}
+            x2={x(marks[2].x)}
+            y1={y(marks[1].y)}
+            y2={y(marks[1].y)}
+            stroke="#9b4426"
+            strokeWidth={4}
+          />
+        )}
+        {marks.map((m) => (
+          <g key={m.name} fill="#173e5c">
+            {m.name !== "E" && (
+              <line
+                x1={x(m.x)}
+                x2={x(m.x)}
+                y1={m.name === "V" ? 26 : y(m.y)}
+                y2={182}
+                stroke="currentColor"
+                strokeDasharray="3 3"
+              />
+            )}
+            <circle cx={x(m.x)} cy={y(m.y)} r={3.5} />
+            <text
+              x={x(m.x) + (m.name === "Qs" ? -6 : 6)}
+              textAnchor={m.name === "Qs" ? "end" : "start"}
+              y={y(m.y) - 6}
+              stroke="white"
+              strokeWidth={3}
+              paintOrder="stroke"
+              fontSize={14}
+              fontWeight={700}
+            >
+              {m.name}
+            </text>
+          </g>
+        ))}
       </svg>
       <p>
         → <Text>{chart.x}</Text>
@@ -102,11 +141,16 @@ function Figure({ chart }: { chart: Chart }) {
             {["━━", "┅┅", "···", "┅·"][i]} <Text>{l.name}</Text>
           </b>
           {" · "}
-          {l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
+          {guide
+            ? legend(l, marks)
+            : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
         </p>
       ))}
     </figure>
   );
+}
+function StudyFigure({ chart }: { chart: Chart }) {
+  return <Figure chart={chart} guide />;
 }
 const letter = (i: number) => String.fromCharCode(65 + i);
 const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
@@ -379,7 +423,7 @@ export function DocumentPage({
           batch={batch}
           chapter={chapter}
           excluded={plan.excluded}
-          Figure={Figure}
+          Figure={StudyFigure}
         />
       )}
       {part === "formula" &&
@@ -396,7 +440,7 @@ export function DocumentPage({
           <IndexTable items={entry.index} batch={batch} />
           {entry.figures.map((c, i) => (
             <section key={i}>
-              <Figure chart={c.chart} />
+              <StudyFigure chart={c.chart} />
               <Sources items={c.refs} batch={batch} />
             </section>
           ))}

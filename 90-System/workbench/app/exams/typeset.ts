@@ -184,7 +184,25 @@ export class Paper {
       row = { words: [], w: 0, h: size * 1.5, center: false };
     };
     const add = (word: Word) => {
-      if (row.w + word.w > max) next();
+      if (row.w + word.w > max) {
+        // Move a short preceding token with closing punctuation instead
+        // of leaving a full stop alone on a new line.
+        const last = row.words.at(-1);
+        if (
+          last &&
+          row.words.length > 1 &&
+          /^[。，、！？；：）】”]$/u.test(word.text) &&
+          last.w + word.w <= max &&
+          last.text !== " "
+        ) {
+          row.words.pop();
+          row.w -= last.w;
+          next();
+          row.words.push(last);
+          row.h = Math.max(row.h, last.h);
+          row.w = last.w;
+        } else next();
+      }
       if (!row.w && word.text === " ") return;
       row.w += word.w;
       row.h = Math.max(row.h, word.h);

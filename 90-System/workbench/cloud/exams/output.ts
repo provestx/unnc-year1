@@ -211,7 +211,9 @@ export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
           }
           if (
             typeof quiz.answer === "boolean" ||
-            Number.isSafeInteger(quiz.answer)
+            (typeof quiz.answer === "number" &&
+              Number.isFinite(quiz.answer) &&
+              Math.abs(quiz.answer) <= Number.MAX_SAFE_INTEGER)
           )
             quiz.answer = String(quiz.answer);
           paragraphs(quiz);
@@ -273,6 +275,19 @@ export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
         // Some notes replies copy "line" from the example envelope. Keep
         // every parameter and all compiler/domain/citation checks intact.
         const m = q.model;
+        // A vertex does not depend on the display radius. As for vertex
+        // choices, use one unit on each side only for the illustrative graph.
+        if (
+          guide &&
+          object(m) &&
+          m.type === "quadratic" &&
+          Array.isArray(m.values) &&
+          m.values.length === 3 &&
+          Array.isArray(m.targets) &&
+          m.targets.length === 1 &&
+          m.targets[0] === "vertex"
+        )
+          m.values.push(1);
         if (
           guide &&
           object(m) &&

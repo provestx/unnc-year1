@@ -22,6 +22,7 @@ import {
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
 import { chapterDisplay, studyGuide } from "./notes-display";
+import { guideMarks, legend, coordinate } from "./notes-figure";
 import { writeGuide } from "./notes-pdf";
 
 export type Edition = {
@@ -69,7 +70,9 @@ function ticks(min: number, max: number) {
   return [...values, max];
 }
 
-function plot(p: Paper, c: Chart, compact = false) {
+function plot(p: Paper, c: Chart, guide = false, compact = false) {
+  const marks = guide ? guideMarks(c) : [];
+  const axis = guide ? coordinate : String;
   const doc = p.doc,
     points = c.lines.flatMap((l) => l.points);
   const xs = points.map((a) => a[0]),
@@ -80,8 +83,26 @@ function plot(p: Paper, c: Chart, compact = false) {
     hi = Math.max(...ys);
   const minY = lo === hi ? lo - 1 : lo,
     maxY = lo === hi ? hi + 1 : hi;
-  const span = compact ? 102 : 146;
-  p.need(129 + span + 18 * c.lines.length);
+  const span = compact ? 102 : guide ? 127 : 146;
+  const capStyle = { size: 9.5, indent: 39, right: 39, color: "#383838" };
+  const captions = c.lines.map(
+    (l) =>
+      l.name +
+      "   " +
+      (guide
+        ? legend(l, marks)
+        : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join("   ")),
+  );
+  const seriesStyle = { size: 9, indent: 68, gap: 3 };
+  p.need(
+    guide
+      ? span +
+          85 +
+          p.height(c.title, { size: 11, bold: true }) +
+          p.height(c.caption || "", capStyle) +
+          captions.reduce((h, v) => h + p.height(v, seriesStyle), 0)
+      : 129 + span + 18 * c.lines.length,
+  );
   p.para(c.title, {
     bold: true,
     center: true,
@@ -93,7 +114,7 @@ function plot(p: Paper, c: Chart, compact = false) {
   const xt = ticks(minX, maxX),
     yt = ticks(minY, maxY);
   const width = (v: number) =>
-    doc.font("SC").fontSize(8.5).widthOfString(String(v));
+    doc.font("SC").fontSize(8.5).widthOfString(axis(v));
   const left = Math.max(128, 64 + Math.max(...yt.map(width))),
     right = 468;
   const base = p.y + span + 6,
@@ -102,7 +123,7 @@ function plot(p: Paper, c: Chart, compact = false) {
   doc.save();
   for (const yy of yt) {
     p.rule(y(yy), right - left, left, 0.25, "#c8c8c8");
-    p.label(String(yy), 56, y(yy) - 6, left - 64, 8.5, false, "right");
+    p.label(axis(yy), 56, y(yy) - 6, left - 64, 8.5, false, "right");
   }
   // Reserve the last label before placing interior labels so even the
   // narrowest axis retains both ends at a readable size.
@@ -115,7 +136,7 @@ function plot(p: Paper, c: Chart, compact = false) {
       (x(xx) - half < occupied || x(xx) + half + 7 > finalStart)
     )
       continue;
-    p.label(String(xx), x(xx) - half, base + 4, 2 * half, 8.5, false, "center");
+    p.label(axis(xx), x(xx) - half, base + 4, 2 * half, 8.5, false, "center");
     occupied = x(xx) + half + 7;
     doc
       .lineWidth(0.45)
@@ -142,23 +163,39 @@ function plot(p: Paper, c: Chart, compact = false) {
     for (const [a, b] of l.points)
       doc.circle(x(a), y(b), 1.9).fillAndStroke("white", colors[i]);
   }
+  if (marks.length === 3) {
+    const [, s, d] = marks;
+    p.rule(y(s.y), x(d.x) - x(s.x), x(s.x), 2.4, "#9b4426");
+  }
+  for (const m of marks) {
+    const px = x(m.x),
+      py = y(m.y);
+    if (m.name !== "E")
+      doc
+        .save()
+        .dash(2, { space: 2 })
+        .lineWidth(0.65)
+        .moveTo(px, m.name === "V" ? p.y : py)
+        .lineTo(px, base)
+        .stroke("#47637C")
+        .restore();
+    doc.circle(px, py, 2.7).fill("#173E5C");
+    const left = m.name === "Qs" ? px - 19 : px + 3;
+    doc.rect(left, py - 12, 15, 11).fill("white");
+    p.label(m.name, left, py - 13, 15, 8.5, true, "center");
+  }
   doc.restore();
   p.y = base + 20;
   p.para(c.x, { center: true, size: 9, gap: 7 });
-  for (const [i, l] of c.lines.entries()) {
+  for (const [i, line] of captions.entries()) {
+    p.need(Math.min(185, p.height(line, seriesStyle)));
     doc.save();
     if (i) doc.dash(pattern[i], { space: 3 });
     p.rule(p.y + 7, 21, 95, 1.4, colors[i]);
     doc.restore();
-    p.para(
-      l.name +
-        "   " +
-        l.points.map(([a, b]) => "(" + a + ", " + b + ")").join("   "),
-      { size: 9, indent: 68, gap: 3 },
-    );
+    p.para(line, seriesStyle);
   }
-  if (c.caption)
-    p.para(c.caption, { size: 9.5, indent: 39, right: 39, color: "#383838" });
+  if (c.caption) p.para(c.caption, capStyle);
   p.gap(8);
 }
 
@@ -188,7 +225,7 @@ export async function makePdf(
       signal,
     );
     writeGuide(p, guide, display, topic, plan.excluded || "", (page, c) =>
-      plot(page, c, guide.units.length === 1 && c.lines.length === 1),
+      plot(page, c, true, guide.units.length === 1 && c.lines.length === 1),
     );
     return { file: await p.finish(reminder), name };
   }
@@ -341,7 +378,7 @@ export async function makePdf(
       p.heading("第 " + (i + 1) + " 章     " + plan.topics[i]);
       glossary(entry.index);
       for (const f of entry.figures) {
-        plot(p, f.chart);
+        plot(p, f.chart, true);
         references(f.refs);
       }
       if (!entry.index.length && !entry.figures.length)

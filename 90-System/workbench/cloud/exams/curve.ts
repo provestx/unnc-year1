@@ -165,3 +165,84 @@ export function sampleCurve(
     if (selected) line.points = selected;
   }
 }
+
+// The numerical facts must come from one complete function and one explicit
+// closed interval. Do not use coordinates or the model's claimed optimum to
+// infer the parabola. Only integer / half-integer vertices are calculated here.
+export function intervalExample(text: string, english: boolean) {
+  if (
+    /piecewise|integers?|whole|端点不含|分段|自然数|整数|开区间|不包括|不包含|排除|\\(?:lt|gt)\b/iu.test(
+      text,
+    )
+  )
+    return;
+  const equations = [
+    ...text.matchAll(/\$([a-z]\(x\)|y)\s*=\s*([^=\n$]{1,80})\$/gu),
+  ].flatMap((m) =>
+    models(m[0]).map((model) => ({ model, expr: m[0], label: m[1] })),
+  );
+  const domains = [
+    ...text.matchAll(/\$\[\s*(-?\d{1,3})\s*[,，]\s*(-?\d{1,3})\s*\]\$/gu),
+  ];
+  if (
+    domains.length !== 1 ||
+    !equations.length ||
+    /\b(?:and|or)\s+(?:also|another)|[∪∩]|\\(?:cup|cap)\b|\\(?:ge|le)q?\b|[≤≥]/iu.test(
+      text,
+    )
+  )
+    return;
+  const { model, expr, label } = equations[0];
+  const { a, h, k } = model;
+  if (
+    equations.some(
+      (e) =>
+        e.label !== label ||
+        e.model.a !== a ||
+        e.model.h !== h ||
+        e.model.k !== k,
+    ) ||
+    ![a, 2 * h, 4 * k].every(
+      (v) => Number.isSafeInteger(v) && Math.abs(v) <= 10000,
+    )
+  )
+    return;
+  const [lo, hi] = domains[0].slice(1).map(Number);
+  if (lo >= hi) return;
+  const point = (x: number): Point => [x, a * (x - h) ** 2 + k];
+  const candidates = [point(lo), point(hi)];
+  if (lo < h && h < hi) candidates.splice(1, 0, point(h));
+  const value = (fn: typeof Math.min) => {
+    const best = fn(...candidates.map((p) => p[1]));
+    const where = candidates
+      .filter((p) => p[1] === best)
+      .map((p) => p[0])
+      .join(", ");
+    return "$" + best + "$ ($x=" + where + "$)";
+  };
+  const answer =
+    (english ? "Minimum " : "最小值 ") +
+    value(Math.min) +
+    (english ? ". Maximum " : "。最大值 ") +
+    value(Math.max) +
+    (english ? "." : "。");
+  const reason =
+    (english
+      ? "Compare both endpoints and the vertex if feasible. "
+      : "比较两端点，顶点在区间内时一起比较。") +
+    candidates
+      .map(
+        ([x, y]) =>
+          "$" + (label === "y" ? "y" : model.name) + "(" + x + ")=" + y + "$",
+      )
+      .join(english ? ", " : "，") +
+    (english ? "." : "。");
+  const chart = {
+    title: (english ? "Closed interval   " : "闭区间上的图像　") + expr,
+    x: "x",
+    y: label,
+    lines: [{ name: label, points: sampled(model, candidates) ?? candidates }],
+    caption: reason + " " + answer,
+  };
+  return { chart, answer, reason };
+}

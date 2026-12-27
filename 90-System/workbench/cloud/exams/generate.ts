@@ -20,9 +20,10 @@ import {
 } from "./calculation";
 import { translationTask, translationPrompt } from "./language";
 import { completeMarketWork } from "./worked-market";
+import { marketGuide } from "./teaching-market-guide";
 import { teachingPractice } from "./teaching-practice";
 import { teachingMarket } from "./teaching-market";
-import { sampleCurve } from "./curve";
+import { intervalExample, sampleCurve } from "./curve";
 import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
@@ -844,9 +845,32 @@ export function generation(
         validateText(content, locateMath);
         for (const concept of content.concepts) {
           if (guide) {
+            const updates = marketGuide(
+              concept,
+              examLanguage(batch.plan!.language) === "en",
+            );
+            validateText(updates, locateMath);
+            Object.assign(concept, updates);
             concept.example = explainParallelLines(concept.example);
-            if (concept.quiz)
+            if (concept.quiz) {
+              const ask = concept.quiz.prompt;
+              const exact = intervalExample(
+                ask,
+                examLanguage(batch.plan!.language) === "en",
+              );
+              if (
+                exact &&
+                /最大值|maximum/iu.test(ask) &&
+                /最小值|minimum/iu.test(ask) &&
+                !/证明|解释|作图|画出|sketch|prove|explain|justify|draw|units?|元|米|分钟/iu.test(
+                  ask,
+                )
+              ) {
+                concept.quiz.answer = exact.answer;
+                concept.quiz.reason = exact.reason;
+              }
               concept.quiz.reason = explainParallelLines(concept.quiz.reason);
+            }
             if (concept.recall)
               concept.recall.reason = explainParallelLines(
                 concept.recall.reason,
@@ -1571,6 +1595,10 @@ function teachingChapter(
     if (!c.example) return c;
     const extra = teachingPractice(c, english);
     const unit = { ...c, example: compareLineValues(c.example) };
+    if (!unit.chart && /图|graph|plot|sketch/iu.test(c.heading)) {
+      const illustration = intervalExample(c.example, english);
+      if (illustration) unit.chart = illustration.chart;
+    }
     if (extra.chart && !unit.chart) unit.chart = extra.chart;
     if (extra.condition) unit.condition ??= extra.condition;
     if (extra.formula) unit.formula ??= extra.formula;

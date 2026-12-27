@@ -139,6 +139,11 @@ export function writeGuide(
   }
   const used = new Set(units.map((u) => u.formula));
   const rest = formulas.filter((f) => !used.has(f.detail));
+  const formulaHeight = rest.reduce(
+    (h, f) => h + height(f.name + "   ·   " + f.detail) + 23,
+    52,
+  );
+  if (!short && rest.length && formulaHeight < 540) p.need(formulaHeight);
   for (const [i, f] of rest.entries()) {
     const label = f.name + "   ·   " + f.detail;
     const loc = f.refs
@@ -159,29 +164,36 @@ export function writeGuide(
 
   if (!checks.length) return;
   const question = { ...step, gap: 10 };
-  const scratch = checks.length > 4 ? 20 : short ? 10 : 13;
-  const need = checks.reduce(
-    (sum, q) => sum + height(q.prompt, question) + scratch,
-    48,
+  const label = t("即时自测", "Self-check");
+  const problemHeights = checks.map((q) => height(q.prompt, question));
+  const questionsHeight =
+    problemHeights.reduce((a, b) => a + b, 0) + height(label, mainTitle) + 24;
+  if (checks.length >= 4) p.newPage();
+  else p.need(questionsHeight + checks.length * 13);
+  const weights = checks.map((q, i) =>
+    /画出|作图|sketch|plot/iu.test(q.prompt)
+      ? 3
+      : i >= checks.length / 2
+        ? 2
+        : 1,
   );
-  // Start a full worksheet when it would otherwise split needlessly.
-  p.need(Math.min(need, 700));
-  if (short)
-    smallTitle(
-      t("即时自测", "Self-check"),
-      checks[0].prompt,
-      question,
-      scratch,
-    );
-  else
-    titleRow(
-      t("即时自测", "Self-check"),
-      opening(checks[0].prompt, question) + scratch,
-    );
+  const line = short
+    ? 10
+    : Math.max(
+        14,
+        Math.min(
+          27,
+          (771 - p.y - questionsHeight) / weights.reduce((a, b) => a + b, 0),
+        ),
+      );
+  if (short) smallTitle(label, checks[0].prompt, question, line);
+  else titleRow(label, opening(checks[0].prompt, question) + line * weights[0]);
   for (const [i, q] of checks.entries()) {
-    number(i, q.prompt, question, scratch);
-    p.rule(p.y + scratch - 9, 457, 82, 0.45, "#A7B6BF");
-    p.gap(scratch);
+    number(i, q.prompt, question, weights[i] * line);
+    for (let r = 0; r < weights[i]; r++) {
+      p.rule(p.y + line - 9, 457, 82, 0.45, "#A7B6BF");
+      p.gap(line);
+    }
   }
   // A flip of the page hides the key. For a short legacy exercise a divider
   // and enough space to cover the entire key avoid an almost empty final sheet.

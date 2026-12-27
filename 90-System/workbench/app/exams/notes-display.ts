@@ -158,6 +158,61 @@ function retrieval(c: Concept, body: string, english: boolean): Check {
   };
 }
 
+// Vary repeated true/false prompts using a relationship explicitly taught
+// in this chapter. The question supplies its own notation and assumptions.
+function formulaRecall(c: Concept, en: boolean): Check | undefined {
+  const f = c.formula ?? "";
+  const text = (zh: string, english: string) => (en ? english : zh);
+  if (/y_2-y_1/u.test(f) && /x_2-x_1/u.test(f))
+    return {
+      prompt: text(
+        "直线经过 $(x_1,y_1)$ 与 $(x_2,y_2)$，$x_1\\ne x_2$。补全斜率公式 $m=$ ______，说明分子和分母怎样保持方向一致。",
+        "A line contains $(x_1,y_1)$ and $(x_2,y_2)$ with $x_1\\ne x_2$. Complete $m=$ ______. Explain the subtraction order.",
+      ),
+      answer: "$m=(y_2-y_1)/(x_2-x_1)$",
+      reason: text(
+        "从第一点到第二点，横向变化是 $x_2-x_1$，纵向变化是 $y_2-y_1$。只反转其中一个差会改变斜率的符号。",
+        "Take both changes from the first point to the second. Reversing just one difference changes the sign.",
+      ),
+    };
+  if (/a\(x-h\)\^2/u.test(f) && /h=-/u.test(f))
+    return {
+      prompt: text(
+        "把 $ax^2+bx+c$ 写成 $a(x-h)^2+k$，其中 $a\\ne0$。补全 $h=$ ______。用一次项系数解释符号。",
+        "Write $ax^2+bx+c$ as $a(x-h)^2+k$, with $a\\ne0$. Complete $h=$ ______. Check the linear coefficient.",
+      ),
+      answer: "$h=-b/(2a)$",
+      reason: text(
+        "展开后一次项为 $-2ahx$，比较系数得 $-2ah=b$。",
+        "The linear term is $-2ahx$, hence $-2ah=b$.",
+      ),
+    };
+  if (/P=a-bQ/u.test(f) && /P=c\+dQ/u.test(f))
+    return {
+      prompt: text(
+        "竞争市场反需求为 $P=a-bQ$，反供给为 $P=c+dQ$，$a>c\\ge0$、$b,d>0$。填空并说明理由。均衡数量 $Q^*=$ ______。",
+        "Inverse demand is $P=a-bQ$ and supply $P=c+dQ$, with $a>c\\ge0$ and $b,d>0$. Complete $Q^*=$ ______ and justify.",
+      ),
+      answer: "$Q^*=(a-c)/(b+d)$",
+      reason: text(
+        "同一数量对应同一价格。由 $a-bQ=c+dQ$ 得 $(b+d)Q=a-c$。",
+        "Equate both prices at the same quantity. From $a-bQ=c+dQ$ obtain $(b+d)Q=a-c$.",
+      ),
+    };
+  if (/Q_d\(P_c\)-Q_s\(P_c\)/u.test(f) && /短缺|shortage/iu.test(f))
+    return {
+      prompt: text(
+        "最高限价 $P_c$ 生效时，每周需求量为 $Q_d(P_c)$，供给量为 $Q_s(P_c)$，所有供给都售出。短缺量为 ______，成交量为 ______。",
+        "At a binding ceiling $P_c$, weekly demand is $Q_d(P_c)$ and supply is $Q_s(P_c)$. All supply sells. Shortage = ______. Sales = ______.",
+      ),
+      answer: "$Q_d(P_c)-Q_s(P_c)$, $Q_s(P_c)$",
+      reason: text(
+        "成交的每一单位满足一单位需求。剩余需求构成短缺，短缺量与成交量相加等于需求量。",
+        "Subtract the units sold from desired purchases. Shortage plus sales equals demand.",
+      ),
+    };
+}
+
 // One projection shared by online reading, printing and the downloadable PDF.
 export function studyGuide(batch: Batch, chapter: Chapter) {
   const language = examLanguage(batch.plan?.language ?? "");
@@ -172,6 +227,8 @@ export function studyGuide(batch: Batch, chapter: Chapter) {
     into.push(q);
     return true;
   };
+  let needFormula = chapter.concepts.filter((c) => c.recall).length >= 3;
+  let challenged = false;
   const units = chapter.concepts.map((c) => {
     const body = short(c.body, c.bodyZh);
     const first = steps(body)[0];
@@ -195,7 +252,33 @@ export function studyGuide(batch: Batch, chapter: Chapter) {
             .map((i) => i.name)
             .slice(0, 3)
         : [];
-    const got = add(recall, c.recall);
+    let prompt = c.recall;
+    if (prompt && needFormula) {
+      const fill = formulaRecall(c, english);
+      if (fill) {
+        prompt = fill;
+        needFormula = false;
+      }
+    } else if (
+      prompt &&
+      !english &&
+      !challenged &&
+      /^不成立/u.test(prompt.answer) &&
+      /^(?:判断|命题)/u.test(prompt.prompt)
+    ) {
+      const claim = prompt.prompt
+        .replace(/^(?:判断(?:命题|并说明理由)?|命题)[：:]\s*/u, "")
+        .replace(/(?:该命题)?是否成立[？?]$/u, "");
+      if (!/[?？]/u.test(claim)) {
+        prompt = {
+          prompt: "指出下面说法的错误，并用条件或反例修正。" + claim,
+          answer: prompt.reason,
+          reason: "",
+        };
+        challenged = true;
+      }
+    }
+    const got = add(recall, prompt);
     if (!add(apply, c.quiz) && !got) add(recall, retrieval(c, body, english));
     return {
       heading: c.heading,

@@ -1,17 +1,27 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-const { generation, project, studyGuide, chapterDisplay, examIssue } =
-  await stage2Api(
-    { after },
-    {
-      additionalExports: [
-        'export {generation,project} from "./cloud/exams/generate";',
-        'export {examIssue} from "./cloud/exams/output";',
-        'export {studyGuide,chapterDisplay} from "./app/exams/notes-display";',
-      ].join("\n"),
-    },
-  );
+const {
+  generation,
+  project,
+  studyGuide,
+  chapterDisplay,
+  examIssue,
+  intervalExample,
+  guideMarks,
+  coordinate,
+} = await stage2Api(
+  { after },
+  {
+    additionalExports: [
+      'export {generation,project} from "./cloud/exams/generate";',
+      'export {examIssue} from "./cloud/exams/output";',
+      'export {intervalExample} from "./cloud/exams/curve";',
+      'export {guideMarks,coordinate} from "./app/exams/notes-figure";',
+      'export {studyGuide,chapterDisplay} from "./app/exams/notes-display";',
+    ].join("\n"),
+  },
+);
 const pages = [
   {
     source: 1,
@@ -183,4 +193,100 @@ test("old bilingual notes give a new standalone question; shortage can exceed ac
   assert.match(guide.units[0].pitfall, /40-10=30/);
   assert.match(guide.checks[0].prompt, /Q_d=\d+/);
   assert.match(guide.checks[0].reason, /回算/);
+});
+
+test("proofs that cancel one identical slope are distinct from unsupported equalities", () => {
+  const example = "令 $3x+2=3x+11$ 得 $2=11$，矛盾，故无交点。";
+  const check = {
+    prompt: "Do the lines $y=2x+5$ and $y=2x+17$ meet?",
+    answer: "No.",
+    reason: "$2x+5=2x+17$ gives $5=17$, a contradiction.",
+  };
+  const out = ready({ example, check }).chapter.concepts[0];
+  assert.match(out.example, /2\\ne 11/);
+  assert.match(out.quiz.reason, /5\\ne 17/);
+  for (const invalid of [
+    "$2=11$",
+    "$4x+2=3x+11$ 得 $2=11$，矛盾。",
+    example.replace("2=11", "2=12"),
+  ])
+    assert.equal(ready({ example: invalid }).pending.issue, "exam_answer");
+});
+test("closed extrema use feasible inputs, ties and exact vertex; no inference from mixed functions or open domains", () => {
+  const prompt =
+    "已知 $f(x)=16-(x-4)^2$ 定义在 $[2,7]$ 上，求该区间上的最大值与最小值。";
+  const fixed = ready({
+    check: { prompt, answer: "最小值 $-3$。", reason: "$f(7)=7$。" },
+  }).chapter.concepts[0].quiz;
+  assert.match(fixed.answer, /\$7\$.*x=7.*\$16\$.*x=4/);
+  assert.match(fixed.reason, /f\(2\)=12.*f\(4\)=16.*f\(7\)=7/);
+  const sample = intervalExample("$f(x)=9-(x-3)^2$ on $[1,5]$", true);
+  assert.match(sample.answer, /x=1, 5/);
+  assert.deepEqual(guideMarks(sample.chart), [{ name: "V", x: 3, y: 9 }]);
+  for (const [x, y] of sample.chart.lines[0].points)
+    assert.equal(y, 9 - (x - 3) ** 2);
+  assert.doesNotMatch(
+    intervalExample("$y=(x-2)^2+3$ on $[4,6]$", true).answer,
+    /x=2/,
+  );
+  for (const input of [
+    prompt.replace("[2,7]", "(2,7]"),
+    prompt + " $g(x)=4x^2$",
+    prompt.replace("$f", "$-f"),
+    prompt + "仅限整数",
+  ])
+    assert.equal(intervalExample(input, false), undefined);
+});
+test("mark a visible intersection and a binding cap without extrapolation or long binary tails", () => {
+  const c = {
+    x: "Quantity",
+    y: "Price",
+    lines: [
+      {
+        name: "Demand",
+        points: [
+          [0, 20],
+          [10, 0],
+        ],
+      },
+      {
+        name: "Supply",
+        points: [
+          [0, 2],
+          [10, 12],
+        ],
+      },
+      {
+        name: "Ceiling",
+        points: [
+          [0, 5],
+          [10, 5],
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(guideMarks(c), [
+    { name: "E", x: 6, y: 8 },
+    { name: "Qs", x: 3, y: 5 },
+    { name: "Qd", x: 7.5, y: 5 },
+  ]);
+  c.lines[2].points[1][0] = 6;
+  assert.equal(guideMarks(c).length, 1);
+  c.lines[0].points.splice(1, 0, [3, 18]);
+  assert.deepEqual(guideMarks(c), []);
+  assert.equal(coordinate(16 / 3), "16/3");
+  assert.equal(coordinate(28 / 3), coordinate(4 + 16 / 3));
+});
+test("fractional quiz scalars stay local and visibly wrong line comparisons are recomputed", () => {
+  const check = {
+    prompt: "What is the slope of $y=0.5x+2$?",
+    answer: 0.5,
+    reason: "The coefficient is 0.5.",
+  };
+  const example =
+    "方案 A 为 $y=5x+10$，方案 B 为 $y=2x+40$。$x=20$ 时 $50<110$。";
+  const result = project([ready({ example, check })], "notes", "English")
+    .chapter.concepts[0];
+  assert.equal(result.quiz.answer, "0.5");
+  assert.match(result.example, /80<110/);
 });
