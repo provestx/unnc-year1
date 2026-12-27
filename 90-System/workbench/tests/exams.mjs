@@ -1928,6 +1928,30 @@ test("compact numerical questions produce paper, chart, choices and awards from 
       2,
     );
   }
+  // A line equation contains its slope. Both real planning variants
+  // have a single verifiable answer without discarding either constraint.
+  for (const targets of [
+    ["slope", "equation"],
+    ["equation", "slope"],
+  ]) {
+    const item = compact("line", [0, 14, 4, 30], targets);
+    const q = request().validate(one(item)).questions[0];
+    assert.equal(q.parts.length, 1);
+    assert.equal(q.parts[0].marks, 2);
+    assert.equal(q.options[q.correct - 1], "$y=(4)x+(14)$");
+    assert.match(q.parts[0].ask, /slope/i);
+    assert.match(q.parts[0].steps[0].text, /m=.*=4/);
+    assert.equal(new Set(q.options).size, 4);
+  }
+  for (const targets of [
+    ["slope", "slope"],
+    ["slope", "price"],
+    ["equation", "vertex"],
+  ])
+    assert.throws(
+      () => request().validate(one(compact("line", [0, 14, 4, 30], targets))),
+      unsafe,
+    );
   const capped = compact("market", [42, 1, 0, 1], ["shortage"], { cap: 13 });
   const priceControl = request(0, [], {
     ...plan,
@@ -1949,6 +1973,10 @@ test("compact numerical questions produce paper, chart, choices and awards from 
     sections: [{ ...written, marks: 8, partMarks: [4, 4] }],
   };
   for (const [item, expected] of [
+    [
+      compact("line", [0, 14, 4, 30], ["slope", "equation"]),
+      ["$4$", "$y=(4)x+(14)$"],
+    ],
     [
       compact(market.type, market.values, ["equilibrium", "shortage"], {
         cap: 6,
