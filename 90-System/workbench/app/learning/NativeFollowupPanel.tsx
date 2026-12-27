@@ -615,6 +615,42 @@ function BoundFollowupPanel({
     session?.guided &&
     !sameFollowupBasis(followupBasis, session.guided.basis),
   );
+  const leaveSession = useCallback(() => {
+    sessionRef.current = null;
+    requested.current = "";
+    pendingOpenSession.current = null;
+    setSelectedHistoryBasis(null);
+    setSession(null);
+    setDraft("");
+    setTargetOverride(undefined);
+    setConfirmed(false);
+    setNotice("");
+    setStatusReadError("");
+    setError("");
+    setConflictSessionId(null);
+  }, []);
+  // Release a finished/paused editor before reading another report question.
+  // Never display that question's context alongside the previous answer.
+  const changingQuestion =
+    active &&
+    targetDiffers &&
+    !practiceSessionId &&
+    !invalidFollowupTarget &&
+    !currentInProgress &&
+    !busy &&
+    !pending &&
+    !cachedRead &&
+    !draftProtected;
+  useEffect(() => {
+    if (!changingQuestion) return;
+    let current = true;
+    void Promise.resolve().then(() => {
+      if (current && !working.current) leaveSession();
+    });
+    return () => {
+      current = false;
+    };
+  }, [changingQuestion, leaveSession]);
   // An active answer keeps its own context when a different feedback is selected.
   // The requested basis remains pending until the user finishes that answer.
   const contextBasis =
@@ -645,7 +681,14 @@ function BoundFollowupPanel({
   }, [mode]);
   useEffect(() => {
     const scope = scopeRef.current;
-    if (!active || !scope || !contextSessionId || !contextAnswerId) return;
+    if (
+      !active ||
+      !scope ||
+      changingQuestion ||
+      !contextSessionId ||
+      !contextAnswerId
+    )
+      return;
     let visible = true;
     const controller = new AbortController();
     const key = `${contextSessionId}:${contextAnswerId}`;
@@ -680,6 +723,7 @@ function BoundFollowupPanel({
     };
   }, [
     active,
+    changingQuestion,
     contextSessionId,
     contextAnswerId,
     contextRetry,
@@ -1287,7 +1331,14 @@ function BoundFollowupPanel({
       void Promise.resolve().then(() => {
         if (navigation.current.active) setFocusPaused(false);
       });
-    if (resumed && session && !working.current && !pending)
+    if (
+      resumed &&
+      session &&
+      !targetDiffers &&
+      (!practiceSessionId || practiceSessionId === session.sessionId) &&
+      !working.current &&
+      !pending
+    )
       void loadSession(session.sessionId);
   });
   const writable =
@@ -1385,7 +1436,7 @@ function BoundFollowupPanel({
     return saved;
   };
   const submit = (check: boolean, text = draft, markUnknown = false) => {
-    if (check && session && !text.trim() && retryVerified(session))
+    if (check && session && !text.trim() && retry)
       text = submittedAnswer(session)?.text ?? "";
     if (
       !session ||
@@ -1672,7 +1723,7 @@ function BoundFollowupPanel({
       practiceSessionId ||
       pending ||
       busy ||
-      currentInProgress ||
+      session ||
       !context?.value?.candidate ||
       !sameFollowupBasis(followupBasis, context.value.candidate.basis)
     )
@@ -1832,11 +1883,7 @@ function BoundFollowupPanel({
       return;
     }
     if (draftProtected) retainDraft(session, draft, target);
-    setSession(null);
-    sessionRef.current = null;
-    setDraft("");
-    setNotice("");
-    setStatusReadError("");
+    leaveSession();
     onProtectionChange?.(false);
     onSessionClose?.();
     if (scopeRef.current) void refresh(scopeRef.current);
@@ -1870,7 +1917,18 @@ function BoundFollowupPanel({
   const sameVersion =
     !!session &&
     matchesFailedVersion(session, draft.trim() || latest?.text || "");
-  const retry = !!session && sameVersion && retryVerified(session);
+  // An unsent supplement must never be silently retried as a full rewrite.
+  // The proof covers the saved answer, including its original base answer.
+  const retry =
+    !!session &&
+    !!activeCheck &&
+    activeCheck === latest &&
+    sameVersion &&
+    sameGuidedTarget(
+      target,
+      activeCheck.guidedSubmission ?? { mode: "full" },
+    ) &&
+    retryVerified(session);
   const title =
     session &&
     (materialName?.(session.source.selection.materialVersionId) ||
@@ -2551,11 +2609,20 @@ function BoundFollowupPanel({
                   title={sessionInProgress ? inProgressChoiceReason : undefined}
                   onClick={() => {
                     const basis = entry.summary?.basis;
-                    if (basis) {
+                    if (
+                      basis &&
+                      !followupBasis &&
+                      !session &&
+                      !sameFollowupBasis(
+                        basis,
+                        selectedHistoryBasis ?? undefined,
+                      )
+                    ) {
                       pendingOpenSession.current = entry.sessionId;
                       setSelectedHistoryBasis(basis);
                       return;
                     }
+                    pendingOpenSession.current = null;
                     void loadSession(entry.sessionId);
                   }}
                 >
@@ -2975,9 +3042,18 @@ function BoundFollowupPanel({
               )}
             </label>
           )}
+          {retry && !draft.trim() && writable && (
+            <div className="followup-save-status">
+              <strong>
+                将重新提交已保存的
+                {target.mode === "supplement" ? "补充" : "作答"}
+              </strong>
+              <p style={{ whiteSpace: "pre-wrap" }}>{activeCheck.text}</p>
+            </div>
+          )}
           {session.guided.state !== "passed" &&
             target.mode === "supplement" &&
-            draft.trim() &&
+            (draft.trim() || retry) &&
             writable &&
             !grading(session) && (
               <>
