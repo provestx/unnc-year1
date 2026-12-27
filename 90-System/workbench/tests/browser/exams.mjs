@@ -483,7 +483,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   await button("确认生成 2 套").click();
   await preview("试卷");
-  await button("从第 3 步继续").waitFor();
+  await button("修正第 1 题并继续").waitFor();
   assert.equal(await button("停止生成").count(), 0);
   assert.equal(submissions.length, 1);
   assert.equal(submissions[0].filter((t) => t === manual).length, 1);
@@ -494,7 +494,7 @@ try {
   await preview("试卷");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   await closePreview();
-  await button("从第 3 步继续").click();
+  await button("修正第 1 题并继续").click();
   await page.locator(".exam-progress[data-complete]").waitFor();
   const id = trace.find((t) => t.state === "confirm").id;
   const batch = (await (await exam("?id=" + id)).json()).batch;

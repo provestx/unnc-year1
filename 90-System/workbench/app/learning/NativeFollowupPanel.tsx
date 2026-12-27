@@ -750,7 +750,8 @@ function BoundFollowupPanel({
           /^[0-9a-f-]{36}$/i.test(stored.expectedRevision)
         ) {
           if (
-            value.job?.operationId === stored.operationId &&
+            value.job &&
+            value.job.operationId === stored.operationId &&
             (!stored.answerId ||
               value.job?.answerIds.includes(stored.answerId)) &&
             (stored.answerIndex === undefined ||
