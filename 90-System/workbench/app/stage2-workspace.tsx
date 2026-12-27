@@ -3023,7 +3023,7 @@ function WorkspaceSession({
                   active &&
                   practiceRoot &&
                   practiceMode === "recall" &&
-                  !practiceCourseId &&
+                  (practiceCourseId ?? "all") === "all" &&
                   !followupEntryLocked &&
                   learningPurpose === "practice"
                 }
