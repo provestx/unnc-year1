@@ -392,6 +392,34 @@ try {
     await import("/node_modules/katex/dist/katex.min.css");
     await import("/app/exams/pdf.ts");
   });
+  if (!replay) {
+    // Do not depend on wall-clock time. A browser can delay canvas.toBlob
+    // until the next idle period for *each* equation. Short formulae must
+    // finish independently of that callback, with no missing images.
+    const probe = await page.evaluate(async () => {
+      const { typesetMath } = await import("/app/exams/print-math.ts");
+      const native = HTMLCanvasElement.prototype.toBlob;
+      let idle = 0;
+      try {
+        HTMLCanvasElement.prototype.toBlob = function (cb, ...args) {
+          idle++;
+          return native.call(this, cb, ...args);
+        };
+        const expressions = Array.from(
+          { length: 100 },
+          (_, i) => "$x_{" + i + "}=" + (i + 1) + "$",
+        );
+        const result = await typesetMath(expressions);
+        const valid = [...result.values()].filter(
+          ({ bytes }) => new DataView(bytes).getUint32(0) === 0x89504e47,
+        ).length;
+        return { valid, idle };
+      } finally {
+        HTMLCanvasElement.prototype.toBlob = native;
+      }
+    });
+    assert.deepEqual(probe, { valid: 100, idle: 0 });
+  }
   const course =
     result.subject === "math"
       ? "数学 · Quantitative methods"
