@@ -789,6 +789,32 @@ export function marketAtPrice(input: string) {
 // A shortage can be the context for a clearing price or a share, rather
 // than the quantity requested. Use the same units in both answer checks.
 type MarketMeasure = { kind: "price" | "percent" | "ratio"; value: number };
+// Only an explicit request identifies a distinct operation for duplicate
+// detection. A worked answer or a list of options cannot establish intent.
+export function gapTarget(ask: string) {
+  const text = quantityText(ask);
+  if (/\b(?:percent(?:age)?|per cent)\b|%|百分/u.test(text)) return "percent";
+  if (/\b(?:ratio|fraction|proportion|share)\b|比例|比率|占比/u.test(text))
+    return "ratio";
+  if (
+    /\b(?:what|which|find|determine|calculate) (?:is )?(?:the )?(?:(?:equilibrium|(?:market[ -])?clearing) price\b|price (?:would |will |that |must |(?:is (?:needed|required) )?to )?(?:clear|remove|eliminate|resolve)s?\b)|(?:求|计算)(?:均衡|出清)价|(?:什么|哪个|何种)价格(?:可以|能)?消除/u.test(
+      text,
+    )
+  )
+    return "price";
+  if (
+    /\b(?:traded|sold|qt|(?:what|which|find|calculate|determine) (?:is )?(?:the )?price|price (?:increase|decrease|change)|how much (?:must|should) (?:the )?price)\b|成交|价格变动|价格变化/u.test(
+      text,
+    )
+  )
+    return "unknown";
+  if (
+    /(?:\b(?:what is|how (?:large|big) is|calculate|find|determine) (?:the )?(?:(?:size|magnitude|amount) of (?:the )?)?(?:shortage|excess demand)\b|(?:求|计算)(?:短缺量|超额需求)|(?:短缺量|超额需求)(?:是|为)?多少)[?？.。]?\s*$/u.test(
+      text,
+    )
+  )
+    return "gap";
+}
 export function gapMeasure(
   ask: string,
   shortage: boolean,
@@ -796,12 +822,14 @@ export function gapMeasure(
   amounts?: Quantities,
   clearingPrice?: number,
 ): MarketMeasure | "gap" | "unknown" {
-  const text = quantityText(ask);
-  const percent = /\b(?:percent(?:age)?|per cent)\b|%|百分/u.test(text);
-  if (
-    percent ||
-    /\b(?:ratio|fraction|proportion|share)\b|比例|比率|占比/u.test(text)
-  ) {
+  const target = gapTarget(ask);
+  if (target === "unknown") return "unknown";
+  if (target === "price")
+    return clearingPrice === undefined
+      ? "unknown"
+      : { kind: "price", value: clearingPrice };
+  if (target === "percent" || target === "ratio") {
+    const text = quantityText(ask);
     // A percentage without its base is ambiguous. Never silently use the
     // number of units, or assume that demand is always the denominator.
     const bases = [
@@ -817,24 +845,12 @@ export function gapMeasure(
     if (!base) return "unknown";
     const gap = shortage ? amounts.qd - amounts.qs : amounts.qs - amounts.qd;
     return {
-      kind: percent ? "percent" : "ratio",
+      kind: target,
       value: Math.max(0, gap) / base,
     };
   }
-  if (
-    /\b(?:what|which|find|determine|calculate) (?:is )?(?:the )?(?:(?:equilibrium|(?:market[ -])?clearing) price\b|price (?:would |will |that |must |(?:is (?:needed|required) )?to )?(?:clear|remove|eliminate|resolve)s?\b)|(?:求|计算)(?:均衡|出清)价|(?:什么|哪个|何种)价格(?:可以|能)?消除/u.test(
-      text,
-    )
-  )
-    return clearingPrice === undefined
-      ? "unknown"
-      : { kind: "price", value: clearingPrice };
-  if (
-    /\b(?:traded|sold|qt|(?:what|which|find|calculate|determine) (?:is )?(?:the )?price|price (?:increase|decrease|change)|how much (?:must|should) (?:the )?price)\b|成交|价格变动|价格变化/u.test(
-      text,
-    )
-  )
-    return "unknown";
+  // Directional options may still be checked against the computed gap
+  // when the prompt alone doesn't identify a distinct operation.
   return "gap";
 }
 export function matchesMeasure(

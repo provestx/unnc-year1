@@ -57,3 +57,39 @@ old.parts[0].steps[1].text =
   "No option matches. Instead use $Q_d=42-5P$ and $Q_s=5P-10$. A shortage of 12 units.";
 
 export { choice, first, second, old, stem };
+
+export const shortageAsks = [
+  "At a price ceiling of 10, what is the size of the shortage?",
+  "At a price ceiling of 10, what is the excess demand?",
+  "At a price ceiling of 10, how large is the shortage?",
+];
+export function marketPair(ask) {
+  const stem = "Demand is $Q_d=60-2P$ and supply is $Q_s=2P$.";
+  const price = choice(
+    stem,
+    "At a price ceiling of 10, what price clears the shortage?",
+    ["20 credits", "15 credits", "0 credits", "50 credits"],
+    2,
+    ["Set demand equal to supply.", "$60-2P=2P$ gives $P=15$."],
+    "Use the requested measure.",
+  );
+  const shortage = choice(
+    stem,
+    ask,
+    [
+      "A shortage of 20 units",
+      "A surplus of 12 units",
+      "A shortage of 10 units",
+      "A surplus of 10 units",
+    ],
+    1,
+    [
+      "At the given price, $Q_d=40$, $Q_s=20$.",
+      "The shortage is $40-20=20$ units.",
+    ],
+    "Check quantities at the ceiling.",
+  );
+  const missing = structuredClone(shortage);
+  missing.parts[0].answer = missing.options[0] = "A shortage of 12 units";
+  return { price, shortage, missing };
+}

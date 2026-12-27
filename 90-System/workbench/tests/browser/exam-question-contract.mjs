@@ -7,7 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { unzipSync } from "fflate";
 import { chromium, webkit } from "playwright";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { old, second, first } from "../fixtures/market-choices.mjs";
+import {
+  old,
+  second,
+  first,
+  shortageAsks,
+} from "../fixtures/market-choices.mjs";
 import { startNativeFixture } from "./native-fixture.mjs";
 
 const f = await startNativeFixture({ exams: true });
@@ -64,7 +69,7 @@ async function blocked(id) {
   );
   assert.equal((await api(id, "&draft=1")).status(), 404);
 }
-async function archive(count) {
+async function archive(count, prefix = "") {
   const wait = page.waitForEvent("download", { timeout: 150000 });
   await button(
     (count === 2 ? "下载空白练习" : "下载含答案完整版") +
@@ -72,7 +77,7 @@ async function archive(count) {
       count +
       " 份",
   ).click();
-  const dest = path.join(out, count + ".zip");
+  const dest = path.join(out, prefix + count + ".zip");
   await (await wait).saveAs(dest);
   const files = unzipSync(fs.readFileSync(dest));
   assert.equal(Object.keys(files).length, count);
@@ -317,6 +322,40 @@ try {
   }
   for (const part of parts)
     assert.equal((await api(legacy.id, "&book=1&part=" + part)).status(), 422);
+  for (const [index, ask] of shortageAsks.entries()) {
+    await button("返回选材").click();
+    await button("15 分钟快练").click();
+    await page
+      .getByRole("checkbox", { name: new RegExp(seed.filename) })
+      .check();
+    await button("分析所选资料").click();
+    await page
+      .getByLabel("难度", { exact: true })
+      .first()
+      .fill("同一市场 " + (index + 1));
+    await page.getByLabel("语言", { exact: true }).fill("English");
+    const before = sent();
+    const ready = getBatch("complete");
+    await button("确认生成 1 套").click();
+    const market = await ready;
+    assert.equal(sent() - before, index === 1 ? 2 : 1, ask);
+    assert.equal(market.questionIssues, undefined);
+    await button("展开答案与复盘").click();
+    const files = await archive(4, "market-" + (index + 1) + "-");
+    for (const text of files) {
+      assert.ok(text.includes(market.questionVersions[0].slice(0, 10)));
+      assert.match(text, /15minutes.*4marks/u);
+      assert.doesNotMatch(text, /待核对/u);
+    }
+    for (const text of [files[0], files[2]]) {
+      assert.ok(text.includes(ask.replace(/\s+/gu, "")), ask);
+      assert.match(text, /Ashortageof20units/u);
+    }
+    assert.match(files[1], /Q1.*Q2/u);
+    assert.match(files[2], /Q1B2Q2A2.*B\.15credits.*A\.Ashortageof20units/u);
+    assert.match(files[3], /参考答案B.*参考答案A/u);
+    console.log("PASS", ask, "provider sends after planning", sent() - before);
+  }
   failed = false;
   console.log(
     "Question contract: owner-only draft, reload, Q2-only retry, B/A keys, identical 2+4 PDFs, preserved legacy record and stale content refusal.",

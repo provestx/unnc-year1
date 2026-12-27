@@ -133,6 +133,25 @@ export async function examResponse({
   if (!market && pages[0].text !== lesson)
     throw Error("Unexpected synthetic lecture");
   if (unit.book === 2) await new Promise((r) => setTimeout(r, 900));
+  if (mode === "mock" && /^同一市场 [123]$/u.test(plan.difficulty)) {
+    const { marketPair, shortageAsks } =
+      await import("../fixtures/market-choices.mjs");
+    const index = Number(plan.difficulty.at(-1)) - 1;
+    const ask = shortageAsks[index];
+    const { price, shortage, missing } = marketPair(ask);
+    // One missing option is corrected once. The two clean variants should
+    // complete without any correction call.
+    if (!repair)
+      return { questions: [price, index === 1 ? missing : shortage] };
+    if (
+      index !== 1 ||
+      JSON.stringify(unit.indices) !== "[1]" ||
+      repair.locked?.[0]?.stem !== shortage.stem ||
+      repair.locked[0].parts[0].ask !== ask
+    )
+      throw Error("Unexpected market correction");
+    return { questions: [shortage] };
+  }
   if (mode === "mock" && plan.difficulty === "单选复算") {
     const { first, second, old, stem } =
       await import("../fixtures/market-choices.mjs");

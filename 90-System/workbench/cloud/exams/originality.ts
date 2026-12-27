@@ -1,4 +1,4 @@
-import { gapMeasure, market, marketAtPrice } from "./linear";
+import { gapTarget, market, marketAtPrice } from "./linear";
 type Question = { stem: string; parts: { ask: string }[] };
 
 // The caller separately checks exact and number-masked equations. Here a
@@ -115,20 +115,16 @@ function exercises(text: string) {
 // same "solve" task. Only distinguish explicit goals in a solvable market.
 // Never infer a different task for a source paper or an ambiguous prompt.
 function marketGoal(text: string) {
-  if (!/\bshortage\b|短缺/iu.test(text) || /[?？]\s*\S/u.test(text)) return;
+  if (/[?？]\s*\S/u.test(text)) return;
+  const target = gapTarget(text);
+  if (target !== "price" && target !== "gap") return;
   const values = marketAtPrice(text);
-  if (!values) return;
-  const target = gapMeasure(text, true, false, values, values.clearingPrice);
-  if (typeof target === "object" && target.kind === "price") return "price";
-  if (
-    target === "gap" &&
-    /(?:\b(?:what is|calculate|find|determine) (?:the )?shortage\b|(?:求|计算)短缺量|短缺量(?:是|为)?多少)[?？.。]?\s*$/iu.test(
-      text,
-    )
-  )
-    return "gap";
+  if (values?.clearingPrice !== undefined) return target;
 }
 type MarketGoal = ReturnType<typeof marketGoal>;
+function distinctGoals(prior: MarketGoal, current: MarketGoal) {
+  return prior !== undefined && current !== undefined && prior !== current;
+}
 
 // Each stored part is the full compiled stem + " " + ask, without model
 // metadata. Match the visible numerical givens and the specific operation
@@ -223,13 +219,17 @@ export function originality(
   previous: string[],
 ) {
   const index = new Map<string, Set<string>[]>();
-  const modelsByPassage = new WeakMap<Set<string>, string>();
-  function remember(words: string[], schedulesKey?: string) {
+  const modelsByPassage = new WeakMap<
+    Set<string>,
+    { key: string; goal: MarketGoal }
+  >();
+  function remember(words: string[], schedulesKey?: string, goal?: MarketGoal) {
     for (let start = 0; start < words.length; start += span / 2) {
       const window = words.slice(start, start + span);
       const phrases = pairs(window);
       const passage = new Set(window);
-      if (schedulesKey) modelsByPassage.set(passage, schedulesKey);
+      if (schedulesKey)
+        modelsByPassage.set(passage, { key: schedulesKey, goal });
       for (const phrase of phrases) {
         const matches = index.get(phrase);
         if (matches) matches.push(passage);
@@ -247,16 +247,21 @@ export function originality(
   }
   const knownModels = new Set<string>();
   function indexQuestion(text: string, previous = false) {
-    remember(terms(text), previous ? schedules(text) : undefined);
+    const goal = previous ? marketGoal(text) : undefined;
+    remember(terms(text), previous ? schedules(text) : undefined, goal);
     const model = numericalKey(text);
     if (model) knownModels.add(model);
-    const goal = previous ? marketGoal(text) : undefined;
     for (const key of exercises(text)) rememberExercise(key, goal);
   }
   for (const page of pages) if (page.role === "mock") indexQuestion(page.text);
   for (const last of previous) indexQuestion(last, true);
 
-  function similar(words: string[], schedulesKey?: string, context?: string[]) {
+  function similar(
+    words: string[],
+    schedulesKey: string | undefined,
+    goal: MarketGoal,
+    context?: string[],
+  ) {
     const keys = [...new Set(words)];
     if (!substantial(keys, 20)) return false;
     const phrases = pairs(words);
@@ -270,7 +275,14 @@ export function originality(
     for (const [passage, count] of hits) {
       if (count < phrases.length * 0.4) continue;
       const other = modelsByPassage.get(passage);
-      if (schedulesKey && other && schedulesKey !== other) continue;
+      // A source passage never receives model metadata, so changing the
+      // requested measure cannot exempt a copy of the reference paper.
+      if (
+        schedulesKey &&
+        other &&
+        (schedulesKey !== other.key || distinctGoals(other.goal, goal))
+      )
+        continue;
       const shared = keys.filter((word) => passage.has(word)).length;
       if (shared < 3) continue;
       if (!context) {
@@ -302,38 +314,64 @@ export function originality(
     // repeated. Fall back to the old checks for any unrecognised part.
     const structured = models.every(Boolean);
     const schedulesKey = schedules(question.stem);
+    const goal =
+      question.parts.length === 1
+        ? marketGoal(question.stem + " " + question.parts[0].ask)
+        : undefined;
     const stem = terms(question.stem);
     const context = [...new Set(stem)];
     const parts = question.parts.map(({ ask }) => terms(ask));
     const keys: [string, MarketGoal][] = [];
-    if (!structured && substantial(context, 10)) {
+    // A control in the stem can turn the same short equation prompt into
+    // a passage. Only strip stock market vocabulary for this routing test.
+    // A substantive scenario still receives the full passage comparison.
+    const shortGoal =
+      schedulesKey &&
+      !substantial(
+        context.filter(
+          (word) =>
+            !/^(?:market|demand|supply|price|ceiling|cap|floor)$/u.test(word),
+        ),
+        10,
+      )
+        ? goal
+        : undefined;
+    const passage = substantial(context, 10);
+    if (!structured && passage) {
       for (let i = 0; i < stem.length; i += span / 2) {
         const chunk = stem.slice(i, i + span / 2);
-        if (similar(chunk, schedulesKey)) return false;
+        if (similar(chunk, schedulesKey, shortGoal)) return false;
       }
       if (
         stem.length < span / 2 &&
         parts.some((part) =>
-          similar([...stem, ...part].slice(0, span / 2), schedulesKey, context),
+          similar(
+            [...stem, ...part].slice(0, span / 2),
+            schedulesKey,
+            shortGoal,
+            context,
+          ),
         )
       )
         return false;
-    } else if (!structured) {
+    }
+    if (!structured && (!passage || shortGoal)) {
       for (const { ask } of question.parts) {
         const text = question.stem + " " + ask;
-        const goal = marketGoal(text);
+        const partGoal = question.parts.length === 1 ? goal : marketGoal(text);
         for (const key of exercises(text)) {
           const prior = knownExercises.get(key);
-          if (knownExercises.has(key) && (!prior || !goal || prior === goal))
+          if (knownExercises.has(key) && !distinctGoals(prior, partGoal))
             return false;
-          keys.push([key, goal]);
+          keys.push([key, partGoal]);
         }
       }
     }
     // Commit only after every part has passed, including for retries.
     for (const key of models) if (key) knownModels.add(key);
     for (const [key, goal] of keys) rememberExercise(key, goal);
-    for (const part of parts) remember([...stem, ...part], schedulesKey);
+    for (const part of parts)
+      remember([...stem, ...part], schedulesKey, shortGoal);
     return true;
   };
 }

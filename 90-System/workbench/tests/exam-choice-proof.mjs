@@ -1,5 +1,7 @@
 import {
   choice,
+  marketPair,
+  shortageAsks,
   first,
   second,
   old,
@@ -115,33 +117,10 @@ test("Seminar 2: independently calculate B +1.4% and excess demand 30 − 10 = 2
   }
 });
 test("repairing a shortage question after a clearing price does not duplicate the earlier calculation", () => {
-  const stem = "Demand is $Q_d=60-2P$ and supply is $Q_s=2P$.";
-  const price = choice(
-    stem,
-    "At a price ceiling of 10, what price clears the shortage?",
-    ["20 credits", "15 credits", "0 credits", "50 credits"],
-    2,
-    ["Set demand equal to supply.", "$60-2P=2P$ gives $P=15$."],
-    "Use the requested measure.",
-  );
-  const shortage = choice(
-    stem,
+  const { price, shortage, missing } = marketPair(
     "At a price ceiling of 10, what is the shortage?",
-    [
-      "A shortage of 20 units",
-      "A surplus of 12 units",
-      "A shortage of 10 units",
-      "A surplus of 10 units",
-    ],
-    1,
-    [
-      "At the given price, $Q_d=40$, $Q_s=20$.",
-      "The shortage is $40-20=20$ units.",
-    ],
-    "Check quantities at the ceiling.",
   );
-  const missing = structuredClone(shortage);
-  missing.parts[0].answer = missing.options[0] = "A shortage of 12 units";
+  const { stem } = price;
   const initial = work().validate({ questions: [price, missing] }, true);
   assert.deepEqual(initial.pending.slots.map(Boolean), [true, false]);
   const fixed = work(initial.pending).validate({ questions: [shortage] }, true);
@@ -176,6 +155,95 @@ test("repairing a shortage question after a clearing price does not duplicate th
     assert.equal(originality([], [stored(q)])(vague), false);
   }
 });
+
+for (const ask of shortageAsks) {
+  test("one price and one quantity, including a locked repair: " + ask, () => {
+    const { price, shortage, missing } = marketPair(ask);
+    assert.equal(choiceProof(price)?.state, "verified");
+    assert.equal(choiceProof(shortage)?.state, "verified");
+    const direct = work().validate({ questions: [price, shortage] }, true);
+    assert.equal(direct.pending?.issue, undefined);
+    const initial = work().validate({ questions: [price, missing] }, true);
+    assert.deepEqual(initial.pending.slots.map(Boolean), [true, false]);
+    const retry = work(initial.pending);
+    const request = JSON.parse(retry.source);
+    assert.deepEqual(request.unit.indices, [1]);
+    assert.equal(request.repair.locked[0].parts[0].ask, ask);
+    const fixed = retry.validate({ questions: [shortage] }, true);
+    assert.equal(fixed.pending, undefined);
+    assert.deepEqual(fixed.questions, direct.questions);
+    assert.deepEqual(
+      fixed.questions.map((q) => q.correct),
+      [2, 1],
+    );
+    const stored = (q) => q.stem + " " + q.parts[0].ask;
+    const standard = marketPair(
+      "At a price ceiling of 10, what is the shortage?",
+    ).shortage;
+    assert.equal(originality([], [stored(shortage)])(price), true);
+    assert.equal(originality([], [stored(standard)])(shortage), false);
+    assert.equal(
+      originality([{ role: "mock", text: stored(price) }], [])(shortage),
+      false,
+    );
+    const inStem = (q) => ({
+      ...q,
+      stem: q.stem + " A price ceiling of 10 applies.",
+      parts: q.parts.map((p) => ({
+        ...p,
+        ask: p.ask.replace(/^At a price ceiling of 10, /u, ""),
+      })),
+    });
+    const withControl = [inStem(price), inStem(shortage)];
+    const recast = stored(inStem(standard))
+      .replace("60-2P", "2(30-P)")
+      .replace("2P$", "P+P$");
+    assert.equal(
+      originality([{ role: "mock", text: recast }], [])(withControl[1]),
+      false,
+    );
+    assert.equal(originality([], [recast])(withControl[1]), false);
+    assert.equal(
+      work().validate({ questions: withControl }, true).pending,
+      undefined,
+    );
+    assert.equal(
+      originality([], [stored(inStem(standard))])(withControl[1]),
+      false,
+    );
+    assert.equal(
+      originality(
+        [{ role: "mock", text: stored(withControl[0]) }],
+        [],
+      )(withControl[1]),
+      false,
+    );
+    const story =
+      "A remote fishing village restricts boat rentals during the annual summer festival. ";
+    assert.equal(
+      originality(
+        [],
+        [story + stored(price)],
+      )({ ...shortage, stem: story + shortage.stem }),
+      false,
+    );
+    const other = structuredClone(shortage);
+    other.parts[0].ask = ask.replace("10", "8");
+    assert.equal(choiceProof(other)?.reason, "no_match");
+    assert.equal(originality([], [stored(shortage)])(other), false);
+    other.parts[0].answer = other.options[0] = "A shortage of 28 units";
+    other.parts[0].steps = [
+      { text: "$Q_d=44$, $Q_s=16$.", marks: 1 },
+      { text: "The shortage is $44-16=28$ units.", marks: 1 },
+    ];
+    assert.equal(choiceProof(other)?.state, "verified");
+    assert.equal(
+      work().validate({ questions: [price, other] }, true).pending,
+      undefined,
+    );
+    assert.throws(() => retry.validate({ questions: [other] }), unsafe);
+  });
+}
 
 test("answer evidence rejects duplicate equivalents, changed equations and wrong keys", () => {
   const changes = [
