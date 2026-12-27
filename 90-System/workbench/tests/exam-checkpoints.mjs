@@ -306,7 +306,8 @@ test("planning accepts quoted integers, rejects contradictory layouts and record
 
 test("editable plans preserve optional section instructions without weakening constraints", () => {
   const work = generation({ ...batch, plan: undefined }, pages, []);
-  const { instructions: _, ...base } = plan.sections[0];
+  const base = { ...plan.sections[0] };
+  delete base.instructions;
   const proposed = (fields) =>
     work.validate(
       {
