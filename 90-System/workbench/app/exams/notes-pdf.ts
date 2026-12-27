@@ -1,0 +1,184 @@
+import type { Chart } from "../../lib/exams/contract";
+import { unitName } from "./client";
+import type { chapterDisplay, studyGuide } from "./notes-display";
+import type { Paper } from "./typeset";
+
+type Style = NonNullable<Parameters<Paper["para"]>[1]>;
+type Guide = ReturnType<typeof studyGuide>;
+const navy = "#163B57",
+  teal = "#20594F",
+  rust = "#913D21",
+  gray = "#46545B";
+const body: Style = { size: 10.8, gap: 6 };
+const quiet: Style = { size: 9, gap: 4, color: gray };
+const mainTitle: Style = { size: 14, bold: true, color: navy, gap: 6 };
+const step: Style = { ...body, indent: 26, gap: 4 };
+
+export function writeGuide(
+  p: Paper,
+  guide: Guide,
+  display: ReturnType<typeof chapterDisplay>,
+  title: string,
+  excluded: string,
+  plot: (p: Paper, chart: Chart) => void,
+) {
+  const { english, units, formulas, checks } = guide;
+  const t = (zh: string, en: string) => (english ? en : zh);
+  const no = (i: number) => String(i + 1).padStart(2, "0");
+  const height = (text: string, style: Style = body) => p.height(text, style);
+  // Account for para's keep-together behaviour before drawing a title, rule or
+  // number. Long multi-page paragraphs are allowed to flow below the first lines.
+  const opening = (text: string, style: Style = body) =>
+    Math.min(190, height(text, style));
+  function titleRow(s: string, keep: number) {
+    p.need(height(s, mainTitle) + keep + 20);
+    p.gap(8);
+    p.rule(p.y, 483, 56, 1.1, navy);
+    p.gap(6);
+    p.para(s, mainTitle);
+  }
+  function number(index: number, text: string, style: Style = step, keep = 0) {
+    p.need(opening(text, style) + keep);
+    p.label(no(index), 56, p.y + 0.4, 20, 10, true);
+    p.para(text, style);
+  }
+  function highlight(text: string, style: Style, fill: string, accent: string) {
+    const s = { ...body, ...style, indent: 12, right: 10, gap: 0 };
+    const h = height(text, s) + 14;
+    p.need(h <= 600 ? h + 7 : opening(text, s));
+    if (h <= 600) {
+      p.doc
+        .save()
+        .rect(56, p.y, 483, h)
+        .fill(fill)
+        .rect(56, p.y, 2.6, h)
+        .fill(accent)
+        .restore();
+      p.gap(7);
+    }
+    p.para(text, s);
+    p.gap(h <= 600 ? 14 : 7);
+  }
+  function smallTitle(label: string, next: string, style: Style, keep = 0) {
+    const sub = { size: 11, bold: true, color: teal, gap: 4 };
+    p.need(height(label, sub) + opening(next, style) + keep + 4);
+    p.gap(4);
+    p.para(label, sub);
+  }
+
+  p.para(title, { size: 21, gap: 9, bold: true, color: navy, keep: 88 });
+  titleRow(
+    t("本章复习要点", "Chapter essentials"),
+    opening(units[0].focus, step),
+  );
+  for (const [i, u] of units.entries()) {
+    const line =
+      u.heading === u.focus ? u.heading : u.heading + "   ·   " + u.focus;
+    number(i, line, { ...step, gap: 6, color: navy });
+  }
+  p.gap(4);
+  for (const [i, u] of units.entries()) {
+    const lead = u.condition
+      ? t("适用条件　", "Condition   ") + u.condition
+      : "";
+    const first = lead || u.body || u.formula || u.example[0] || "";
+    titleRow(no(i) + "    " + u.heading, Math.max(70, opening(first) + 18));
+    if (lead) p.para(lead, { ...body, bold: true, color: teal });
+    if (u.body) p.para(u.body, body);
+    if (u.terms.length) p.para(u.terms.join("   ·   "), quiet);
+    if (u.formula)
+      highlight(u.formula, { center: true, size: 11.7 }, "#EAF2F5", navy);
+    if (u.example.length) {
+      const more = u.example.length > 1 ? opening(u.example[1], step) : 0;
+      smallTitle(t("例题与步骤", "Worked example"), u.example[0], step, more);
+      const last = u.example.length - 1;
+      for (const [j, s] of u.example.entries()) {
+        const emph = j > 0 && j === last;
+        number(j, s, emph ? { ...step, color: navy, bold: true } : step);
+      }
+      p.gap(4);
+    }
+    if (u.chart) plot(p, u.chart);
+    if (u.transfer) {
+      const { prompt, answer, reason } = u.transfer;
+      const lead = { ...body, bold: true };
+      const conclusion = { ...body, color: teal };
+      smallTitle(
+        t("变式例题", "Try another case"),
+        prompt,
+        lead,
+        opening(answer, conclusion) + opening(reason),
+      );
+      p.para(prompt, lead);
+      p.para(answer, conclusion);
+      p.para(reason, body);
+    }
+    const refs = display.references?.[i] ?? [];
+    const citations = refs.map(
+      (r) => r.label + "   /   " + r.location + "     “" + r.excerpt + "”",
+    );
+    if (u.pitfall) {
+      const tip = t("易错点　", "Watch for   ") + u.pitfall;
+      p.need(
+        opening(tip, { ...body, indent: 12, right: 10 }) +
+          25 +
+          opening(citations[0] ?? "", quiet),
+      );
+      highlight(tip, { color: rust }, "#FBF1E8", rust);
+    }
+    for (const line of citations) p.para(line, quiet);
+    p.gap(8);
+  }
+  const used = new Set(units.map((u) => u.formula));
+  const rest = formulas.filter((f) => !used.has(f.detail));
+  for (const [i, f] of rest.entries()) {
+    const label = f.name + "   ·   " + f.detail;
+    const loc = f.refs
+      .map(
+        (r) =>
+          t("资料 ", "Source ") + r.source + " / " + unitName(r.unit, r.page),
+      )
+      .join("    ");
+    const keep = opening(label) + opening(loc, quiet);
+    if (!i) titleRow(t("常用公式", "Formula reference"), keep);
+    p.need(keep);
+    p.para(label, body);
+    p.para(loc, quiet);
+  }
+  for (const [label, text] of display.warnings)
+    p.para(label + "   " + text, quiet);
+  if (excluded) p.para(t("排除范围　", "Outside scope   ") + excluded, quiet);
+
+  if (!checks.length) return;
+  const question = { ...step, gap: 10 };
+  const scratch = checks.length > 4 ? 20 : 13;
+  const need = checks.reduce(
+    (sum, q) => sum + height(q.prompt, question) + scratch,
+    48,
+  );
+  // Start a full worksheet when it would otherwise split needlessly.
+  p.need(Math.min(need, 700));
+  titleRow(
+    t("即时自测", "Self-check"),
+    opening(checks[0].prompt, question) + scratch,
+  );
+  for (const [i, q] of checks.entries()) {
+    number(i, q.prompt, question, scratch);
+    p.rule(p.y + scratch - 9, 457, 82, 0.45, "#A7B6BF");
+    p.gap(scratch);
+  }
+  // A flip of the page hides the key. For a short legacy exercise a divider
+  // and enough space to cover the entire key avoid an almost empty final sheet.
+  if (checks.length >= 4) p.newPage();
+  else p.gap(24);
+  const ans = { ...step, bold: true, color: teal },
+    reason = { ...step, gap: 11 };
+  for (const [i, q] of checks.entries()) {
+    const detail = q.reason !== q.answer ? q.reason : "";
+    const h = opening(q.answer, ans) + opening(detail, reason);
+    if (!i) titleRow(t("答案与解析", "Answers and explanations"), h);
+    p.need(h);
+    number(i, q.answer, ans);
+    if (detail) p.para(detail, reason);
+  }
+}

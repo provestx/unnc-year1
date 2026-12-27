@@ -21,7 +21,8 @@ import {
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
-import { chapterDisplay } from "./notes-display";
+import { chapterDisplay, studyGuide } from "./notes-display";
+import { writeGuide } from "./notes-pdf";
 
 export type Edition = {
   batch: Batch;
@@ -168,6 +169,20 @@ export async function makePdf(
     ? "    /    " + reading.questionVersion.slice(0, 10)
     : "";
   const name = course + " · " + (part === "index" ? "" : ref + " · ") + title;
+  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
+  if (part === "notes" && reading.chapter) {
+    const guide = studyGuide(batch, reading.chapter);
+    const display = chapterDisplay(batch, reading.chapter);
+    const topic = plan.topics[book - 1];
+    const p = await createPaper(
+      [guide, display, topic, plan.excluded],
+      name,
+      ref + "   /   " + title,
+      signal,
+    );
+    writeGuide(p, guide, display, topic, plan.excluded || "", plot);
+    return { file: await p.finish(reminder), name };
+  }
   const p = await createPaper([reading, plan], name, name, signal);
   const paper = part === "paper",
     sheet = part === "sheet",
@@ -310,41 +325,6 @@ export async function makePdf(
       ]),
       [0.45, 0.14, 0.2, 0.21],
     );
-  }
-  if (part === "notes" && reading.chapter) {
-    const { concepts } = reading.chapter;
-    const notes = chapterDisplay(batch, reading.chapter);
-    if (concepts.length > 1)
-      p.para(
-        "章节导航   /   " +
-          concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
-        { size: 10 },
-      );
-    for (const [i, c] of concepts.entries()) {
-      p.heading(i + 1 + "   " + c.heading);
-      p.para(withChinese(c.body, c.bodyZh));
-      if (c.chart) plot(p, c.chart);
-      for (const [label, body] of [
-        ["Worked example  /  例题", withChinese(c.example, c.exampleZh)],
-        ["Quick check  /  即时自测与解析", withChinese(c.check, c.checkZh)],
-      ]) {
-        // Keep the heading with the same short paragraph that para()
-        // would otherwise move intact to the next page.
-        const opts = { indent: 12 };
-        const height = p.height(body, opts);
-        p.para(label, { bold: true, keep: height < 186 ? height : 64 });
-        p.para(body, opts);
-      }
-      for (const ref of notes.references?.[i] ?? [])
-        p.para(
-          ref.label + "  /  " + ref.location + "   “" + ref.excerpt + "”",
-          { indent: 12, size: 9, color: "#424242", gap: 3 },
-        );
-    }
-    const scopeStyle = { size: 10, gap: 4 };
-    for (const [label, text] of notes.warnings)
-      p.para(label + "    " + text, scopeStyle);
-    if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {
@@ -541,7 +521,6 @@ export async function makePdf(
     }
     p.gap(16);
   }
-  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
   // Never spill a stand-alone disclaimer onto an otherwise empty page.
   const remind =
     key || part === "notes" || part === "review" || part === "formula";

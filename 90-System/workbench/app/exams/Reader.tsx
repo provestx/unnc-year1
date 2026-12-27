@@ -23,7 +23,8 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
-import { chapterDisplay } from "./notes-display";
+import { NotesReader } from "./notes-reader";
+import "./notes-reader.css";
 
 function Figure({ chart }: { chart: Chart }) {
   const points = chart.lines.flatMap((l) => l.points);
@@ -332,10 +333,11 @@ export function DocumentPage({
     : mock
       ? course
       : plan.topics[book - 1];
-  const notes = chapterDisplay(batch, chapter);
   const contents =
-    chapter?.concepts.map((c) => c.heading) ??
-    overview?.map((_, i) => plan.topics[i]);
+    part === "notes" && chapter
+      ? undefined
+      : (chapter?.concepts.map((c) => c.heading) ??
+        overview?.map((_, i) => plan.topics[i]));
   return (
     <>
       <div className={cover ? "exam-cover" : undefined}>
@@ -372,58 +374,13 @@ export function DocumentPage({
         </nav>
       )}
       {chapter && part === "notes" && (
-        <>
-          {chapter.concepts.map((c, i) => (
-            <section key={i}>
-              <h3 tabIndex={-1} id={"exam-heading-" + i}>
-                {i + 1}　<Text>{c.heading}</Text>
-              </h3>
-              <p>
-                <Text>{withChinese(c.body, c.bodyZh)}</Text>
-              </p>
-              {c.chart && <Figure chart={c.chart} />}
-              <h4>例题</h4>
-              <p>
-                <Text>{withChinese(c.example, c.exampleZh)}</Text>
-              </p>
-              <h4>即时自测与解析</h4>
-              <p>
-                <Text>{withChinese(c.check, c.checkZh)}</Text>
-              </p>
-              {!!c.refs.length && (
-                <div className="exam-refs">
-                  {notes.references?.[i].map((r, j) => (
-                    <p key={j}>
-                      <b>
-                        {r.first ? (
-                          <span id={r.id} tabIndex={-1}>
-                            {r.label}
-                          </span>
-                        ) : (
-                          <a href={"#" + r.id}>{r.label}</a>
-                        )}{" "}
-                        · {r.location}
-                      </b>
-                      　“{r.excerpt}”
-                    </p>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-          {notes.warnings.map(([label, text]) => (
-            <p key={label}>
-              <b>{label}　</b>
-              <Text>{text}</Text>
-            </p>
-          ))}
-          {plan.excluded && (
-            <p>
-              <b>不在范围内　</b>
-              <Text>{plan.excluded}</Text>
-            </p>
-          )}
-        </>
+        <NotesReader
+          key={batch.id + ":" + batch.revision + ":" + book}
+          batch={batch}
+          chapter={chapter}
+          excluded={plan.excluded}
+          Figure={Figure}
+        />
       )}
       {part === "formula" &&
         (formulae?.length ? (

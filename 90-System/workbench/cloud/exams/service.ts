@@ -153,6 +153,8 @@ export function examService(
           id: revision(),
           operation: revision(),
           since: Date.now(),
+          // A captured v1 reply must be read under its original template.
+          ...(b.input.mode === "notes" && b.plan ? { guide: 2 as const } : {}),
         };
         b = await change(b, {
           state: "running",
@@ -577,6 +579,7 @@ export function examService(
         reading: project(
           rows.results.map((row) => JSON.parse(row.output)),
           q.part,
+          batch.plan?.language,
         ),
       };
     }

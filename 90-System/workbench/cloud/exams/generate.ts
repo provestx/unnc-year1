@@ -20,6 +20,7 @@ import {
 } from "./calculation";
 import { translationTask, translationPrompt } from "./language";
 import { completeMarketWork } from "./worked-market";
+import { teachingPractice } from "./teaching-practice";
 import { teachingMarket } from "./teaching-market";
 import { sampleCurve } from "./curve";
 import { alignWorkedPrice, slopeCheck } from "./teaching";
@@ -100,9 +101,25 @@ Use G where needed for reasoning or teaching. Supply neutral caption (≤300 cha
 Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. When partMarks is specified, parts must have exactly those marks in that order, one distinct ask and its own answer and rubric per award. When optionCount is specified, use exactly that many options. If unit.indices exists, generate only those zero-based positions in the listed order. Omit completed items. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. When course material gives a relevant general identity, include it in formulae even for COMPACT. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
 Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Follow plan.language throughout, including headings. For bilingual plans explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–2 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
 
+// Keep the planning, paper and in-flight v1 prompts byte-for-byte stable.
+// The chapter prompt shares the numerical exercise protocol with mock papers.
+const notesWriting =
+  writing.slice(0, writing.indexOf("2. Standard Q:")) +
+  `2. Standard Q: {"topic":"exact plan topic","stem":"new context and all givens","options":[],"parts":[{"ask":"one clear task","marks":2,"answer":"result with units","steps":[{"text":"calculation or argument","marks":2}],"review":"one misconception and correction"}],"refs":[R]}. Show each step and its integer award. Their sum must match part marks. Put an English sentence then Chinese in each written answer and step on bilingual plans. No answers in stem or ask.
+Return {"questions":[COMPACT or standard Q],"chapter":{"concepts":[C],"index":[I],"gaps":""}}. Write questions first. Use one independent practice problem on unit.topic, a separate scenario from teaching and self-tests. Never include its solution in the chapter. If repair.only specifies one side of the object, return only that side.
+C={"heading":"short key term","focus":"one testable takeaway","condition":"decision rule or assumption","body":"short explanation of mechanism and link to previous idea","formula":"one general identity with variables and units","example":"new self-contained problem, then one step per line and a verified conclusion","pitfall":"specific tempting error, why it fails and how to correct it","check":{"prompt":"complete new problem including givens and one explicit task","answer":"concise conclusion with units","reason":"show substitution and explain why"},"recall":{"prompt":"a short conceptual decision or true/false claim. Ask why","answer":"decision","reason":"justification or concrete counterexample"},"refs":[R]}. Optional chart G. Omit formula only if irrelevant. Each recall tests a common misconception, separate from the numerical check. All fields are strings except check, recall, refs and chart. No other keys.
+Teach only unit.topic. For a full topic teach four distinct, substantive concepts in source order (e.g. definition, decision rule, calculation, graph or boundary case). Combine only when the material is too narrow. Each concept needs its own concrete worked example, explanation in depth, explicit error and a different transfer task. Aim for 3–5 short worked lines and 2–3 sentences of reasoning per concept. Include essential terminology and the conditions that change the conclusion. Lead with the main decision a student must make. No exam predictions, invented weights, generic study advice or doubled paragraphs. For bilingual NOTES use the English technical term and Chinese title in heading, then teach in Chinese with English terms at first use. This replaces paired translations for chapter prose. For monolingual plans follow the chosen language. Use line breaks for worked steps. State what each number means. Show derivation and a check, not just a result. Do not copy paragraphs between focus, body and condition. Distinguish definitions, assumptions and new hypothetical numbers.
+Every check is an independent, answerable problem. Change the scenario and values. Include all inputs in prompt including equations, domain, units and any constraints. Never refer to the example, graph or above. Never include hints, solutions or target results in prompt. Check the separate answer by substitution and show this in reason. On a given closed domain compare feasible endpoints. In a simple competitive market a price ceiling binds below equilibrium only. Under full short-side trade, quantity traded is the smaller quantity. Shortage is unsatisfied demand and may be greater than sales.
+I={"kind":"term"|"formula"|"tool","name":"short English term if bilingual","detail":"meaning or formula with variables and conditions","refs":[R]}. Use the strongest course reference for every concept, question and index entry. Include relevant formulas and key terminology, up to 10 index entries. Include only real gaps or limitations in gaps, no repeated exclusions.
+If graphing is a learning objective include ONE fully checked, labelled hypothetical illustration in its concept, matching its example precisely. G={"title":"short title","x":"horizontal unit","y":"vertical unit","caption":"interpret the plotted example","lines":[{"name":"series","xs":[0,1],"ys":[0,1]}]}. Use 1–4 series with paired 2–16 numbers each, increasing xs. Check every point. For price controls quantity is horizontal and price vertical, plot inverse demand, supply and the horizontal limit. If unable to verify coordinates, provide exact equations in example instead. Never emit SVG.`;
+
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
   { id: "exam-unit-v1", purpose: "intake_draft", text: common + writing },
+];
+export const guideTemplates: ModelTemplate[] = [
+  templates[0],
+  { id: "exam-notes-v2", purpose: "intake_draft", text: common + notesWriting },
 ];
 // Translation has its own immutable operation template and never
 // receives the student's pages. Keep the two exam catalogues separate.
@@ -195,6 +212,9 @@ const entry = z
     refs,
   })
   .strict();
+const selfTest = z
+  .object({ prompt: text, answer: text, reason: text })
+  .strict();
 const chapter = z
   .object({
     concepts: z
@@ -205,6 +225,12 @@ const chapter = z
             body: text,
             example: text,
             check: text,
+            focus: text.optional(),
+            condition: text.optional(),
+            pitfall: text.optional(),
+            formula: text.optional(),
+            quiz: selfTest.optional(),
+            recall: selfTest.optional(),
             refs,
             chart,
           })
@@ -784,6 +810,18 @@ export function generation(
           concept.check = teachingMarket(
             slopeCheck(concept.example, concept.check),
           );
+          for (const field of [
+            "focus",
+            "condition",
+            "formula",
+            "pitfall",
+          ] as const) {
+            if (concept[field] && !checkCalculations(concept[field]))
+              delete concept[field];
+          }
+          if (concept.quiz && !soundQuiz(concept.quiz)) delete concept.quiz;
+          if (concept.recall && !soundQuiz(concept.recall))
+            delete concept.recall;
           if (concept.chart)
             sampleCurve(
               [concept.body, concept.example].join("\n"),
@@ -791,7 +829,19 @@ export function generation(
             );
           if (
             bilingual &&
-            !paired([concept.body, concept.example, concept.check].join(" ")) &&
+            !paired(
+              [
+                concept.body,
+                concept.example,
+                concept.check,
+                ...(batch.attempt?.guide === 2 ? [concept.heading] : []),
+              ].join(" "),
+            ) &&
+            !(
+              batch.attempt?.guide === 2 &&
+              chinese(concept.body) &&
+              chinese(concept.example)
+            ) &&
             (!keepValid || !english(prose(concept.body)))
           )
             unsafe("exam_language");
@@ -1235,7 +1285,11 @@ export function generation(
   }
   return {
     source,
-    templateId: unit ? "exam-unit-v1" : "exam-plan-v1",
+    templateId: !unit
+      ? "exam-plan-v1"
+      : notes && batch.attempt?.guide === 2
+        ? "exam-notes-v2"
+        : "exam-unit-v1",
     unit,
     validate,
   };
@@ -1380,20 +1434,80 @@ export function inspectChoice(q: Question) {
     return { question: { ...q, unverifiedParts: [0] } };
   return { question: q };
 }
-export function project(steps: Reading[], part: string): Reading {
+type Concept = NonNullable<Reading["chapter"]>["concepts"][number];
+
+// Reject a bad add-on locally. A partial self-check never invalidates the
+// independently graded practice questions or an otherwise usable chapter.
+function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
+  const steps = [{ text: reason }];
+  return (
+    !/上述|上例|上题|前文|如图|图中|参照例|以上数据|\b(?:as above|previous example|the (?:figure|diagram|graph) (?:above|below))\b/iu.test(
+      prompt,
+    ) &&
+    /[?？]|求|计算|写出|说明|解释|判断|画出|比较|找出|给出|指出|填空|推导|证明|\b(?:state|draw|find|calculate|derive|explain|compare|prove|determine|identify|evaluate|sketch|show|compute)\b/iu.test(
+      prompt,
+    ) &&
+    prompt !== answer &&
+    [prompt, answer, reason].every(checkCalculations) &&
+    checkRelations("", { ask: prompt, answer, steps }, []) &&
+    checkWorkedAnswer(answer, steps, prompt)
+  );
+}
+
+function teachingChapter(
+  chapter: NonNullable<Reading["chapter"]>,
+  english: boolean,
+) {
+  const seen = new Set<string>();
+  const concepts = chapter.concepts.map((c) => {
+    if (!c.example) return c;
+    const extra = teachingPractice(c, english);
+    const unit = { ...c };
+    if (extra.chart && !unit.chart) unit.chart = extra.chart;
+    if (extra.condition) unit.condition ??= extra.condition;
+    if (extra.formula) unit.formula ??= extra.formula;
+    if (extra.pitfall) unit.pitfall ??= extra.pitfall;
+    if (unit.quiz && seen.has(unit.quiz.prompt)) delete unit.quiz;
+    if (unit.quiz) seen.add(unit.quiz.prompt);
+    if (extra.quiz && !seen.has(extra.quiz.prompt)) {
+      if (unit.quiz) unit.transfer = extra.quiz;
+      else unit.quiz = extra.quiz;
+      seen.add(extra.quiz.prompt);
+    }
+    // Older records put a hint (sometimes a false rule about sales) and
+    // the solution together in check. Neither is a standalone question.
+    if (unit.quiz) {
+      unit.check = unit.quiz.prompt;
+      delete unit.checkZh;
+    }
+    return unit;
+  });
+  return { ...chapter, concepts };
+}
+
+export function project(
+  steps: Reading[],
+  part: string,
+  language = "",
+): Reading {
   const questions = steps.flatMap((s) =>
     s.questions.map((q) => inspectChoice(q).question ?? unsafe()),
   );
   if (part === "formula")
     return { questions: [], formulae: formulaSheet(steps) };
   if (part === "key" || part === "review") return { questions };
-  if (part === "notes") return { chapter: steps[0].chapter, questions: [] };
+  const english = examLanguage(language) === "en";
+  if (part === "notes")
+    return {
+      chapter: teachingChapter(steps[0].chapter!, english),
+      questions: [],
+    };
   if (part === "index")
     return {
       questions: [],
       overview: steps.map(({ chapter }) => ({
         index: chapter!.index,
-        figures: chapter!.concepts.flatMap((c) =>
+        figures: teachingChapter(chapter!, english).concepts.flatMap((c) =>
           c.chart ? [{ chart: c.chart, refs: c.refs }] : [],
         ),
       })),

@@ -152,6 +152,12 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       "body",
       "example",
       "check",
+      "focus",
+      "condition",
+      "pitfall",
+      "formula",
+      "reason",
+      "prompt",
       "detail",
       "gaps",
       "answer",
@@ -178,6 +184,45 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
   if (notes && object(unit.chapter)) {
     const c = unit.chapter;
     paragraphs(c);
+    if (Array.isArray(c.concepts))
+      for (const concept of c.concepts) {
+        if (!object(concept)) continue;
+        for (const k of ["focus", "condition", "pitfall", "formula"])
+          if (concept[k] === null || concept[k] === "") delete concept[k];
+        if (
+          Array.isArray(concept.example) &&
+          concept.example.every((v) => typeof v === "string")
+        )
+          concept.example = concept.example.join("\n");
+        if (object(concept.check) && !("quiz" in concept)) {
+          concept.quiz = concept.check;
+          delete concept.check;
+        }
+        for (const key of ["quiz", "recall"]) {
+          const quiz = concept[key];
+          if (!object(quiz)) continue;
+          if (!("prompt" in quiz) && "question" in quiz) {
+            quiz.prompt = quiz.question;
+            delete quiz.question;
+          }
+          if (!("reason" in quiz) && "explanation" in quiz) {
+            quiz.reason = quiz.explanation;
+            delete quiz.explanation;
+          }
+          paragraphs(quiz);
+          if (key === "quiz") concept.check ??= quiz.prompt;
+          // Missing solutions fall back to local retrieval practice, never a guessed answer.
+          if (
+            Object.keys(quiz).every((k) =>
+              ["prompt", "reason", "answer"].includes(k),
+            ) &&
+            [quiz.prompt, quiz.answer, quiz.reason].some(
+              (v) => v == null || v === "",
+            )
+          )
+            delete concept[key];
+        }
+      }
     if (!("questions" in unit) && "questions" in c) {
       unit.questions = c.questions;
       delete c.questions;
