@@ -23,12 +23,13 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
-import { guideMarks, legend } from "./notes-figure";
+import { guideMarks, intervalEndpoints, legend } from "./notes-figure";
 import { NotesReader } from "./notes-reader";
 import "./notes-reader.css";
 
 function Figure({ chart, guide = false }: { chart: Chart; guide?: boolean }) {
   const marks = guide ? guideMarks(chart) : [];
+  const endpoints = guide ? intervalEndpoints(chart) : undefined;
   const points = chart.lines.flatMap((l) => l.points);
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
@@ -82,12 +83,12 @@ function Figure({ chart, guide = false }: { chart: Chart; guide?: boolean }) {
               strokeDasharray={["none", "8 4", "3 3", "8 3 2 3"][i]}
               points={l.points.map(([a, b]) => x(a) + "," + y(b)).join(" ")}
             />
-            {l.points.map(([a, b]) => (
+            {(endpoints ?? l.points).map(([a, b]) => (
               <circle
                 key={a}
-                r={3}
-                fill="white"
-                strokeWidth={2}
+                r={endpoints ? 3.5 : 3}
+                fill={endpoints ? "#173e5c" : "white"}
+                strokeWidth={endpoints ? 0 : 2}
                 cx={x(a)}
                 cy={y(b)}
               />
@@ -142,7 +143,7 @@ function Figure({ chart, guide = false }: { chart: Chart; guide?: boolean }) {
           </b>
           {" · "}
           {guide
-            ? legend(l, marks)
+            ? legend(l, marks, endpoints)
             : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
         </p>
       ))}

@@ -296,3 +296,19 @@ test("vertex and expanded forms lead to separate input/value checks on the real 
   assert.match(full.quiz.prompt, /最小值/u);
   assert.doesNotMatch(full.quiz.reason, /端点/u);
 });
+
+test("a full straight-line domain includes the illustrated input and both endpoints", () => {
+  const text =
+    "可行范围 $0\\le x\\le 8$，$x=0$ 得 $y=4$，$x=4$ 得 $y=16$。方程为 $y=3x+4$，在 $0\\le x\\le 8$ 内成立。";
+  const guide = read(example("斜率的含义", text), false);
+  assert.deepEqual(guide.chart.lines[0].points, [
+    [0, 4],
+    [4, 16],
+    [8, 28],
+  ]);
+  for (const other of [text.replace("8", "10"), text.replaceAll("\\le", "<")])
+    assert.equal(
+      teachingPractice(example("斜率的含义", other), false).chart,
+      undefined,
+    );
+});

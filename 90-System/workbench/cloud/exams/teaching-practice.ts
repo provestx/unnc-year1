@@ -113,7 +113,50 @@ function linearPractice(c: Concept, text: string, en: boolean): Practice {
     /(?:\bm\s*=|slope is |斜率为)\s*(-?\d+(?:\.\d+)?)(?=$|[,，。;；]|\.(?!\d))/giu,
   ))
     if (!close(slope, +match[1])) return {};
-  if (!pts.length) pts.push([0, intercept], [2, 2 * slope + intercept]);
+  // Keep the stated domain in the graph. If its bounds cannot be
+  // determined, don't supply an arbitrary line segment as the feasible set.
+  if (!pts.length) {
+    const bounds = [
+      ...c.example.matchAll(
+        /\$\s*(-?\d{1,4})\s*(?:\\leq?|≤)\s*x\s*(?:\\leq?|≤)\s*(-?\d{1,4})\s*\$/gu,
+      ),
+    ];
+    const restricted =
+      /[<>≤≥]|\\(?:leq?|geq?|lt|gt)\b|\b(?:domain|interval)\b|可行域|定义域|区间/u.test(
+        text,
+      );
+    if (
+      bounds.length &&
+      bounds.every((r) => r[1] === bounds[0][1] && r[2] === bounds[0][2]) &&
+      !/[<>]|\\(?:lt|gt)\b|整数|分段|例外|不含|except|excluding|integer/iu.test(
+        text,
+      )
+    ) {
+      const lo = +bounds[0][1],
+        hi = +bounds[0][2];
+      const xs = new Set([lo, hi]);
+      for (const m of c.example.matchAll(
+        /\$x=(-?\d{1,4})\$\s*(?:得|时|gives)\s*\$y=(-?\d{1,5})\$/gu,
+      )) {
+        const x = +m[1];
+        if (
+          x > lo &&
+          x < hi &&
+          close(slope * x + intercept, +m[2]) &&
+          xs.size < 16
+        )
+          xs.add(x);
+      }
+      if (
+        lo < hi &&
+        bounded(slope * lo + intercept) &&
+        bounded(slope * hi + intercept)
+      )
+        for (const x of [...xs].sort((a, b) => a - b))
+          pts.push([x, slope * x + intercept]);
+    } else if (!restricted)
+      pts.push([0, intercept], [2, 2 * slope + intercept]);
+  }
   const equation =
     /equation|intercept|方程|截距|解析式/iu.test(c.heading) ||
     !/slope|gradient|斜率/iu.test(c.heading);
@@ -135,14 +178,15 @@ function linearPractice(c: Concept, text: string, en: boolean): Practice {
     pitfall: en
       ? "Subtract in the same order on both axes. A fall in y as x increases gives a negative slope."
       : "横纵坐标的相减顺序须一致。横坐标增大时若纵坐标下降，斜率应为负。",
-    ...(!c.chart && {
-      chart: {
-        title: en ? "Line in the example" : "例题中的直线",
-        x: "x",
-        y: "y",
-        lines: [{ name: en ? "Line" : "直线", points: pts }],
-      },
-    }),
+    ...(!c.chart &&
+      pts.length >= 2 && {
+        chart: {
+          title: en ? "Line in the example" : "例题中的直线",
+          x: "x",
+          y: "y",
+          lines: [{ name: en ? "Line" : "直线", points: pts }],
+        },
+      }),
     quiz: {
       prompt: en
         ? `A line passes through ${given}. Find ${equation ? "its slope and equation" : "the signed change in y per unit increase in x"}.`

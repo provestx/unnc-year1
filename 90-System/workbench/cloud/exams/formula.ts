@@ -9,6 +9,7 @@ type Entry = Chapter["index"][number];
 export function groundedFormula(
   item: Entry,
   language: string,
+  guide = false,
 ): Entry | undefined {
   const { name, detail, refs } = item;
   const slope = /\b(?:slope|gradient)\b|斜率|斜度/iu;
@@ -125,6 +126,29 @@ export function groundedFormula(
       refs,
     };
   }
+  // Lines within a cited definition can be split at a source fragment
+  // boundary. Use the complete supported identity or omit an unfinished
+  // fragment, never label the first half of a sentence as a formula.
+  if (
+    guide &&
+    /均衡|出清|供给的交点|equilibrium|market clearing/iu.test(name) &&
+    /Qd=Qs/iu.test(detail.replace(/[\s_{}]/gu, "")) &&
+    /(?:market clears where|equilibrium when)\s+quantity demanded equals quantity supplied\b/iu.test(
+      source,
+    ) &&
+    refs.every((r) => r.source === refs[0].source && r.page === refs[0].page)
+  )
+    return {
+      kind: "formula",
+      name: label("Market clearing", "市场出清"),
+      detail:
+        "$Q_d(P^*)=Q_s(P^*)=Q^*$ " +
+        label(
+          "at the competitive equilibrium price.",
+          "在竞争均衡价格下，需求量与供给量相等。",
+        ),
+      refs,
+    };
   // Avoid carrying worked answers into an unmarked handout. A selected
   // page lacking a general relation cannot support an invented formula.
   const ref = refs.find(
@@ -137,7 +161,11 @@ export function groundedFormula(
         excerpt,
       ),
   );
-  if (!ref) return;
+  if (
+    !ref ||
+    (guide && /\bequals\s+(?:quantity|price|the|a|an)\s*$/iu.test(ref.excerpt))
+  )
+    return;
   return {
     kind: "formula",
     name: /[=$<>+−]/u.test(name) ? label("Source formula", "资料原式") : name,

@@ -34,7 +34,7 @@ function schedules(text: string, inverse: boolean) {
   if (b <= 0 || d <= 0 || a <= c || a * d + b * c <= 0) return;
   const x = fraction(a - c, b + d),
     y = fraction(a * d + b * c, b + d);
-  return { a, b, c, d, p: inverse ? y : x, q: inverse ? x : y };
+  return { a, b, c, d, inverse, p: inverse ? y : x, q: inverse ? x : y };
 }
 
 // A change of givens is admissible only for a visibly abandoned numerical
@@ -124,6 +124,165 @@ function checkedQuiz(quiz: NonNullable<Concept["quiz"]>) {
     return { ...quiz, answer, reason };
 }
 
+type Schedules = NonNullable<ReturnType<typeof schedules>>;
+type Quiz = NonNullable<Concept["quiz"]>;
+
+// Read prices only from complete assignments in this problem. For a binding
+// ceiling, check both quantities are feasible before supplying any graph hints.
+function bindingPrices(text: string, s: Schedules) {
+  const prices = new Set(
+    [...text.matchAll(/\$P_?c\s*=\s*(\d{1,4})\$/giu)].map((m) => +m[1]),
+  );
+  return [...prices].flatMap((p) => {
+    const demand = s.inverse ? (s.a - p) / s.b : s.a - s.b * p;
+    const supply = s.inverse ? (p - s.c) / s.d : s.c + s.d * p;
+    return demand > supply && supply >= 0 ? [{ p, demand, supply }] : [];
+  });
+}
+
+const matching = "假设买卖双方能充分交易。";
+const friction =
+  /配给|排队|摩擦|限购|黑市|库存|滞销|部分售出|未售|售不完|未能|无法|不能充分|不完全|只售|政府收购|rationing|friction|unsold/iu;
+
+// Make an existing short-side solution explicit. A question asking for a
+// bound, or an observed sale below supply, cannot imply perfect matching.
+function assumeMatching(text: string, result: string, supply: number) {
+  if (
+    /充分(?:交易|成交)|全部(?:成交|售出)|均能售出|全部卖出|all supply sells/iu.test(
+      text,
+    ) ||
+    /上界|至多|最多|上限是多少|能否确定|能否判断|不超过/u.test(text)
+  )
+    return text;
+  const values = [
+    ...result.matchAll(
+      /(?:成交量|销量)\s*\$?\s*=?\s*(?:\\min\\\{[\d.,\\ ]+\\\}\s*=\s*)?(\d+(?:\.\d+)?)(?![\d/+*-]|[.,，]\d)/gu,
+    ),
+  ];
+  return values.length === 1 && Number(values[0][1]) === supply
+    ? matching + text
+    : text;
+}
+
+function clarifyQuiz(quiz: Quiz): Quiz {
+  let { prompt, reason } = quiz;
+  if (!/\p{Script=Han}/u.test(prompt)) return quiz;
+  const s = schedules(prompt, true) ?? schedules(prompt, false);
+  if (!s) return quiz;
+  // If both curves actually meet at the stated price, a two-way comparison
+  // has no correct choice. Keep the numeric answer separate from the question.
+  if (
+    s.inverse &&
+    prompt.includes("$P=" + s.p + "$") &&
+    /相对均衡价格是高还是低/u.test(prompt)
+  ) {
+    prompt = prompt.replace(
+      /相对均衡价格是高还是低/u,
+      "是高于、等于还是低于均衡价格",
+    );
+    reason = reason.replace(
+      /需求\s*\$(\d+)\\cdot\$数量形式[：:]/u,
+      (whole, n) => (n === s.q ? "由需求方程 " : whole),
+    );
+  }
+  const prices = bindingPrices(prompt, s);
+  if (
+    prices.length === 1 &&
+    !friction.test([prompt, quiz.answer, reason].join(" "))
+  ) {
+    prompt = assumeMatching(prompt, quiz.answer, prices[0].supply);
+    if (
+      s.inverse &&
+      /画出示意|作图|绘图|画图/u.test(prompt) &&
+      !/横轴|纵轴/u.test(reason)
+    ) {
+      const { p, demand, supply } = prices[0];
+      // Do not round a repeating coordinate, or add a second reading that
+      // disagrees with the answer. Keep its quantities and units verbatim.
+      if (
+        [demand, supply].every((n) => Number.isSafeInteger(n * 100)) &&
+        quiz.answer.includes("$Q_d=" + demand + "$") &&
+        quiz.answer.includes("$Q_s=" + supply + "$")
+      )
+        reason +=
+          "作图核对时，横轴取数量 $Q$，纵轴取价格 $P$。画出两条直线和水平线 $P=" +
+          p +
+          "$，从左到右的交点为供给点 $(" +
+          supply +
+          "," +
+          p +
+          ")$ 和需求点 $(" +
+          demand +
+          "," +
+          p +
+          ")$。两点的水平距离就是短缺量。";
+    }
+  }
+  return prompt === quiz.prompt && reason === quiz.reason
+    ? quiz
+    : { ...quiz, prompt, reason };
+}
+
+function clarifyCeiling(
+  c: Concept,
+  patch: Partial<Concept>,
+  example: string,
+  supply: number,
+) {
+  const body = (patch.body ?? c.body)
+    .replace(
+      "关键在于实际成交量不是需求量，而是需求与供给中较小的那个量",
+      "若买卖双方能充分交易，实际成交量等于需求量与供给量中的较小值",
+    )
+    .replace(/所以 (?=\$交易量=\\min\(Q_d,Q_s\))/u, "所以在充分交易时 ");
+  if (body !== c.body) patch.body = body;
+  const focus = c.focus?.replace(
+    "，成交量由较小的那一方数量决定",
+    "，充分交易时成交量由较小的那一方数量决定",
+  );
+  if (focus !== c.focus) patch.focus = focus;
+  const formula = c.formula?.replace(
+    /。实际成交量\s*(?=\$=\\min)/u,
+    "。充分交易时，实际成交量 ",
+  );
+  if (formula !== c.formula) patch.formula = formula;
+  const pitfall = c.pitfall
+    ?.replace(
+      /短缺中超出成交量的部分，是愿意买却买不到的需求/u,
+      "充分交易时，全部短缺量都对应未满足的需求",
+    )
+    .replace("而成交量是较小的横坐标", "而充分交易时成交量是较小的横坐标");
+  if (pitfall !== c.pitfall) patch.pitfall = pitfall;
+  if (/成交量|实际成交|销量/u.test(example)) {
+    const fixed = assumeMatching(example, example, supply);
+    if (fixed !== example) patch.example = fixed;
+  }
+  const r = c.recall;
+  if (!r) return;
+  if (
+    /^判断[：:]在生效的最高限价下，短缺量一定等于成交量。?$/u.test(r.prompt) &&
+    /Q_d=2Q_s/u.test(r.reason)
+  )
+    patch.recall = {
+      ...r,
+      prompt: r.prompt.replace("限价下，", "限价下，若双方能充分交易，"),
+    };
+  if (
+    /^判断[：:]图上限价水平线与需求曲线的交点横坐标就是实际成交量。?$/u.test(
+      r.prompt,
+    ) &&
+    /Q_d/u.test(r.reason) &&
+    /Q_s/u.test(r.reason)
+  )
+    patch.recall = {
+      ...r,
+      prompt: r.prompt.replace(
+        "图上限价",
+        "在最高限价生效且买卖双方能充分交易时，横轴为数量、纵轴为价格，图上限价",
+      ),
+    };
+}
+
 export function marketGuide(c: Concept, english: boolean): Partial<Concept> {
   const patch: Partial<Concept> = {};
   let example = finalExample(c);
@@ -175,7 +334,31 @@ export function marketGuide(c: Concept, english: boolean): Partial<Concept> {
       }
     }
   }
-  const quiz = c.quiz && checkedQuiz(c.quiz);
-  if (quiz) patch.quiz = quiz;
+  if (!english && /\p{Script=Han}/u.test(example)) {
+    const curves = s ?? schedules(example, false);
+    const prices = curves && bindingPrices(example, curves);
+    if (prices?.length === 1 && !friction.test(example))
+      clarifyCeiling(c, patch, patch.example ?? example, prices[0].supply);
+    if (s && s.c >= 0) {
+      const focus = c.focus?.replace(
+        "价格管制等制度性约束会改变结果",
+        "价格管制等措施在具有约束力时才会改变结果",
+      );
+      if (focus !== c.focus) patch.focus = focus;
+      if (
+        c.formula &&
+        c.formula.includes("Q_d=\\frac{a-P_0}{b}") &&
+        c.formula.includes("Q_s=\\frac{P_0-c}{d}") &&
+        !c.formula.includes("c\\le P_0")
+      )
+        patch.formula =
+          "两种数量均非负时（$c\\le P_0\\le a$）适用。" + c.formula;
+    }
+  }
+  if (c.quiz) {
+    let quiz = checkedQuiz(c.quiz) ?? c.quiz;
+    if (!english) quiz = clarifyQuiz(quiz);
+    if (quiz !== c.quiz) patch.quiz = quiz;
+  }
   return patch;
 }

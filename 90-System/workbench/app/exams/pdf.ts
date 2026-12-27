@@ -22,7 +22,12 @@ import {
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
 import { chapterDisplay, studyGuide } from "./notes-display";
-import { guideMarks, legend, coordinate } from "./notes-figure";
+import {
+  guideMarks,
+  intervalEndpoints,
+  legend,
+  coordinate,
+} from "./notes-figure";
 import { writeGuide } from "./notes-pdf";
 
 export type Edition = {
@@ -72,6 +77,7 @@ function ticks(min: number, max: number) {
 
 function plot(p: Paper, c: Chart, guide = false, compact = false) {
   const marks = guide ? guideMarks(c) : [];
+  const endpoints = guide ? intervalEndpoints(c) : undefined;
   const axis = guide ? coordinate : String;
   const doc = p.doc,
     points = c.lines.flatMap((l) => l.points);
@@ -90,7 +96,7 @@ function plot(p: Paper, c: Chart, guide = false, compact = false) {
       l.name +
       "   " +
       (guide
-        ? legend(l, marks)
+        ? legend(l, marks, endpoints)
         : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join("   ")),
   );
   const seriesStyle = { size: 9, indent: 68, gap: 3 };
@@ -160,8 +166,10 @@ function plot(p: Paper, c: Chart, guide = false, compact = false) {
       else doc.moveTo(x(a), y(b));
     }
     doc.stroke(colors[i]).restore();
-    for (const [a, b] of l.points)
-      doc.circle(x(a), y(b), 1.9).fillAndStroke("white", colors[i]);
+    for (const [a, b] of endpoints ?? l.points) {
+      if (endpoints) doc.circle(x(a), y(b), 2.7).fill("#173E5C");
+      else doc.circle(x(a), y(b), 1.9).fillAndStroke("white", colors[i]);
+    }
   }
   if (marks.length === 3) {
     const [, s, d] = marks;

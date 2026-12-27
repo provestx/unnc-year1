@@ -89,6 +89,53 @@ export function writeGuide(
       ? t("适用条件　", "Condition   ") + u.condition
       : "";
     const first = lead || u.body || u.formula || u.example[0] || "";
+    // Keep the last short section with its citations and scope notes
+    // when the entire block fits. A forced page break precedes the quiz.
+    if (
+      checks.length >= 4 &&
+      i === units.length - 1 &&
+      !u.chart &&
+      !u.transfer
+    ) {
+      const refs = display.references?.[i] ?? [];
+      const endHeight =
+        height(no(i) + "    " + u.heading, mainTitle) +
+        28 +
+        height(lead, { ...body, bold: true }) +
+        height(u.body) +
+        height(u.terms.join("   ·   "), quiet) +
+        (u.formula
+          ? height(u.formula, { size: 11.7, indent: 12, right: 10 }) + 22
+          : 0) +
+        u.example.reduce(
+          (n, s) => n + height(s, step),
+          u.example.length ? 34 : 0,
+        ) +
+        (u.pitfall
+          ? height(t("易错点　", "Watch for   ") + u.pitfall, {
+              ...body,
+              indent: 12,
+              right: 10,
+            }) + 22
+          : 0) +
+        refs.reduce(
+          (n, r) =>
+            n +
+            height(
+              r.label + "   /   " + r.location + "     “" + r.excerpt + "”",
+              quiet,
+            ),
+          0,
+        ) +
+        display.warnings.reduce(
+          (n, [label, text]) => n + height(label + "   " + text, quiet),
+          0,
+        ) +
+        (excluded
+          ? height(t("排除范围　", "Outside scope   ") + excluded, quiet)
+          : 0);
+      if (endHeight <= 705) p.need(endHeight);
+    }
     if (!short || title !== u.heading)
       titleRow(no(i) + "    " + u.heading, Math.max(70, opening(first) + 18));
     if (lead) p.para(lead, { ...body, bold: true, color: teal });
@@ -172,7 +219,7 @@ export function writeGuide(
   else p.need(questionsHeight + checks.length * 13);
   const weights = checks.map((q, i) =>
     /画出|作图|sketch|plot/iu.test(q.prompt)
-      ? 3
+      ? 5
       : i >= checks.length / 2
         ? 2
         : 1,

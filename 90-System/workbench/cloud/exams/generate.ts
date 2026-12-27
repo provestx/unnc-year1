@@ -23,7 +23,7 @@ import { completeMarketWork } from "./worked-market";
 import { marketGuide } from "./teaching-market-guide";
 import { teachingPractice } from "./teaching-practice";
 import { teachingMarket } from "./teaching-market";
-import { intervalExample, sampleCurve } from "./curve";
+import { intervalExample, intervalQuiz, sampleCurve } from "./curve";
 import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
@@ -635,7 +635,9 @@ export function generation(
                 : notes && pending
                   ? pending.chapter
                     ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
-                    : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
+                    : guide
+                      ? 'Return only {chapter:{concepts:[C],index:[I],gaps:""}}. The independent exercises are complete. Omit questions.'
+                      : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
                   : pending?.corrections?.length
                     ? "Return only unit.indices in order. For each locked position copy stem, asks, marks and chart exactly. Keep the original quantities and units. Recompute from those givens, fixing the options, key, scoring steps and review together."
                     : undefined,
@@ -823,7 +825,7 @@ export function generation(
           checkVisible(item.detail);
           bound.refs.forEach((r) => checkVisible(r.excerpt));
         }
-        const accepted = groundedFormula(bound, batch.plan!.language);
+        const accepted = groundedFormula(bound, batch.plan!.language, guide);
         if (!accepted) return [];
         // A source excerpt shown as body text must meet the very same
         // rendering and answer-leak requirements as generated content.
@@ -852,20 +854,40 @@ export function generation(
             validateText(updates, locateMath);
             Object.assign(concept, updates);
             concept.example = explainParallelLines(concept.example);
+            // In the slope ratio both differences must use the same order.
+            // Reversing both preserves the original sign, even a wrong one.
+            if (
+              concept.formula?.includes("y_2-y_1") &&
+              concept.formula.includes("x_2-x_1")
+            )
+              concept.body = concept.body.replace(
+                /次序必须一致，否则只需把两个次序同时调换，结果不变/u,
+                "次序必须一致。两个差同时反向，斜率不变",
+              );
+            if (
+              concept.recall &&
+              /斜率相同.*可能有无穷多个交点.*无法判断/u.test(
+                concept.recall.prompt,
+              ) &&
+              /截距不同.*平行/u.test(concept.recall.reason) &&
+              /^不成立/u.test(concept.recall.answer)
+            )
+              concept.recall.prompt =
+                "判断并说明理由。两条成本直线只要斜率相同就一定重合。";
+            if (
+              concept.pitfall?.includes("抛物线") &&
+              concept.pitfall.includes("$a>0$")
+            )
+              concept.pitfall = concept.pitfall.replace(
+                /["“]最大值["”]只对\s*\$a<0\$\s*成立，且在闭区间上还要与端点比较/u,
+                "$$a<0$$ 时顶点给出全局最大值。在闭区间上，两种开口方向都要比较端点和区间内的顶点",
+              );
             if (concept.quiz) {
-              const ask = concept.quiz.prompt;
-              const exact = intervalExample(
-                ask,
+              const exact = intervalQuiz(
+                concept.quiz.prompt,
                 examLanguage(batch.plan!.language) === "en",
               );
-              if (
-                exact &&
-                /最大值|maximum/iu.test(ask) &&
-                /最小值|minimum/iu.test(ask) &&
-                !/证明|解释|作图|画出|sketch|prove|explain|justify|draw|units?|元|米|分钟/iu.test(
-                  ask,
-                )
-              ) {
+              if (exact) {
                 concept.quiz.answer = exact.answer;
                 concept.quiz.reason = exact.reason;
               }
@@ -873,7 +895,10 @@ export function generation(
             }
             if (concept.recall)
               concept.recall.reason = explainParallelLines(
-                concept.recall.reason,
+                concept.recall.reason.replace(
+                  /全局最小值而非常最大值/u,
+                  "全局最小值而非最大值",
+                ),
               );
           } else concept.example = teachingMarket(concept.example);
           if (!concept.quiz)
@@ -889,7 +914,11 @@ export function generation(
             if (concept[field] && !checkCalculations(concept[field]))
               delete concept[field];
           }
-          if (concept.quiz && !soundQuiz(concept.quiz)) delete concept.quiz;
+          if (concept.quiz && !soundQuiz(concept.quiz)) {
+            if (concept.check === concept.quiz.prompt)
+              concept.check = concept.heading;
+            delete concept.quiz;
+          }
           if (concept.recall && !soundQuiz(concept.recall))
             delete concept.recall;
           if (concept.chart)
@@ -1566,11 +1595,32 @@ function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
 // stated test input. Never infer a third equation, a domain or a unit.
 function compareLineValues(text: string) {
   const equations = [...text.matchAll(/\$y=(-?\d{1,5})x([+-]\d{1,5})\$/gu)];
-  if (equations.length !== 2 || !/(?:方案|tariff|plan)/iu.test(text))
+  if (
+    equations.length !== 2 ||
+    !/方案\s*A\s*为\s*\$y=[^$]+\$[，,]\s*方案\s*B\s*为\s*\$y=[^$]+\$/u.test(
+      text,
+    ) ||
+    /预算|限额|上限|下限|限价|阈值|门槛|补贴|折扣|封顶|税|budget|threshold|limit|cap|discount|tax/iu.test(
+      text,
+    )
+  )
     return text;
   return text.replace(
     /(\$x=(\d{1,5})\$\s*时\s*)\$(-?\d{1,10})([<>])(-?\d{1,10})\$/gu,
-    (all, lead, input, a, sign, b) => {
+    (all, lead, input, a, sign, b, offset) => {
+      const before = text.slice(0, offset).trimEnd();
+      const after = text.slice(offset + all.length);
+      const direct =
+        /^方案\s*A\s*为\s*\$y=[^$]+\$[，,]\s*方案\s*B\s*为\s*\$y=[^$]+\$。$/u.test(
+          before,
+        ) && /^。?$/u.test(after);
+      if (
+        !direct &&
+        !/^[，,]\s*(?:故|因此|所以)?[^。；\n$]{0,6}(?:\$x[<>]\d+\$\s*时)?方案\s*[AB]\s*更(?:低|便宜|省)/u.test(
+          after,
+        )
+      )
+        return all;
       const [low, high] = equations
         .map((m) => Number(m[1]) * Number(input) + Number(m[2]))
         .sort((a, b) => a - b);
@@ -1613,8 +1663,8 @@ function teachingChapter(
     // Older records put a hint (sometimes a false rule about sales) and
     // the solution together in check. Neither is a standalone question.
     if (unit.quiz) {
+      if (unit.quiz.prompt !== unit.check) delete unit.checkZh;
       unit.check = unit.quiz.prompt;
-      delete unit.checkZh;
     }
     return unit;
   });

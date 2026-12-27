@@ -25,13 +25,22 @@ function straight(l: Series) {
   if (!l.points.every(([x, y]) => close(m * x + c, y))) return;
   return { m, c, includes: (v: number) => v >= x - 1e-9 && v <= end + 1e-9 };
 }
+// Only the generated closed-interval figure uses samples to trace a curve.
+// Its endpoints are included even if the vertex is outside the domain.
+export function intervalEndpoints(chart: Chart) {
+  if (
+    chart.lines.length !== 1 ||
+    !/^(?:Closed interval|闭区间上的图像)(?:\s|$)/u.test(chart.title)
+  )
+    return;
+  const pts = chart.lines[0].points;
+  return [pts[0], pts.at(-1)!];
+}
+
 // Derive labels only for a unique visible intersection of two named lines.
 // Never infer demand / supply from a slope alone, or plot outside the axes.
 export function guideMarks(chart: Chart): Mark[] {
-  if (
-    chart.lines.length === 1 &&
-    /^(?:Closed interval|闭区间上的图像)/u.test(chart.title)
-  ) {
+  if (intervalEndpoints(chart)) {
     const pts = chart.lines[0].points;
     const i = pts.findIndex(
       ([, y], i) =>
@@ -79,11 +88,12 @@ export function guideMarks(chart: Chart): Mark[] {
   }
   return marks;
 }
-export function legend(l: Series, marks: Mark[]) {
+export function legend(l: Series, marks: Mark[], endpoints?: Series["points"]) {
+  const vertex = marks[0];
   const pts =
-    l.points.length > 8 && marks[0]?.name === "V"
-      ? [l.points[0], l.points.at(-1)!]
-      : l.points;
+    endpoints && vertex?.name === "V"
+      ? [endpoints[0], [vertex.x, vertex.y], endpoints[1]]
+      : (endpoints ?? l.points);
   return pts
     .map(([x, y]) => "(" + coordinate(x) + ", " + coordinate(y) + ")")
     .join("   ");

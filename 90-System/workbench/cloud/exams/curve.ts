@@ -176,9 +176,10 @@ export function intervalExample(text: string, english: boolean) {
     )
   )
     return;
-  const equations = [
+  const definitions = [
     ...text.matchAll(/\$([a-z]\(x\)|y)\s*=\s*([^=\n$]{1,80})\$/gu),
-  ].flatMap((m) =>
+  ];
+  const equations = definitions.flatMap((m) =>
     models(m[0]).map((model) => ({ model, expr: m[0], label: m[1] })),
   );
   const domains = [
@@ -187,7 +188,8 @@ export function intervalExample(text: string, english: boolean) {
   if (
     domains.length !== 1 ||
     !equations.length ||
-    /\b(?:and|or)\s+(?:also|another)|[∪∩]|\\(?:cup|cap)\b|\\(?:ge|le)q?\b|[≤≥]/iu.test(
+    definitions.length !== equations.length ||
+    /[<>]|\b(?:and|or)\s+(?:also|another)|[∪∩]|\\(?:cup|cap)\b|\\(?:ge|le)q?\b|[≤≥]/iu.test(
       text,
     )
   )
@@ -245,4 +247,20 @@ export function intervalExample(text: string, english: boolean) {
     caption: reason + " " + answer,
   };
   return { chart, answer, reason };
+}
+
+// A worked illustration can quote a formula in prose. Replacing a student's
+// key requires stronger evidence: the entire task must ask exactly for the
+// two extrema of that single function over precisely this closed interval.
+export function intervalQuiz(text: string, english: boolean) {
+  const task = text
+    .replace(/\$([a-z]\(x\)|y)\s*=\s*([^=\n$]{1,80})\$/gu, "F")
+    .replace(/\$\[\s*(-?\d{1,3})\s*[,，]\s*(-?\d{1,3})\s*\]\$/gu, "D")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const zh =
+    /^(?:已知|给定|设)?(?:二次函数|函数)?\s*F\s*(?:定义在|在)\s*D\s*(?:上|内)?[，,。]?\s*(?:求出?|计算)(?:(?:该|此)?(?:闭)?区间(?:内|上)?的?)?(?:最大值(?:和|与|及|、)最小值|最小值(?:和|与|及|、)最大值)[。.？?]?$/u;
+  const en =
+    /^(?:find|determine) (?:the )?(?:maximum and minimum|minimum and maximum) of F on D[.?]?$/iu;
+  if (zh.test(task) || en.test(task)) return intervalExample(text, english);
 }

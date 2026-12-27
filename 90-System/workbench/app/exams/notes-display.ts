@@ -279,7 +279,11 @@ export function studyGuide(batch: Batch, chapter: Chapter) {
       }
     }
     const got = add(recall, prompt);
-    if (!add(apply, c.quiz) && !got) add(recall, retrieval(c, body, english));
+    const quiz =
+      c.quiz && c.checkZh && c.check === c.quiz.prompt
+        ? { ...c.quiz, prompt: short(c.quiz.prompt, c.checkZh) }
+        : c.quiz;
+    if (!add(apply, quiz) && !got) add(recall, retrieval(c, body, english));
     return {
       heading: c.heading,
       focus,

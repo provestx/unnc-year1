@@ -8,6 +8,7 @@ const {
   chapterDisplay,
   examIssue,
   intervalExample,
+  intervalQuiz,
   guideMarks,
   coordinate,
 } = await stage2Api(
@@ -16,7 +17,7 @@ const {
     additionalExports: [
       'export {generation,project} from "./cloud/exams/generate";',
       'export {examIssue} from "./cloud/exams/output";',
-      'export {intervalExample} from "./cloud/exams/curve";',
+      'export {intervalExample,intervalQuiz} from "./cloud/exams/curve";',
       'export {guideMarks,coordinate} from "./app/exams/notes-figure";',
       'export {studyGuide,chapterDisplay} from "./app/exams/notes-display";',
     ].join("\n"),
@@ -289,4 +290,112 @@ test("fractional quiz scalars stay local and visibly wrong line comparisons are 
     .chapter.concepts[0];
   assert.equal(result.quiz.answer, "0.5");
   assert.match(result.example, /80<110/);
+});
+
+test("never change the target function, side constraints, or budget being compared", () => {
+  assert.match(
+    intervalQuiz("Find the maximum and minimum of $f(x)=x^2$ on $[0,3]$.", true)
+      .answer,
+    /9/,
+  );
+  for (const prompt of [
+    "For $f(x)=x^2$ and $g(x)=2x+1$ find the maximum and minimum of $g(x)$ on $[0,3]$.",
+    "已知 $f(x)=x^2$，求 $-f(x)$ 在 $[0,3]$ 内的最大值与最小值。",
+    "Find the maximum and minimum of $f(x)=x^2$ on $[0,3]$ subject to $x<2$.",
+    "Find the maximum and minimum of $f(x)=x^2$ on $[0,3]$ and add them.",
+  ])
+    assert.equal(intervalQuiz(prompt, true), undefined);
+  assert.equal(
+    intervalExample("$f(x)=x^2$ and $g(x)=2x+1$ on $[0,3]$", true),
+    undefined,
+  );
+  const example =
+    "方案 A 为 $y=5x+10$，方案 B 为 $y=2x+40$。预算为 100 元。$x=20$ 时 $80<100$，故方案 B 不超预算。";
+  for (const b of [batch, { ...batch, attempt: { id: "old" } }]) {
+    const result = request(b).validate(raw({ example }), true);
+    assert.equal(
+      project([result], "notes").chapter.concepts[0].example,
+      example,
+    );
+  }
+});
+test("missing checks and empty optional fields recover locally while v1 retains its original shape", () => {
+  for (const check of [
+    null,
+    " ",
+    { answer: "No." },
+    { ...question, reason: " " },
+    {
+      prompt: "判断 $1=2$ 是否成立？",
+      answer: "No.",
+      reason: "Distinct numbers.",
+    },
+  ]) {
+    const response = ready({
+      focus: " ",
+      formula: "  ",
+      pitfall: null,
+      condition: " ",
+      recall: " ",
+      check,
+    });
+    assert.ok(response.chapter && response.questions.length === 1);
+    assert.equal(response.chapter.concepts[0].quiz, undefined);
+    assert.equal(response.chapter.concepts[0].check, c.heading);
+    assert.ok(
+      studyGuide(batch, project([response], "notes").chapter).checks.length,
+    );
+  }
+  assert.equal(
+    request({ ...batch, attempt: { id: "old" } }).validate(
+      raw({ check: null }),
+      true,
+    ).pending.issue,
+    "exam_schema",
+  );
+});
+test("guide repairs describe a whole chapter and preserve translated self-checks on projection", () => {
+  const pending = ready({ refs: [{ source: 1, page: 20, line: 1 }] }).pending;
+  const repair = generation(batch, pages, [], pending);
+  assert.match(
+    JSON.parse(repair.source).repair.only,
+    /chapter:\{concepts:\[C\]/,
+  );
+  const result = repair.validate(
+    { chapter: raw({ check: question }).chapter },
+    true,
+  );
+  assert.equal(result.questions.length, 1);
+  const zh = "求 $y=2x+3$ 的斜率。";
+  result.chapter.concepts[0].checkZh = zh;
+  const chapter = project([result], "notes", "中英双语").chapter;
+  const guide = studyGuide(
+    { ...batch, plan: { ...plan, language: "中英双语" } },
+    chapter,
+  );
+  assert.equal(guide.checks[0].prompt, zh);
+  assert.equal(guide.checks[0].answer, question.answer);
+  assert.equal(studyGuide(batch, chapter).checks[0].prompt, question.prompt);
+});
+test("a clearing formula must be supported by its complete source, including the second text fragment", () => {
+  const market = [
+    {
+      ...pages[0],
+      text: "Topic 1. Market equilibrium. A competitive market clears where quantity demanded equals quantity supplied. With inverse demand P=18-2Q and inverse supply P=3+Q, equating prices yields Q=5 and P=8.",
+    },
+  ];
+  const input = raw();
+  input.chapter.index = [
+    {
+      kind: "formula",
+      name: "逆需求与逆供给的交点",
+      detail: "均衡处 $Q_d=Q_s$。",
+      refs: [...refs, { source: 1, page: 3, line: 2 }],
+    },
+  ];
+  const lookup = () =>
+    generation(batch, market, []).validate(input, true).chapter.index;
+  assert.match(lookup()[0].detail, /Q_d\(P\^\*\)=Q_s\(P\^\*\)/);
+  input.chapter.index[0].refs = refs;
+  assert.deepEqual(lookup(), []);
 });

@@ -187,13 +187,23 @@ export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
     if (guide && Array.isArray(c.concepts))
       for (const concept of c.concepts) {
         if (!object(concept)) continue;
-        for (const k of ["focus", "condition", "pitfall", "formula"])
-          if (concept[k] === null || concept[k] === "") delete concept[k];
+        const blank = (v: unknown) =>
+          v == null || (typeof v === "string" && !v.trim());
+        for (const k of [
+          "focus",
+          "condition",
+          "pitfall",
+          "formula",
+          "recall",
+          "quiz",
+        ])
+          if (blank(concept[k])) delete concept[k];
         if (
           Array.isArray(concept.example) &&
           concept.example.every((v) => typeof v === "string")
         )
           concept.example = concept.example.join("\n");
+        if (blank(concept.check)) delete concept.check;
         if (object(concept.check) && !("quiz" in concept)) {
           concept.quiz = concept.check;
           delete concept.check;
@@ -217,18 +227,18 @@ export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
           )
             quiz.answer = String(quiz.answer);
           paragraphs(quiz);
-          if (key === "quiz") concept.check ??= quiz.prompt;
+
           // Missing solutions fall back to local retrieval practice, never a guessed answer.
           if (
             Object.keys(quiz).every((k) =>
               ["prompt", "reason", "answer"].includes(k),
             ) &&
-            [quiz.prompt, quiz.answer, quiz.reason].some(
-              (v) => v == null || v === "",
-            )
-          )
+            [quiz.prompt, quiz.answer, quiz.reason].some(blank)
+          ) {
             delete concept[key];
+          } else if (key === "quiz") concept.check ??= quiz.prompt;
         }
+        concept.check ??= concept.heading;
       }
     if (!("questions" in unit) && "questions" in c) {
       unit.questions = c.questions;
