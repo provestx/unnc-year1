@@ -100,7 +100,12 @@ try {
   for (const progress of [0, 1]) {
     await page.reload();
     await page.locator(".exam-history").first().click();
-    const resume = button(progress ? "继续生成本套" : "补全题目");
+    const resume = button(progress ? "只重试第 2 步" : "补全第 2、3 题");
+    await page
+      .locator(".exam-progress")
+      .getByText(/本套已保留/)
+      .waitFor();
+    assert.equal(await button("停止生成").count(), 0);
     await resume.waitFor();
     if (progress === 0) {
       const partial = result("queued");
@@ -187,6 +192,7 @@ try {
     .first()
     .waitFor();
   await button("返回文件").click();
+  await page.locator(".exam-file-grid details summary").click();
   await button("预览分步答案").click();
   const notice = page
     .locator(".exam-document")

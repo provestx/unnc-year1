@@ -9,12 +9,21 @@ export function quoteExamFractions(raw: string) {
     raw = raw.replace(/"(?:[^"\\]|\\.)*"/gu, (s) =>
       s.replace(/[\t\r\n]/gu, (c) => JSON.stringify(c).slice(1, -1)),
     );
-  // A single JSON backslash before frac would decode as a form feed.
-  // Restore only a lone command inside a delimited equation, never an
-  // already escaped command or prose. Further validation still uses KaTeX.
-  if (raw.includes("\\frac{")) {
-    raw = raw.replace(/\$[^$"\r\n]{1,3000}\$/gu, (formula) =>
-      formula.replace(/(?<!\\)\\frac(?=\{)/gu, "\\\\frac"),
+  // Repair a single JSON backslash only inside a complete equation.
+  // e.g. \times and \neq otherwise decode as TAB and newline. Never
+  // change quoted keys, valid doubled slashes or guess a missing closer.
+  if (raw.includes("\\")) {
+    raw = raw.replace(/"(?:[^"\\]|\\.)*"(\s*:)?/gu, (field, colon) =>
+      colon
+        ? field
+        : field.replace(
+            /(?<!\\)\$\$[^$"\r\n]{1,3000}\$\$|(?<!\\)\$[^$"\r\n]{1,3000}\$|(?<!\\)(\\{1,2})\([^"\r\n]{1,3000}?\1\)|(?<!\\)(\\{1,2})\[[^"\r\n]{1,3000}?\2\]/gu,
+            (formula) =>
+              formula.replace(
+                /(?<!\\)\\(?=(?:frac|dfrac|tfrac|sqrt|text|mathrm|mathbf|times|cdot|div|pm|neq?|geq?|leq?|approx|left|right|Delta|delta|theta|lambda|alpha|beta|pi|sum|infty|begin|end)\b|[()[\]%,;!])/gu,
+                "\\\\",
+              ),
+          ),
     );
   }
   if (!raw.includes("/")) return raw;

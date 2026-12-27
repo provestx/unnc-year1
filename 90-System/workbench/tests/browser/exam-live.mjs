@@ -439,6 +439,8 @@ async function run(subject) {
         save();
         if (apiOnly || (part === "formula" && !parts[part].formulae?.length))
           continue;
+        if (part === "key")
+          await page.locator(".exam-file-grid details summary").click();
         await button("预览" + label).click();
         await view.waitFor();
         await page.evaluate(() => document.fonts.ready);

@@ -33,6 +33,7 @@ import { PageChoice } from "./PageChoice";
 import { ScanRecovery } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
 import { Downloads } from "./Downloads";
+import { Checkpoint, resumeLabel } from "./Checkpoint";
 import "./exams.css";
 
 const states = {
@@ -70,6 +71,8 @@ const failure = {
 
 function progressLabel(batch: Batch, waiting: boolean) {
   if (waiting) return "已保存进度";
+  if (batch.state === "failed" && batch.questionIssues?.length)
+    return "需修正 " + batch.questionIssues.length + " 题";
   if (batch.state === "failed" && batch.done) return "部分完成";
   if (batch.state !== "running" && batch.state !== "queued")
     return states[batch.state];
@@ -83,14 +86,6 @@ function progressLabel(batch: Batch, waiting: boolean) {
     (batch.done + 1) +
     (batch.input.mode === "mock" ? " 套" : " 章")
   );
-}
-
-function resumeLabel(batch: Batch) {
-  if (batch.translating) return "继续补译";
-  if (!batch.plan) return "重新分析范围";
-  if (batch.missing === "chapter") return "补全讲义正文";
-  if (batch.missing === "questions") return "补全题目";
-  return batch.input.mode === "notes" ? "继续生成本章" : "继续生成本套";
 }
 
 function PreviewSheet({
@@ -304,13 +299,27 @@ export default function Exams({
     },
     [],
   );
+  const requests = useRef(new Set<string>());
   const action = useCallback(
-    (b: Batch, action: string, params: object = {}, background = false) =>
-      run(
-        () =>
-          client.post({ id: b.id, revision: b.revision, action, ...params }),
-        background,
-      ),
+    async (
+      b: Batch,
+      action: string,
+      params: object = {},
+      background = false,
+    ) => {
+      const key = [b.id, b.revision, action].join("/");
+      if (requests.current.has(key)) return;
+      requests.current.add(key);
+      try {
+        await run(
+          () =>
+            client.post({ id: b.id, revision: b.revision, action, ...params }),
+          background,
+        );
+      } finally {
+        requests.current.delete(key);
+      }
+    },
     [run, client],
   );
   const read = useCallback(
@@ -870,13 +879,13 @@ export default function Exams({
                         {" · "}
                         {batch.done} / {batch.count}{" "}
                         {batch.input.mode === "mock" ? "套" : "章"}
-                        {working
+                        {batch.state !== "complete"
                           ? " · " + batch.progress + " / " + batch.total + " 步"
                           : ""}
                       </span>
                     )}
                   </div>
-                  {waiting && (
+                  {waiting && !error && (
                     <Button
                       type="button"
                       disabled={busy}
@@ -885,7 +894,8 @@ export default function Exams({
                       继续生成
                     </Button>
                   )}
-                  {batch.state === "failed" &&
+                  {!error &&
+                    batch.state === "failed" &&
                     batch.failure !== "source" &&
                     batch.failure !== "blocked" && (
                       <Button
@@ -899,19 +909,21 @@ export default function Exams({
                         {resumeLabel(batch)}
                       </Button>
                     )}
-                  {(batch.state === "uncertain" ||
-                    (batch.state === "cancelled" && batch.attempt)) && (
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => action(batch, "recover")}
-                    >
-                      查看进度
-                    </Button>
-                  )}
-                  {(working ||
-                    batch.state === "uncertain" ||
-                    batch.state === "failed") && (
+                  {!error &&
+                    (batch.state === "uncertain" ||
+                      (batch.state === "cancelled" && batch.attempt)) && (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          pause(true);
+                          void action(batch, "recover");
+                        }}
+                      >
+                        查看进度
+                      </Button>
+                    )}
+                  {working && !waiting && !error && (
                     <Button
                       variant="outline"
                       type="button"
@@ -922,6 +934,16 @@ export default function Exams({
                     </Button>
                   )}
                 </div>
+                {(working ||
+                  batch.state === "failed" ||
+                  batch.state === "uncertain") && (
+                  <Checkpoint
+                    key={batch.revision}
+                    batch={batch}
+                    client={client}
+                  />
+                )}
+                {waiting && <small>继续会使用 AI，保留已保存的内容。</small>}
                 {!!batch.total && batch.state !== "complete" && (
                   <progress
                     value={batch.progress}
@@ -929,9 +951,10 @@ export default function Exams({
                     aria-label="已完成生成步骤"
                   />
                 )}
-                {working && !waiting && (
+                {working && !waiting && !error && (
                   <small>
-                    请保持本页打开，离开后可从考试库继续。停止会保留已完成的内容，已发出的请求可能仍会执行。
+                    请保持本页打开，离开后可从考试库继续。校验失败时最多自动补一次。停止后已发出的请求仍可能消耗
+                    AI 用量。
                   </small>
                 )}
                 {batch.state === "cancelled" && batch.attempt ? (
@@ -942,7 +965,9 @@ export default function Exams({
                   <p>暂时无法确认生成结果。查看进度不会重新发送资料。</p>
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
-                    {failure[batch.failure]}
+                    {batch.failure === "blocked" && batch.checkpoint?.block
+                      ? "本步未通过检查，已停止后续请求。可返回选材调整范围。"
+                      : failure[batch.failure]}
                     {batch.missing === "chapter"
                       ? " 本章练习已保留。"
                       : batch.missing === "questions" &&
@@ -952,7 +977,7 @@ export default function Exams({
                     {batch.done ? " 已完成的内容可在下方下载。" : ""}
                     {batch.failure !== "source" &&
                       batch.failure !== "blocked" &&
-                      " 继续生成会使用 AI。"}
+                      " 继续会保留已保存内容，可能增加 AI 用量。"}
                   </p>
                 ) : null}
               </div>

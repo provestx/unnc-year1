@@ -1,5 +1,5 @@
 import type { Batch, Part, Reading } from "../../lib/exams/contract";
-import type { Client } from "./client";
+import { ExamError, type Client } from "./client";
 
 export const number = (n: number) => String(n).padStart(2, "0");
 export const labels: Record<Part, string> = {
@@ -43,12 +43,13 @@ export function editions(batch: Batch) {
   }
   for (let i = 1; i <= batch.done; i++) {
     if (mock) {
+      if (batch.questionIssues?.some((issue) => issue.book === i)) continue;
       add(i, "paper", 1);
       add(i, "sheet", 2);
       if (!batch.formulaBooks || batch.formulaBooks.includes(i))
         add(i, "formula", 3);
-      add(i, "key", 4);
-      add(i, "review", 5);
+      add(i, "key", 3);
+      add(i, "review", 4);
     } else {
       add(i, "notes", 1);
       add(i, "paper", 2);
@@ -59,15 +60,39 @@ export function editions(batch: Batch) {
   return files;
 }
 
+// Formula sheets are independent references. A practice ZIP contains
+// just the paper and the blank sheet, even when a formula sheet exists.
+export function packFiles(files: FileEntry[], answers: boolean) {
+  return files.filter((f) => f.part !== "formula" && (answers || !f.solution));
+}
+
 export async function readFile(
   client: Client,
-  id: string,
+  batch: Batch,
   { book, part }: FileEntry,
   signal: AbortSignal,
 ): Promise<Reading> {
   signal.throwIfAborted();
-  const { reading } = await client.get({ id, book, part }, signal);
+  if (batch.questionIssues?.some((issue) => issue.book === book))
+    throw new ExamError("UNSAFE_OUTPUT");
+  const { reading } = await client.get(
+    {
+      id: batch.id,
+      book,
+      part,
+      ...(batch.state === "complete" ? { revision: batch.revision } : {}),
+    },
+    signal,
+  );
   signal.throwIfAborted();
+  // Apply a supplied seal consistently to previews, cached PDFs and ZIPs.
+  // Historical records without a seal still require the authorised projection.
+  if (
+    batch.questionVersions &&
+    (!batch.questionVersions[book - 1] ||
+      reading.questionVersion !== batch.questionVersions[book - 1])
+  )
+    throw new ExamError("REVISION_CONFLICT");
   // More chapters may have finished since the user chose to download.
   if (part === "index" && reading.overview) {
     return { ...reading, overview: reading.overview.slice(0, book) };

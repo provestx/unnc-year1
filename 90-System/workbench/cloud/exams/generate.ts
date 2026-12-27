@@ -5,6 +5,7 @@ import {
   schedule,
   sectionParts,
   type Question,
+  type ExamProblem,
   type Batch,
   type Reading,
   type Plan,
@@ -46,6 +47,7 @@ import {
   correction,
   examIssue,
   normalizeExamUnit,
+  normalizeExamPlan,
   rejectOutput,
 } from "./output";
 import type { ModelTemplate } from "../model-request-proof";
@@ -327,10 +329,15 @@ function checkReply(value: unknown) {
       checkReply(item);
     }
 }
-function validateText(value: unknown) {
+function validateText(
+  value: unknown,
+  locate?: (path: string[], formula: number) => void,
+  path: string[] = [],
+) {
   if (typeof value === "object" && value)
     Object.entries(value).forEach(([key, v]) => {
-      if (key !== "excerpt") validateText(v);
+      if (key !== "excerpt")
+        validateText(v, locate, locate ? [...path, key] : []);
     });
   if (typeof value !== "string") return;
   checkSyntax(value);
@@ -349,6 +356,7 @@ function validateText(value: unknown) {
     )
   )
     unsafeModelOutput("forbidden_text");
+  let formula = 0;
   for (const part of splitStudyMath(value)) {
     // Currency outside math is text. Do not accept an unterminated formula
     // such as "$2+x", an unknown TeX command or an unrenderable expression.
@@ -361,8 +369,11 @@ function validateText(value: unknown) {
               "",
             ),
           )
-    )
+    ) {
+      locate?.(path, formula);
       unsafe("exam_math");
+    }
+    if (part.expression) formula++;
   }
 }
 export function validatePlan(
@@ -394,12 +405,14 @@ export type PendingChoices = {
   chapter?: Reading["chapter"];
   issue?: ExamIssue;
   formulae?: Reading["formulae"];
+  attachment?: boolean;
 };
 export function generation(
   batch: Batch,
   pages: Page[],
   previous: string[],
   pending?: PendingChoices,
+  report?: (problem: ExamProblem) => void,
 ) {
   const mode = batch.input.mode;
   const target = batch.plan
@@ -441,7 +454,8 @@ export function generation(
         ? pending.chapter
           ? pending.slots.length !== 0
           : !pending.slots.length || pending.slots.some((q) => !q)
-        : !batch.plan?.sections[target.section]?.choice ||
+        : (!batch.plan?.sections[target.section]?.choice &&
+            !pending.attachment) ||
           pending.slots.length !== target.size))
   )
     unsafe("exam_layout");
@@ -494,21 +508,73 @@ export function generation(
         ? {
             check: correction[batch.repair ?? pending?.issue ?? "exam_schema"],
             only:
-              notes && pending
-                ? pending.chapter
-                  ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
-                  : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
-                : undefined,
+              pending?.attachment && !unit?.size
+                ? "Return only {formulae:[I]}. The questions are complete. Use [] without supporting evidence. Omit questions."
+                : notes && pending
+                  ? pending.chapter
+                    ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
+                    : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
+                  : undefined,
           }
         : undefined,
   });
   const material = pages.map((p) => normal(p.text));
   const examples = pages.map((p) => scenario(p.text));
+  // These breadcrumbs are local to one validation. The executor replaces
+  // exceptions on settlement, so record only approved locators, never data
+  // from an exception, question, answer or model-supplied quotation.
+  let location: Omit<ExamProblem, "issue"> = {};
+  const locateMath = (path: string[], formula: number) => {
+    const field = (
+      ["stem", "ask", "options", "answer", "steps", "review"] as const
+    ).find((name) => path.includes(name));
+    const part = path[0] === "parts" ? Number(path[1]) : NaN;
+    const item =
+      field === "steps" || field === "options"
+        ? Number(path[path.indexOf(field) + 1])
+        : NaN;
+    location = {
+      ...location,
+      formula,
+      ...(field ? { field } : {}),
+      ...(Number.isInteger(item) && item >= 0 && item < 300 ? { item } : {}),
+      ...(Number.isInteger(part) && part >= 0 && part < 15 ? { part } : {}),
+    };
+  };
+  function locateRef(r: z.infer<typeof ref>) {
+    const page = pages.find((p) => p.source === r.source && p.page === r.page);
+    delete location.source;
+    delete location.page;
+    delete location.line;
+    delete location.span;
+    if (!page) return;
+    location.source = r.source;
+    location.page = r.page;
+    location.line =
+      "line" in r && Number.isSafeInteger(r.line) ? r.line : undefined;
+    if ("line" in r) {
+      const parts = numbered.find(
+        (p) => p.source === r.source && p.page === r.page,
+      )!.lines;
+      if (parts[r.line]) {
+        const start = Object.values(parts)
+          .slice(0, r.line - 1)
+          .join("").length;
+        location.span = [start, start + parts[r.line].length];
+      }
+    } else {
+      const start = page.text.indexOf(r.excerpt);
+      if (start >= 0) location.span = [start, start + r.excerpt.length];
+    }
+  }
   const cite = <T extends { refs: z.infer<typeof refs> }>({
     refs,
     ...value
   }: T) => {
-    const references = refs.map(bind);
+    const references = refs.map((r) => {
+      locateRef(r);
+      return bind(r);
+    });
     if (
       mode === "notes" &&
       !references.some(
@@ -533,6 +599,7 @@ export function generation(
         questions?: undefined;
         pending?: undefined;
       } {
+    location = {};
     const seen = new Set(previous.map(scenario));
     try {
       checkReply(raw);
@@ -553,7 +620,7 @@ export function generation(
               .max(24 * 8),
           })
           .strict()
-          .parse(raw);
+          .parse(normalizeExamPlan(raw));
         validatePlan(result.plan, mode);
         const grouped = new Map(
           result.plan.topics.map((title) => [
@@ -568,6 +635,7 @@ export function generation(
               : item.topic;
           const group = grouped.get(title);
           if (!group) return unsafe("exam_scope");
+          locateRef(item.ref);
           const reference = bind(item.ref);
           group.set(JSON.stringify(reference), reference);
           if (group.size > 8) unsafe("exam_reference");
@@ -589,7 +657,7 @@ export function generation(
         .object({
           questions: z.array(z.unknown()).max(6).default([]),
           chapter: z.unknown().optional(),
-          formulae: z.array(entry).max(8).optional(),
+          formulae: z.array(z.unknown()).max(8).optional(),
         })
         .strict()
         .parse(normalizeExamUnit(raw, notes));
@@ -597,7 +665,8 @@ export function generation(
       if (
         section
           ? data.chapter !== undefined ||
-            !data.questions.length ||
+            (!data.questions.length && !pending?.attachment) ||
+            (pending?.attachment && !data.formulae) ||
             (pending && data.questions.length > unit.size) ||
             (!partial && data.questions.length !== unit.size)
           : data.formulae || data.questions.length > 4
@@ -621,7 +690,6 @@ export function generation(
           .map((p) => p.raw)
           .join(" ");
       const paired = (s: string) => chinese(s) && english(prose(s));
-      validateText(data.formulae);
       const prepareEntry = (item: z.infer<typeof entry>) => {
         const bound = cite(item);
         if (notes && bound.kind === "term")
@@ -648,7 +716,7 @@ export function generation(
       };
       const prepareChapter = () => {
         const content = chapter.parse(data.chapter);
-        validateText(content);
+        validateText(content, locateMath);
         for (const concept of content.concepts) {
           concept.example = teachingMarket(concept.example);
           concept.check = teachingMarket(
@@ -690,7 +758,10 @@ export function generation(
       };
       const original = originality(pages, previous);
       const validateQuestion = (item: unknown, position: number) => {
-        validateText(item);
+        const first = (item as { refs?: unknown[] } | null)?.refs?.[0];
+        const locator = ref.safeParse(first);
+        if (locator.success) locateRef(locator.data);
+        validateText(item, locateMath);
         const compiled = compileQuestion(item, batch.plan!, section);
         const derived = compiled !== item;
         const q = question.parse(compiled);
@@ -761,6 +832,7 @@ export function generation(
         const current = new Set<string>();
         const unverifiedParts: number[] = [];
         for (const [index, p] of q.parts.entries()) {
+          location.part = index;
           if (bilingual) {
             const answer = prose(p.answer);
             const steps = p.steps.map((s) => prose(s.text)).join(" ");
@@ -835,6 +907,7 @@ export function generation(
             unsafe("exam_leak");
           current.add(pattern);
         }
+        delete location.part;
         const checked = cite(q);
         if (!original(q)) unsafe("exam_originality");
         for (const pattern of current) seen.add(pattern);
@@ -849,6 +922,12 @@ export function generation(
       let issue: ExamIssue | undefined;
       function rejected(error: unknown) {
         const reason = examIssue(error);
+        if (reason && reason !== "blocked")
+          report?.({
+            ...location,
+            issue: reason,
+            ...(reason === "exam_reference" ? { field: "refs" } : {}),
+          });
         if (reason === "blocked" || !keepValid || (!notes && !partial))
           throw error;
         issue ??= reason ?? "exam_answer";
@@ -873,6 +952,7 @@ export function generation(
         const index =
           section && i >= unit.size ? slots.indexOf(null) : (holes?.[i] ?? i);
         if (index < 0) break;
+        location = { slot: index };
         try {
           slots[index] = validateQuestion(item, unit.start + index);
         } catch (e) {
@@ -904,7 +984,26 @@ export function generation(
           },
         };
       }
-      let added = data.formulae?.flatMap(prepareEntry);
+      // A malformed supplement must not discard validated questions. It
+      // remains private and blocks publication until a valid response.
+      let added: Reading["formulae"];
+      let attachment = false;
+      location = { field: "formulae" };
+      try {
+        added = data.formulae?.flatMap((item) => {
+          const parsed = entry.parse(item);
+          locateRef(parsed.refs[0]);
+          validateText(parsed, locateMath);
+          return prepareEntry(parsed);
+        });
+      } catch (error) {
+        const reason = examIssue(error);
+        if (!keepValid || !reason || reason === "blocked" || !questions.length)
+          throw error;
+        report?.({ ...location, issue: reason });
+        attachment = true;
+        issue ??= reason;
+      }
       // An empty model attachment is not a reason to lose a sourced
       // identity. Only emit a fixed, solution-free relation supported
       // by an already bound course reference on this very paper.
@@ -967,7 +1066,7 @@ export function generation(
             { questions: [], formulae: added },
           ]).slice(0, 8)
         : added;
-      if (questions.length !== slots.length) {
+      if (attachment || questions.length !== slots.length) {
         if (
           questions.length <=
           (pending ? pending.slots.filter(Boolean).length : 0)
@@ -977,6 +1076,7 @@ export function generation(
           questions: [],
           pending: {
             slots,
+            ...(attachment ? { attachment: true } : {}),
             issue: issue ?? "exam_layout",
             ...(formulae ? { formulae } : {}),
           },
@@ -984,6 +1084,40 @@ export function generation(
       }
       return finish({ questions, ...(formulae ? { formulae } : {}) });
     } catch (error) {
+      if (!unit && report) {
+        const issue = examIssue(error);
+        const path =
+          error instanceof z.ZodError ? (error.issues[0]?.path ?? []) : [];
+        const field = (
+          [
+            "partMarks",
+            "optionCount",
+            "instructions",
+            "marks",
+            "count",
+            "topics",
+            "rules",
+            "language",
+            "difficulty",
+            "minutes",
+            "sections",
+            "evidence",
+          ] as const
+        ).find((name) => path.includes(name));
+        const section = path[path.indexOf("sections") + 1];
+        if (issue && issue !== "blocked")
+          report({
+            issue,
+            field: issue === "exam_reference" ? "refs" : (field ?? "plan"),
+            ...(path.includes("sections") &&
+            typeof section === "number" &&
+            section >= 0 &&
+            section < 20
+              ? { section }
+              : {}),
+            ...(issue === "exam_reference" ? location : {}),
+          });
+      }
       return rejectOutput(error, "exam_answer");
     }
   }

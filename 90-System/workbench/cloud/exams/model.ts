@@ -55,6 +55,7 @@ export async function executeExam(
   authorize: () => Promise<void>,
   beforeSend: () => Promise<void>,
   recover: boolean,
+  onUsage?: (tokens: number) => void,
 ) {
   const db = env.DB,
     owner = account(actor),
@@ -128,7 +129,22 @@ export async function executeExam(
         .bind(
           attempt.id,
           attempt.operation,
-          JSON.stringify(start),
+          JSON.stringify({
+            ...start,
+            blueprintVersion: batch.blueprintVersion,
+            ordinal: batch.progress,
+            book: work.unit?.book,
+            section: work.unit?.section,
+            positions:
+              work.unit &&
+              ("indices" in work.unit
+                ? work.unit.indices
+                : Array.from(
+                    { length: work.unit.size },
+                    (_, i) => work.unit!.start + i,
+                  )),
+            translating,
+          }),
           owner,
           batch.id,
           batch.revision,
@@ -152,6 +168,8 @@ export async function executeExam(
         )
         .run();
       if (r.meta.changes !== 1) deny();
+      if (result.billing === "reported" && result.usage?.totalTokens != null)
+        onUsage?.(result.usage.totalTokens);
     },
   };
   const executor = createModelExecutor({
@@ -281,15 +299,34 @@ export async function mayRetry(
   owner: string,
   batch: Batch,
   error: unknown,
+  recovering = false,
 ) {
   if (settledExamFailure(error)) return true;
   const raw = await new D1BudgetStateStore(db).read(
     "execution." + owner + "." + batch.attempt!.operation,
   );
-  if (!raw) return true;
+  // Missing execution state cannot prove an earlier uncertain dispatch
+  // was never sent. Only a fresh failure before the attempt began is safe.
+  if (!raw) {
+    if (recovering || batch.state === "uncertain") return false;
+    return !(await db
+      .prepare(
+        "SELECT 1 FROM exam_attempts WHERE owner_id=? AND batch_id=? AND attempt_id=? AND operation_id=?",
+      )
+      .bind(owner, batch.id, batch.attempt!.id, batch.attempt!.operation)
+      .first());
+  }
   const record = JSON.parse(raw);
   return (
     record.attemptId === batch.attempt!.id &&
-    ["not_sent", "claimed", "reserved"].includes(record.state)
+    ((record.state === "not_sent" &&
+      !record.receipt &&
+      record.result?.billing === "not_sent" &&
+      record.result.attemptId === batch.attempt!.id &&
+      record.result.operationId === batch.attempt!.operation &&
+      record.result.intakeId === batch.id) ||
+      (!recovering &&
+        batch.state !== "uncertain" &&
+        ["claimed", "reserved"].includes(record.state)))
   );
 }

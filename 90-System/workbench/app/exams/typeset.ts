@@ -39,7 +39,21 @@ type Word = {
 };
 type Row = { words: Word[]; w: number; h: number; center: boolean };
 type PageDoc = PDFKit.PDFDocument;
-async function localFont(url: string) {
+// Immutable same-origin assets only. PDFKit documents and private text
+// stay separate. A transient load failure must not poison the next export.
+const fonts = new Map<string, Promise<Uint8Array>>();
+function localFont(url: string) {
+  const cached = fonts.get(url);
+  if (cached) return cached;
+  const request = loadFont(url).catch((error) => {
+    fonts.delete(url);
+    throw error;
+  });
+  fonts.set(url, request);
+  return request;
+}
+
+async function loadFont(url: string) {
   if (new URL(url, location.href).origin !== location.origin) throw Error();
   const response = await fetch(url, {
     cache: "force-cache",
@@ -83,6 +97,7 @@ export async function createPaper(
   input: unknown,
   title: string,
   header: string,
+  signal?: AbortSignal,
 ) {
   const [roman, heavy, math, unitFont, extra, tick, pointer, equations] =
     await Promise.all([
@@ -93,8 +108,9 @@ export async function createPaper(
       localFont(accents),
       localFont(checks),
       localFont(triangles),
-      typesetMath(input),
+      typesetMath(input, signal),
     ]);
+  signal?.throwIfAborted();
   const doc = new PDFDocument({
     size: "A4",
     autoFirstPage: false,
@@ -472,7 +488,7 @@ export class Paper {
     this.rule(this.y, width, left, 1);
     this.gap(14);
   }
-  async finish() {
+  async finish(reminder?: string) {
     const { count } = this.doc.bufferedPageRange();
     for (let i = 0; i < count; i++) {
       this.doc.switchToPage(i);
@@ -480,7 +496,15 @@ export class Paper {
       this.label(this.header, left + 197, 28, width - 197, 9, false, "right");
       this.rule(46, width, left, 0.5);
       this.rule(794, width, left, 0.5);
-      this.label("自主练习材料    ·    非官方试卷", left, 801, 300, 8.5);
+      this.label(
+        reminder && i === count - 1
+          ? reminder + "   ·   自主练习材料    ·    非官方试卷"
+          : "自主练习材料    ·    非官方试卷",
+        left,
+        801,
+        380,
+        8.5,
+      );
       this.label(
         [i + 1, count].join("    /    "),
         left + width - 90,
