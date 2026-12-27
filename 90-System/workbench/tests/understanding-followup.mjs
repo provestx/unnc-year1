@@ -23,6 +23,8 @@ await build({
 });
 const {
   unpackUnderstandingFollowup,
+  understandingFollowup,
+  understandingRequestSchema,
   buildUnderstandingFollowupQuestion,
   UNDERSTANDING_FOLLOWUP_MAX_QUESTION_LENGTH,
 } = await import(pathToFileURL(output));
@@ -96,6 +98,37 @@ test("thread envelope round-trips every round including check answers", () => {
     unpackUnderstandingFollowup(built.question.replace(/长度\d+/, "长度9999")),
     null,
   );
+});
+
+test("check excerpts keep their declared length after request validation", () => {
+  for (const text of [
+    "The constant stays fixed. ",
+    "  First line.\nSecond line.\n\t",
+    "x".repeat(99) + " ignored after truncation",
+  ]) {
+    const parent = {
+      understanding: { question: "What does this mean?" },
+      answers: [
+        { grade: { understanding: { explanation: "Keep it fixed." } } },
+        { text },
+      ],
+    };
+    const built = understandingFollowup(parent, "Why?");
+    const { question } = understandingRequestSchema.parse({
+      question: built.question,
+    });
+    assert.equal(question, built.question);
+    assert.deepEqual(unpackUnderstandingFollowup(question)?.thread[0].checks, [
+      text.slice(0, 100).trimEnd(),
+    ]);
+    assert.equal(parent.answers[1].text, text);
+    assert.equal(
+      unpackUnderstandingFollowup(
+        question.replace(/检查（长度\d+/, "检查（长度101"),
+      ),
+      null,
+    );
+  }
 });
 
 test("long threads fit the question budget by summarizing the oldest rounds first", () => {

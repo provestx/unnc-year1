@@ -124,9 +124,11 @@ export function buildUnderstandingFollowupQuestion(input: {
       question: truncate(round.question, ROUND_QUESTION_CAP),
       explanation: round.explanation,
       explanationLevel: 0,
+      // The request schema trims the whole envelope. Compute the length
+      // after trimming the excerpt's tail, even when the cap cuts on a space.
       checks: round.checks
         .slice(0, 1)
-        .map((check) => truncate(check, CHECK_CAP)),
+        .map((check) => truncate(check, CHECK_CAP).trimEnd()),
       dropped: false,
     }))
     .filter((round) => round.question || round.explanation);

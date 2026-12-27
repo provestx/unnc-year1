@@ -3189,6 +3189,10 @@ export class PrivateLearningService {
     const draftIndex = old.answers.findLastIndex(
       (answer) => answer.questionId === request.questionId,
     );
+    const next = this.next(old);
+    // Editing a saved draft leaves the previous "don't know" event in place.
+    // Pause the current draft even when that event can be reused.
+    if (guidedUnknown && next.guidedDraft) next.guidedDraft.paused = true;
     // Repeated autosaves across pages can have new operation IDs. Keep
     // one learning event and one completion, but receipt each accepted save.
     if (
@@ -3204,7 +3208,7 @@ export class PrivateLearningService {
           request.operationId,
           hash,
           old,
-          this.next(old),
+          next,
         )
       ).receipt;
     }
@@ -3222,11 +3226,9 @@ export class PrivateLearningService {
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413, false, true);
-    const next = this.next(old);
     if (next.guided) {
       next.guided.state = "answering";
-      if (guidedUnknown && next.guidedDraft) next.guidedDraft.paused = true;
-      else delete next.guidedDraft;
+      if (!guidedUnknown) delete next.guidedDraft;
     }
     // A previous answer's feedback, or a guided question, is known assistance.
     // Never allow a later client declaration to erase that evidence within the

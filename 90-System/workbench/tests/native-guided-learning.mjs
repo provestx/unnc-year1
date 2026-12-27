@@ -1123,6 +1123,61 @@ test("guided unknown preserves old-readable state and only a restored answer can
   assert.notEqual(submitted.answers.at(-1).condition, "unknown");
 });
 
+test("repeating don't know pauses an edited draft without duplicating the event or losing history", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const { receipt } = await openGuided(f, candidate);
+  const draft = (row, answer) =>
+    f.service.saveAnswer(f.alice, {
+      ...mutation(row),
+      questionId,
+      answer,
+      draft: true,
+      guidedSubmission: { mode: "full" },
+    });
+  const skip = (row) => ({
+    ...mutation(row),
+    questionId,
+    answer: "",
+    answerKind: "dont_know",
+  });
+  const { session } = await gradeSaved(f, await draft(receipt, "FIRST_TRY"));
+  const first = await f.service.saveAnswer(
+    f.alice,
+    skip(await draft(session, "DRAFT_A")),
+  );
+  const previous = await f.service.readSession(f.alice, first.sessionId);
+  const edited = await draft(first, "DRAFT_B");
+  const request = skip(edited);
+  const second = await f.service.saveAnswer(f.alice, request);
+  assert.deepEqual(await f.service.saveAnswer(f.alice, request), second);
+  const repository = f.reopenRepository();
+  const saved = await repository.session(aliceId, first.sessionId);
+  assert.equal(saved.guidedDraft.paused, true);
+  assert.equal(saved.guidedDraft.text, "DRAFT_B");
+  assert.deepEqual(saved.guidedDraft.target, { mode: "full" });
+  assert.deepEqual(saved.answers, previous.answers);
+  assert.deepEqual(saved.job, previous.job);
+  const original = await repository.operationSnapshot(
+    aliceId,
+    "save",
+    first.operationId,
+  );
+  assert.equal(original.guidedDraft.text, "DRAFT_A");
+  assert.equal(original.guidedDraft.paused, true);
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(second)),
+    "INVALID_INPUT",
+  );
+  assert.equal(f.counters.sends, 2);
+  assert.equal(f.counters.reserves, 2);
+  const restored = await draft(saved, saved.guidedDraft.text);
+  const { session: completed } = await gradeSaved(f, restored);
+  assert.deepEqual(completed.answers.slice(0, -1), previous.answers);
+  assert.equal(completed.answers.at(-1).text, "DRAFT_B");
+  assert.equal(f.counters.sends, 3);
+});
+
 test("a guided result without current key points cannot unlock passed state", async (t) => {
   const f = await fixture(t, { omitPoints: true });
   const { candidate } = await formalBasis(f);
