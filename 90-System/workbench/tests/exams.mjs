@@ -2341,6 +2341,48 @@ test("ordinary market choices must identify a unique clearing value and the same
     );
   }
   const imbalance = "Demand $Q_d=100-2P$ and supply $Q_s=20+2P$.";
+  // A nonbinding control is not an instruction to evaluate the curves
+  // at the published limit. Separate an explicit evaluation from a cap.
+  for (const [ask, answer, wrong] of [
+    ["At a price ceiling of 25, find the surplus.", "0", "20"],
+    ["At a price floor of 15, find the shortage.", "0", "20"],
+    ["With a ceiling at P=25, find the surplus.", "0", "20"],
+    ["With a ceiling at P=25, find the surplus at P=25.", "20", "0"],
+    ["At the market price of 25, find the surplus.", "20", "0"],
+    ["At a price of 10, what price clears the shortage?", "20", "40"],
+    [
+      "At a price of 10, what percentage of demand is the shortage?",
+      "50%",
+      "40%",
+    ],
+    [
+      "At a price of 10, what percentage of supply is the shortage?",
+      "100%",
+      "50%",
+    ],
+    ["At a price of 30, what is the ratio of surplus to supply?", "1/2", "40"],
+  ]) {
+    assert.equal(check(imbalance, ask, answer), true, ask);
+    assert.equal(check(imbalance, ask, wrong), false, ask);
+  }
+  assert.equal(
+    check(
+      imbalance,
+      "At a price of 10, what price clears the shortage?",
+      "20",
+      ["20", "P=20", "40"],
+    ),
+    false,
+  );
+  assert.equal(
+    check(
+      imbalance,
+      "At a price of 10, what percentage of demand is the shortage?",
+      "50%",
+      ["50%", "50", "40%"],
+    ),
+    false,
+  );
   const options = [
     "A shortage of 20 units.",
     "A surplus of 20 units.",

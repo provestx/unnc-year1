@@ -1,5 +1,5 @@
 import type { Question, QuestionIssue } from "../../lib/exams/contract";
-import { agrees, marketAtPrice } from "./linear";
+import { agrees, gapMeasure, marketAtPrice, matchesMeasure } from "./linear";
 type Choice = Omit<Question, "refs">;
 
 type Verdict =
@@ -131,11 +131,12 @@ function marketChoice(q: Choice, input: string): Verdict | undefined {
   const data = gapQuestion(q, input);
   if (!data) return;
   const { market, gap, shortage, surplus, ask } = data;
-  // Only discount a numerical price given as context. A second price
-  // mention may be the requested answer and must still veto gap proof.
-  const target = ask.replace(
-    /\bat (?:a |the )?(?:market )?price(?: ceiling| floor| cap)? (?:of |= *)?[£€¥]?\d+(?:\.\d+)?(?=[\s,;:?.!]|$)/u,
-    "",
+  const target = gapMeasure(
+    ask,
+    shortage,
+    surplus,
+    market,
+    market.clearingPrice,
   );
   const matches = (value: number, s: string) => {
     if (close(value, gap)) return true;
@@ -144,16 +145,13 @@ function marketChoice(q: Choice, input: string): Verdict | undefined {
     if (raw) return agrees(raw, Math.abs(gap), plain(input + " " + s));
   };
   const verdict = unique(q, (s) => {
+    if (target === "unknown") return;
+    if (typeof target === "object")
+      return matchesMeasure(target, s, plain(input + " " + s));
     const value = gapOption(s);
     if (value !== undefined) return matches(value, s);
     // A numeric magnitude has a direction only when the ask supplies one.
-    if (
-      shortage === surplus ||
-      /\b(?:price|traded|sold|ratio|percent(?:age)?)\b|成交|价格|比例/u.test(
-        target,
-      )
-    )
-      return;
+    if (shortage === surplus) return;
     const amount = /^(\d+(?:\.\d+)?)\s*(?:units?|个?单位)?$/u.exec(plain(s));
     if (amount)
       return agrees(

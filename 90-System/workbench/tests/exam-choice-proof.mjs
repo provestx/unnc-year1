@@ -185,6 +185,139 @@ test("a fixed price in the question is not the quantity being asked for", () => 
     assert.notEqual(choiceProof(q)?.state, "verified");
   }
 });
+test("a clearing price and a shortage share use their own units in generation and saved papers", () => {
+  const stem = "Demand is $Q_d=60-2P$ and supply is $Q_s=2P$.";
+  const options = ["20", "15", "0", "50"];
+  const clear = ["Set demand equal to supply.", "$60-2P=2P$ gives $P=15$."];
+  const share = [
+    "At the given price, $Q_d=40$, $Q_s=20$.",
+    "The shortage is 20 units, so $20/40=50\\%$.",
+  ];
+  for (const [ask, answers, correct, steps] of [
+    [
+      "At a price ceiling of 10, what price clears the shortage?",
+      options,
+      2,
+      clear,
+    ],
+    [
+      "A price ceiling of 10 applies. Which price eliminates the shortage?",
+      options,
+      2,
+      clear,
+    ],
+    [
+      "At a price of 10, what percentage of demand is the shortage?",
+      options,
+      4,
+      share,
+    ],
+    [
+      "At a price of 10, what percentage of quantity demanded is the shortage?",
+      options.map((s) => s + "%"),
+      4,
+      share,
+    ],
+    ["当价格上限为10时，短缺量占需求量的百分之几？", options, 4, share],
+    [
+      "At a price of 10, what is the shortage as a fraction of quantity demanded?",
+      ["1/4", "1/3", "1/2", "1"],
+      3,
+      share,
+    ],
+    [
+      "At a price ceiling of 20, what is the surplus?",
+      options,
+      3,
+      ["The clearing price is 15.", "This ceiling does not bind."],
+    ],
+    [
+      "At a price floor of 10, what is the shortage?",
+      options,
+      3,
+      ["The clearing price is 15.", "This floor does not bind."],
+    ],
+  ]) {
+    const q = choice(
+      stem,
+      ask,
+      answers,
+      correct,
+      steps,
+      "Use the requested measure.",
+    );
+    assert.equal(choiceProof(q)?.state, "verified", ask);
+    const page = work().validate({ questions: [first, q] }, true);
+    assert.equal(page.pending, undefined, ask);
+    assert.equal(
+      project([page], "key").questions[1].unverifiedParts,
+      undefined,
+      ask,
+    );
+    const wrong = structuredClone(q);
+    wrong.correct = 1;
+    wrong.parts[0].answer = answers[0];
+    assert.equal(choiceProof(wrong)?.reason, "wrong_answer", ask);
+    assert.throws(
+      () => project([{ questions: [first, wrong] }], "paper"),
+      unsafe,
+      ask,
+    );
+    const saved = work().validate({ questions: [first, wrong] }, true);
+    assert.equal(
+      saved.pending.corrections[0].issue.reason,
+      "wrong_answer",
+      ask,
+    );
+    const fixed = work(saved.pending).validate({ questions: [q] }, true);
+    assert.deepEqual(fixed.questions, page.questions, ask);
+  }
+  const ambiguous = choice(
+    stem,
+    "At a price of 10, what is the shortage percentage?",
+    options,
+    4,
+    share,
+    "Check the base.",
+  );
+  assert.deepEqual(
+    work().validate({ questions: [first, ambiguous] }).questions[1]
+      .unverifiedParts,
+    [0],
+  );
+  for (const [ask, correct, contradiction] of [
+    [
+      "At a price of 10, what price clears the shortage?",
+      2,
+      "The equilibrium price is 20.",
+    ],
+    ["At a price of 10, what price clears the shortage?", 2, "$P^*=20$."],
+    [
+      "At a price of 10, what percentage of demand is the shortage?",
+      4,
+      "The shortage is 20% of demand.",
+    ],
+  ]) {
+    const q = choice(
+      stem,
+      ask,
+      options,
+      correct,
+      [share[0], contradiction],
+      "Check both curves.",
+    );
+    assert.throws(
+      () => work().validate({ questions: [first, q] }),
+      unsafe,
+      contradiction,
+    );
+    assert.throws(
+      () => project([{ questions: [first, q] }], "key"),
+      unsafe,
+      contradiction,
+    );
+  }
+});
 test("positive variants include Chinese, excess supply and different coefficients", () => {
   const q = choice(
     "市场需求为 Qd=64−4P，供给为 Qs=2P+4，限价为 8。",
