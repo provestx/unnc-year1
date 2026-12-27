@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ExamIssue } from "../model-output-diagnostics";
 import { validLayout } from "./parts";
 export { sectionParts } from "./parts";
 import { CONTRACT_VERSION, uuid } from "../stage2-contracts";
@@ -140,7 +141,10 @@ export type Batch = {
     | "uncertain"
     | "cancelled"
     | "complete";
-  failure?: "invalid" | "source" | "quota" | "service";
+  failure?: "invalid" | "source" | "quota" | "service" | "blocked" | ExamIssue;
+  // Server-only decisions on the current ordinal. No provider text or answers.
+  repair?: ExamIssue;
+  missing?: "chapter" | "questions";
   sources: {
     title: string;
     digest: string;

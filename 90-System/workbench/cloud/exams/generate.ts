@@ -34,7 +34,16 @@ import {
 import { citations, ref } from "./citations";
 import { originality } from "./originality";
 import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
-import { IntakeError } from "../../lib/intake/errors";
+import {
+  unsafeModelOutput,
+  type ExamIssue,
+} from "../../lib/model-output-diagnostics";
+import {
+  correction,
+  examIssue,
+  normalizeExamUnit,
+  rejectOutput,
+} from "./output";
 import type { ModelTemplate } from "../model-request-proof";
 
 export type Page = {
@@ -92,9 +101,8 @@ export const languageTemplates: ModelTemplate[] = [
   templates[1],
   { id: "exam-language-v1", purpose: "intake_draft", text: translationPrompt },
 ];
-const unsafe = (): never => {
-  throw new IntakeError("UNSAFE_OUTPUT", 422);
-};
+const unsafe = (issue: ExamIssue = "exam_answer"): never =>
+  unsafeModelOutput(issue);
 const text = z.string().trim().min(1).max(3000);
 const short = text.max(160);
 const refs = z.array(ref).min(1).max(8);
@@ -280,7 +288,7 @@ function checkVisible(value?: string) {
         ),
     )
   )
-    unsafe();
+    unsafe("exam_leak");
 }
 function validateText(value: unknown) {
   if (typeof value === "object" && value)
@@ -301,18 +309,25 @@ function validateText(value: unknown) {
           "",
         ),
     ) ||
-    /<\/?[a-z][^>]*>|https?:\/\/|\\(?:href|includegraphics|html|url|def|gdef|newcommand|color|phantom)|[\u202a-\u202e\u2066-\u2069]/i.test(
-      value,
+    /<\s*\/?\s*(?:script|iframe|img|object|embed|svg|style|html|link|meta|video|audio|form|input|button|math)\b|<\/?[a-z][\w:-]*(?:\s+[^<>$]*?)?\/?>|<\|[^>]*\|>|https?:\/\/|(?:javascript|vbscript|file)\s*:|data\s*:\s*(?:text\/html|image\/svg)|\\(?:href|includegraphics|html|url|def|gdef|newcommand|color|phantom)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/iu.test(
+      value.normalize("NFKC"),
     )
   )
-    unsafe();
+    unsafeModelOutput("forbidden_text");
   for (const part of splitStudyMath(value)) {
+    // Currency outside math is text. Do not accept an unterminated formula
+    // such as "$2+x", an unknown TeX command or an unrenderable expression.
     if (
       part.expression
         ? !renderStudyMath(part.expression, part.display)
-        : /\$|\\[a-z]+|\\[()[\]]/i.test(part.raw)
+        : /\$|\\[a-z]+|\\[()[\]]/i.test(
+            part.raw.replace(
+              /\\?\$\s*\d+(?:,\d{3})*(?:\.\d+)?(?=$|[\s.,，。;；:：?!？！)）]|\p{Script=Han})/gu,
+              "",
+            ),
+          )
     )
-      unsafe();
+      unsafe("exam_math");
   }
 }
 export function validatePlan(
@@ -325,7 +340,7 @@ export function validatePlan(
   if (new Set(rules.map(normal)).size !== rules.length) unsafe();
   rules.forEach(checkVisible);
   for (const section of plan.sections) {
-    if (!validLayout(section)) unsafe();
+    if (!validLayout(section)) unsafe("exam_layout");
     checkVisible(section.type);
     checkVisible(section.instructions);
   }
@@ -334,13 +349,15 @@ export function validatePlan(
       ? !plan.sections.length || (confirmed && !plan.minutes)
       : plan.sections.length > 0 || plan.minutes !== 0
   )
-    unsafe();
+    unsafe("exam_layout");
 }
 // Stored only in the current unfinished step. Never expose solutions on a
 // batch response or include them in the next provider prompt.
 export type PendingChoices = {
   slots: (Question | null)[];
   language?: Reading;
+  chapter?: Reading["chapter"];
+  issue?: ExamIssue;
   formulae?: Reading["formulae"];
 };
 export function generation(
@@ -374,20 +391,27 @@ export function generation(
           const next = translationTask(draft)!.apply(raw, validateText);
           validateText(next);
           return next;
-        } catch {
-          return unsafe();
+        } catch (error) {
+          return rejectOutput(error, "exam_language");
         }
       },
     };
   }
+  const notes = mode === "notes";
   if (
     pending &&
     (!target ||
-      !batch.plan?.sections[target.section]?.choice ||
-      pending.slots.length !== target.size)
+      (notes
+        ? pending.chapter
+          ? pending.slots.length !== 0
+          : !pending.slots.length || pending.slots.some((q) => !q)
+        : !batch.plan?.sections[target.section]?.choice ||
+          pending.slots.length !== target.size))
   )
-    unsafe();
-  const holes = pending?.slots.flatMap((q, i) => (q ? [] : [i]));
+    unsafe("exam_layout");
+  const holes = notes
+    ? undefined
+    : pending?.slots.flatMap((q, i) => (q ? [] : [i]));
   const unit =
     target && holes
       ? {
@@ -396,7 +420,7 @@ export function generation(
           indices: holes.map((i) => target.start + i),
         }
       : target;
-  if (pending)
+  if (pending && !notes)
     previous = previous.concat(
       pending.slots.flatMap((q) =>
         q ? q.parts.map((p) => q.stem + " " + p.ask) : [],
@@ -427,6 +451,20 @@ export function generation(
     plan: batch.plan,
     unit: scope,
     previous: previous.slice(-60).map((s) => s.slice(0, 120)),
+    // Correction details come last so they do not invalidate the shared
+    // system, ordered source pages, confirmed plan or assigned unit prefix.
+    repair:
+      batch.repair || (notes && pending)
+        ? {
+            check: correction[batch.repair ?? pending?.issue ?? "exam_schema"],
+            only:
+              notes && pending
+                ? pending.chapter
+                  ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
+                  : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
+                : undefined,
+          }
+        : undefined,
   });
   const material = pages.map((p) => normal(p.text));
   const examples = pages.map((p) => scenario(p.text));
@@ -441,7 +479,7 @@ export function generation(
         (r) => batch.input.sources[r.source - 1].role === "course",
       )
     )
-      unsafe();
+      unsafe("exam_reference");
     return { ...value, refs: references };
   };
   function validate(
@@ -498,7 +536,7 @@ export function generation(
           if (group.size > 8) unsafe();
         }
         const evidence = Array.from(grouped).flatMap(([topic, group]) => {
-          if (!group.size) return unsafe();
+          if (!group.size) return unsafe("exam_reference");
           return Array.from(group.values(), (ref) => ({ topic, ref }));
         });
         for (const s of result.plan.sections) {
@@ -512,21 +550,25 @@ export function generation(
       }
       const data = z
         .object({
-          questions: z.array(z.unknown()).min(1).max(6),
-          chapter: chapter.optional(),
+          questions: z.array(z.unknown()).max(6).default([]),
+          chapter: z.unknown().optional(),
           formulae: z.array(entry).max(8).optional(),
         })
         .strict()
-        .parse(raw);
+        .parse(normalizeExamUnit(raw, notes));
       const partial = keepValid && section?.choice && (target?.size ?? 0) > 1;
       if (
         section
-          ? data.chapter ||
+          ? data.chapter !== undefined ||
+            !data.questions.length ||
             (pending && data.questions.length > unit.size) ||
             (!partial && data.questions.length !== unit.size)
-          : !data.chapter || data.formulae || data.questions.length > 4
+          : data.formulae ||
+            data.questions.length > 4 ||
+            (pending?.chapter && data.chapter !== undefined) ||
+            (pending?.slots.length && data.questions.length)
       )
-        unsafe();
+        unsafe("exam_layout");
       const bilingual = examLanguage(batch.plan!.language) === "bilingual";
       const chinese = (s: string) => /\p{Script=Han}/u.test(s);
       const english = (s: string) => /[a-z]{2,}/iu.test(s);
@@ -536,44 +578,12 @@ export function generation(
           .map((p) => p.raw)
           .join(" ");
       const paired = (s: string) => chinese(s) && english(prose(s));
-      validateText(data.chapter);
       validateText(data.formulae);
-      for (const concept of data.chapter?.concepts ?? []) {
-        concept.example = teachingMarket(concept.example);
-        concept.check = teachingMarket(
-          slopeCheck(concept.example, concept.check),
-        );
-        if (concept.chart)
-          sampleCurve(
-            [concept.body, concept.example].join("\n"),
-            concept.chart,
-          );
-        if (
-          bilingual &&
-          !paired([concept.body, concept.example, concept.check].join(" ")) &&
-          (!keepValid || !english(prose(concept.body)))
-        )
-          unsafe();
-        if (
-          concept.chart &&
-          !checkLinearChart(
-            [concept.body, concept.example, concept.chart.caption].join("\n"),
-            concept.chart,
-          )
-        )
-          unsafe();
-        if (
-          ![concept.body, concept.example, concept.check].every(
-            checkCalculations,
-          )
-        )
-          unsafe();
-      }
       const prepareEntry = (item: z.infer<typeof entry>) => {
         const bound = cite(item);
-        if (data.chapter && bound.kind === "term")
+        if (notes && bound.kind === "term")
           bound.detail = teachingMarket(bound.detail);
-        if (!data.chapter) {
+        if (!notes) {
           checkVisible(item.name);
           checkVisible(item.detail);
           bound.refs.forEach((r) => checkVisible(r.excerpt));
@@ -593,6 +603,48 @@ export function generation(
         if (!checkCalculations(accepted.detail)) unsafe();
         return [accepted];
       };
+      const prepareChapter = () => {
+        const content = chapter.parse(data.chapter);
+        validateText(content);
+        for (const concept of content.concepts) {
+          concept.example = teachingMarket(concept.example);
+          concept.check = teachingMarket(
+            slopeCheck(concept.example, concept.check),
+          );
+          if (concept.chart)
+            sampleCurve(
+              [concept.body, concept.example].join("\n"),
+              concept.chart,
+            );
+          if (
+            bilingual &&
+            !paired([concept.body, concept.example, concept.check].join(" ")) &&
+            (!keepValid || !english(prose(concept.body)))
+          )
+            unsafe("exam_language");
+          if (
+            concept.chart &&
+            !checkLinearChart(
+              [concept.body, concept.example, concept.chart.caption].join("\n"),
+              concept.chart,
+            )
+          )
+            unsafe("exam_chart");
+          if (
+            ![concept.body, concept.example, concept.check].every(
+              checkCalculations,
+            )
+          )
+            unsafe();
+        }
+        return {
+          ...content,
+          concepts: content.concepts.map(cite),
+          index: formulaSheet([
+            { questions: [], formulae: content.index.flatMap(prepareEntry) },
+          ]),
+        };
+      };
       const original = originality(pages, previous);
       const validateQuestion = (item: unknown, position: number) => {
         validateText(item);
@@ -600,7 +652,7 @@ export function generation(
         const derived = compiled !== item;
         const q = question.parse(compiled);
         for (const p of q.parts) {
-          if (data.chapter && !q.options.length && !derived)
+          if (notes && !q.options.length && !derived)
             alignWorkedPrice(q.stem, p);
           if (p.strategy && !q.strategy) q.strategy = p.strategy;
           delete p.strategy;
@@ -611,7 +663,7 @@ export function generation(
             ? !batch.plan!.topics.includes(q.topic)
             : q.topic !== unit.topic)
         )
-          unsafe();
+          unsafe("exam_scope");
         const choice = section ? section.choice : q.options.length > 0;
         if (choice) {
           if (
@@ -627,13 +679,14 @@ export function generation(
             unsafe();
           q.parts[0].answer = q.options[q.correct! - 1];
           validateEliminations(q);
-          if (section && !matchesObjective(section, position, q)) unsafe();
+          if (section && !matchesObjective(section, position, q))
+            unsafe("exam_scope");
         } else if (
           q.options.length ||
           q.correct !== undefined ||
           q.eliminations
         )
-          unsafe();
+          unsafe("exam_layout");
         if (
           section &&
           !matchesLayout(
@@ -642,7 +695,7 @@ export function generation(
             q.options.length,
           )
         )
-          unsafe();
+          unsafe("exam_layout");
         if (
           q.chart &&
           !checkLinearChart(
@@ -650,7 +703,7 @@ export function generation(
             q.chart,
           )
         )
-          unsafe();
+          unsafe("exam_chart");
         const exposed = [
           q.stem,
           ...q.options,
@@ -679,7 +732,7 @@ export function generation(
                 !paired(steps) &&
                 (!keepValid || chinese(steps)))
             )
-              unsafe();
+              unsafe("exam_language");
           }
           // A positive proof is distinct from the absence of a contradiction.
           // Every verifier can veto an inconsistent result, including a later
@@ -713,7 +766,8 @@ export function generation(
             unsafe();
           if (!verified && quantitativeAnswer(p.answer, q.options))
             unverifiedParts.push(index);
-          if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks) unsafe();
+          if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks)
+            unsafe("exam_layout");
           const key = normal(q.stem + " " + p.ask);
           const pattern = scenario(q.stem + " " + p.ask);
           if (
@@ -729,22 +783,47 @@ export function generation(
                 ))) ||
             material.some((m) => m.includes(key))
           )
-            unsafe();
+            unsafe("exam_originality");
           if (
             !choice &&
             normal(p.answer).length >= 8 &&
             key.includes(normal(p.answer))
           )
-            unsafe();
+            unsafe("exam_leak");
           current.add(pattern);
         }
         const checked = cite(q);
-        if (!original(q)) unsafe();
+        if (!original(q)) unsafe("exam_originality");
         for (const pattern of current) seen.add(pattern);
         return unverifiedParts.length
           ? { ...checked, unverifiedParts }
           : checked;
       };
+      // Notes and their independent exercises have disjoint contracts.
+      // Keep a complete, validated side private at this ordinal until its
+      // counterpart passes. Never send it to the provider or overwrite it.
+      let ready = pending?.chapter;
+      let issue: ExamIssue | undefined;
+      function rejected(error: unknown) {
+        const reason = examIssue(error);
+        if (
+          reason === "blocked" ||
+          !keepValid ||
+          (notes && pending) ||
+          (!notes && !partial)
+        )
+          throw error;
+        issue ??=
+          reason ??
+          (error instanceof z.ZodError ? "exam_schema" : "exam_answer");
+      }
+      if (notes && !ready) {
+        try {
+          ready = prepareChapter();
+        } catch (error) {
+          rejected(error);
+        }
+      }
       // Model arrays are positional. A short result is a prefix of the
       // requested slots. Preserve validated entries, including on a retry
       // of non-contiguous indices, and leave every omitted position empty.
@@ -761,7 +840,7 @@ export function generation(
         try {
           slots[index] = validateQuestion(item, unit.start + index);
         } catch (e) {
-          if (!partial) throw e;
+          rejected(e);
           slots[index] = null;
         }
       }
@@ -775,98 +854,101 @@ export function generation(
           return { questions: [], pending: { slots: [], language: doc } };
         return doc;
       };
-      if (!data.chapter) {
-        let added = data.formulae?.flatMap(prepareEntry);
-        // An empty model attachment is not a reason to lose a sourced
-        // identity. Only emit a fixed, solution-free relation supported
-        // by an already bound course reference on this very paper.
-        if (!added?.length) {
-          const language = examLanguage(batch.plan!.language);
-          const label = (en: string, zh: string) =>
-            language === "en" ? en : language === "zh" ? zh : en + " / " + zh;
-          const course = questions
-            .flatMap((q) => q.refs ?? [])
-            .filter((r) => batch.input.sources[r.source - 1].role === "course");
-          const supported = course.filter(
-            (r) =>
-              !leak.test(r.excerpt) &&
-              !officialClaim.test(r.excerpt) &&
-              !/[?？]|\b(?:example|worked|answer|incorrect|not)\b|错误|答案|并非/iu.test(
-                r.excerpt,
-              ),
-          );
-          const supplement: NonNullable<typeof added> = [];
-          const append = (
-            test: RegExp,
-            name: string,
-            expression: string,
-            meaning: string,
-          ) => {
-            const ref = supported.find((r) =>
-              test.test(r.excerpt.replace(/[\s_{}$]/gu, "")),
-            );
-            if (ref)
-              supplement.push({
-                kind: "formula",
-                name,
-                detail: expression + "\n" + meaning,
-                refs: [ref],
-              });
-          };
-          append(
-            /(?:shortage|短缺量?)(?:equals|=|为|等于)qd\(pc\)[-−]qs\(pc\)/iu,
-            label("Binding price ceiling", "有约束力的价格上限"),
-            "$S=Q_d(P_c)-Q_s(P_c)$",
-            label(
-              "At a binding ceiling, subtract quantity supplied from quantity demanded. Use the same quantity units and time period.",
-              "在上限价格下，用需求量减去供给量。两者应使用相同的数量单位和统计周期。",
-            ),
-          );
-          append(
-            /(?:m|slope|斜率)=\(y2[-−]y1\)\/\(x2[-−]x1\)/iu,
-            label("Slope", "直线斜率"),
-            "$m=\\frac{y_2-y_1}{x_2-x_1}$",
-            label(
-              "For two distinct horizontal coordinates, this is the change in output per unit change in input.",
-              "两点的横坐标不同时，斜率表示输入每增加一个单位时输出的变化量。",
-            ),
-          );
-          if (supplement.length) added = supplement;
-        }
-        const formulae = pending?.formulae
-          ? formulaSheet([
-              { questions: [], formulae: pending.formulae },
-              { questions: [], formulae: added },
-            ]).slice(0, 8)
-          : added;
-        if (questions.length !== slots.length) {
-          if (
-            questions.length <=
-            (pending ? pending.slots.filter(Boolean).length : 0)
-          )
-            unsafe();
-          return {
-            questions: [],
-            pending: { slots, ...(formulae ? { formulae } : {}) },
-          };
-        }
-        return finish({ questions, ...(formulae ? { formulae } : {}) });
+      if (notes) {
+        if (ready && questions.length)
+          return finish({ chapter: ready, questions });
+        if (!keepValid || pending || (!ready && !questions.length))
+          return unsafe(issue ?? "exam_schema");
+        return {
+          questions: [],
+          pending: {
+            slots: questions,
+            ...(ready ? { chapter: ready } : {}),
+            issue: issue ?? "exam_schema",
+          },
+        };
       }
-      return finish({
-        questions,
-        chapter: {
-          ...data.chapter,
-          concepts: data.chapter.concepts.map(cite),
-          index: formulaSheet([
-            {
-              questions: [],
-              formulae: data.chapter.index.flatMap(prepareEntry),
-            },
-          ]),
-        },
-      });
-    } catch {
-      return unsafe();
+      let added = data.formulae?.flatMap(prepareEntry);
+      // An empty model attachment is not a reason to lose a sourced
+      // identity. Only emit a fixed, solution-free relation supported
+      // by an already bound course reference on this very paper.
+      if (!added?.length) {
+        const language = examLanguage(batch.plan!.language);
+        const label = (en: string, zh: string) =>
+          language === "en" ? en : language === "zh" ? zh : en + " / " + zh;
+        const course = questions
+          .flatMap((q) => q.refs ?? [])
+          .filter((r) => batch.input.sources[r.source - 1].role === "course");
+        const supported = course.filter(
+          (r) =>
+            !leak.test(r.excerpt) &&
+            !officialClaim.test(r.excerpt) &&
+            !/[?？]|\b(?:example|worked|answer|incorrect|not)\b|错误|答案|并非/iu.test(
+              r.excerpt,
+            ),
+        );
+        const supplement: NonNullable<typeof added> = [];
+        const append = (
+          test: RegExp,
+          name: string,
+          expression: string,
+          meaning: string,
+        ) => {
+          const ref = supported.find((r) =>
+            test.test(r.excerpt.replace(/[\s_{}$]/gu, "")),
+          );
+          if (ref)
+            supplement.push({
+              kind: "formula",
+              name,
+              detail: expression + "\n" + meaning,
+              refs: [ref],
+            });
+        };
+        append(
+          /(?:shortage|短缺量?)(?:equals|=|为|等于)qd\(pc\)[-−]qs\(pc\)/iu,
+          label("Binding price ceiling", "有约束力的价格上限"),
+          "$S=Q_d(P_c)-Q_s(P_c)$",
+          label(
+            "At a binding ceiling, subtract quantity supplied from quantity demanded. Use the same quantity units and time period.",
+            "在上限价格下，用需求量减去供给量。两者应使用相同的数量单位和统计周期。",
+          ),
+        );
+        append(
+          /(?:m|slope|斜率)=\(y2[-−]y1\)\/\(x2[-−]x1\)/iu,
+          label("Slope", "直线斜率"),
+          "$m=\\frac{y_2-y_1}{x_2-x_1}$",
+          label(
+            "For two distinct horizontal coordinates, this is the change in output per unit change in input.",
+            "两点的横坐标不同时，斜率表示输入每增加一个单位时输出的变化量。",
+          ),
+        );
+        if (supplement.length) added = supplement;
+      }
+      const formulae = pending?.formulae
+        ? formulaSheet([
+            { questions: [], formulae: pending.formulae },
+            { questions: [], formulae: added },
+          ]).slice(0, 8)
+        : added;
+      if (questions.length !== slots.length) {
+        if (
+          questions.length <=
+          (pending ? pending.slots.filter(Boolean).length : 0)
+        )
+          unsafe(issue ?? "exam_layout");
+        return {
+          questions: [],
+          pending: {
+            slots,
+            issue: issue ?? "exam_layout",
+            ...(formulae ? { formulae } : {}),
+          },
+        };
+      }
+      return finish({ questions, ...(formulae ? { formulae } : {}) });
+    } catch (error) {
+      return rejectOutput(error, "exam_answer");
     }
   }
   return {

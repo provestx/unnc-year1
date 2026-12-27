@@ -14,7 +14,17 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import type { AccessIdentityPort } from "../access/identity";
-import { executeExam, mayRetry, type ExamEnvironment } from "./model";
+import {
+  executeExam,
+  mayRetry,
+  settledExamFailure,
+  type ExamEnvironment,
+} from "./model";
+import { examIssue } from "./output";
+import {
+  examReasons,
+  type ExamIssue,
+} from "../../lib/model-output-diagnostics";
 import { collect, preview } from "./sources";
 import { coverage, scanPages, type ExamOcr } from "./ocr";
 import {
@@ -118,6 +128,18 @@ export function examService(
         b = await change(b, { state: "running", attempt, failure: undefined });
         if (b.attempt?.id !== attempt.id) return b;
       }
+      // One follow-up at this ordinal. Only an acknowledged, settled result
+      // authorizes it. A recovery read or a translation must never re-send.
+      function repair(issue: ExamIssue): Partial<Batch> {
+        return !recover && b.plan && !b.repair && !b.translating
+          ? {
+              state: "queued",
+              repair: issue,
+              attempt: undefined,
+              failure: undefined,
+            }
+          : { state: "failed", failure: issue, attempt: undefined };
+      }
       const authorize = async () => {
         await collect(db, owner, b.input, b.sources);
         await withLiveIdentityRead(async () => {
@@ -184,15 +206,27 @@ export function examService(
           if ("language" in output.pending) {
             return await change(
               b,
-              { state: "queued", translating: true, attempt: undefined },
+              {
+                state: "queued",
+                translating: true,
+                missing: undefined,
+                repair: undefined,
+                attempt: undefined,
+              },
               { book: work.unit.book, output },
             );
           }
-          // A settled partial response is saved at the current ordinal. Only
-          // a deliberate retry can fill the missing positions.
+          // Atomically checkpoint only validated content. The public batch
+          // gets a scope and reason, never a question, answer or draft.
           return await change(
             b,
-            { state: "failed", failure: "invalid", attempt: undefined },
+            {
+              ...repair(output.pending.issue ?? "exam_schema"),
+              missing:
+                b.input.mode === "notes" && !output.pending.chapter
+                  ? "chapter"
+                  : "questions",
+            },
             { book: work.unit.book, output },
           );
         }
@@ -203,6 +237,8 @@ export function examService(
           {
             state: next ? "queued" : "complete",
             progress,
+            repair: undefined,
+            missing: undefined,
             translating: undefined,
             done: next ? next.book - 1 : b.count,
             ...(b.formulaBooks &&
@@ -227,9 +263,10 @@ export function examService(
           return latest;
         }
         const code = err instanceof Error && "code" in err ? err.code : null;
+        const issue = code === "UNSAFE_OUTPUT" ? examIssue(err) : undefined;
         const failure =
           code === "UNSAFE_OUTPUT"
-            ? "invalid"
+            ? (issue ?? "invalid")
             : code === "SOURCE_UNAVAILABLE" || code === "NO_PAGE_TEXT"
               ? "source"
               : code === "USAGE_LIMIT"
@@ -238,6 +275,8 @@ export function examService(
         const safe = await mayRetry(db, owner, b, err);
         if (b.state === "cancelled")
           return safe ? change(b, { attempt: undefined }) : b;
+        if (issue && issue !== "blocked" && settledExamFailure(err))
+          return change(b, repair(issue));
         return change(b, { state: safe ? "failed" : "uncertain", failure });
       }
     }
@@ -311,12 +350,23 @@ export function examService(
           ...(b.input.mode === "mock" ? { formulaBooks: [] } : {}),
         });
       }
-      if (cmd.action === "retry" && b.state === "failed")
+      if (cmd.action === "retry" && b.state === "failed") {
+        if (b.failure === "source" || b.failure === "blocked")
+          return conflict();
+        await collect(db, owner, b.input, b.sources);
+        // Pre-upgrade failures only recorded "invalid". Continue from the
+        // same pinned sources and ordinal. Do not regenerate the plan.
+        const reason =
+          b.failure === "invalid"
+            ? "exam_schema"
+            : examReasons.find((r) => r === b.failure);
         return change(b, {
           state: "queued",
           attempt: undefined,
+          repair: b.plan && !b.translating ? (reason ?? b.repair) : undefined,
           failure: undefined,
         });
+      }
       if (cmd.action === "advance" && b.state === "queued")
         return advance(b, false);
       if (

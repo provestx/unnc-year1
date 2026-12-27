@@ -3,6 +3,12 @@
 // formula, alter valid quoted text, or loosen the shared strict parser.
 export function quoteExamFractions(raw: string) {
   if (raw.length > 256_000) return raw;
+  // An actual line break or tab in a quoted teaching paragraph is data.
+  // Escape it in place. Never add a closing quote or infer a missing field.
+  if (/[\t\r\n]/u.test(raw))
+    raw = raw.replace(/"(?:[^"\\]|\\.)*"/gu, (s) =>
+      s.replace(/[\t\r\n]/gu, (c) => JSON.stringify(c).slice(1, -1)),
+    );
   // A single JSON backslash before frac would decode as a form feed.
   // Restore only a lone command inside a delimited equation, never an
   // already escaped command or prose. Further validation still uses KaTeX.

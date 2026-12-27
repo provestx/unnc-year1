@@ -29,6 +29,7 @@ import {
 } from "./model-response";
 import {
   modelOutputDiagnostic,
+  registerModelOutputDiagnostic,
   unsafeModelOutput,
 } from "../lib/model-output-diagnostics";
 import {
@@ -162,6 +163,10 @@ type RecordState = {
 // Only these product routes may be emitted. Do not log a template, ID,
 // dynamic model name or a caller-provided string.
 const cachePurposes = [
+  "exam_plan",
+  "exam_notes",
+  "exam_mock",
+  "exam_language",
   "intake_text",
   "intake_visual",
   "archived_ocr",
@@ -830,9 +835,7 @@ function executor(
         if (state.purpose === "intake_draft")
           return options.isScanBatch?.(request)
             ? parseScanBatchJson(content)
-            : parseIntakeModelJson(
-                options.normalizeIntakeContent?.(content) ?? content,
-              );
+            : parseIntakeModelJson(content, options.normalizeIntakeContent);
         if (state.purpose !== "private_learning_grade")
           return parseStrictModelJson(content);
         try {
@@ -1754,6 +1757,8 @@ function executor(
           result.code === "UNSAFE_OUTPUT"
         ) {
           const error = new IntakeError("UNSAFE_OUTPUT", 422);
+          if (failureDiagnostic)
+            registerModelOutputDiagnostic(error, failureDiagnostic.reason);
           if (result.billing === "reported")
             settledIntakeFailures.set(error, { executor: port, request });
           throw error;
