@@ -12,6 +12,7 @@ import {
   intakeCourseCandidates,
   type DraftInput,
 } from "../lib/intake/validation";
+import { guidedForModel } from "../lib/learning/guided-answers";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
@@ -1206,7 +1207,7 @@ export async function createProductionModelDomainPorts(
         (await requestHash(input.source)) ||
       (await requestHash(session.understanding ?? null)) !==
         (await requestHash(input.understanding ?? null)) ||
-      (await requestHash(session.guided ?? null)) !==
+      (await requestHash(guidedForModel(session) ?? null)) !==
         (await requestHash(input.guided ?? null)) ||
       (await requestHash(job.answerIds)) !==
         (await requestHash(input.answers.map((a) => a.answerId))) ||

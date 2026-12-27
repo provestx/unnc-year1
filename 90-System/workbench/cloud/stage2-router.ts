@@ -994,6 +994,7 @@ async function dispatch(
           .object({
             materialVersionId: uuid.optional(),
             sourceSessionId: uuid.optional(),
+            round: z.literal("1").optional(),
             page: z.literal("1").optional(),
             cursor: z.string().max(1024).optional(),
           })
@@ -1001,6 +1002,17 @@ async function dispatch(
       );
       if (input.cursor && !input.page)
         throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.round) {
+        if (input.page || !input.sourceSessionId)
+          throw new Stage2BoundaryError("INVALID_INPUT");
+        return learningJson(
+          await learning.readFollowupRound(
+            principal,
+            input.sourceSessionId,
+            input.materialVersionId,
+          ),
+        );
+      }
       if (input.page && input.sourceSessionId)
         throw new Stage2BoundaryError("INVALID_INPUT");
       if (input.page) {

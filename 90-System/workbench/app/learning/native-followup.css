@@ -573,3 +573,38 @@ body:has(> [data-followup-focus="true"])
   color: var(--primary);
   text-underline-offset: 3px;
 }
+
+.native-followup .followup-revision,
+.native-followup .followup-recommendation {
+  border-block: 1px solid var(--border);
+  padding-block: 16px;
+  margin-block: 16px;
+}
+.native-followup .followup-revision blockquote {
+  white-space: pre-wrap;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  background: var(--secondary);
+}
+.native-followup .followup-revision ul {
+  margin-block: 6px 12px;
+  padding-inline-start: 1.2em;
+  list-style: disc;
+}
+.native-followup .followup-conflict button {
+  margin: 4px 8px 4px 0;
+}
+.native-followup .followup-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.native-followup .followup-confirm input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}

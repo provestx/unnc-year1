@@ -62,6 +62,7 @@ export const modelPayload = (r: LearningModelRequest) => ({
     answerId: a.answerId,
     questionId: a.questionId,
     text: a.text,
+    ...(a.guidedSubmission ? { guidedSubmission: a.guidedSubmission } : {}),
   })),
 });
 export const learningModelHash = (r: LearningModelRequest) =>

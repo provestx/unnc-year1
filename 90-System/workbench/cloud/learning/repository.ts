@@ -1,3 +1,4 @@
+import { validGuidedVersions } from "../../lib/learning/guided-answers";
 import { prepareReviewTaskCompletion } from "../site-tasks";
 import { bytesHash } from "../../lib/intake/primitives";
 import {
@@ -20,6 +21,8 @@ import {
   followupCursorSchema,
   followupHistoryCursorSchema,
   guidedSchema,
+  guidedDraftSchema,
+  guidedSubmissionSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
   LearningError,
@@ -58,6 +61,7 @@ const sessionSchema = z
       .union([storedRecallModeSchema, z.literal("understanding")])
       .optional(),
     guided: guidedSchema.optional(),
+    guidedDraft: guidedDraftSchema.optional(),
     reviewBasis: guidedBasisSchema.optional(),
     reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
@@ -72,6 +76,7 @@ const sessionSchema = z
             condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: time,
             grade: gradeSchema.shape.items.element.nullable(),
+            guidedSubmission: guidedSubmissionSchema.optional(),
           })
           .strict(),
       )
@@ -202,6 +207,7 @@ function consistentSession(value: LearningSession) {
     (value.understanding &&
       (value.source.questions.length !== 1 || value.guided)) ||
     (value.mode === "drill") !== !!value.guided ||
+    !validGuidedVersions(value) ||
     (value.reviewLegacyTask &&
       (!value.reviewBasis ||
         value.reviewLegacyTask.taskId !==
@@ -646,7 +652,7 @@ export class D1LearningRepository implements LearningRepository {
         `
       WITH saves_window AS MATERIALIZED (
         SELECT rowid AS seq,session_id,evidence FROM private_learning_operations
-        WHERE owner_id=? AND route='save'
+        WHERE owner_id=? AND (route='save' OR (route='grade' AND json_extract(evidence,'$.session.mode')='drill'))
           AND strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
         ORDER BY rowid DESC LIMIT 10000
       ), latest_day AS MATERIALIZED (
@@ -678,7 +684,7 @@ export class D1LearningRepository implements LearningRepository {
       FROM recent o
       JOIN private_learning_sessions s ON s.owner_id=o.owner_id AND s.session_id=o.session_id,
         json_each(o.evidence,'$.session.answers') a
-      WHERE o.owner_id=? AND o.route='save' AND s.state='active'
+      WHERE o.owner_id=? AND o.route IN ('save','grade') AND s.state='active'
         AND json_extract(s.payload,'$.erased') IS NOT 1
         AND COALESCE(json_extract(o.evidence,'$.session.mode'),'recall') != 'understanding'
         AND strftime('%Y-%m-%d',json_extract(o.evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
@@ -687,7 +693,7 @@ export class D1LearningRepository implements LearningRepository {
       ), origins AS MATERIALIZED (
         SELECT candidate.sessionId,candidate.answerId,
           (SELECT MIN(saved.rowid) FROM private_learning_operations saved
-           WHERE saved.owner_id=? AND saved.session_id=candidate.sessionId AND saved.route='save'
+           WHERE saved.owner_id=? AND saved.session_id=candidate.sessionId AND saved.route IN ('save','grade')
              AND EXISTS(SELECT 1 FROM json_each(saved.evidence,'$.session.answers') prior
                WHERE json_extract(prior.value,'$.answerId')=candidate.answerId)
           ) AS answerSeq
@@ -899,6 +905,26 @@ export class D1LearningRepository implements LearningRepository {
         throw unavailable();
       return { session: this.decodeSession(row), answerId: row.answerId };
     });
+  }
+  async passedFollowupAnswerIds(ownerId: string, sessionId: string) {
+    owner(ownerId);
+    uuid.parse(sessionId);
+    const rows = await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT DISTINCT json_extract(payload,'$.guided.basis.answerId') AS answerId
+       FROM private_learning_sessions
+       WHERE owner_id=? AND state='active' AND json_extract(payload,'$.mode')='drill'
+         AND json_extract(payload,'$.guided.basis.sessionId')=?
+         AND json_extract(payload,'$.guided.state')='passed'
+         AND json_extract(payload,'$.answers[#-1].grade.verdict')='correct'
+         AND COALESCE(json_array_length(payload,'$.answers[#-1].grade.formatIssues'),0)=0`,
+        )
+        .bind(ownerId, sessionId)
+        .all<{ answerId: string }>(),
+    );
+    if (!rows.success) throw unavailable();
+    return rows.results.map((row) => uuid.parse(row.answerId));
   }
   async hasPassedFollowup(
     ownerId: string,

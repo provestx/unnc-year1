@@ -124,15 +124,11 @@ const server = http.createServer(async (request, response) => {
       const saved = {
         ...session,
         revision: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        answers: [
-          {
-            answerId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-            questionId: "Q1",
-            text: body.answer,
-            savedAt: "2026-10-28T10:00:00.000Z",
-            grade: null,
-          },
-        ],
+        guidedDraft: {
+          text: body.answer,
+          target: body.guidedSubmission,
+          updatedAt: "2026-10-28T10:00:00.000Z",
+        },
       };
       return setTimeout(() => {
         retryResponseSent = true;
@@ -352,7 +348,8 @@ test("uncertain save pauses and resumes with the original operation and without 
   );
   assert.equal(uncertainPosts.length, 2);
   assert.deepEqual(uncertainPosts[1], uncertainPosts[0]);
-  assert.equal(await page.getByText(draft, { exact: true }).count(), 1);
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(await page.locator(".followup-round").count(), 0);
   assert.equal(
     uncertainPosts.some((post) => post.route === "grade"),
     false,

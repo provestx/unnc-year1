@@ -178,6 +178,21 @@ export const openSchema = z
       !v.reviewBasis ||
       (v.mode === "recall" && v.source.questionIds.length === 1),
   );
+// One editable draft per single-question drill. Only a grade admission
+// promotes it to an immutable answer. No client-supplied prior text.
+export const guidedSubmissionSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("full") }).strict(),
+  z.object({ mode: z.literal("supplement"), baseAnswerId: uuid }).strict(),
+]);
+export type GuidedSubmission = z.infer<typeof guidedSubmissionSchema>;
+export const guidedDraftSchema = z
+  .object({
+    text: z.string().min(1).max(8000),
+    target: guidedSubmissionSchema,
+    updatedAt: z.string().datetime({ offset: true }),
+    paused: z.literal(true).optional(),
+  })
+  .strict();
 export const saveSchema = z
   .object({
     ...mutation,
@@ -186,10 +201,14 @@ export const saveSchema = z
     answerKind: z.enum(["text", "dont_know"]).optional(),
     condition: z.enum(["unknown", "independent", "hinted"]).optional(),
     draft: z.boolean().optional(),
+    guidedSubmission: guidedSubmissionSchema.optional(),
   })
   .strict()
   .refine((value) => value.answerKind !== "dont_know" || value.answer === "");
 export const mutationSchema = z.object(mutation).strict();
+export const gradeRequestSchema = mutationSchema.extend({
+  confirmedBaseAnswerId: uuid.optional(),
+});
 export const gradeFailureSchema = z
   .object({
     answerId: uuid,
@@ -212,12 +231,22 @@ export const gradeSchema = z
             errorKind: z.enum(["none", "minor", "core"]),
             feedback: z.string().min(1).max(2000),
             understanding: understandingExplanationSchema.optional(),
+            // A versioned guided response may include a fourth or fifth
+            // string. Keep these for inspection, never promote them to a
+            // required point. Other flows still enforce three at validation.
             keyPoints: z
               .array(z.string().min(1).max(300))
               .min(1)
-              .max(3)
+              .max(5)
               .optional(),
             keyPointsIncomplete: z.boolean().optional(),
+            guidedPoints: z
+              .object({
+                passed: z.array(z.string().trim().min(1).max(300)).max(5),
+                missing: z.array(z.string().trim().min(1).max(300)).max(5),
+              })
+              .strict()
+              .optional(),
             formatIssues: z
               .array(
                 z
@@ -292,6 +321,7 @@ export type Answer = {
   questionId: string;
   text: string;
   kind?: "text" | "dont_know";
+  guidedSubmission?: GuidedSubmission;
   // Independent is a learner report; absent legacy conditions are unknown.
   condition?: "unknown" | "independent" | "hinted";
   savedAt: string;
@@ -382,6 +412,7 @@ export type LearningSession = {
   mode?: "recall" | "drill" | "understanding";
   understanding?: UnderstandingContext;
   guided?: GuidedContext;
+  guidedDraft?: z.infer<typeof guidedDraftSchema>;
   reviewBasis?: z.infer<typeof guidedBasisSchema>;
   reviewLegacyTask?: z.infer<typeof reviewLegacyProofSchema>;
   answers: Answer[];
@@ -608,6 +639,10 @@ export interface LearningRepository {
     operationId: string,
   ): Promise<LearningSession | null>;
   commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
+  passedFollowupAnswerIds?(
+    ownerId: string,
+    sessionId: string,
+  ): Promise<string[]>;
   hasPassedFollowup?(
     ownerId: string,
     basis: z.infer<typeof guidedBasisSchema>,

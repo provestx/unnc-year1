@@ -20,7 +20,7 @@ export type LearningModelRequest = {
   requestHash: string;
   source: VerifiedSource;
   answers: readonly Answer[];
-  guided?: GuidedContext;
+  guided?: GuidedContext & { priorAnswers?: string[] };
   understanding?: import("../../lib/learning/understanding").UnderstandingContext;
 };
 export interface LearningModelPort {
