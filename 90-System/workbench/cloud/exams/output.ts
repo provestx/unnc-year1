@@ -268,7 +268,25 @@ export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
     for (const q of unit.questions) {
       if (!object(q)) continue;
       fields(q);
-      if ("model" in q) continue;
+      if ("model" in q) {
+        // Only a market defines both the shortage target and a price cap.
+        // Some notes replies copy "line" from the example envelope. Keep
+        // every parameter and all compiler/domain/citation checks intact.
+        const m = q.model;
+        if (
+          guide &&
+          object(m) &&
+          m.type === "line" &&
+          Number.isSafeInteger(m.cap) &&
+          Array.isArray(m.targets) &&
+          m.targets.length === 1 &&
+          m.targets[0] === "shortage" &&
+          typeof q.topic === "string" &&
+          /ceiling|price cap|shortage|最高限价|价格上限|短缺/iu.test(q.topic)
+        )
+          m.type = "market";
+        continue;
+      }
       for (const key of ["strategy", "eliminations", "correct"])
         if (q[key] === null) delete q[key];
       q.options ??= [];

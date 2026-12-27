@@ -98,8 +98,9 @@ function steps(text: string) {
 // hints or a question with its solution attached to a standalone quiz.
 function retrieval(c: Concept, body: string, english: boolean): Check {
   const lines = steps(body);
-  const statement =
+  const selected =
     (!english && lines.find((s) => han.test(s))) || lines[0] || body;
+  const statement = english ? selected : concise(selected);
   const example = english ? c.example : concise(c.example, c.exampleZh);
   // Use the actual given amounts as a scenario when the explanation
   // describes the quantities. Do not strip prices from the source example.
@@ -122,6 +123,16 @@ function retrieval(c: Concept, body: string, english: boolean): Check {
         reason: example,
       };
   }
+  const rule =
+    /^(.{2,24}?(?:的斜率|的价格|的数量|的截距))((?:不随|随|保持|恒为).{2,35})[。.]$/u.exec(
+      statement,
+    );
+  if (!english && rule && !statement.includes("$"))
+    return {
+      prompt: rule[1] + "如何变化？请给出理由。",
+      answer: rule[2] + "。",
+      reason: example,
+    };
   const math = splitStudyMath(statement).find((s) => s.expression);
   if (
     math &&

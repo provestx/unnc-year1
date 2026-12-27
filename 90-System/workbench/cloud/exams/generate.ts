@@ -843,7 +843,15 @@ export function generation(
         ).parse(data.chapter);
         validateText(content, locateMath);
         for (const concept of content.concepts) {
-          concept.example = teachingMarket(concept.example);
+          if (guide) {
+            concept.example = explainParallelLines(concept.example);
+            if (concept.quiz)
+              concept.quiz.reason = explainParallelLines(concept.quiz.reason);
+            if (concept.recall)
+              concept.recall.reason = explainParallelLines(
+                concept.recall.reason,
+              );
+          } else concept.example = teachingMarket(concept.example);
           if (!concept.quiz)
             concept.check = teachingMarket(
               slopeCheck(concept.example, concept.check),
@@ -1470,6 +1478,46 @@ export function inspectChoice(q: Question) {
 }
 type Concept = NonNullable<Reading["chapter"]>["concepts"][number];
 
+// A proof by contradiction deliberately writes an impossible equality.
+// Only rewrite a cancellation we can prove (same slope and exact unequal
+// constants in BOTH equations, immediately followed by a contradiction).
+// Ordinary erroneous equalities still go through the arithmetic checker.
+function explainParallelLines(text: string) {
+  return text.replace(
+    /\$(-?\d{1,5})x\+(\d{1,5})=\1x\+(\d{1,5})\$\s*[，,]?\s*(?:化为|得到?|推出|implies|gives)\s*\$\2=\3\$\s*[，,]?\s*(?=矛盾|(?:a )?contradiction)/giu,
+    (all, a, b, c) =>
+      Number(b) === Number(c)
+        ? all
+        : /\p{Script=Han}/u.test(all)
+          ? "$" +
+            a +
+            "x+" +
+            b +
+            "=" +
+            a +
+            "x+" +
+            c +
+            "$ 要求两截距相等，但 $" +
+            b +
+            "\\ne " +
+            c +
+            "$，"
+          : "$" +
+            a +
+            "x+" +
+            b +
+            "=" +
+            a +
+            "x+" +
+            c +
+            "$ requires equal intercepts, but $" +
+            b +
+            "\\ne " +
+            c +
+            "$, ",
+  );
+}
+
 // Reject a bad add-on locally. A partial self-check never invalidates the
 // independently graded practice questions or an otherwise usable chapter.
 function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
@@ -1490,6 +1538,30 @@ function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
   );
 }
 
+// With exactly two explicit tariff equations, compute both costs at a
+// stated test input. Never infer a third equation, a domain or a unit.
+function compareLineValues(text: string) {
+  const equations = [...text.matchAll(/\$y=(-?\d{1,5})x([+-]\d{1,5})\$/gu)];
+  if (equations.length !== 2 || !/(?:方案|tariff|plan)/iu.test(text))
+    return text;
+  return text.replace(
+    /(\$x=(\d{1,5})\$\s*时\s*)\$(-?\d{1,10})([<>])(-?\d{1,10})\$/gu,
+    (all, lead, input, a, sign, b) => {
+      const [low, high] = equations
+        .map((m) => Number(m[1]) * Number(input) + Number(m[2]))
+        .sort((a, b) => a - b);
+      if (
+        low === high ||
+        !(+a === low || +a === high || +b === low || +b === high)
+      )
+        return all;
+      return (
+        lead + "$" + (sign === "<" ? low + "<" + high : high + ">" + low) + "$"
+      );
+    },
+  );
+}
+
 function teachingChapter(
   chapter: NonNullable<Reading["chapter"]>,
   english: boolean,
@@ -1498,7 +1570,7 @@ function teachingChapter(
   const concepts = chapter.concepts.map((c) => {
     if (!c.example) return c;
     const extra = teachingPractice(c, english);
-    const unit = { ...c };
+    const unit = { ...c, example: compareLineValues(c.example) };
     if (extra.chart && !unit.chart) unit.chart = extra.chart;
     if (extra.condition) unit.condition ??= extra.condition;
     if (extra.formula) unit.formula ??= extra.formula;

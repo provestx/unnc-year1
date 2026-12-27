@@ -68,18 +68,22 @@ export function writeGuide(
   }
 
   p.para(title, { size: 21, gap: 9, bold: true, color: navy, keep: 88 });
-  titleRow(
-    t("本章复习要点", "Chapter essentials"),
-    opening(units[0].focus, step),
-  );
-  for (const [i, u] of units.entries()) {
-    const line =
-      short || u.heading === u.focus
-        ? u.focus
-        : u.heading + "   ·   " + u.focus;
-    number(i, line, { ...step, gap: 6, color: navy });
+  if (short) {
+    const u = units[0];
+    const lead = u.focus === u.heading ? u.body || u.focus : u.focus;
+    p.para(t("复习要点　", "Key idea   ") + lead, { ...body, color: navy });
+  } else {
+    titleRow(
+      t("本章复习要点", "Chapter essentials"),
+      opening(units[0].focus, step),
+    );
+    for (const [i, u] of units.entries()) {
+      const line =
+        u.heading === u.focus ? u.focus : u.heading + "   ·   " + u.focus;
+      number(i, line, { ...step, gap: 6, color: navy });
+    }
+    p.gap(4);
   }
-  p.gap(4);
   for (const [i, u] of units.entries()) {
     const lead = u.condition
       ? t("适用条件　", "Condition   ") + u.condition
@@ -88,7 +92,7 @@ export function writeGuide(
     if (!short || title !== u.heading)
       titleRow(no(i) + "    " + u.heading, Math.max(70, opening(first) + 18));
     if (lead) p.para(lead, { ...body, bold: true, color: teal });
-    if (u.body) p.para(u.body, body);
+    if (u.body && !(short && u.focus === u.heading)) p.para(u.body, body);
     if (u.terms.length) p.para(u.terms.join("   ·   "), quiet);
     if (u.formula)
       highlight(u.formula, { center: true, size: 11.7 }, "#EAF2F5", navy);
@@ -155,7 +159,7 @@ export function writeGuide(
 
   if (!checks.length) return;
   const question = { ...step, gap: 10 };
-  const scratch = checks.length > 4 ? 20 : 13;
+  const scratch = checks.length > 4 ? 20 : short ? 10 : 13;
   const need = checks.reduce(
     (sum, q) => sum + height(q.prompt, question) + scratch,
     48,
