@@ -223,6 +223,14 @@ test("closed extrema use feasible inputs, ties and exact vertex; no inference fr
   assert.match(fixed.reason, /f\(2\)=12.*f\(4\)=16.*f\(7\)=7/);
   const sample = intervalExample("$f(x)=9-(x-3)^2$ on $[1,5]$", true);
   assert.match(sample.answer, /x=1, 5/);
+  assert.deepEqual(
+    intervalExample("For $f(x)=9-(x-3)^2$, $a=-1<0$. Consider $[1,5]$.", true),
+    sample,
+  );
+  assert.equal(
+    intervalExample("For $f(x)=9-(x-3)^2$ when $x<3$. Consider $[1,5]$.", true),
+    undefined,
+  );
   assert.deepEqual(guideMarks(sample.chart), [{ name: "V", x: 3, y: 9 }]);
   for (const [x, y] of sample.chart.lines[0].points)
     assert.equal(y, 9 - (x - 3) ** 2);

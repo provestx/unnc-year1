@@ -190,7 +190,9 @@ export function intervalExample(text: string, english: boolean) {
     !equations.length ||
     definitions.length !== equations.length ||
     /[<>]|\b(?:and|or)\s+(?:also|another)|[∪∩]|\\(?:cup|cap)\b|\\(?:ge|le)q?\b|[≤≥]/iu.test(
-      text,
+      // The sign of the leading coefficient describes the opening,
+      // not an extra inequality on the input.
+      text.replace(/\$a\s*=\s*-?\d+(?:\.\d+)?\s*[<>]\s*0\$/gu, ""),
     )
   )
     return;

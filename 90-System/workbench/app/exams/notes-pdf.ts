@@ -48,10 +48,16 @@ export function writeGuide(
     const h = height(text, s) + 14;
     p.need(h <= 600 ? h + 7 : opening(text, s));
     if (h <= 600) {
+      // Math glyphs are opaque for Safari printing. Keep the formula
+      // panel white with a coloured outline so fractions blend in.
       p.doc
         .save()
+        .lineWidth(0.65)
         .rect(56, p.y, 483, h)
-        .fill(fill)
+        .fillAndStroke(
+          text.includes("$") ? "#FFFFFF" : fill,
+          accent === navy ? "#9BB4C3" : "#D9BBA6",
+        )
         .rect(56, p.y, 2.6, h)
         .fill(accent)
         .restore();
@@ -248,6 +254,18 @@ export function writeGuide(
   else if (!short) p.gap(24);
   const ans = { ...step, bold: true, color: teal },
     reason = { ...step, gap: 11 };
+  // A longer worked solution can push the very last answer onto a new
+  // sheet. Reduce only inter-answer space, never the body or equation size.
+  if (checks.length >= 4) {
+    const rows = checks.filter((q) => q.reason && q.reason !== q.answer);
+    const total =
+      height(t("答案与解析", "Answers and explanations"), mainTitle) +
+      20 +
+      checks.reduce((n, q) => n + height(q.answer, ans), 0) +
+      rows.reduce((n, q) => n + height(q.reason, reason), 0);
+    if (rows.length && total > 708 && total <= 708 + 5 * rows.length)
+      reason.gap = 11 - Math.ceil((total - 708) / rows.length);
+  }
   for (const [i, q] of checks.entries()) {
     const detail = q.reason !== q.answer ? q.reason : "";
     const h = opening(q.answer, ans) + opening(detail, reason);
