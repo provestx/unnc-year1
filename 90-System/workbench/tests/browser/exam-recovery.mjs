@@ -8,7 +8,7 @@ import { startNativeFixture } from "./native-fixture.mjs";
 
 const f = await startNativeFixture({
   exams: true,
-  usernames: ["native_alice"],
+  usernames: ["native_alice", "native_bob"],
 });
 const browser =
   process.env.TEST_BROWSER === "webkit"
@@ -47,9 +47,7 @@ page.on("response", async (r) => {
 const complete = () =>
   page.locator(".exam-progress").getByText("已完成", { exact: true }).waitFor();
 
-// Insert just the old batch shape in this test's own temporary D1. The old
-// application had discarded the failed output and kept the approved plan.
-function legacyBatch(id) {
+function localDb() {
   const dir = path.join(
     f.temp,
     "state",
@@ -61,7 +59,13 @@ function legacyBatch(id) {
     .readdirSync(dir)
     .filter((n) => /^[a-f0-9]+\.sqlite$/u.test(n));
   assert.equal(files.length, 1);
-  const db = new DatabaseSync(path.join(dir, files[0]));
+  return new DatabaseSync(path.join(dir, files[0]));
+}
+
+// Insert just the old batch shape in this test's own temporary D1. The old
+// application had discarded the failed output and kept the approved plan.
+function legacyBatch(id) {
+  const db = localDb();
   try {
     const row = db
       .prepare(
@@ -176,8 +180,96 @@ try {
     409,
   );
   assert.equal(sent(), 10);
+  await start("成本分布");
+  await complete();
+  const cost = updates.at(-1);
+  assert.equal(cost.done, 2);
+  const chapter = async (id, book) =>
+    (await (await api("?id=" + id + "&book=" + book + "&part=notes")).json())
+      .reading.chapter;
+  for (const book of [1, 2])
+    assert.match(
+      (await chapter(cost.id, book)).concepts[0].body,
+      /^Cost profile:/u,
+    );
+  assert.equal(sent(), 13);
+
+  await start("混合错误");
+  await page.getByText(/无法安全使用/u).waitFor();
+  const mixed = updates.at(-1);
+  assert.equal(mixed.failure, "blocked");
+  assert.equal(mixed.progress, 1);
+  assert.equal(mixed.attempt, undefined);
+  assert.equal(await button("继续生成本章").count(), 0);
+  const first = await chapter(mixed.id, 1);
+  assert.equal(
+    (await api("?id=" + mixed.id + "&book=2&part=notes")).status(),
+    404,
+  );
+  const retry = { id: mixed.id, revision: mixed.revision, action: "retry" };
+  assert.equal((await api("", retry)).status(), 409);
+  assert.equal(sent(), 16);
+
+  // Recreate the previous release's blocked batch with its original attempt.
+  // Losing the ledger acknowledgement or changing accounts must not unlock it.
+  const db = localDb();
+  try {
+    const row = db
+      .prepare(
+        "SELECT attempt_id,operation_id,result FROM exam_attempts WHERE batch_id=? AND json_extract(result,'$.code')='UNSAFE_OUTPUT'",
+      )
+      .get(mixed.id);
+    const batch = {
+      ...mixed,
+      attempt: {
+        id: row.attempt_id,
+        operation: row.operation_id,
+        since: Date.now(),
+      },
+    };
+    const store = db.prepare(
+      "UPDATE exam_batches SET payload=? WHERE batch_id=?",
+    );
+    store.run(JSON.stringify({ ...batch, state: "uncertain" }), mixed.id);
+    assert.equal((await api("", retry)).status(), 409);
+    store.run(JSON.stringify(batch), mixed.id);
+    const ledger = db.prepare(
+      "UPDATE exam_attempts SET result=? WHERE batch_id=? AND attempt_id=?",
+    );
+    ledger.run(null, mixed.id, row.attempt_id);
+    assert.equal((await api("", retry)).status(), 409);
+    ledger.run(row.result, mixed.id, row.attempt_id);
+    assert.equal(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM exam_steps WHERE batch_id=?")
+        .get(mixed.id).n,
+      1,
+    );
+  } finally {
+    db.close();
+  }
+  const bob = await browser.newPage({
+    ignoreHTTPSErrors: Boolean(process.env.TEST_TLS_CERT),
+  });
+  await f.login(bob, "native_bob");
+  assert.equal(
+    (await f.api(bob.context(), "/api/local/v2/exams", retry)).status(),
+    404,
+  );
+  await bob.close();
+  await page.reload();
+  await page.locator(".exam-history").filter({ hasText: "1/2" }).first().tap();
+  await button("继续生成本章").waitFor();
+  assert.equal(sent(), 16);
+  await button("继续生成本章").tap();
+  await complete();
+  await api("", retry);
+  assert.equal(sent(), 17);
+  assert.equal(updates.at(-1).done, 2);
+  assert.deepEqual(await chapter(mixed.id, 1), first);
+  assert.doesNotMatch(JSON.stringify(await chapter(mixed.id, 2)), /<script>/iu);
   console.log(
-    "Scoped chapter and exercise repair, one automatic attempt, saved PDF, legacy 0/2 resume and blocked-content refusal passed. 10 synthetic sends.",
+    "Scoped chapter repair, saved PDF, legacy 0/2 resume, cost labels, mixed script refusal and owner-only settled 1/2 replacement passed. 17 synthetic sends.",
   );
   failed = false;
 } finally {

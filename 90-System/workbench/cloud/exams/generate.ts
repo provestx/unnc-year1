@@ -290,12 +290,36 @@ function checkVisible(value?: string) {
   )
     unsafe("exam_leak");
 }
+// A scheme starts at a token boundary. In particular, "Cost profile:" and
+// "metadata: text/html" are ordinary labels, even after NFKC normalization.
+const activeSyntax =
+  /<\s*\/?\s*(?:script|iframe|img|object|embed|svg|style|html|link|meta|video|audio|form|input|button|math)\b|<\/?[a-z][\w:-]*(?:\s+[^<>$]*?)?\/?>|<\|[^>]*\|>|\b(?:https?:\/\/|(?:javascript|vbscript|file)\s*:|data\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg))|\\(?:href|includegraphics|html|url|def|gdef|newcommand|color|phantom)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/iu;
+function checkSyntax(value: string) {
+  const normalized = value.normalize("NFKC");
+  if (
+    activeSyntax.test(normalized) ||
+    (/\p{Cf}/u.test(normalized) &&
+      activeSyntax.test(normalized.replace(/\p{Cf}/gu, "")))
+  )
+    unsafeModelOutput("forbidden_text");
+}
+// Inspect the entire decoded reply before a missing field or a partial
+// result can authorize a follow-up. Bound source excerpts are added later.
+function checkReply(value: unknown) {
+  if (typeof value === "string") checkSyntax(value);
+  else if (value && typeof value === "object")
+    for (const [key, item] of Object.entries(value)) {
+      checkSyntax(key);
+      checkReply(item);
+    }
+}
 function validateText(value: unknown) {
   if (typeof value === "object" && value)
     Object.entries(value).forEach(([key, v]) => {
       if (key !== "excerpt") validateText(v);
     });
   if (typeof value !== "string") return;
+  checkSyntax(value);
   if (
     officialClaim.test(
       value
@@ -308,9 +332,6 @@ function validateText(value: unknown) {
           /\b(?:(?:no|not|without|never|rather than|instead of)(?:\s+(?:an?|the|any|actual|real|an? actual|university|an? actual university))?|not (?:intended|meant) (?:as|to be)(?: an?)?)\s+official\b|\bnon[- ]official\b|(?:非|无|没有|并非|不是|不代表|不属于|未获|不构成|不能视为|并不表示|不等于|不涉及)(?:任何|学校|校方|大学|真实|实际|正式|的){0,3}官方/giu,
           "",
         ),
-    ) ||
-    /<\s*\/?\s*(?:script|iframe|img|object|embed|svg|style|html|link|meta|video|audio|form|input|button|math)\b|<\/?[a-z][\w:-]*(?:\s+[^<>$]*?)?\/?>|<\|[^>]*\|>|https?:\/\/|(?:javascript|vbscript|file)\s*:|data\s*:\s*(?:text\/html|image\/svg)|\\(?:href|includegraphics|html|url|def|gdef|newcommand|color|phantom)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/iu.test(
-      value.normalize("NFKC"),
     )
   )
     unsafeModelOutput("forbidden_text");
@@ -388,6 +409,7 @@ export function generation(
         evidence?: undefined;
       } {
         try {
+          checkReply(raw);
           const next = translationTask(draft)!.apply(raw, validateText);
           validateText(next);
           return next;
@@ -499,6 +521,7 @@ export function generation(
       } {
     const seen = new Set(previous.map(scenario));
     try {
+      checkReply(raw);
       if (!unit) {
         const result = z
           .object({

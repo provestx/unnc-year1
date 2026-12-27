@@ -413,6 +413,14 @@ export async function examResponse({
       output.chapter.concepts = [];
     }
   }
+  if (plan.difficulty === "成本分布") {
+    const concept = output.chapter.concepts[0];
+    concept.body = "Cost profile: " + concept.body;
+  }
+  if (plan.difficulty === "混合错误" && unit.book === 2 && !repair) {
+    output.chapter.concepts[0].body = "<script>alert(1)</script>";
+    delete output.chapter.concepts[0].check;
+  }
   if (plan.difficulty === "危险内容")
     output.chapter.gaps = "<script>alert(1)</script>";
   return output;
