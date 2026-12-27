@@ -3828,6 +3828,8 @@ test("academic file captions and bounded input variables preserve the exact repl
     "Data file: annual production figures. Assume $0 < input < 10$.",
     "Source ＦＩＬＥ： annual returns.",
     "Assume $0<input<10$.",
+    "x < p > 1",
+    "Compare $x < p > 1$ with $0 < input < 10$.",
     "Use \\(-1.5 < input < N\\) for the comparison.",
   ]) {
     const d = structuredClone(handout);
@@ -3848,6 +3850,8 @@ test("unsafe syntax takes priority over missing fields, layout and partial repai
     "Data file: relative/path",
     "Data file: annual production figures. file:///private",
     "Data file: annual returns. <input type=text>",
+    "x <p> 1",
+    "x < p > 1 <script>alert(1)</script>",
     "Assume $0 < input < 10$. <input>",
     "$0 <input name=x> 10$",
     "Assume $0 < input < 10$. java\u200bscript:alert(1)",

@@ -10,6 +10,7 @@ import { IntakeError } from "../../lib/intake/errors";
 import { largeUploadReservationSql } from "./large-upload-quota";
 import {
   recordLargeUploadPublication,
+  transferWindowMs,
   validateLargeUploadState,
   type LargeUploadState,
 } from "./large-upload-state";
@@ -199,7 +200,6 @@ const capacityProjectionSql = `SELECT ${capacityColumnsSql}
 // Abandoned transfers release only their position after 20 minutes. Keep
 // uncertain attempts counted too, as they can resume. Publication
 // replaces the position with its intake inside the same D1 transaction.
-const transferWindowMs = 20 * 60_000;
 function queueProjection(
   ownerId: string,
   now: string,
@@ -212,7 +212,7 @@ function queueProjection(
     sql: `${capacityProjectionSql}
       UNION ALL SELECT NULL,1,0 FROM material_large_upload_operations
       WHERE owner_id=? AND operation_id<>? AND state NOT IN ('published','failed')
-        AND json_extract(payload,'$.createdAt')>?`,
+        AND COALESCE(json_extract(payload,'$.queueReservedAt'),json_extract(payload,'$.createdAt'))>?`,
     bindings: [
       now,
       ownerId,
@@ -1625,17 +1625,22 @@ export class IntakeRepository implements MaterialReadRepository {
       ...(next.largePdfPreparation?.state === "ready" &&
       next.status.modelJob?.state === "complete" &&
       next.pages.some((page) => page.text.trim())
-        ? [{
-            sql: `UPDATE material_intake_artifacts SET retention_until=?
+        ? [
+            {
+              sql: `UPDATE material_intake_artifacts SET retention_until=?
               WHERE intake_id=? AND owner_id=? AND state='temporary'
                 AND formal_ref IS NULL AND retention_until>?
                 AND substr(private_ref,1,length(?))=?`,
-            bindings: [
-              r.committedAt, s.intakeId, next.ownerId, r.committedAt,
-              `visual/${next.ownerId}/${s.intakeId}/continuation/`,
-              `visual/${next.ownerId}/${s.intakeId}/continuation/`,
-            ],
-          }]
+              bindings: [
+                r.committedAt,
+                s.intakeId,
+                next.ownerId,
+                r.committedAt,
+                `visual/${next.ownerId}/${s.intakeId}/continuation/`,
+                `visual/${next.ownerId}/${s.intakeId}/continuation/`,
+              ],
+            },
+          ]
         : []),
       ...(input.taskGate
         ? []

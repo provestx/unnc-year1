@@ -130,6 +130,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  atRecallRoot?: boolean;
   onStartPractice?: () => void;
   onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
@@ -187,6 +188,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  atRecallRoot = false,
   onStartPractice,
   onPrepareReview,
   onContinue,
@@ -1196,11 +1198,17 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
+  const previousRecallRoot = useRef(false);
   useEffect(() => {
     const navigation = pendingSessionNavigation.current;
+    // Entering the root can finish a single background open. A normal
+    // module-root visit must not reopen a previous round or wake its readers.
+    const returned = atRecallRoot && !previousRecallRoot.current;
+    previousRecallRoot.current = atRecallRoot;
     // Offscreen workspaces may temporarily have no selected material. Check
     // the target only after the user returns, before binding the saved round.
-    if (!navigation || suspended || presentation !== "practice") return;
+    if (!navigation || (suspended && !returned) || presentation !== "practice")
+      return;
     // A later explicit source/round choice wins over an older background open.
     if (
       navigation.requestId !== practiceRequestId ||
@@ -1217,6 +1225,7 @@ function BoundPrivateLearningPanel({
     if (session.sessionId === navigation.sessionId)
       onSessionOpen?.(navigation.sessionId);
   }, [
+    atRecallRoot,
     focused,
     materialVersionId,
     onSessionOpen,

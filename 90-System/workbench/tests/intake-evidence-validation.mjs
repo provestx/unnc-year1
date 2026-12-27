@@ -80,6 +80,34 @@ test("ordinary exact evidence is unchanged", async () => {
   const raw = draft();
   assert.deepEqual(await api.draftValidator.validate(raw, input()), raw);
 });
+test("OCR and citations preserve spaced comparisons without allowing actual tags", async () => {
+  for (const value of [
+    "Source File: Week 1.pdf\nFor x < p > 1, compare prices.",
+    "x < p > 1",
+    "比较 $x < p > 1$ 和 y < a > 0",
+  ]) {
+    assert.equal(api.checkedOcrSource(value), value);
+    const source = draft(value);
+    assert.deepEqual(
+      await api.draftValidator.validate(source, input(value)),
+      source,
+    );
+  }
+  for (const value of [
+    "x <p> 1",
+    "<p>text</p>",
+    "x < p > 1 <script>unsafe</script>",
+    "x < p > 1 <p onclick='x()'>",
+    "x < p > 1 javascript:alert(1)",
+    "x < p > 1 </p>",
+  ]) {
+    assert.throws(() => api.checkedOcrSource(value), unsafe);
+    await assert.rejects(
+      api.draftValidator.validate(draft(value), input(value)),
+      unsafe,
+    );
+  }
+});
 test("whitespace and canonical Unicode restore the actual same-page substring in every evidence field", async () => {
   for (const [source, quote] of [
     [

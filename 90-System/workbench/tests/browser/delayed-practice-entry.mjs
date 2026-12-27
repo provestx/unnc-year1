@@ -111,6 +111,18 @@ try {
         "Synthetic draft after navigation",
       );
       assert.equal(new URL(p.url()).searchParams.get("psid"), sid);
+      // Only a pending return may open a session. A later explicit root visit
+      // must still show the module home, with the same draft available on Back.
+      await go("练习", "practice");
+      await answer.waitFor({ state: "hidden" });
+      assert.equal(new URL(p.url()).searchParams.get("psid"), null);
+      await p.goBack();
+      await answer.waitFor();
+      assert.equal(new URL(p.url()).searchParams.get("psid"), sid);
+      assert.equal(
+        await answer.inputValue(),
+        "Synthetic draft after navigation",
+      );
       assert.equal(posts.length, 1);
       assert.deepEqual(errors, []);
       results.push({

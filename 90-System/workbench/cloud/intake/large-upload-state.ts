@@ -11,6 +11,7 @@ import {
 
 // A transition must be stored with a compare-and-swap before its R2 action.
 // Unknown outcomes restart under a new attempt ID, never the old object key.
+export const transferWindowMs = 20 * 60_000;
 const partSchema = z
   .object({
     partNumber: z.number().int().positive(),
@@ -36,6 +37,9 @@ const schema = z
     extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.boolean(),
     createdAt: z.string().datetime({ offset: true }),
+    // Only the server can renew admission. Never move creation, retention
+    // or accounting dates when reclaiming an expired queue position.
+    queueReservedAt: z.string().datetime().optional(),
     byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
     attemptId: uuid,
     revision: uuid,

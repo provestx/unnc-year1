@@ -197,12 +197,22 @@ function safeText(
   schemaPath?: ModelOutputSchemaPath,
 ) {
   const normalized = value.normalize("NFKC");
+  // In a comparison such as "x < p > 1", the space after "<" excludes
+  // an HTML start tag. Ignore only that operator in the markup check.
+  // Keep real <p>, attributes, closing tags and all other checks intact.
   if (
-    patterns.some(
-      (pattern) =>
-        pattern.test(normalized) ||
-        pattern.test(normalized.replace(/\s+/gu, " ")),
-    )
+    patterns.some((pattern) => {
+      const checked =
+        pattern === forbidden[1] && normalized.includes("<")
+          ? normalized.replace(
+              /\b([a-z]|\d+(?:\.\d+)?)[ \t]*<(?=[ \t]+[ap][ \t]*>[ \t]*[+-]?(?:\d+(?:\.\d+)?|[a-z])\b)/giu,
+              "$1 lt ",
+            )
+          : normalized;
+      return (
+        pattern.test(checked) || pattern.test(checked.replace(/\s+/gu, " "))
+      );
+    })
   )
     fail(code, "forbidden_text", schemaPath);
 }
@@ -211,7 +221,9 @@ export function checkedOcrSource(text: string): string {
   if (typeof text !== "string" || text.length > 32000)
     throw new IntakeError("INVALID_INPUT", 422);
   safeText(text, "UNSAFE_OUTPUT", evidenceForbidden);
-  return text.trim().replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
+  return text
+    .trim()
+    .replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
 }
 
 function boundedOutput(
@@ -327,11 +339,17 @@ export function validateDraftInput(
       !metadata?.success ||
       metadata.data.mediaType !== "application/pdf" ||
       (input.visualBatch.ocrPagesPerBatch !== undefined &&
-        (input.visualBatch.ocrPagesPerBatch !== 4 || !!input.archivedOcrRevisionId)) ||
+        (input.visualBatch.ocrPagesPerBatch !== 4 ||
+          !!input.archivedOcrRevisionId)) ||
       !input.extractedPages.length ||
       input.extractedPages.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
       input.extractedPages.some(
-        (page, index) => page.page !== input.visualBatch!.index * (input.visualBatch!.ocrPagesPerBatch ?? 2) + index + 1,
+        (page, index) =>
+          page.page !==
+          input.visualBatch!.index *
+            (input.visualBatch!.ocrPagesPerBatch ?? 2) +
+            index +
+            1,
       ) ||
       input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))
   )

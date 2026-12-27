@@ -15,6 +15,7 @@ import {
   recordLargeUploadVerificationFailure,
   recordMultipartStarted,
   restartLargeUpload,
+  transferWindowMs,
   validateLargeUploadState,
   type LargeUploadState,
 } from "./large-upload-state";
@@ -205,9 +206,32 @@ export class D1LargeUploadRepository {
     return { state: current, created: false };
   }
 
+  // A previously admitted operation can outlive its slot. Reclaim it with
+  // the same owner and revision fence as a part claim, before writing R2.
+  // Renew in the latter half of the window so an in-flight copy is covered.
+  async reserveTransfer(state: LargeUploadState): Promise<LargeUploadState> {
+    if (!this.admission || ["published", "failed"].includes(state.state))
+      return state;
+    const now = this.now();
+    if (now.getTime() - Date.parse(state.createdAt) >= 7 * 86400000)
+      throw new IntakeError("RECLAIMED", 409);
+    if (
+      now.getTime() - Date.parse(state.queueReservedAt ?? state.createdAt) <
+      transferWindowMs / 2
+    )
+      return state;
+    const queueReservedAt = now.toISOString();
+    return this.change(
+      state,
+      { ...state, queueReservedAt, revision: crypto.randomUUID() },
+      this.admission(state.ownerId, state.operationId, queueReservedAt),
+    );
+  }
+
   private async change(
     previous: LargeUploadState,
     next: LargeUploadState,
+    slot?: Statement,
   ): Promise<LargeUploadState> {
     const old = validateLargeUploadState(previous),
       value = validateLargeUploadState(next);
@@ -252,7 +276,8 @@ export class D1LargeUploadRepository {
       old.courseId,
       this.db
         .prepare(
-          "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?",
+          "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?" +
+            (slot ? ` AND (${slot.sql})` : ""),
         )
         .bind(
           value.revision,
@@ -264,9 +289,18 @@ export class D1LargeUploadRepository {
           old.revision,
           old.state,
           raw,
+          ...(slot?.bindings ?? []),
         ),
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (slot && result.meta.changes === 0) {
+      const current = await this.read(old.ownerId, old.operationId);
+      if (current && this.snapshots.get(current) === raw)
+        throw new UploadResourceError({
+          reason: "ACTIVE_INTAKES",
+          stage: "preflight",
+        });
+    }
     if (result.meta.changes !== 1)
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.snapshots.set(value, serialized);

@@ -3019,6 +3019,14 @@ function WorkspaceSession({
                 }
                 onSessionOpen={onPracticeSessionOpen}
                 onSessionReady={rememberRecallSession}
+                atRecallRoot={
+                  active &&
+                  practiceRoot &&
+                  practiceMode === "recall" &&
+                  !practiceCourseId &&
+                  !followupEntryLocked &&
+                  learningPurpose === "practice"
+                }
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}
                 onReviewTaskChanged={onReviewTaskChanged}

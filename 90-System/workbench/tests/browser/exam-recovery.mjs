@@ -200,6 +200,7 @@ try {
   assert.ok(
     (await chapter(cost.id, 2)).concepts[0].body.includes("$0 < input < 10$"),
   );
+  assert.ok((await chapter(cost.id, 2)).concepts[0].body.includes("x < p > 1"));
   assert.equal(sent(), 13);
 
   await start("混合错误");

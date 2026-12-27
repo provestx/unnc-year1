@@ -421,15 +421,32 @@ test("D1 shares the last pending slot across multipart starts and ordinary uploa
   const client = api.createIntakeClient(config);
   // Age the admission only. A later upload may take the position, but never
   // delete this operation or its staged R2 object.
-  await f.run(
-    "UPDATE material_large_upload_operations SET payload=json_set(payload,'$.createdAt',?) WHERE owner_id=? AND operation_id=?",
-    new Date(Date.now() - 21 * 60_000).toISOString(),
-    ALICE,
-    winner,
-  );
+  const age = (operation) =>
+    f.run(
+      "UPDATE material_large_upload_operations SET payload=json_set(payload,'$.createdAt',?) WHERE owner_id=? AND operation_id=?",
+      new Date(Date.now() - 21 * 60_000).toISOString(),
+      ALICE,
+      operation,
+    );
+  await age(winner);
+  const second = crypto.randomUUID();
+  await api.stageLargeUpload(file, { ...config, operationId: second });
+  await age(second);
+  const paused = crypto.randomUUID();
+  assert.equal((await start(paused)).status, 200);
+  await age(paused);
   await f.stage(ALICE);
   const before = writes.slice();
   await assert.rejects(client.publishLarge(winner), isFull);
+  assert.equal(
+    (
+      await f.call(BOB, "/intake/large-publish", {
+        method: "POST",
+        input: { contractVersion: input.contractVersion, operationId: winner },
+      })
+    ).status,
+    404,
+  );
   assert.deepEqual(writes, before);
   assert.equal(
     (await r2.list({ prefix: "original/large/" })).objects.length,
@@ -442,7 +459,46 @@ test("D1 shares the last pending slot across multipart starts and ordinary uploa
     if (index === -1) break;
     await f.instance.process(f.jobs.splice(index, 1)[0]);
   }
-  const published = await client.publishLarge(winner);
+  // Hold the first promotion between D1 and R2. A read-only capacity
+  // check would let both expired operations promote to the last slot.
+  const copying = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const put = bucket.put;
+  let copies = 0;
+  bucket.put = async (...args) => {
+    const firstCopy = ++copies === 1;
+    const result = await put(...args);
+    if (firstCopy) {
+      copying.resolve();
+      await release.promise;
+    }
+    return result;
+  };
+  const promotion = client.publishLarge(winner);
+  let competing, atCopy, duringCopy;
+  try {
+    await Promise.race([copying.promise, promotion]);
+    assert.equal(copies, 1);
+    atCopy = writes.slice();
+    competing = await Promise.allSettled([
+      client.publishLarge(second),
+      api.stageLargeUpload(file, { ...config, operationId: paused }),
+      f.stage(ALICE),
+    ]);
+    duringCopy = writes.slice();
+  } finally {
+    release.resolve();
+  }
+  const [settled] = await Promise.allSettled([promotion]);
+  assert.deepEqual(
+    [copies, settled.status, ...competing.map((x) => x.status)],
+    [1, "fulfilled", "rejected", "rejected", "rejected"],
+  );
+  const published = settled.value;
+  assert.deepEqual(duringCopy, atCopy);
+  assert.ok(isFull(competing[0].reason));
+  assert.ok(isFull(competing[1].reason));
+  assert.match(String(competing[2].reason), /429.*USAGE_LIMIT/);
   assert.equal(
     (await client.publishLarge(winner)).intakeId,
     published.intakeId,
@@ -453,6 +509,43 @@ test("D1 shares the last pending slot across multipart starts and ordinary uploa
     1,
   );
   await assert.rejects(f.stage(ALICE), /429.*USAGE_LIMIT/);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_intake_artifacts WHERE owner_id=? AND intake_id IS NULL AND private_ref LIKE 'original/large/%'",
+      )
+        .bind(ALICE)
+        .first()
+    ).n,
+    0,
+  );
+  const pending = await f.DB.prepare(
+    "SELECT operation_id,state FROM material_large_upload_operations WHERE owner_id=? AND operation_id IN (?,?)",
+  )
+    .bind(ALICE, second, paused)
+    .all();
+  assert.deepEqual(pending.results.map((x) => x.state).sort(), [
+    "complete",
+    "uploading",
+  ]);
+  const next = f.jobs.shift();
+  await f.instance.process(next);
+  for (let step = 0; step < 5; step++) {
+    const index = f.jobs.findIndex((job) => job.intakeId === next.intakeId);
+    if (index === -1) break;
+    await f.instance.process(f.jobs.splice(index, 1)[0]);
+  }
+  const recovered = await client.publishLarge(second);
+  assert.notEqual(recovered.intakeId, published.intakeId);
+  assert.equal(
+    (await client.publishLarge(second)).intakeId,
+    recovered.intakeId,
+  );
+  assert.equal(copies, 2);
+  assert.equal(
+    (await r2.list({ prefix: "original/large/" })).objects.length,
+    2,
+  );
 });
 
 test("two accounts stage 90 MB files concurrently through authenticated routes and local R2", async (t) => {

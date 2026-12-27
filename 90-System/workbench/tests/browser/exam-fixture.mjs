@@ -419,7 +419,7 @@ export async function examResponse({
       "Cost profile: " +
       (unit.book === 1
         ? "Data file: annual production figures. "
-        : "Assume $0 < input < 10$. ") +
+        : "Assume $0 < input < 10$. Compare x < p > 1. ") +
       concept.body;
   }
   if (plan.difficulty === "混合错误" && unit.book === 2 && !repair) {

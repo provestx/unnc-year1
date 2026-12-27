@@ -162,7 +162,7 @@ export async function stageLargeUpload(
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
     }
-    if (!response.ok && !(path === "large-start" && response.status === 429))
+    if (!response.ok && !(method === "POST" && response.status === 429))
       throw new IntakeClientError("UNAVAILABLE", true, response.status);
     const reader = response.body?.getReader();
     if (!reader) throw new IntakeClientError("INVALID_RESPONSE", true);
@@ -331,6 +331,8 @@ export async function stageLargeUpload(
         "Content-Type": "application/json",
       });
     } catch (failure) {
+      if (failure instanceof IntakeClientError && failure.uploadResource)
+        throw failure;
       try {
         current = await status();
       } catch {
@@ -388,6 +390,8 @@ export async function stageLargeUpload(
         throw new IntakeClientError("INVALID_RESPONSE", true);
       partAttempts = 0;
     } catch (failure) {
+      if (failure instanceof IntakeClientError && failure.uploadResource)
+        throw failure;
       try {
         current = await status();
       } catch {
@@ -439,6 +443,8 @@ export async function stageLargeUpload(
       if (finishAttempts >= 3 || !canFinish(current)) return current;
       await waitBackoff(600 * 2 ** finishAttempts);
     } catch (failure) {
+      if (failure instanceof IntakeClientError && failure.uploadResource)
+        throw failure;
       try {
         current = await status();
       } catch {
