@@ -8,6 +8,7 @@ import {
   sourceQuote,
   valueNote,
 } from "./paper-plan";
+import { chapterSources, scopeNotes } from "./notes";
 import { withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
@@ -113,10 +114,12 @@ function Sources({
   items,
   batch,
   question,
+  concise,
 }: {
   items: Reference[];
   batch: Batch;
   question?: Question;
+  concise?: boolean;
 }) {
   if (!items.length) return null;
   return (
@@ -125,7 +128,9 @@ function Sources({
         <p key={i}>
           <b>
             {question && sourceNote(batch, r) + " · "}
-            {batch.sources[r.source - 1].title} · {unitName(r.unit, r.page)}
+            {concise
+              ? "资料 " + r.source
+              : batch.sources[r.source - 1].title} · {unitName(r.unit, r.page)}
           </b>
           　{question ? sourceQuote(batch, r) : "“" + r.excerpt + "”"}
         </p>
@@ -384,27 +389,22 @@ export function DocumentPage({
               <p>
                 <Text>{withChinese(c.check, c.checkZh)}</Text>
               </p>
-              <Sources items={c.refs} batch={batch} />
+              <Sources items={c.refs} batch={batch} concise />
             </section>
           ))}
-          {chapter.gaps && (
-            <p>
-              <b>缺少依据　</b>
-              <Text>{chapter.gaps}</Text>
+          <div className="exam-refs">
+            {chapterSources(chapter).map((i) => (
+              <p key={i}>
+                资料 {i} · {batch.sources[i - 1].title}
+              </p>
+            ))}
+          </div>
+          {scopeNotes(plan, chapter.gaps).map(([label, text]) => (
+            <p key={label}>
+              <b>{label}　</b>
+              <Text>{text}</Text>
             </p>
-          )}
-          {plan.unknown && (
-            <p>
-              <b>待核实　</b>
-              <Text>{plan.unknown}</Text>
-            </p>
-          )}
-          {plan.excluded && (
-            <p>
-              <b>不在范围内　</b>
-              <Text>{plan.excluded}</Text>
-            </p>
-          )}
+          ))}
         </>
       )}
       {part === "formula" &&

@@ -159,6 +159,32 @@ test("answer evidence rejects duplicate equivalents, changed equations and wrong
     reason: "multiple_matches",
   });
 });
+test("a fixed price in the question is not the quantity being asked for", () => {
+  const q = choice(
+    "Demand is $Q_d=60-2P$ and supply is $Q_s=2P$.",
+    "At a price ceiling of 10, what is the shortage?",
+    ["20", "30", "10", "40"],
+    1,
+    ["$Q_d=40$, $Q_s=20$.", "The shortage is 20 units."],
+    "Subtract supply from demand at the given price.",
+  );
+  assert.equal(choiceProof(q)?.state, "verified");
+  assert.equal(
+    work().validate({ questions: [first, q] }).questions[1].unverifiedParts,
+    undefined,
+  );
+  assert.equal(choiceProof({ ...q, correct: 2 })?.reason, "wrong_answer");
+  q.parts[0].ask = "What is the excess demand at a price of 10?";
+  assert.equal(choiceProof(q)?.state, "verified");
+  for (const ask of [
+    "At a price ceiling of 10, what price clears the shortage?",
+    "At a price of 10, what is the shortage percentage?",
+    "A price ceiling of 10 applies. Which price eliminates the shortage?",
+  ]) {
+    q.parts[0].ask = ask;
+    assert.notEqual(choiceProof(q)?.state, "verified");
+  }
+});
 test("positive variants include Chinese, excess supply and different coefficients", () => {
   const q = choice(
     "市场需求为 Qd=64−4P，供给为 Qs=2P+4，限价为 8。",

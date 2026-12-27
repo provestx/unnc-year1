@@ -40,7 +40,8 @@ async function mathCss() {
 // Only individual equations need KaTeX's browser layout. Body text, diagrams,
 // rules, tables and running heads are drawn as native PDF objects.
 export type Equation = { bytes: ArrayBuffer; width: number; height: number };
-export async function typesetMath(input: unknown) {
+let cachedStyles: Promise<string> | undefined;
+export async function typesetMath(input: unknown, signal?: AbortSignal) {
   const found = new Map<string, { expression: string; display: boolean }>();
   function inspect(value: unknown) {
     if (value && typeof value === "object")
@@ -54,7 +55,10 @@ export async function typesetMath(input: unknown) {
   const result = new Map<string, Equation>();
   if (!found.size) return result;
   const css =
-    (await mathCss()) +
+    (await (cachedStyles ??= mathCss().catch((error) => {
+      cachedStyles = undefined;
+      throw error;
+    }))) +
     " .katex-display{margin:0}.katex{font-size:1em}.katex-display>.katex{text-align:left} .expression{display:inline-block;padding:3px;font:20px serif;white-space:nowrap}";
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:max-content";
@@ -67,6 +71,7 @@ export async function typesetMath(input: unknown) {
   document.body.appendChild(host);
   try {
     for (const [raw, { expression, display }] of found) {
+      signal?.throwIfAborted();
       const html = renderStudyMath(expression, display);
       if (!html) continue;
       el.innerHTML = html;
@@ -93,6 +98,7 @@ export async function typesetMath(input: unknown) {
         "</div></foreignObject></svg>";
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
       await img.decode();
+      signal?.throwIfAborted();
       const ctx = canvas.getContext("2d")!;
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);

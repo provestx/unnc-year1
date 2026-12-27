@@ -85,6 +85,7 @@ export const readExam = z
     draft: z.coerce.number().int().min(1).max(80).optional(),
     book: z.coerce.number().int().min(1).max(24).optional(),
     part: z.enum(printParts).optional(),
+    revision: uuid.optional(),
   })
   .strict()
   .refine(
@@ -96,6 +97,7 @@ export const readExam = z
       (i.from ?? 1) <= (i.to ?? 2000) &&
       (!i.coverage || (Boolean(i.courseId) && !i.preview && !i.page)) &&
       Boolean(i.part) === Boolean(i.book) &&
+      (!i.revision || !!i.id) &&
       (!i.part || Boolean(i.id)),
   );
 // Only a bounded source selection crosses the wire. Page text and storage
@@ -140,6 +142,42 @@ export const writeExam = z.discriminatedUnion("action", [
 ]);
 export type Plan = z.infer<typeof blueprint>;
 export type Inputs = z.infer<typeof inputs>;
+// A position is relative to the original scheduled unit, even during a
+// sparse repair. Only numeric locators and known field names leave the server.
+export type ExamProblem = {
+  issue: ExamIssue;
+  slot?: number;
+  part?: number;
+  field?:
+    | "stem"
+    | "ask"
+    | "options"
+    | "answer"
+    | "steps"
+    | "review"
+    | "formulae"
+    | "refs"
+    | "topics"
+    | "rules"
+    | "language"
+    | "difficulty"
+    | "minutes"
+    | "sections"
+    | "partMarks"
+    | "optionCount"
+    | "instructions"
+    | "marks"
+    | "count"
+    | "evidence"
+    | "plan";
+  section?: number;
+  item?: number;
+  formula?: number;
+  source?: number;
+  page?: number;
+  line?: number;
+  span?: [number, number];
+};
 // Public diagnostics contain no answer, provider text or worked values.
 // Book and question numbers are one-based, including across sections.
 export type QuestionIssue = {
@@ -171,6 +209,14 @@ export type Batch = {
     | "service"
     | "blocked"
     | ExamIssue;
+  blueprintVersion?: string;
+  checkpoint?: {
+    attempts: number;
+    block?: "content" | "conflict" | "finish" | "tool";
+    lastTokens?: number;
+    remaining?: number[];
+    problems?: ExamProblem[];
+  };
   // Server-only decisions on the current ordinal. No provider text or answers.
   repair?: ExamIssue;
   questionIssues?: QuestionIssue[];

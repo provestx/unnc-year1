@@ -171,7 +171,12 @@ export function papers(db: D1Database, owner: string) {
         batch.revising ? replacement(batch.progress) : batch.progress,
       )
       .first<{ output: string }>();
-    if (row) return JSON.parse(row.output).pending;
+    if (row) {
+      const saved = JSON.parse(row.output);
+      if (!saved?.pending || saved.blueprintVersion !== batch.blueprintVersion)
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      return saved.pending as PendingChoices;
+    }
     if (!batch.revising) return;
     const book = schedule("mock", batch.plan!, batch.count)[batch.progress]
       ?.book;

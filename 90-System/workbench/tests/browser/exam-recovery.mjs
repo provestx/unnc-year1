@@ -215,6 +215,7 @@ try {
   await page.getByText(/无法安全使用/u).waitFor();
   const blocked = updates.at(-1);
   assert.equal(blocked.failure, "blocked");
+  assert.equal(blocked.checkpoint.block, "content");
   assert.equal(await button("继续生成本章").count(), 0);
   assert.equal(
     (

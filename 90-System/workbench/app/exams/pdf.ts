@@ -8,6 +8,7 @@ import {
   sourceQuote,
   valueNote,
 } from "./paper-plan";
+import { chapterSources, scopeNotes } from "./notes";
 import { withChinese } from "../../lib/exams/language";
 import {
   score,
@@ -153,7 +154,10 @@ function plot(p: Paper, c: Chart) {
   p.gap(8);
 }
 
-export async function makePdf({ batch, book, part, course, reading }: Edition) {
+export async function makePdf(
+  { batch, book, part, course, reading }: Edition,
+  signal?: AbortSignal,
+) {
   if (!currentEdition(batch, book, reading))
     throw new Error("本卷已更新或仍有题目需修正，请重新打开考试记录。");
   const plan = documentPlan(batch, part, reading),
@@ -164,7 +168,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     ? "    /    " + reading.questionVersion.slice(0, 10)
     : "";
   const name = course + " · " + (part === "index" ? "" : ref + " · ") + title;
-  const p = await createPaper([reading, plan], name, name);
+  const p = await createPaper([reading, plan], name, name, signal);
   const paper = part === "paper",
     sheet = part === "sheet",
     key = part === "key";
@@ -173,7 +177,9 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     for (const r of rs ?? [])
       p.para(
         (question ? sourceNote(batch, r) + " · " : "") +
-          batch.sources[r.source - 1].title +
+          (part === "notes"
+            ? "资料 " + r.source
+            : batch.sources[r.source - 1].title) +
           "  /  " +
           unitName(r.unit, r.page) +
           "   " +
@@ -307,11 +313,12 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   }
   if (part === "notes" && reading.chapter) {
     const { concepts, gaps } = reading.chapter;
-    p.para(
-      "章节导航   /   " +
-        concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
-      { size: 10 },
-    );
+    if (concepts.length > 1)
+      p.para(
+        "章节导航   /   " +
+          concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
+        { size: 10 },
+      );
     for (const [i, c] of concepts.entries()) {
       p.heading(i + 1 + "   " + c.heading);
       p.para(withChinese(c.body, c.bodyZh));
@@ -329,10 +336,14 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       }
       references(c.refs);
     }
-    const scopeStyle = { size: 10, gap: 4 };
-    if (gaps) p.para("缺少依据    " + gaps, scopeStyle);
-    if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
-    if (plan.unknown) p.para("尚待核实    " + plan.unknown, scopeStyle);
+    for (const i of chapterSources(reading.chapter))
+      p.para("资料 " + i + " · " + batch.sources[i - 1].title, {
+        size: 9,
+        gap: 3,
+        color: "#424242",
+      });
+    for (const [label, value] of scopeNotes(plan, gaps))
+      p.para(label + "    " + value, { size: 9.5, gap: 3 });
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {
@@ -529,12 +540,14 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     }
     p.gap(16);
   }
-  if (key || part === "notes" || part === "review" || part === "formula")
-    p.para("AI 生成的练习材料，请结合原文核对推导、图表与评分建议。", {
-      size: 9,
-      color: "#555555",
-    });
-  return { file: await p.finish(), name };
+  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
+  // Never spill a stand-alone disclaimer onto an otherwise empty page.
+  const remind =
+    key || part === "notes" || part === "review" || part === "formula";
+  return {
+    file: await p.finish(remind ? reminder : undefined),
+    name,
+  };
 }
 
 export function saveFile(file: Blob, name: string, extension: "pdf" | "zip") {
@@ -550,7 +563,7 @@ export function saveFile(file: Blob, name: string, extension: "pdf" | "zip") {
 }
 
 export async function downloadPdf(edition: Edition, signal?: AbortSignal) {
-  const { file, name } = await makePdf(edition);
+  const { file, name } = await makePdf(edition, signal);
   signal?.throwIfAborted();
   saveFile(file, name, "pdf");
 }

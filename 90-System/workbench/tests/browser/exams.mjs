@@ -56,6 +56,11 @@ const sends = () =>
     .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
 
 async function preview(label) {
+  if (
+    ["中文复盘", "分步答案"].includes(label) &&
+    !(await button("预览" + label).isVisible())
+  )
+    await files.locator("details summary").click();
   await button("预览" + label).click();
   await view.waitFor();
 }
@@ -105,9 +110,8 @@ const pdf = async (name) => {
 const mockFiles = [
   "01 试卷.pdf",
   "02 答题卡.pdf",
-  "03 公式表.pdf",
-  "04 分步答案.pdf",
-  "05 中文复盘.pdf",
+  "03 分步答案.pdf",
+  "04 中文复盘.pdf",
 ];
 const noteFiles = ["01 讲义.pdf", "02 独立练习.pdf", "03 分步答案.pdf"];
 function expectedFiles(mock, answers, one) {
@@ -152,7 +156,24 @@ async function saveZip(mock, answers, one, retry = false) {
   const entries = unzipSync(zip.data);
   assert.deepEqual(Object.keys(entries).sort(), expected.sort());
   for (const bytes of Object.values(entries)) assertPdf(Buffer.from(bytes));
-  assert.equal(read.length, expected.length);
+  assert.equal(
+    read.length,
+    expected.length,
+    "Reauthorise every projection, even when the PDF is cached",
+  );
+  if (answers) {
+    const practice = unzipSync(
+      fs.readFileSync(
+        path.join(out, name.replace("-solutions", "-practice") + ".zip"),
+      ),
+    );
+    for (const [file, bytes] of Object.entries(practice))
+      assert.deepEqual(
+        entries[file],
+        bytes,
+        file + " must match the practice copy byte-for-byte",
+      );
+  }
   if (!answers)
     assert.ok(
       read.every((key) => !/:key$|:review$/.test(key)),
@@ -195,7 +216,7 @@ async function checkDownloads(mock) {
     await range.locator("option:checked").innerText(),
     mock ? "第 2 套" : "第 2 章",
   );
-  const action = zipButton(mock ? 3 : 2);
+  const action = zipButton(2);
   await action.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: path.join(out, mock ? "mock-02-pack.png" : "notes-02-pack.png"),
@@ -258,7 +279,7 @@ async function checkOwnerChange(id) {
     },
     { times: 1 },
   );
-  await zipButton(3).click();
+  await zipButton(2).click();
   await files.getByRole("alert").waitFor({ timeout: 90000 });
   assert.ok(checked, "Final account check must precede ZIP delivery");
   assert.equal(
@@ -408,7 +429,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   await button("确认生成 2 套").click();
   await preview("试卷");
-  await button("继续生成本套").waitFor();
+  await button("只重试第 3 步").waitFor();
   assert.equal(submissions.length, 1);
   assert.equal(submissions[0].filter((t) => t === manual).length, 1);
   await view.getByText(/opportunity cost of one lamp/).waitFor();
@@ -418,7 +439,7 @@ try {
   await preview("试卷");
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   await closePreview();
-  await button("继续生成本套").click();
+  await button("只重试第 3 步").click();
   await page.getByText("已完成", { exact: true }).first().waitFor();
   const id = trace.find((t) => t.state === "confirm").id;
   const batch = (await (await exam("?id=" + id)).json()).batch;
@@ -542,15 +563,33 @@ try {
   await page.getByLabel("难度", { exact: true }).first().fill("模拟服务中断");
   await button("确认生成 1 套").click();
   await button("查看进度").waitFor();
-  assert.equal(await button("继续生成本套").count(), 0);
+  assert.equal(await button("只重试第 1 步").count(), 0);
   const check = page.waitForResponse(
     (r) =>
       r.url().endsWith("/v2/exams") &&
       r.request().postDataJSON()?.action === "recover",
   );
   await button("查看进度").click();
-  assert.equal((await (await check).json()).batch.state, "uncertain");
-  await button("停止生成").click();
+  const uncertain = (await (await check).json()).batch;
+  assert.equal(uncertain.state, "uncertain");
+  assert.equal(await button("停止生成").count(), 0);
+  assert.equal(
+    (
+      await exam("", {
+        id: uncertain.id,
+        revision: uncertain.revision,
+        action: "retry",
+      })
+    ).status(),
+    409,
+  );
+  await exam("", {
+    id: uncertain.id,
+    revision: uncertain.revision,
+    action: "cancel",
+  });
+  await page.reload();
+  await page.locator(".exam-history").first().click();
   await page
     .locator(".exam-progress")
     .getByText("已停止", { exact: true })

@@ -1,3 +1,4 @@
+import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
 import { z } from "zod";
 import {
   examReasons,
@@ -29,6 +30,21 @@ export const correction: Record<ExamIssue, string> = {
   exam_leak: "Keep answers and hints out of prompts, charts and paper fields.",
 };
 
+// Expose only a closed, user-facing category. Never copy a provider
+// diagnostic, arbitrary field name, or sample of rejected text to the batch.
+export function blockingCategory(error: unknown) {
+  switch (modelOutputDiagnostic(error)?.reason) {
+    case "forbidden_text":
+      return "content";
+    case "json_duplicate_key":
+      return "conflict";
+    case "envelope_finish":
+      return "finish";
+    case "envelope_tools":
+      return "tool";
+  }
+}
+
 export function examIssue(error: unknown) {
   if (error instanceof z.ZodError) {
     const path = error.issues[0]?.path ?? [];
@@ -37,13 +53,7 @@ export function examIssue(error: unknown) {
     return "exam_schema";
   }
   const reason = modelOutputDiagnostic(error)?.reason;
-  if (
-    reason === "forbidden_text" ||
-    reason === "json_duplicate_key" ||
-    reason === "envelope_finish" ||
-    reason === "envelope_tools"
-  )
-    return "blocked";
+  if (blockingCategory(error)) return "blocked";
   if (reason?.startsWith("json_") || reason === "output_bound")
     return "exam_format";
   return examReasons.find((value) => value === reason);
@@ -56,11 +66,68 @@ export function rejectOutput(error: unknown, fallback: ExamIssue): never {
   );
 }
 
+// Single-dollar math with padding isn't recognised by the shared display
+// parser. Keep currencies intact and only canonicalise a delimited expression
+// that both the browser and PDF renderer will actually consume.
+function examText(value: string) {
+  return splitStudyMath(value)
+    .map((p) => {
+      if (p.expression) return p.raw;
+      return p.raw.replace(
+        /(?<![\\$])\$([^$\r\n]{1,3000})\$(?![\d$])/gu,
+        (raw, body: string) => {
+          const expression = body.trim();
+          if (
+            !expression ||
+            expression === body ||
+            !/[\\=+*/^<>_−-]|^[a-z]$|^\d+(?:\.\d+)?$/iu.test(expression) ||
+            !renderStudyMath(expression)
+          )
+            return raw;
+          return "$" + expression + "$";
+        },
+      );
+    })
+    .join("");
+}
+
 type Fields = Record<string, unknown>;
 const object = (v: unknown): v is Fields =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const integer = (v: unknown) =>
   typeof v === "string" && /^[1-9]\d{0,5}$/u.test(v.trim()) ? Number(v) : v;
+
+// A few providers quote JSON integers on the planning pass as well.
+// Apply exactly the same bounded conversions before strict validation.
+// Keep topic titles verbatim, including titles consisting of digits.
+function numbers(value: Fields, keys: string[]) {
+  for (const key of keys) if (key in value) value[key] = integer(value[key]);
+}
+export function normalizeExamPlan(raw: unknown) {
+  if (!object(raw) || !object(raw.plan)) return raw;
+  const unit = structuredClone(raw);
+  const plan = unit.plan as Fields;
+  if (plan.minutes === "0") plan.minutes = 0;
+  else numbers(plan, ["minutes"]);
+  if (Array.isArray(plan.sections)) {
+    for (const s of plan.sections) {
+      if (!object(s)) continue;
+      numbers(s, ["count", "marks", "optionCount"]);
+      if (Array.isArray(s.partMarks)) s.partMarks = s.partMarks.map(integer);
+      for (const field of ["optionCount", "partMarks"])
+        if (s[field] === null) delete s[field];
+    }
+  }
+  if (Array.isArray(unit.evidence)) {
+    for (const item of unit.evidence) {
+      if (!object(item)) continue;
+      if (Array.isArray(plan.topics) && !plan.topics.includes(item.topic))
+        numbers(item, ["topic"]);
+      if (object(item.ref)) numbers(item.ref, ["source", "page", "line"]);
+    }
+  }
+  return unit;
+}
 
 // Normalize only unambiguous representations of provider fields. Do not
 // coerce user commands or guess an answer, page, award or quotation. The
@@ -87,9 +154,11 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
     ]) {
       const text = row[key];
       if (typeof text === "string")
-        row[key] = text.replace(
-          /(?<!\\)(?:\\r)?\\n(?=\s|\p{Script=Han}|(?:Chinese|English):)/gu,
-          "\n",
+        row[key] = examText(
+          text.replace(
+            /(?<!\\)(?:\\r)?\\n(?=\s|\p{Script=Han}|(?:Chinese|English):)/gu,
+            "\n",
+          ),
         );
     }
   }
@@ -117,9 +186,7 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
     if (object(value.refs)) value.refs = [value.refs];
     if (Array.isArray(value.refs))
       for (const r of value.refs) {
-        if (object(r))
-          for (const key of ["source", "page", "line"])
-            if (key in r) r[key] = integer(r[key]);
+        if (object(r)) numbers(r, ["source", "page", "line"]);
       }
     if (value.chart === null) delete value.chart;
     if (object(value.chart) && Array.isArray(value.chart.lines))
@@ -146,6 +213,11 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       for (const key of ["strategy", "eliminations", "correct"])
         if (q[key] === null) delete q[key];
       q.options ??= [];
+      for (const key of ["options", "eliminations"]) {
+        const items = q[key];
+        if (Array.isArray(items))
+          q[key] = items.map((x) => (typeof x === "string" ? examText(x) : x));
+      }
       if ("correct" in q)
         q.correct =
           typeof q.correct === "string" && /^[A-F]$/u.test(q.correct)

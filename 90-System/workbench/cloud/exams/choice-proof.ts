@@ -131,6 +131,12 @@ function marketChoice(q: Choice, input: string): Verdict | undefined {
   const data = gapQuestion(q, input);
   if (!data) return;
   const { market, gap, shortage, surplus, ask } = data;
+  // Only discount a numerical price given as context. A second price
+  // mention may be the requested answer and must still veto gap proof.
+  const target = ask.replace(
+    /\bat (?:a |the )?(?:market )?price(?: ceiling| floor| cap)? (?:of |= *)?[£€¥]?\d+(?:\.\d+)?(?=[\s,;:?.!]|$)/u,
+    "",
+  );
   const matches = (value: number, s: string) => {
     if (close(value, gap)) return true;
     if (Math.sign(value) !== Math.sign(gap)) return false;
@@ -144,7 +150,7 @@ function marketChoice(q: Choice, input: string): Verdict | undefined {
     if (
       shortage === surplus ||
       /\b(?:price|traded|sold|ratio|percent(?:age)?)\b|成交|价格|比例/u.test(
-        ask,
+        target,
       )
     )
       return;

@@ -106,6 +106,7 @@ try {
     6,
   );
   const download = page.waitForEvent("download");
+  await page.locator(".exam-file-grid details summary").tap();
   await button("下载分步答案 PDF").tap();
   await (await download).saveAs(path.join(out, "language-key.pdf"));
   console.log(
@@ -140,6 +141,7 @@ try {
     9,
   );
   const english = page.waitForEvent("download");
+  await page.locator(".exam-file-grid details summary").tap();
   await button("下载分步答案 PDF").tap();
   await (await english).saveAs(path.join(out, "english-key.pdf"));
   console.log(

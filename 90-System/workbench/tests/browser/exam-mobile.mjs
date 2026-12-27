@@ -196,7 +196,7 @@ try {
     .locator(".exam-progress")
     .getByText("已完成", { exact: true })
     .waitFor();
-  const pack = button("打包下载 ZIP · 3 份");
+  const pack = button("打包下载 ZIP · 2 份");
   await pack.waitFor();
   await settle();
   // Measure before Playwright has a chance to scroll the target into view.
