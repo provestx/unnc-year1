@@ -8,14 +8,17 @@ import {
   createConfiguredModelEvidenceRoot,
   createReviewedModelProofAuthority,
   issueModelExecutionPermit,
+  modelActorHash,
   prepareModelRequest,
   quoteModelRequest,
   reviewedLunaPricing,
 } from "../model-request-proof";
+import { parseStrictModelJson } from "../model-response";
 import { validLunaUsage } from "../openai-luna-offline";
 import {
   validDeepSeekUsage,
   type DraftAttemptLedger,
+  type DraftAttemptResult,
 } from "../intake/deepseek";
 import {
   D1BudgetStateStore,
@@ -210,6 +213,65 @@ export async function executeExam(
 
 export function settledExamFailure(error: unknown) {
   return error instanceof Error && settled.has(error);
+}
+
+// The old text filter discarded the reply but kept the failed attempt.
+// Only offer a manual replacement if both ledgers agree on the reported
+// rejection. The diagnostic alone proves neither ownership nor settlement.
+export async function legacyTextFailure(
+  db: D1Database,
+  actor: TrustedPrincipal,
+  batch: Batch,
+) {
+  const { attempt } = batch;
+  if (batch.state !== "failed" || batch.failure !== "blocked" || !attempt)
+    return false;
+  const owner = account(actor);
+  const raw = await new D1BudgetStateStore(db).read(
+    "execution." + owner + "." + attempt.operation,
+  );
+  if (!raw) return false;
+  let record;
+  try {
+    record = parseStrictModelJson(raw, 600000, false, 12);
+  } catch {
+    return false;
+  }
+  const result = record.result as DraftAttemptResult | undefined;
+  const diagnostic = record.failureDiagnostic as
+    Record<string, unknown> | undefined;
+  // The executor stores all sent failures in "unknown", including reported
+  // validation failures. Unknown billing or a missing ledger row stays shut.
+  if (
+    record.state !== "unknown" ||
+    record.receipt ||
+    record.actorHash !== (await modelActorHash(actor)) ||
+    record.attemptId !== attempt.id ||
+    record.failurePhase !== "response_validation" ||
+    diagnostic?.validationStage !== "business" ||
+    diagnostic.reason !== "forbidden_text" ||
+    result?.intakeId !== batch.id ||
+    result.attemptId !== attempt.id ||
+    result.operationId !== attempt.operation ||
+    result.outcome !== "failed" ||
+    result.code !== "UNSAFE_OUTPUT" ||
+    result.billing !== "reported" ||
+    !(validDeepSeekUsage(result.usage) || validLunaUsage(result.usage))
+  )
+    return false;
+  const match = await db
+    .prepare(
+      "SELECT 1 FROM exam_attempts WHERE owner_id=? AND batch_id=? AND attempt_id=? AND operation_id=? AND result=?",
+    )
+    .bind(
+      owner,
+      batch.id,
+      attempt.id,
+      attempt.operation,
+      JSON.stringify(result),
+    )
+    .first();
+  return !!match;
 }
 
 // Only definitive pre-dispatch or settled invalid responses permit a new

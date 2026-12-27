@@ -2568,6 +2568,10 @@ test("translation sends only missing prose and retains original English, math, a
   const task = generation(batch, pages, [], JSON.parse(checkpoint));
   const { snippets } = JSON.parse(task.source);
   assert.equal(task.templateId, "exam-language-v1");
+  assert.throws(
+    () => task.validate({ translations: ["<script>bad</script>"] }),
+    forbiddenText,
+  );
   assert.doesNotMatch(
     task.source,
     /river level|Slope measures|V\(t\)|"refs"|"marks"|"plan"/u,
@@ -3792,6 +3796,64 @@ test("exam diagnostics separate cited, mathematical, unsafe and incomplete outpu
         unsafe,
       );
   }
+});
+
+function forbiddenText(error) {
+  assert.equal(error.code, "UNSAFE_OUTPUT");
+  assert.deepEqual(modelOutputDiagnostic(error), { reason: "forbidden_text" });
+  return true;
+}
+
+test("exam scheme checks respect label boundaries and preserve cost mathematics", () => {
+  for (const label of [
+    "Cost profile:",
+    "Risk PROFILE ：",
+    "销售额 Ｐｒｏｆｉｌｅ：",
+    "microfile:",
+    "metadata: text/html",
+    "myJavaScript:",
+    "myVBScript:",
+  ]) {
+    const d = structuredClone(handout);
+    const body = label + " $C(q)=3q+2$.";
+    d.chapter.concepts[0].body = body;
+    assert.equal(validateNotes(d).chapter.concepts[0].body, body);
+  }
+});
+
+test("unsafe syntax takes priority over missing fields, layout and partial repair", () => {
+  const work = request(0, [], notes, "notes");
+  const d = structuredClone(handout);
+  delete d.chapter.concepts[0].check;
+  assert.equal(work.validate(d, true).pending.issue, "exam_schema");
+  for (const bad of [
+    "<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "[link](FiLe :/private)",
+    "附件ＦＩＬＥ：///private",
+    "（javascript：alert(1)）",
+    "VBscript:msgbox(1)",
+    "java\u200bscript:alert(1)",
+    "data:text/html,abc",
+    "data:image/svg+xml,abc",
+    "data:application/xhtml+xml,abc",
+    "https://example.invalid",
+  ]) {
+    d.chapter.concepts[0].body = bad;
+    assert.throws(() => work.validate(d, true), forbiddenText);
+  }
+  assert.throws(
+    () => proposal().validate({ unexpected: { nested: ["file:///private"] } }),
+    forbiddenText,
+  );
+  assert.throws(
+    () => request().validate({ questions: [{}, { stem: "<script>" }] }, true),
+    forbiddenText,
+  );
+  assert.throws(
+    () => work.validate({ "<script>": 1, questions: "bad" }, true),
+    forbiddenText,
+  );
 });
 
 test("one unmatched closer between complete concepts can be repaired without losing a field", () => {

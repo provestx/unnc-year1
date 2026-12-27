@@ -16,6 +16,7 @@ import {
 import type { AccessIdentityPort } from "../access/identity";
 import {
   executeExam,
+  legacyTextFailure,
   mayRetry,
   settledExamFailure,
   type ExamEnvironment,
@@ -71,7 +72,12 @@ export function examService(
       return row ? JSON.parse(row.payload) : null;
     }
     async function load(id: string): Promise<Batch> {
-      return (await find(id)) ?? missing();
+      const b = (await find(id)) ?? missing();
+      // Recheck the same proof on read and on retry. Reading a historic
+      // rejection never writes a batch or queues a generation.
+      return (await legacyTextFailure(db, actor, b))
+        ? { ...b, failure: "invalid" }
+        : b;
     }
     async function change(
       b: Batch,
@@ -277,7 +283,13 @@ export function examService(
           return safe ? change(b, { attempt: undefined }) : b;
         if (issue && issue !== "blocked" && settledExamFailure(err))
           return change(b, repair(issue));
-        return change(b, { state: safe ? "failed" : "uncertain", failure });
+        return change(b, {
+          state: safe ? "failed" : "uncertain",
+          failure,
+          // Current rejections are terminal. Retain the original attempt
+          // for capture-only recovery when acknowledgement is uncertain.
+          ...(safe && failure === "blocked" ? { attempt: undefined } : {}),
+        });
       }
     }
     async function write(cmd: z.infer<typeof writeExam>) {
