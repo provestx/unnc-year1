@@ -1715,6 +1715,16 @@ test("worked checks bind the requested value, never the last substitution", asyn
     additionalExports:
       'export {checkWorkedAnswer} from "./cloud/exams/calculation.ts";',
   });
+  assert.equal(
+    check("14 whole hours, costing 98? No: the answer is 11 hours.", [
+      { text: "The largest feasible booking is 11 hours." },
+    ]),
+    false,
+  );
+  assert.equal(
+    check("11 hours.", [{ text: "14 hours? No: the answer is 11 hours." }]),
+    true,
+  );
   for (const [stem, ask, steps, yes, no] of [
     [
       "$2x=10$",
@@ -2799,6 +2809,15 @@ test("ordinary line models bind the marked answer and each explicit derivation t
   ]) {
     assert.deepEqual(verify("$y=3x+3$", steps(error)), [false, 0], error);
   }
+  const cost = (rate) =>
+    verify(
+      "The model is C(t)=14+6t.",
+      steps("每小时费率为 b = " + rate + " 积分。", "C(t)=14+6t."),
+      "The workshop charges a fixed fee and an hourly tariff.",
+      "Write the cost function.",
+    );
+  assert.deepEqual(cost(6), [true, 0]);
+  assert.deepEqual(cost(14), [false, 0]);
   const prose = "A laboratory records height at regular intervals.";
   assert.deepEqual(verify("$y=2x+3$", valid, prose), [false, 0]);
   assert.deepEqual(verify("$y=3x+3$", valid, prose), [true, 0]);

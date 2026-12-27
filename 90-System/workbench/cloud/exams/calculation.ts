@@ -656,6 +656,15 @@ export function checkWorkedAnswer(
   options: string[] = [],
   onVerified?: () => void,
 ): boolean {
+  // A final answer must not start with a withdrawn quantitative answer
+  // and then give a different result in the same unit. Leave discussion
+  // of candidate values in the working and review untouched.
+  const correction =
+    /^\s*([+-]?\d+(?:\.\d+)?)\s+(?:whole\s+)?([a-z]+)\b[^?]*\?\s*no\s*[:,][^?]*\banswer is\s+([+-]?\d+(?:\.\d+)?)\s+(?:whole\s+)?\2\b/iu.exec(
+      answer,
+    );
+  if (correction && Number(correction[1]) !== Number(correction[3]))
+    return false;
   const prompt = arithmetic(unwrap(ask));
   // Some models place the actual request in the stem and leave only a
   // selection instruction in the part. Resolve this before finding a goal.

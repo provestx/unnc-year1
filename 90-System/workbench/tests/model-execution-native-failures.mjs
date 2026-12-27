@@ -13,7 +13,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 const learningMigration = fs.readFileSync(
-  path.join(app, "cloud/migrations/stage3-drafts/0009-private-learning.sql"),
+  path.join(app, "cloud/migrations/0009-private-learning.sql"),
   "utf8",
 );
 const learningTables = [
