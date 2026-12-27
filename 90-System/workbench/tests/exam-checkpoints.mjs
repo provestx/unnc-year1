@@ -304,6 +304,46 @@ test("planning accepts quoted integers, rejects contradictory layouts and record
   });
 });
 
+test("editable plans preserve optional section instructions without weakening constraints", () => {
+  const work = generation({ ...batch, plan: undefined }, pages, []);
+  const { instructions: _, ...base } = plan.sections[0];
+  const proposed = (fields) =>
+    work.validate(
+      {
+        plan: {
+          ...plan,
+          difficulty: "standard",
+          sections: [{ ...base, ...fields }],
+        },
+        evidence: [{ topic: 1, ref: { source: 1, page: 2, line: 1 } }],
+      },
+      true,
+    ).plan.sections[0];
+  assert.equal(proposed({}).instructions, "");
+  assert.equal(proposed({ instructions: null }).instructions, "");
+  assert.equal(proposed({ instructions: [] }).instructions, "");
+  assert.equal(
+    proposed({ instructions: ["Select one.", "Use 0 < input < 10."] })
+      .instructions,
+    "Select one.\nUse 0 < input < 10.",
+  );
+  for (const instructions of [
+    5,
+    {},
+    [null],
+    ["Select one", 3],
+    ["x".repeat(301)],
+    ["<script>unsafe()</script>"],
+    ["file:///etc/passwd"],
+  ])
+    assert.throws(() => proposed({ instructions }), unsafe);
+  assert.throws(() => proposed({ instructions: null, role: "owner" }), unsafe);
+  assert.throws(
+    () => proposed({ instructions: ["Select one."], marks: 0 }),
+    unsafe,
+  );
+});
+
 test("capture-only recovery cannot start another request on missing, stale or uncertain execution records", async () => {
   const attempt = { id: "attempt", operation: "op" };
   const work = { ...batch, id: "batch", state: "uncertain", attempt };

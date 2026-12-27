@@ -113,6 +113,15 @@ export function normalizeExamPlan(raw: unknown) {
     for (const s of plan.sections) {
       if (!object(s)) continue;
       numbers(s, ["count", "marks", "optionCount"]);
+      // This free-text field has an empty editable form. Preserve every
+      // constraint in a list; leave malformed or oversized values to Zod.
+      // checkReply has already inspected the unmodified provider envelope.
+      if (s.instructions == null) s.instructions = "";
+      else if (
+        Array.isArray(s.instructions) &&
+        s.instructions.every((item) => typeof item === "string")
+      )
+        s.instructions = s.instructions.join("\n");
       if (Array.isArray(s.partMarks)) s.partMarks = s.partMarks.map(integer);
       for (const field of ["optionCount", "partMarks"])
         if (s[field] === null) delete s[field];
