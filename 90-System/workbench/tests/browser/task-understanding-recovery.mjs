@@ -276,7 +276,7 @@ test(
     const row = page
       .locator(".understanding-records li")
       .filter({ hasText: "FIRST_SYNTHETIC_UNDERSTANDING_QUESTION" });
-    await row.getByRole("link", { name: "查看这次理解", exact: true }).click();
+    await row.getByRole("link", { name: "继续阅读", exact: true }).click();
     await page
       .getByText("你的问题：FIRST_SYNTHETIC_UNDERSTANDING_QUESTION", {
         exact: true,

@@ -1132,12 +1132,15 @@ export default function Exams({
                 ) : batch.state === "uncertain" || delayed ? (
                   <p>暂时无法确认生成结果。查看进度不会重新发送资料。</p>
                 ) : batch.state === "failed" && problems(batch).length ? (
-                  <Corrections
-                    key={batch.revision}
-                    client={client}
-                    batch={batch}
-                    preview={openSource}
-                  />
+                  <>
+                    {savedStep(batch) && <p>{savedStep(batch)}。</p>}
+                    <Corrections
+                      key={batch.revision}
+                      client={client}
+                      batch={batch}
+                      preview={openSource}
+                    />
+                  </>
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
                     {savedStep(batch) && (

@@ -212,6 +212,7 @@ function BoundFollowupPanel({
     sessionId: string;
     questionId: string;
     answerId?: string;
+    answerIndex?: number;
     operationId: string;
     expectedRevision: string;
     confirmedBaseAnswerId?: string;
@@ -750,7 +751,12 @@ function BoundFollowupPanel({
         ) {
           if (
             value.job?.operationId === stored.operationId &&
-            (!stored.answerId || value.job?.answerIds.includes(stored.answerId))
+            (!stored.answerId ||
+              value.job?.answerIds.includes(stored.answerId)) &&
+            (stored.answerIndex === undefined ||
+              value.job.answerIds.includes(
+                value.answers[stored.answerIndex]?.answerId,
+              ))
           )
             clearRetainedGrade(value.sessionId);
           else {
@@ -1114,7 +1120,11 @@ function BoundFollowupPanel({
       const record = {
         sessionId: input.sessionId,
         questionId: current.guided.questionId,
-        answerId: current.answers.at(-1)?.answerId,
+        // Draft promotion allocates its answer id on the server. The
+        // previous answer is the basis, never the submitted supplement.
+        ...(current.guidedDraft
+          ? { answerIndex: current.answers.length }
+          : { answerId: current.answers.at(-1)?.answerId }),
         operationId,
         expectedRevision: input.expectedRevision,
         ...("confirmedBaseAnswerId" in input && input.confirmedBaseAnswerId
@@ -1462,13 +1472,16 @@ function BoundFollowupPanel({
       retainedGrade.current !== record
     )
       return null;
-    // Legacy tab markers predate answerId. Only infer its answer from
-    // the exact pre-submit revision, never from a newer attempt.
+    // An index can only locate a candidate for an append-only submission.
+    // The matching job or the original operation snapshot must prove it.
+    // A legacy marker without either field may precede draft promotion.
     const original = record.answerId
       ? current.answers.find((a) => a.answerId === record.answerId)
-      : current.revision === record.expectedRevision
-        ? current.answers.at(-1)
-        : undefined;
+      : record.answerIndex !== undefined
+        ? current.answers[record.answerIndex]
+        : current.revision === record.expectedRevision && !current.guidedDraft
+          ? current.answers.at(-1)
+          : undefined;
     if (current.job?.operationId !== record.operationId) {
       // A later round may already be visible. It cannot settle the earlier POST.
       if (!original || !original.text.trim()) return null;
@@ -1486,8 +1499,8 @@ function BoundFollowupPanel({
         return null;
       setChecks((prev) => ({ ...prev, [original.answerId]: proof }));
     } else if (
-      record.answerId &&
-      !current.job.answerIds.includes(record.answerId)
+      (record.answerId || record.answerIndex !== undefined) &&
+      (!original || !current.job.answerIds.includes(original.answerId))
     )
       return null;
     if (

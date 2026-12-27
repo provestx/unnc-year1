@@ -505,16 +505,10 @@ try {
   await page.getByText(/版本 aaaaaaaaaa/).waitFor();
   assert.equal(await button("预览分步答案").count(), 0);
   await button("预览试卷").click();
-  await page
-    .getByText(/试卷已更新或仍有题目需修正/)
-    .first()
-    .waitFor();
+  await page.getByText(/预览试卷 · 试卷已更新或仍有题目需修正/).waitFor();
   assert.equal(await page.locator(".exam-document").count(), 0);
   await button("下载空白练习 ZIP · 2 份").click();
-  await page
-    .getByText(/试卷已更新或仍有题目需修正/)
-    .nth(1)
-    .waitFor();
+  await page.getByText(/练习版 · 试卷已更新或仍有题目需修正/).waitFor();
   assert.equal(filesRead, 2);
   assert.equal(downloads, 0);
   assert.deepEqual(errors, []);

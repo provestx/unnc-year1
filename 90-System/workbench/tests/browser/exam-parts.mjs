@@ -100,10 +100,12 @@ try {
   for (const progress of [0, 1]) {
     await page.reload();
     await page.locator(".exam-history").first().click();
-    const resume = button(progress ? "从第 2 步继续" : "补全第 2、3 题");
+    const resume = button(progress ? "从第 2 步继续" : "修正第 2、3 题并继续");
     await page
       .locator(".exam-progress")
-      .getByText(/本套已保留/)
+      .getByText(
+        progress ? /本套已保留 3 题/ : /待补第 2、3 题 · 本套已保留 1 题/,
+      )
       .waitFor();
     assert.equal(await button("停止生成").count(), 0);
     await resume.waitFor();

@@ -771,7 +771,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (scenario === "readback-lost" && state.sessionReads === 1)
       return failure();
-    if (scenario === "automatic-lost-reload" && state.hideJob) {
+    if (state.hideJob) {
       const hidden = structuredClone(state.session);
       hidden.job = null;
       return json({ session: hidden });
@@ -963,7 +963,11 @@ const server = http.createServer(async (request, response) => {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
       if (scenario === "automatic-lost-receipt") return failure();
-      if (scenario === "automatic-lost-reload") {
+      if (
+        scenario === "automatic-lost-reload" ||
+        (scenario === "automatic-lost-supplement" &&
+          state.session.answers.length === 2)
+      ) {
         state.hideJob = true;
         return failure();
       }
@@ -2215,9 +2219,17 @@ test("visible finish saves the draft and ends without checking", async () => {
     await page
       .getByRole("button", { name: "重新打开练习", exact: true })
       .click();
-    await page.getByRole("textbox", { name: "我的补答" }).waitFor();
+    await page.getByRole("textbox", { name: "我的作答" }).waitFor();
     assert.equal(posts(scenario, "answer").length, 1);
-    assert.equal(states.get(scenario).session.answers.length, 1);
+    assert.equal(states.get(scenario).session.answers.length, 0);
+    assert.equal(
+      states.get(scenario).session.guidedDraft.text,
+      "SYNTHETIC_FINISH_DRAFT",
+    );
+    assert.equal(
+      await page.getByRole("textbox", { name: "我的作答" }).inputValue(),
+      "SYNTHETIC_FINISH_DRAFT",
+    );
     assert.equal(
       posts(scenario, "answer")[0].body.answer,
       "SYNTHETIC_FINISH_DRAFT",
@@ -2723,8 +2735,8 @@ test("one report question stays in its round, saves editable drafts, checks only
   const button = (name) => page.getByRole("button", { name, exact: true });
   const input = (name) => page.getByRole("textbox", { name, exact: true });
   try {
-    await button("从第 2 题开始补练").click();
-    await start(page).click();
+    await button("练这道错题 · 第 2 题").click();
+    // Entering directly from the report opens exactly this question.
     await input("我的作答").fill("在叶绿体的基质中。");
     await button("保存草稿").click();
     await page
@@ -2829,7 +2841,7 @@ test("one report question stays in its round, saves editable drafts, checks only
       .getByText("ORIGINAL_FEEDBACK_2", { exact: true })
       .waitFor();
     assert.equal(new URL(page.url()).searchParams.get("raid"), basis.answerId);
-    assert.equal(await button("从第 2 题开始补练").count(), 0);
+    assert.equal(await button("练这道错题 · 第 2 题").count(), 0);
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {
@@ -2954,6 +2966,58 @@ test("lost grade receipt is recovered by reading the matching job without resubm
   }
 });
 
+test("a lost supplement receipt binds the promoted answer, never the previous basis", async () => {
+  const scenario = "automatic-lost-supplement";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page.getByRole("textbox", { name: "我的作答" }).fill("FIRST_VERSION");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("textbox", { name: "我的补充" })
+      .fill("SUPPLEMENT_ONLY");
+    await page
+      .getByRole("checkbox", { name: "两部分没有矛盾，可以一起检查" })
+      .check();
+    await page
+      .getByRole("button", { name: "检查补充 · 1 次", exact: true })
+      .click();
+    const lookup = page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    await lookup.waitFor();
+    const state = states.get(scenario);
+    const [first, second] = state.session.answers;
+    const marker = await page.evaluate(
+      (k) => JSON.parse(sessionStorage.getItem(k)),
+      "learning:followup-grade:" + owner + ":" + drillId,
+    );
+    assert.equal(marker.answerId, undefined);
+    assert.equal(marker.answerIndex, 1);
+    assert.equal(marker.confirmedBaseAnswerId, first.answerId);
+    assert.equal(marker.operationId, state.session.job.operationId);
+    assert.deepEqual(state.session.job.answerIds, [second.answerId]);
+    await page.reload();
+    await lookup.waitFor();
+    state.hideJob = false;
+    await lookup.click();
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
+      .first()
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 2);
+    assert.deepEqual(
+      state.session.answers.map((a) => a.text),
+      ["FIRST_VERSION", "SUPPLEMENT_ONLY"],
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("a reload keeps an unknown grade blocked until its matching job appears", async () => {
   const scenario = "automatic-lost-reload";
   const f = await open(scenario);
@@ -3056,6 +3120,16 @@ test("a retained operation without a matching receipt stays read-only and never 
       })
       .waitFor();
     const session = states.get(scenario).session;
+    // A legacy tab wrote unsubmitted drafts directly to answers. Keep
+    // this path alongside the atomic draft-promotion test.
+    session.answers.push({
+      answerId: randomUUID(),
+      questionId: session.guided.questionId,
+      text: session.guidedDraft.text,
+      savedAt: date,
+      grade: null,
+    });
+    delete session.guidedDraft;
     const operationId = randomUUID();
     const record = {
       sessionId: drillId,
@@ -3731,7 +3805,7 @@ test("a paused dont-know round survives reload and resume without a second answe
     await resume.waitFor();
     await page.reload();
     await resume.click();
-    await page.getByRole("textbox", { name: "我的补答" }).waitFor();
+    await page.getByRole("textbox", { name: "我的作答" }).waitFor();
     assert.deepEqual(
       posts(scenario).map((x) => x.route),
       ["open", "answer", "pause", "resume"],
@@ -3779,7 +3853,7 @@ test("unknown guided delivery is read by operation and original answer, then a d
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    const box = page.getByRole("textbox", { name: "我的补答" });
+    const box = page.getByRole("textbox", { name: "我的作答" });
     const another = page.getByRole("button", {
       name: "另交一版 · 1 次",
       exact: true,
@@ -3788,7 +3862,14 @@ test("unknown guided delivery is read by operation and original answer, then a d
     assert.equal(await another.isDisabled(), true);
     await box.fill("SYNTHETIC_DISTINCT_VERSION");
     await another.click();
-    await page.getByText("部分正确，请补答", { exact: true }).waitFor();
+    await page
+      .locator(".followup-verdict-partial")
+      .filter({ hasText: /^部分正确$/ })
+      .waitFor();
+    await page
+      .getByText(/已经说明需要考虑放弃的选择/)
+      .first()
+      .waitFor();
     assert.deepEqual(
       posts(scenario).map((q) => q.route),
       ["open", "answer", "grade", "answer", "grade"],
@@ -3847,7 +3928,7 @@ test("ending a dont-know round keeps it in ordinary history, report and reopenin
     await page
       .getByRole("button", { name: "重新打开练习", exact: true })
       .click();
-    await page.getByRole("textbox", { name: "我的补答" }).waitFor();
+    await page.getByRole("textbox", { name: "我的作答" }).waitFor();
     assert.deepEqual(
       posts(scenario).map((x) => x.route),
       ["open", "answer", "end", "resume"],
