@@ -297,18 +297,31 @@ test("D1 shares the last pending slot across multipart starts and ordinary uploa
   });
   const writes = [];
   const bucket = {};
+  let afterStatus;
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
     largeUploadSchema: true,
     r2Buckets: ["ORIGINALS"],
     extendModules(ports, options, { DB }) {
-      return api.createStage2Modules(DB, ports, {
+      const modules = api.createStage2Modules(DB, ports, {
         ...options,
         largeUploads: true,
         largeUploadBucket: bucket,
         isolatedLargeOriginals: true,
       });
+      const open = modules.largeUpload;
+      modules.largeUpload = async (actor) => {
+        const service = await open(actor);
+        const read = service.statusByOperation.bind(service);
+        service.statusByOperation = async (...args) => {
+          const snapshot = await read(...args);
+          await afterStatus?.(snapshot);
+          return snapshot;
+        };
+        return service;
+      };
+      return modules;
     },
   });
   const oldStream = globalThis.FixedLengthStream;
@@ -535,7 +548,17 @@ test("D1 shares the last pending slot across multipart starts and ordinary uploa
     if (index === -1) break;
     await f.instance.process(f.jobs.splice(index, 1)[0]);
   }
+  // A second tab completes the same operation between the authenticated
+  // status read and the first tab's attempt to renew an expired position.
+  let otherTab;
+  afterStatus = async (snapshot) => {
+    afterStatus = undefined;
+    assert.equal(snapshot.operationId, second);
+    assert.equal(snapshot.state, "complete");
+    otherTab = await client.publishLarge(second);
+  };
   const recovered = await client.publishLarge(second);
+  assert.equal(recovered.intakeId, otherTab.intakeId);
   assert.notEqual(recovered.intakeId, published.intakeId);
   assert.equal(
     (await client.publishLarge(second)).intakeId,

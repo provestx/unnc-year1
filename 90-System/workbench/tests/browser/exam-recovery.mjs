@@ -201,6 +201,16 @@ try {
     (await chapter(cost.id, 2)).concepts[0].body.includes("$0 < input < 10$"),
   );
   assert.ok((await chapter(cost.id, 2)).concepts[0].body.includes("x < p > 1"));
+  for (const book of [1, 2]) {
+    await page
+      .getByLabel("文件目录", { exact: true })
+      .selectOption(String(book));
+    const ready = page.waitForEvent("download");
+    await button("下载讲义 PDF").tap();
+    const filename = path.join(out, "cost-" + book + ".pdf");
+    await (await ready).saveAs(filename);
+    assert.equal(fs.readFileSync(filename).subarray(0, 5).toString(), "%PDF-");
+  }
   assert.equal(sent(), 13);
 
   await start("混合错误");

@@ -9,9 +9,9 @@ import {
   type VerifiedLargeUpload,
 } from "./large-upload-storage";
 
-// A transition must be stored with a compare-and-swap before its R2 action.
-// Unknown outcomes restart under a new attempt ID, never the old object key.
 export const transferWindowMs = 20 * 60_000;
+
+// A transition must be stored with a compare-and-swap before its R2 action.
 const partSchema = z
   .object({
     partNumber: z.number().int().positive(),
@@ -121,11 +121,11 @@ function next(
   s: LargeUploadState,
   update: Partial<LargeUploadState>,
 ): LargeUploadState {
-  return validateLargeUploadState({
-    ...s,
-    ...update,
-    revision: crypto.randomUUID(),
-  });
+  const value = { ...s, ...update, revision: crypto.randomUUID() };
+  // A terminal receipt has no queue position. Keep its original wire shape.
+  if (value.state === "published" || value.state === "failed")
+    delete value.queueReservedAt;
+  return validateLargeUploadState(value);
 }
 export function createLargeUploadState(
   input: Pick<

@@ -295,6 +295,15 @@ export class D1LargeUploadRepository {
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (slot && result.meta.changes === 0) {
       const current = await this.read(old.ownerId, old.operationId);
+      // Another tab can publish between the status read and renewal. Hand the
+      // same attempt to the normal receipt check without touching R2 again.
+      if (
+        old.state === "complete" &&
+        current?.state === "published" &&
+        current.attemptId === old.attemptId &&
+        current.requestHash === old.requestHash
+      )
+        return current;
       if (current && this.snapshots.get(current) === raw)
         throw new UploadResourceError({
           reason: "ACTIVE_INTAKES",
