@@ -481,7 +481,10 @@ export function market(nearbyText: string, y: "p" | "q") {
       (_, name, x) => (x === "p" ? "q" : "p") + name[0] + "=",
     )
     .replace(/\.(?=\s|$)/gu, ";")
-    .replace(/\b(and|with|where|supply|demand|price|quantity)\b/gu, ";$1");
+    .replace(
+      /\b(and|with|where|supply|demand|price|quantity|at|when)\b/gu,
+      ";$1",
+    );
   const equations = new Map<string, Pair[]>();
   for (const m of text.matchAll(
     /(?:^|[^a-z0-9])([qp])([ds])?(?:\([pq]\))?\s*=\s*([-+*/()\d.\sqpds]+)(?=$|[,;:。；，：\n]|[\p{Script=Han}])/gu,
@@ -528,7 +531,7 @@ function meeting(a: Pair, b: Pair): Pair | undefined {
 }
 function controlledPrice(text: string) {
   const m =
-    /(?:\b(?:price )?(?:ceiling|cap|maximum price|floor|minimum price)\b|价格上限|价格下限|限价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
+    /(?:\b(?:price )?(?:ceiling|cap|maximum price|floor|minimum price)\b|价格上限|价格下限|限价|最高价|最低价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
       plain(text),
     );
   return m ? scalar(m[1]) : undefined;
@@ -614,7 +617,7 @@ type AnswerPart = { ask: string; answer: string; steps: { text: string }[] };
 
 // A rounded display has a tolerance of half a unit in the last printed
 // place, only when the question or response calls it approximate.
-function agrees(raw: string, expected: number, context: string) {
+export function agrees(raw: string, expected: number, context: string) {
   const n = scalar(raw);
   if (n === undefined) return;
   if (close(n, expected)) return true;
@@ -717,7 +720,7 @@ function quantities(
   const limit = controlledPrice(input);
   const prices = [
     ...text.matchAll(
-      /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\bat p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)/gu,
+      /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\b(?:at |when )?p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z]|\s*[+*/-])/gu,
     ),
   ].map((m) => scalar(m[1]));
   if (new Set([...prices, limit].filter((n) => n !== undefined)).size > 1)
@@ -726,10 +729,17 @@ function quantities(
   let qd: number | undefined, qs: number | undefined;
   if (d && s && point && price !== undefined && d[0] < 0 && s[0] > 0) {
     // A non-binding price control leaves the clearing price in effect.
-    if (limit !== undefined && !prices.length) {
-      if (/ceiling|maximum price|price cap|价格上限|最高限价/u.test(text))
+    // A control stated as "a ceiling of P=8" is still a ceiling. An
+    // explicit request to evaluate at that price is a separate case.
+    if (
+      limit !== undefined &&
+      !/\b(?:at (?:a |market )?price|(?:at|when) p\s*=)|价格为/u.test(text)
+    ) {
+      if (
+        /ceiling|maximum price|price cap|价格上限|最高限价|最高价/u.test(text)
+      )
         price = Math.min(price, point[1]);
-      if (/floor|minimum price|价格下限|最低限价/u.test(text))
+      if (/floor|minimum price|价格下限|最低限价|最低价/u.test(text))
         price = Math.max(price, point[1]);
     }
     qd = (price - d[1]) / d[0];
@@ -747,6 +757,31 @@ function quantities(
   }
   if (qd !== undefined && qs !== undefined && qd >= 0 && qs >= 0)
     return { qd, qs, qt: Math.min(qd, qs) };
+}
+// Independent of the solution and key. Only compare labelled functions of
+// one unchanged market, never a shift, a second regime or a trial value.
+export function marketAtPrice(input: string) {
+  const curves = market(input, "p");
+  const demand = curves.get("d"),
+    supply = curves.get("s");
+  if (demand?.length !== 1 || supply?.length !== 1) return;
+  const d = demand[0],
+    s = supply[0];
+  const values = quantities(input, d, s, meeting(d, s));
+  if (!values) return;
+  const control = controlledPrice(input);
+  return {
+    ...values,
+    changed(work: string) {
+      const other = market(work, "p");
+      const limit = controlledPrice(work);
+      return (
+        other.get("d")?.some((v) => !same(d, v)) ||
+        other.get("s")?.some((v) => !same(s, v)) ||
+        (limit !== undefined && control !== undefined && !close(limit, control))
+      );
+    },
+  };
 }
 export function checkRelations(
   stem: string,

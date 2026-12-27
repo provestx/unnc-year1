@@ -1,4 +1,13 @@
-import { documentPlan } from "./paper-plan";
+import {
+  documentPlan,
+  answerLetter,
+  currentEdition,
+  timeBudget,
+  reviewAdvice,
+  sourceNote,
+  sourceQuote,
+  valueNote,
+} from "./paper-plan";
 import { withChinese } from "../../lib/exams/language";
 import {
   score,
@@ -145,27 +154,39 @@ function plot(p: Paper, c: Chart) {
 }
 
 export async function makePdf({ batch, book, part, course, reading }: Edition) {
-  const plan = documentPlan(batch, part),
+  if (!currentEdition(batch, book, reading))
+    throw new Error("本卷已更新或仍有题目需修正，请重新打开考试记录。");
+  const plan = documentPlan(batch, part, reading),
     mock = batch.input.mode === "mock",
     title = part === "paper" && !mock ? "独立练习" : titles[part];
   const ref = (mock ? "Mock paper " : "Topic ") + String(book).padStart(2, "0");
+  const version = reading.questionVersion
+    ? "    /    " + reading.questionVersion.slice(0, 10)
+    : "";
   const name = course + " · " + (part === "index" ? "" : ref + " · ") + title;
   const p = await createPaper([reading, plan], name, name);
   const paper = part === "paper",
     sheet = part === "sheet",
     key = part === "key";
   const sum = score(plan);
-  function references(rs?: Reference[]) {
+  function references(rs?: Reference[], question?: Question) {
     for (const r of rs ?? [])
       p.para(
-        batch.sources[r.source - 1].title +
+        (question ? sourceNote(batch, r) + " · " : "") +
+          batch.sources[r.source - 1].title +
           "  /  " +
           unitName(r.unit, r.page) +
-          "   “" +
-          r.excerpt +
-          "”",
+          "   " +
+          (question ? sourceQuote(batch, r) : "“" + r.excerpt + "”"),
         { indent: 12, size: 9, color: "#424242", gap: 3 },
       );
+    if (question && valueNote(question))
+      p.para(valueNote(question), {
+        indent: 12,
+        size: 9,
+        color: "#424242",
+        gap: 3,
+      });
   }
   function glossary(rows: Chapter["index"]) {
     if (!rows.length) return;
@@ -202,7 +223,9 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   if (paper && mock) {
     p.gap(50);
     p.para(
-      "PRACTICE EXAMINATION      /      " + String(book).padStart(2, "0"),
+      "PRACTICE EXAMINATION      /      " +
+        String(book).padStart(2, "0") +
+        version,
       { size: 11, bold: true, gap: 18 },
     );
     p.rule(p.y, 483, 56, 1.2);
@@ -215,7 +238,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     let time = 0,
       used = 0;
     p.table(
-      ["Section", "Question type", "Items", "Marks", "Suggested time"],
+      ["Section", "Question type", "Items", "Marks", "Budgeted time"],
       plan.sections.map((s, i) => {
         used += s.marks * s.count;
         const until = Math.round((plan.minutes * used) / sum),
@@ -249,7 +272,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     );
     p.newPage();
   } else {
-    p.para(part === "index" ? "STUDY INDEX" : ref.toUpperCase(), {
+    p.para(part === "index" ? "STUDY INDEX" : ref.toUpperCase() + version, {
       bold: true,
       size: 10,
       gap: 7,
@@ -257,7 +280,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     p.para(title, { size: 21, bold: true, gap: 8 });
     p.para(
       mock
-        ? course + "   /   " + sum + " marks"
+        ? course + "   /   " + plan.minutes + " minutes   /   " + sum + " marks"
         : part === "index"
           ? course
           : plan.topics[book - 1],
@@ -331,15 +354,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   }
   if (key) {
     const choices = reading.questions.flatMap((q, i) =>
-      q.correct
-        ? [
-            [
-              "Q" + (i + 1),
-              q.unverifiedParts?.includes(0) ? "待核对" : letter(q.correct - 1),
-              String(total(q)),
-            ],
-          ]
-        : [],
+      q.correct ? [["Q" + (i + 1), answerLetter(q), String(total(q))]] : [],
     );
     if (choices.length)
       p.table(["Question", "Answer", "Marks"], choices, [0.4, 0.3, 0.3]);
@@ -354,20 +369,19 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         levels[section.level] +
           "   /   " +
           marks +
-          " 分   /   建议 " +
-          (Math.round((plan.minutes * marks * 10) / sum) / 10 || "不足 0.1") +
-          " 分钟",
+          " 分   /   " +
+          timeBudget(plan, marks) +
+          (q.correct ? "   /   参考答案 " + answerLetter(q) : ""),
         { size: 10 },
       );
-      if (q.strategy) p.para("解题策略    " + q.strategy);
+      if (q.strategy) p.para(reviewAdvice(q.strategy));
       for (const [j, r] of q.parts.entries())
         p.para(
           (q.parts.length > 1 ? sub(j) + "   " : "") +
-            "易错点与改进    " +
-            withChinese(r.review, r.reviewZh),
+            reviewAdvice(withChinese(r.review, r.reviewZh), "易错点与改进"),
           { indent: 14 },
         );
-      references(q.refs);
+      references(q.refs, q);
       continue;
     }
     const header = mock
@@ -511,7 +525,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
           q.eliminations.map((reason, i) => [letter(i), reason]),
           [0.13, 0.87],
         );
-      references(q.refs);
+      references(q.refs, mock ? q : undefined);
     }
     p.gap(16);
   }

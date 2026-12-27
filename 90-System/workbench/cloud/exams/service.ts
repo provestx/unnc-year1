@@ -22,6 +22,8 @@ import {
   type ExamEnvironment,
 } from "./model";
 import { examIssue } from "./output";
+import { affectedStep, papers, replacement } from "./paper";
+import { draftCalculation } from "./choice-proof";
 import {
   examReasons,
   type ExamIssue,
@@ -54,6 +56,7 @@ export function examService(
   const db = env.DB;
   function session(actor: TrustedPrincipal) {
     const owner = account(actor);
+    const paper = papers(db, owner);
     async function checks() {
       await identity.revalidate(actor, "own:learning:grade");
       const guards = await identity.transactionChecks(actor);
@@ -77,7 +80,7 @@ export function examService(
       // rejection never writes a batch or queues a generation.
       return (await legacyTextFailure(db, actor, b))
         ? { ...b, failure: "invalid" }
-        : b;
+        : paper.legacy(b);
     }
     async function change(
       b: Batch,
@@ -111,7 +114,7 @@ export function examService(
        WHERE exam_steps.book=excluded.book AND json_type(exam_steps.output,'$.pending')='object' `,
                 )
                 .bind(
-                  b.progress,
+                  b.revising ? replacement(b.progress) : b.progress,
                   step.book,
                   JSON.stringify(step.output),
                   owner,
@@ -168,23 +171,16 @@ export function examService(
           .prepare(
             `SELECT json_extract(q.value,'$.stem') AS stem,json_extract(p.value,'$.ask') AS ask
          FROM exam_steps s,json_each(s.output,'$.questions') q,json_each(q.value,'$.parts') p
-         WHERE owner_id=? AND batch_id=? AND ordinal<? ORDER BY ordinal,q.key,p.key`,
+         WHERE owner_id=? AND batch_id=? AND ordinal>=0 AND ordinal<? ORDER BY ordinal,q.key,p.key`,
           )
           .bind(owner, b.id, b.progress)
           .all<{ stem: string; ask: string }>();
-        const partial = b.plan
-          ? await db
-              .prepare(
-                "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND ordinal=?",
-              )
-              .bind(owner, b.id, b.progress)
-              .first<{ output: string }>()
-          : null;
+        const partial = b.plan ? await paper.pending(b) : undefined;
         const work = generation(
           b,
           pages,
           rows.results.map((q) => q.stem + " " + q.ask),
-          partial ? JSON.parse(partial.output).pending : undefined,
+          partial,
         );
         const output = await executeExam(
           env,
@@ -208,6 +204,11 @@ export function examService(
             attempt: undefined,
           });
         if (!work.unit || !output.questions) return invalid();
+        const remaining = b.revising
+          ? (b.questionIssues?.filter(
+              (issue) => affectedStep(b, issue) > b.progress,
+            ) ?? [])
+          : [];
         if (output.pending) {
           if ("language" in output.pending) {
             return await change(
@@ -224,10 +225,15 @@ export function examService(
           }
           // Atomically checkpoint only validated content. The public batch
           // gets a scope and reason, never a question, answer or draft.
+          const issues = [
+            ...(output.pending.corrections?.map((c) => c.issue) ?? []),
+            ...remaining,
+          ];
           return await change(
             b,
             {
               ...repair(output.pending.issue ?? "exam_schema"),
+              questionIssues: issues.length ? issues : undefined,
               missing:
                 b.input.mode === "notes" && !output.pending.chapter
                   ? "chapter"
@@ -236,14 +242,31 @@ export function examService(
             { book: work.unit.book, output },
           );
         }
-        const progress = b.progress + 1;
+        // Historical correction skips every unaffected ordinal, including
+        // later books. The first good release never reopens a completed row.
+        const progress = b.revising
+          ? remaining.length
+            ? affectedStep(b, remaining[0])
+            : b.total
+          : b.progress + 1;
         const next = schedule(b.input.mode, b.plan!, b.count)[progress];
+        let versions = b.questionVersions;
+        if (b.input.mode === "mock" && next?.book !== work.unit.book) {
+          const release = await paper.review(b, work.unit.book, output);
+          if (release.issues.length)
+            throw new IntakeError("UNSAFE_OUTPUT", 422);
+          versions = [...(versions ?? [])];
+          versions[work.unit.book - 1] = release.version;
+        }
         return await change(
           b,
           {
             state: next ? "queued" : "complete",
             progress,
-            repair: undefined,
+            questionVersions: versions,
+            questionIssues: remaining.length ? remaining : undefined,
+            revising: remaining.length ? true : undefined,
+            repair: remaining.length ? "exam_answer" : undefined,
             missing: undefined,
             translating: undefined,
             done: next ? next.book - 1 : b.count,
@@ -413,20 +436,49 @@ export function examService(
           .prepare(
             `SELECT batch_id AS id,created_at AS created,json_extract(payload,'$.input.mode') AS mode,
          (SELECT json_group_array(json_extract(value,'$.title')) FROM json_each(payload,'$.sources')) AS titles,
+         json_extract(payload,'$.questionIssues') AS issues,
+         json_array_length(payload,'$.questionVersions') AS sealed,
          json_extract(payload,'$.state') AS state,json_extract(payload,'$.count') AS count,json_extract(payload,'$.done') AS done
          FROM exam_batches WHERE owner_id=? AND course_id=? ORDER BY created_at DESC LIMIT 100`,
           )
           .bind(owner, q.courseId)
-          .all<Omit<BatchSummary, "titles"> & { titles: string }>();
-        return {
-          list: result.results.map((b) => ({
+          .all<
+            Omit<BatchSummary, "titles"> & {
+              titles: string;
+              issues?: string;
+              sealed?: number;
+            }
+          >();
+        const legacy: string[] = [];
+        const list = result.results.map(({ issues, sealed, ...b }) => {
+          if (b.mode === "mock" && b.state === "complete" && sealed !== b.count)
+            legacy.push(b.id);
+          return {
             ...b,
+            ...(issues ? { questionIssues: JSON.parse(issues) } : {}),
             titles: JSON.parse(b.titles),
-          })),
-        };
+          };
+        });
+        return { list: await paper.history(list, legacy) };
       }
       const batch = await load(q.id!);
       await collect(db, owner, batch.input, batch.sources);
+      if (q.draft) {
+        if (!batch.questionIssues?.some((i) => i.number === q.draft))
+          return missing();
+        const saved = await paper.pending(batch);
+        const item = saved?.corrections?.find(
+          (r) => r.issue.number === q.draft,
+        );
+        if (!item) return missing();
+        return {
+          draft: {
+            issue: item.issue,
+            question: item.draft,
+            calculation: draftCalculation(item.draft),
+          },
+        };
+      }
       if (!q.book || !q.part) return { batch };
       if (
         q.book > batch.done ||
@@ -435,6 +487,16 @@ export function examService(
           batch.input.mode !== "mock")
       )
         return missing();
+      if (batch.input.mode === "mock") {
+        const checked = await paper.review(batch, q.book);
+        if (checked.issues.length) return missing();
+        return {
+          reading: {
+            ...project(checked.steps, q.part),
+            questionVersion: checked.version,
+          },
+        };
+      }
       const rows = await db
         .prepare(
           q.part === "index"

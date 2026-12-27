@@ -1,4 +1,13 @@
-import { documentPlan } from "./paper-plan";
+import {
+  documentPlan,
+  answerLetter,
+  currentEdition,
+  timeBudget,
+  reviewAdvice,
+  sourceNote,
+  sourceQuote,
+  valueNote,
+} from "./paper-plan";
 import { withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
@@ -100,18 +109,28 @@ function Figure({ chart }: { chart: Chart }) {
 const letter = (i: number) => String.fromCharCode(65 + i);
 const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
 
-function Sources({ items, batch }: { items: Reference[]; batch: Batch }) {
+function Sources({
+  items,
+  batch,
+  question,
+}: {
+  items: Reference[];
+  batch: Batch;
+  question?: Question;
+}) {
   if (!items.length) return null;
   return (
     <div className="exam-refs">
       {items.map((r, i) => (
         <p key={i}>
           <b>
+            {question && sourceNote(batch, r) + " · "}
             {batch.sources[r.source - 1].title} · {unitName(r.unit, r.page)}
           </b>
-          　“{r.excerpt}”
+          　{question ? sourceQuote(batch, r) : "“" + r.excerpt + "”"}
         </p>
       ))}
+      {question && valueNote(question) && <p>{valueNote(question)}</p>}
     </div>
   );
 }
@@ -181,7 +200,7 @@ function Summary({ plan, sheet }: { plan: Plan; sheet: boolean }) {
                 "Score"
               ) : (
                 <>
-                  <span className="exam-long-label">Suggested </span>Time
+                  <span className="exam-long-label">Budgeted </span>Time
                 </>
               )}
             </th>
@@ -232,9 +251,7 @@ function QuickKey({ questions }: { questions: Question[] }) {
       ? [
           {
             number: i + 1,
-            answer: q.unverifiedParts?.includes(0)
-              ? "待核对"
-              : letter(q.correct - 1),
+            answer: answerLetter(q),
           },
         ]
       : [],
@@ -294,7 +311,9 @@ export function DocumentPage({
   course: string;
 }) {
   const { questions, chapter, overview, formulae } = reading;
-  const plan = documentPlan(batch, part),
+  if (!currentEdition(batch, book, reading))
+    return <p role="alert">本卷已更新或仍有题目需修正，请重新打开考试记录。</p>;
+  const plan = documentPlan(batch, part, reading),
     mock = batch.input.mode === "mock";
   const sections = mock
     ? plan.sections.flatMap((s) => Array.from({ length: s.count }, () => s))
@@ -319,6 +338,8 @@ export function DocumentPage({
             UNNC Study　/　{mock ? "MOCK" : "STUDY"}{" "}
             {overview ? "INDEX" : String(book).padStart(2, "0")}
             　·　自主练习，非官方
+            {reading.questionVersion &&
+              " · 版本 " + reading.questionVersion.slice(0, 10)}
           </small>
           <h2>{mock ? title : <Text>{title}</Text>}</h2>
           <p>
@@ -414,9 +435,6 @@ export function DocumentPage({
         const section = sections[i],
           total = q.parts.reduce((sum, p) => sum + p.marks, 0);
         const start = section && section !== sections[i - 1];
-        const estimate = review
-          ? Math.round((10 * plan.minutes * total) / score(plan)) / 10
-          : 0;
         const showQuestion = !sheet && !review;
         return (
           <section
@@ -462,8 +480,8 @@ export function DocumentPage({
             </h4>
             {review && section && (
               <p>
-                {levels[section.level]} · 建议用时
-                {estimate ? "约 " + estimate : "不足 0.1"} 分钟
+                {levels[section.level]} · {timeBudget(plan, total)}
+                {q.correct && " · 参考答案 " + answerLetter(q)}
               </p>
             )}
             {showQuestion && q.chart && <Figure chart={q.chart} />}
@@ -536,8 +554,12 @@ export function DocumentPage({
                   )}
                   {(review || (key && !mock)) && p.review && (
                     <p>
-                      <b>错因复盘　</b>
-                      <Text>{withChinese(p.review, p.reviewZh)}</Text>
+                      <Text>
+                        {reviewAdvice(
+                          withChinese(p.review, p.reviewZh),
+                          "错因复盘",
+                        )}
+                      </Text>
                     </p>
                   )}
                 </div>
@@ -558,12 +580,15 @@ export function DocumentPage({
               )}
             {review && q.strategy && (
               <p>
-                <b>解题策略　</b>
-                <Text>{q.strategy}</Text>
+                <Text>{reviewAdvice(q.strategy)}</Text>
               </p>
             )}
             {(key || review) && q.refs && (
-              <Sources items={q.refs} batch={batch} />
+              <Sources
+                items={q.refs}
+                batch={batch}
+                question={mock ? q : undefined}
+              />
             )}
           </section>
         );
