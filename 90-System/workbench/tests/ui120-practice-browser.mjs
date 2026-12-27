@@ -34,6 +34,11 @@ try {
     return start && dock && start.top >= 0 && start.bottom <= dock.top;
   });
   assert.equal(await page.getByText(/选择本轮题目/).count(), 1);
+  await page.getByRole("button", { name: "全部 6 题", exact: true }).click();
+  assert.equal(
+    await page.locator(".learning-question-picker input:checked").count(),
+    6,
+  );
   for (const [width, height] of [
     [1280, 850],
     [768, 850],

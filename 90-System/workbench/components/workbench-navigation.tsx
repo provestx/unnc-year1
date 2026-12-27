@@ -9,6 +9,7 @@ import {
   ChartNoAxesCombined,
   Settings,
   ShieldCheck,
+  Toolbox,
 } from "lucide-react";
 import {
   SidebarMenuItem,
@@ -43,7 +44,7 @@ export function WorkbenchNavigation({
   followupLocked?: boolean;
   onNavigate: (view: string, mode?: RecallMode) => boolean;
 }) {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const go = (v: string, m?: RecallMode) => {
     if (onNavigate(v, m)) setOpenMobile(false);
   };
@@ -67,7 +68,7 @@ export function WorkbenchNavigation({
               asChild
               isActive={
                 n.id === "courses"
-                  ? ["courses", "monitor", "processing"].includes(view)
+                  ? ["courses", "monitor", "processing", "exams"].includes(view)
                   : n.id === "history"
                     ? ["history", "report"].includes(view)
                     : view === n.id
@@ -187,6 +188,16 @@ export function WorkbenchNavigation({
             )}
         </SidebarMenuItem>
       ))}
+      {isMobile && (
+        <SidebarMenuItem>
+          <SidebarMenuButton asChild className="nav-item">
+            <a href="/hub">
+              <Toolbox aria-hidden="true" />
+              工具箱
+            </a>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      )}
     </>
   );
 }

@@ -10,12 +10,18 @@ const source = z
     versionId: uuid,
     role: z.enum(["mock", "course", "syllabus"]),
     allPages: z.literal(true).optional(),
+    readableOnly: z.literal(true).optional(),
     from: z.number().int().min(1).max(2000).optional(),
     to: z.number().int().min(1).max(2000).optional(),
   })
   .strict()
   .refine((s) => (s.from ?? 1) <= (s.to ?? 2000))
-  .refine((s) => !s.allPages || (s.from === 1 && s.to !== undefined));
+  .refine((s) => !s.allPages || (s.from === 1 && s.to !== undefined))
+  .refine(
+    (s) =>
+      !s.readableOnly ||
+      (!s.allPages && (s.from !== undefined || s.to !== undefined)),
+  );
 const inputs = z
   .object({
     courseId: uuid,
@@ -71,6 +77,8 @@ export const readExam = z
   .object({
     preview: uuid.optional(),
     coverage: uuid.optional(),
+    from: z.coerce.number().int().min(1).max(2000).optional(),
+    to: z.coerce.number().int().min(1).max(2000).optional(),
     page: z.coerce.number().int().min(1).max(2000).optional(),
     courseId: uuid.optional(),
     id: uuid.optional(),
@@ -82,6 +90,8 @@ export const readExam = z
     (i) =>
       Boolean(i.id) !== Boolean(i.courseId) &&
       (!i.preview || Boolean(i.courseId)) &&
+      (Boolean(i.coverage) || (i.from === undefined && i.to === undefined)) &&
+      (i.from ?? 1) <= (i.to ?? 2000) &&
       (!i.coverage || (Boolean(i.courseId) && !i.preview && !i.page)) &&
       Boolean(i.part) === Boolean(i.book) &&
       (!i.part || Boolean(i.id)),

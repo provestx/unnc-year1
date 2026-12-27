@@ -39,6 +39,7 @@ try {
     .click();
   await goto("/courses");
   await page.locator(".course-browser-toolbar").waitFor();
+  assert.equal(await page.locator("main").count(), 1);
   const more = page.getByRole("button", { name: "更多课程操作" });
   await more.tap();
   await page.getByRole("button", { name: "管理课程" }).waitFor();
@@ -212,8 +213,12 @@ try {
   await chooser.setFiles([]);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await goto("/courses");
+  await page
+    .locator(".studio-topbar")
+    .getByRole("button", { name: "课程与资料" })
+    .tap();
   await picker.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("course"), false);
   const courseSearch = page.getByLabel("搜索课程、代码或学期");
   const searchButton = page.getByRole("button", {
     name: "搜索课程",
@@ -336,6 +341,15 @@ try {
   await tag.waitFor();
   await tag.scrollIntoViewIfNeeded();
   await snap("monitor");
+  const rowActions = page.locator(".mastery-table tbody tr").first();
+  const cells = rowActions.locator(".mastery-cell:visible");
+  assert.equal(await cells.count(), 1);
+  const toggle = rowActions.locator(".mastery-toggle");
+  await toggle.press("Enter");
+  assert.equal(await cells.count(), 6);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await toggle.tap();
+  assert.equal(await cells.count(), 1);
   check(
     await tag.evaluate(
       (el) =>

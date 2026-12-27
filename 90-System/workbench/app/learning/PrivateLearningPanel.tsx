@@ -130,6 +130,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  atRecallRoot?: boolean;
   onStartPractice?: () => void;
   onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
@@ -187,6 +188,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  atRecallRoot = false,
   onStartPractice,
   onPrepareReview,
   onContinue,
@@ -1196,24 +1198,34 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
+  const previousRecallRoot = useRef(false);
   useEffect(() => {
     const navigation = pendingSessionNavigation.current;
-    if (!navigation) return;
+    // Entering the root can finish a single background open. A normal
+    // module-root visit must not reopen a previous round or wake its readers.
+    const returned = atRecallRoot && !previousRecallRoot.current;
+    previousRecallRoot.current = atRecallRoot;
+    // Offscreen workspaces may temporarily have no selected material. Check
+    // the target only after the user returns, before binding the saved round.
+    if (!navigation || (suspended && !returned) || presentation !== "practice")
+      return;
     // A later explicit source/round choice wins over an older background open.
     if (
       navigation.requestId !== practiceRequestId ||
       navigation.materialVersionId !== materialVersionId ||
-      practiceSessionId
+      // onSessionReady also retains a background result in memory. Returning
+      // to that same round still needs to bind its ID in the visible URL.
+      (practiceSessionId && practiceSessionId !== navigation.sessionId)
     ) {
       pendingSessionNavigation.current = null;
       return;
     }
-    if (suspended || presentation !== "practice" || !focused || !session)
-      return;
+    if (!focused || !session) return;
     pendingSessionNavigation.current = null;
     if (session.sessionId === navigation.sessionId)
       onSessionOpen?.(navigation.sessionId);
   }, [
+    atRecallRoot,
     focused,
     materialVersionId,
     onSessionOpen,
@@ -1621,6 +1633,7 @@ function BoundPrivateLearningPanel({
         )
       : searchedHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
+  const available = initial?.questions.length ?? 0;
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
   if (
@@ -1833,31 +1846,43 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>选择本轮题目（最多 20 题）</legend>
-          <div className="learning-round-options" aria-label="练习长度">
+          <legend>
+            选择本轮题目 · 可用 {available} 题
+            {available > 20 ? "（每轮最多 20 题）" : ""}
+          </legend>
+          <div
+            className="learning-round-options"
+            role="group"
+            aria-label="练习长度"
+          >
             {[
               { label: "快速 3 题", count: 3, icon: Zap },
               { label: "标准 5 题", count: 5, icon: ListOrdered },
               { label: "长练习（最多 20 题）", count: 20, icon: Layers },
-            ].map(({ label, count, icon }) => (
-              <button
-                key={count}
-                type="button"
-                onClick={() => {
-                  quickRound.current += 1;
-                  setSelected(
-                    quickQuestionSelection(
-                      initial.questions.map((q) => q.questionId),
-                      count,
-                      quickRound.current,
-                    ),
-                  );
-                }}
-              >
-                <ControlIcon icon={icon} />
-                {label}
-              </button>
-            ))}
+            ]
+              .filter(
+                (_, index, rounds) =>
+                  available > (rounds[index - 1]?.count ?? 0),
+              )
+              .map(({ label, count, icon }) => (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => {
+                    quickRound.current += 1;
+                    setSelected(
+                      quickQuestionSelection(
+                        initial.questions.map((q) => q.questionId),
+                        count,
+                        quickRound.current,
+                      ),
+                    );
+                  }}
+                >
+                  <ControlIcon icon={icon} />
+                  {available < count ? `全部 ${available} 题` : label}
+                </button>
+              ))}
             <button
               type="button"
               onClick={() => {

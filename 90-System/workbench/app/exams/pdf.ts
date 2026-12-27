@@ -306,9 +306,10 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       }
       references(c.refs);
     }
-    if (gaps) p.para("缺少依据    " + gaps, { size: 10 });
-    if (plan.excluded) p.para("排除范围    " + plan.excluded, { size: 10 });
-    if (plan.unknown) p.para("尚待核实    " + plan.unknown, { size: 10 });
+    const scopeStyle = { size: 10, gap: 4 };
+    if (gaps) p.para("缺少依据    " + gaps, scopeStyle);
+    if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
+    if (plan.unknown) p.para("尚待核实    " + plan.unknown, scopeStyle);
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {

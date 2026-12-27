@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { chromium, webkit } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 
@@ -80,7 +81,7 @@ function legacyBatch(id) {
     b.state = "failed";
     b.failure = "invalid";
     b.progress = b.done = 0;
-    b.plan.difficulty = "基础与应用";
+    b.plan.difficulty = "来源文件";
     db.prepare(
       "INSERT INTO exam_batches(owner_id,batch_id,course_id,created_at,revision,payload) VALUES (?,?,?,?,?,?)",
     ).run(
@@ -100,6 +101,40 @@ let failed = true;
 try {
   await f.login(page);
   const seed = await f.seedLearning(page.context());
+  const chapter = async (id, book) =>
+    (await (await api("?id=" + id + "&book=" + book + "&part=notes")).json())
+      .reading.chapter;
+  const downloadChapter = async (name, book, expected) => {
+    await page
+      .getByLabel("文件目录", { exact: true })
+      .selectOption(String(book));
+    const ready = page.waitForEvent("download");
+    await button("下载讲义 PDF").tap();
+    const filename = path.join(out, name + "-" + book + ".pdf");
+    await (await ready).saveAs(filename);
+    const bytes = fs.readFileSync(filename);
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    const job = getDocument({
+      data: new Uint8Array(bytes),
+      useSystemFonts: true,
+      verbosity: 0,
+    });
+    try {
+      const pdf = await job.promise;
+      // These short samples fit one page, including the review reminder.
+      assert.equal(pdf.numPages, 1, filename);
+      const content = await (await pdf.getPage(1)).getTextContent();
+      const text = content.items
+        .map((item) => item.str ?? "")
+        .join("")
+        .replace(/\s+/gu, "");
+      assert.ok(text.includes("TOPIC0" + book));
+      assert.ok(text.includes(expected.replace(/\s+/gu, "")), filename);
+      assert.ok(text.includes("AI生成的练习材料"));
+    } finally {
+      await job.destroy();
+    }
+  };
   const start = async (difficulty) => {
     await page.goto(f.url + "/exams");
     await button("考前讲义").tap();
@@ -162,6 +197,18 @@ try {
   assert.deepEqual(current.plan, legacy.plan);
   assert.deepEqual(current.sources, legacy.sources);
   assert.equal(current.done, 2);
+  for (const book of [1, 2]) {
+    assert.ok(
+      (await chapter(legacy.id, book)).concepts[0].body.startsWith(
+        "Source File: Opportunity cost.docx.",
+      ),
+    );
+    await downloadChapter(
+      "retry-source",
+      book,
+      "Source File: Opportunity cost.docx.",
+    );
+  }
   assert.equal(sent(), 8);
 
   await start("危险内容");
@@ -184,14 +231,22 @@ try {
   await complete();
   const cost = updates.at(-1);
   assert.equal(cost.done, 2);
-  const chapter = async (id, book) =>
-    (await (await api("?id=" + id + "&book=" + book + "&part=notes")).json())
-      .reading.chapter;
   for (const book of [1, 2])
     assert.match(
       (await chapter(cost.id, book)).concepts[0].body,
       /^Cost profile:/u,
     );
+  assert.ok(
+    (await chapter(cost.id, 1)).concepts[0].body.includes(
+      "Data file: annual production figures.",
+    ),
+  );
+  assert.ok(
+    (await chapter(cost.id, 2)).concepts[0].body.includes("$0 < input < 10$"),
+  );
+  assert.ok((await chapter(cost.id, 2)).concepts[0].body.includes("x < p > 1"));
+  for (const book of [1, 2])
+    await downloadChapter("cost", book, "Cost profile:");
   assert.equal(sent(), 13);
 
   await start("混合错误");
@@ -268,8 +323,29 @@ try {
   assert.equal(updates.at(-1).done, 2);
   assert.deepEqual(await chapter(mixed.id, 1), first);
   assert.doesNotMatch(JSON.stringify(await chapter(mixed.id, 2)), /<script>/iu);
+  for (const [difficulty, text, name] of [
+    ["数据文件", "Data file: Opportunity cost.docx.", "data"],
+    ["来源文件", "Source File: Opportunity cost.docx.", "source"],
+    ["正文不等式", "0 < input < 10", "input"],
+    ["破折号对照", "Data file — Opportunity cost.docx.", "dash"],
+  ]) {
+    const before = sent();
+    await start(difficulty);
+    await complete();
+    const batch = updates.at(-1);
+    assert.equal(batch.done, 2);
+    for (const book of [1, 2]) {
+      const body = (await chapter(batch.id, book)).concepts[0].body;
+      assert.ok(body.startsWith(text));
+      await downloadChapter(name, book, text);
+    }
+    assert.equal(sent() - before, 3, "plan and two chapters only");
+    console.log(difficulty, "2/2, two downloads, three local sends");
+  }
   console.log(
-    "Scoped chapter repair, saved PDF, legacy 0/2 resume, cost labels, mixed script refusal and owner-only settled 1/2 replacement passed. 17 synthetic sends.",
+    "Scoped chapter repair, saved PDFs, legacy 0/2 resume, file labels, comparisons, mixed script refusal and owner-only settled 1/2 replacement passed.",
+    sent(),
+    "synthetic sends.",
   );
   failed = false;
 } finally {

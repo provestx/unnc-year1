@@ -674,6 +674,11 @@
   .exam-space .exam-scroll {
     max-height: 45dvh;
   }
+  /* Short lists scroll with the page so expanded page ranges stay visible. */
+  .exam-space .exam-selection .exam-scroll:not(:has(.exam-item:nth-child(5))) {
+    max-height: none;
+    overflow: visible;
+  }
   .exam-space .exam-steps {
     font-size: 13px;
     gap: 8px;

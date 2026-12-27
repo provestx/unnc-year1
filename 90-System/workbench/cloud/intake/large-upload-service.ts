@@ -172,7 +172,11 @@ export class LargeUploadService {
     const state = await this.statusByOperation(principal, operationId);
     if (!["complete", "published"].includes(state.state))
       throw new IntakeError("REVISION_CONFLICT", 409);
-    return this.adopt(principal, state, this.storage);
+    return this.adopt(
+      principal,
+      await this.repository.reserveTransfer(state),
+      this.storage,
+    );
   }
   async start(
     principal: TrustedPrincipal,
@@ -213,7 +217,10 @@ export class LargeUploadService {
         this.reportStartFailure("reservation");
       throw error;
     }
-    if (!acquired.created) return acquired.state;
+    if (!acquired.created)
+      return acquired.state.state === "uploading"
+        ? this.repository.reserveTransfer(acquired.state)
+        : acquired.state;
     return this.startAttempt(acquired.state);
   }
   private async startAttempt(
@@ -266,6 +273,7 @@ export class LargeUploadService {
       state = await this.repository.unknown(state);
     if (state.state !== "unknown")
       throw new IntakeError("REVISION_CONFLICT", 409);
+    state = await this.repository.reserveTransfer(state);
     return this.startAttempt(await this.repository.restart(state));
   }
   async part(
@@ -309,6 +317,8 @@ export class LargeUploadService {
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       return current;
     }
+    if (["uploading", "writing", "unknown"].includes(current.state))
+      current = await this.repository.reserveTransfer(current);
     const sameClaim =
       current.pending?.partNumber === partNumber &&
       current.pending.sha256 === expectedHash &&
@@ -377,6 +387,7 @@ export class LargeUploadService {
     // operation. Its staging object may be gone. Return the durable receipt
     // without attempting to complete, verify or publish it a second time.
     if (["complete", "published", "failed"].includes(state.state)) return state;
+    state = await this.repository.reserveTransfer(state);
     if (state.state === "unknown") {
       const count = Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES);
       if (

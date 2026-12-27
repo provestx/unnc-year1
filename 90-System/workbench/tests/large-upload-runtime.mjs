@@ -16,6 +16,51 @@ import {
 import { unzipSync, zipSync } from "fflate";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
+const dispatchExports =
+  'export {dispatchLargeUpload} from "./cloud/intake/large-upload-api.ts"; export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";';
+
+// The application now receives a dispatch port. Exercise the actual router,
+// service and R2 write gate, using a local ticket observer for the absent
+// external writer. Unknown writes must leave the synthetic ticket pending.
+function observeWrites(api, guard) {
+  return {
+    createDispatch({ bucket, isolatedOriginals, beforeWrite, service }) {
+      return async (request, actor) => {
+        const ticket = await guard.admitWriter();
+        let dispatched = false;
+        const track = () => {
+          dispatched = true;
+        };
+        try {
+          const storage = new api.R2LargeUploadStorage(
+            bucket,
+            () => beforeWrite(actor),
+            {
+              async run(work) {
+                await guard.checkWriter(ticket);
+                track();
+                return work();
+              },
+            },
+            isolatedOriginals,
+          );
+          const instance = await service(actor, storage, track);
+          assert.ok(instance.tracksDispatch(storage, track, true));
+          const result = await api.dispatchLargeUpload(
+            request,
+            actor,
+            instance,
+          );
+          dispatched = false;
+          return result;
+        } finally {
+          if (!dispatched) await guard.finishWriter(ticket);
+        }
+      };
+    },
+  };
+}
+
 test("large-upload runtime dispatches writes through its installed guard", async (t) => {
   let active = false,
     admissions = 0,
@@ -47,8 +92,7 @@ test("large-upload runtime dispatches writes through its installed guard", async
     },
   };
   const api = await stage2Api(t, {
-    additionalExports:
-      'export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";',
+    additionalExports: dispatchExports,
   });
   const f = await runtimeFixture(t, {
     runtime: "SQLite",
@@ -68,25 +112,7 @@ test("large-upload runtime dispatches writes through its installed guard", async
         ...options,
         largeUploads: true,
         largeUploadBucket: bucket,
-        largeUploadGuard: {
-          createDispatch(dependencies) {
-            return api.createGuardedLargeUploadDispatch({
-              ...dependencies,
-              guard,
-              async admission() {
-                return {
-                  writerId: "synthetic",
-                  requestId: crypto.randomUUID(),
-                  resources: [
-                    { role: "source-database" },
-                    { role: "source-originals" },
-                  ],
-                  epoch: {},
-                };
-              },
-            });
-          },
-        },
+        largeUploadGuard: observeWrites(api, guard),
       });
     },
   });
@@ -264,6 +290,287 @@ test("large staging route enforces real account and private course checks", asyn
   assert.equal(writes, 0);
 });
 
+test("D1 shares the last pending slot across multipart starts and ordinary uploads; expired transfers remain recoverable", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {createIntakeClient} from "./lib/intake/client.ts";',
+  });
+  const writes = [];
+  const bucket = {};
+  let afterStatus;
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    largeUploadSchema: true,
+    r2Buckets: ["ORIGINALS"],
+    extendModules(ports, options, { DB }) {
+      const modules = api.createStage2Modules(DB, ports, {
+        ...options,
+        largeUploads: true,
+        largeUploadBucket: bucket,
+        isolatedLargeOriginals: true,
+      });
+      const open = modules.largeUpload;
+      modules.largeUpload = async (actor) => {
+        const service = await open(actor);
+        const read = service.statusByOperation.bind(service);
+        service.statusByOperation = async (...args) => {
+          const snapshot = await read(...args);
+          await afterStatus?.(snapshot);
+          return snapshot;
+        };
+        return service;
+      };
+      return modules;
+    },
+  });
+  const oldStream = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream {
+    constructor() {
+      super();
+    }
+  };
+  t.after(() => {
+    globalThis.FixedLengthStream = oldStream;
+  });
+  const r2 = f.r2.ORIGINALS;
+  for (const name of [
+    "get",
+    "head",
+    "delete",
+    "createMultipartUpload",
+    "resumeMultipartUpload",
+  ])
+    bucket[name] = (...args) => {
+      writes.push(name);
+      return r2[name](...args);
+    };
+  bucket.put = async (key, stream, options) => {
+    writes.push("put");
+    return r2.put(key, await new Response(stream).arrayBuffer(), options);
+  };
+  for (let i = 0; i < 19; i++) await f.stage(ALICE);
+  const bytes = textPdf(),
+    file = new File([bytes], "lecture.pdf");
+  const input = {
+    contractVersion: "unnc-stage2-v1",
+    filename: file.name,
+    byteLength: file.size,
+    originalSha256: await api.bytesHash(bytes),
+    courseId: COURSE_ID,
+    generateExercises: false,
+    reviewBeforeArchive: true,
+  };
+  const start = (operationId, actor = ALICE, change = {}) =>
+    f.call(actor, "/intake/large-start", {
+      method: "POST",
+      input: { ...input, operationId, ...change },
+    });
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const results = await Promise.all(ids.map((id) => start(id)));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 429]);
+  const winner = ids[results.findIndex((r) => r.ok)];
+  const refusal = results.find((r) => !r.ok);
+  assert.equal(
+    refusal.headers.get("X-Workbench-Upload-Reason"),
+    "ACTIVE_INTAKES",
+  );
+  assert.equal(refusal.headers.get("X-Workbench-Upload-Stage"), "preflight");
+  assert.equal((await refusal.json()).error.code, "USAGE_LIMIT");
+  assert.equal((await start(winner)).status, 200);
+  assert.equal(
+    (await start(winner, ALICE, { filename: "changed.pdf" })).status,
+    409,
+  );
+  assert.deepEqual(writes, ["createMultipartUpload"]);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_large_upload_operations",
+      ).first()
+    ).n,
+    1,
+  );
+  await assert.rejects(f.stage(ALICE), /429.*USAGE_LIMIT/);
+  assert.equal(
+    (await f.call(BOB, "/intake/large-status?operationId=" + winner)).status,
+    404,
+  );
+  assert.equal((await start(crypto.randomUUID(), BOB)).status, 200);
+  const requests = [];
+  const config = {
+    csrfToken: "fixture",
+    accountId: ALICE,
+    signal: new AbortController().signal,
+    courseId: COURSE_ID,
+    generateExercises: false,
+    reviewBeforeArchive: true,
+    fetch: async (url, init) => {
+      requests.push(url);
+      const headers = Object.fromEntries(new Headers(init.headers));
+      delete headers["x-workbench-csrf"];
+      return f.call(ALICE, String(url), {
+        method: init.method,
+        form: init.body,
+        headers,
+      });
+    },
+  };
+  const isFull = (error) =>
+    error.status === 429 &&
+    error.code === "USAGE_LIMIT" &&
+    error.uploadResource?.reason === "ACTIVE_INTAKES" &&
+    !error.retryable;
+  await assert.rejects(
+    api.stageLargeUpload(file, { ...config, operationId: crypto.randomUUID() }),
+    isFull,
+  );
+  assert.deepEqual(requests, ["/api/local/v2/intake/large-start"]);
+  const staged = await api.stageLargeUpload(file, {
+    ...config,
+    operationId: winner,
+  });
+  assert.equal(staged.state, "verified");
+  const client = api.createIntakeClient(config);
+  // Age the admission only. A later upload may take the position, but never
+  // delete this operation or its staged R2 object.
+  const age = (operation) =>
+    f.run(
+      "UPDATE material_large_upload_operations SET payload=json_set(payload,'$.createdAt',?) WHERE owner_id=? AND operation_id=?",
+      new Date(Date.now() - 21 * 60_000).toISOString(),
+      ALICE,
+      operation,
+    );
+  await age(winner);
+  const second = crypto.randomUUID();
+  await api.stageLargeUpload(file, { ...config, operationId: second });
+  await age(second);
+  const paused = crypto.randomUUID();
+  assert.equal((await start(paused)).status, 200);
+  await age(paused);
+  await f.stage(ALICE);
+  const before = writes.slice();
+  await assert.rejects(client.publishLarge(winner), isFull);
+  assert.equal(
+    (
+      await f.call(BOB, "/intake/large-publish", {
+        method: "POST",
+        input: { contractVersion: input.contractVersion, operationId: winner },
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(writes, before);
+  assert.equal(
+    (await r2.list({ prefix: "original/large/" })).objects.length,
+    0,
+  );
+  const first = f.jobs.shift();
+  await f.instance.process(first);
+  for (let step = 0; step < 5; step++) {
+    const index = f.jobs.findIndex((job) => job.intakeId === first.intakeId);
+    if (index === -1) break;
+    await f.instance.process(f.jobs.splice(index, 1)[0]);
+  }
+  // Hold the first promotion between D1 and R2. A read-only capacity
+  // check would let both expired operations promote to the last slot.
+  const copying = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const put = bucket.put;
+  let copies = 0;
+  bucket.put = async (...args) => {
+    const firstCopy = ++copies === 1;
+    const result = await put(...args);
+    if (firstCopy) {
+      copying.resolve();
+      await release.promise;
+    }
+    return result;
+  };
+  const promotion = client.publishLarge(winner);
+  let competing, atCopy, duringCopy;
+  try {
+    await Promise.race([copying.promise, promotion]);
+    assert.equal(copies, 1);
+    atCopy = writes.slice();
+    competing = await Promise.allSettled([
+      client.publishLarge(second),
+      api.stageLargeUpload(file, { ...config, operationId: paused }),
+      f.stage(ALICE),
+    ]);
+    duringCopy = writes.slice();
+  } finally {
+    release.resolve();
+  }
+  const [settled] = await Promise.allSettled([promotion]);
+  assert.deepEqual(
+    [copies, settled.status, ...competing.map((x) => x.status)],
+    [1, "fulfilled", "rejected", "rejected", "rejected"],
+  );
+  const published = settled.value;
+  assert.deepEqual(duringCopy, atCopy);
+  assert.ok(isFull(competing[0].reason));
+  assert.ok(isFull(competing[1].reason));
+  assert.match(String(competing[2].reason), /429.*USAGE_LIMIT/);
+  assert.equal(
+    (await client.publishLarge(winner)).intakeId,
+    published.intakeId,
+  );
+  assert.equal(writes.filter((name) => name === "put").length, 1);
+  assert.equal(
+    (await r2.list({ prefix: "original/large/" })).objects.length,
+    1,
+  );
+  await assert.rejects(f.stage(ALICE), /429.*USAGE_LIMIT/);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_intake_artifacts WHERE owner_id=? AND intake_id IS NULL AND private_ref LIKE 'original/large/%'",
+      )
+        .bind(ALICE)
+        .first()
+    ).n,
+    0,
+  );
+  const pending = await f.DB.prepare(
+    "SELECT operation_id,state FROM material_large_upload_operations WHERE owner_id=? AND operation_id IN (?,?)",
+  )
+    .bind(ALICE, second, paused)
+    .all();
+  assert.deepEqual(pending.results.map((x) => x.state).sort(), [
+    "complete",
+    "uploading",
+  ]);
+  const next = f.jobs.shift();
+  await f.instance.process(next);
+  for (let step = 0; step < 5; step++) {
+    const index = f.jobs.findIndex((job) => job.intakeId === next.intakeId);
+    if (index === -1) break;
+    await f.instance.process(f.jobs.splice(index, 1)[0]);
+  }
+  // A second tab completes the same operation between the authenticated
+  // status read and the first tab's attempt to renew an expired position.
+  let otherTab;
+  afterStatus = async (snapshot) => {
+    afterStatus = undefined;
+    assert.equal(snapshot.operationId, second);
+    assert.equal(snapshot.state, "complete");
+    otherTab = await client.publishLarge(second);
+  };
+  const recovered = await client.publishLarge(second);
+  assert.equal(recovered.intakeId, otherTab.intakeId);
+  assert.notEqual(recovered.intakeId, published.intakeId);
+  assert.equal(
+    (await client.publishLarge(second)).intakeId,
+    recovered.intakeId,
+  );
+  assert.equal(copies, 2);
+  assert.equal(
+    (await r2.list({ prefix: "original/large/" })).objects.length,
+    2,
+  );
+});
+
 test("two accounts stage 90 MB files concurrently through authenticated routes and local R2", async (t) => {
   const mf = new Miniflare({
     modules: true,
@@ -434,7 +741,8 @@ test("verified staged PDF publishes once and preserves the owner and operation",
   };
   const api = await stage2Api(t, {
     additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts"; export {createIntakeClient, validatedIntakeStatus} from "./lib/intake/client.ts"; export {validatedStatus} from "./lib/intake/status.ts";',
+      dispatchExports +
+      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createIntakeClient, validatedIntakeStatus} from "./lib/intake/client.ts"; export {validatedStatus} from "./lib/intake/status.ts";',
   });
   const f = await runtimeFixture(t, {
     runtime: "SQLite",
@@ -455,25 +763,7 @@ test("verified staged PDF publishes once and preserves the owner and operation",
         largeUploads: true,
         largeUploadBucket: bucket,
         isolatedLargeOriginals: true,
-        largeUploadGuard: {
-          createDispatch(dependencies) {
-            return api.createGuardedLargeUploadDispatch({
-              ...dependencies,
-              guard,
-              async admission() {
-                return {
-                  writerId: "synthetic",
-                  requestId: crypto.randomUUID(),
-                  resources: [
-                    { role: "source-database" },
-                    { role: "source-originals" },
-                  ],
-                  epoch: {},
-                };
-              },
-            });
-          },
-        },
+        largeUploadGuard: observeWrites(api, guard),
       });
     },
   });

@@ -3821,6 +3821,37 @@ test("exam scheme checks respect label boundaries and preserve cost mathematics"
   }
 });
 
+test("academic file captions and bounded input variables preserve the exact reply", () => {
+  for (const body of [
+    "Data file:",
+    "Data file: annual production figures.",
+    "Data file: annual production figures. Assume $0 < input < 10$.",
+    "Source ＦＩＬＥ： annual returns.",
+    "Data file: Opportunity cost.docx.",
+    "Source File: Opportunity cost.docx.",
+    "File: Lecture_01 (v1.2).PDF",
+    "Data file — Opportunity cost.docx.",
+    'Input File: "Costs 2026.csv", followed by a table.',
+    "Source file: ‘Week 2 – Cost.pptx’ (slide 4).",
+    "Output file: costs.xlsx; Data file: 2026 Q1.csv.",
+    "资料来源 Ｓｏｕｒｃｅ Ｆｉｌｅ： 机会成本（第二讲）.docx。比较 0 < input < 10。",
+    "Data file: 机会成本.pdf，见第 1 页。",
+    "0 < input < 10",
+    "0 < input < 10, so output > 0.",
+    "If 0<input<10, use the interior solution.",
+    "−1.5 < INPUT ≤ N. Compare 2 < input <= upper_bound.",
+    "Apply 0 < input < 10, then -1 < input < 2.5.",
+    "Assume $0<input<10$.",
+    "x < p > 1",
+    "Compare $x < p > 1$ with $0 < input < 10$.",
+    "Use \\(-1.5 < input < N\\) for the comparison.",
+  ]) {
+    const d = structuredClone(handout);
+    d.chapter.concepts[0].body = body;
+    assert.equal(validateNotes(d).chapter.concepts[0].body, body);
+  }
+});
+
 test("unsafe syntax takes priority over missing fields, layout and partial repair", () => {
   const work = request(0, [], notes, "notes");
   const d = structuredClone(handout);
@@ -3828,6 +3859,38 @@ test("unsafe syntax takes priority over missing fields, layout and partial repai
   assert.equal(work.validate(d, true).pending.issue, "exam_schema");
   for (const bad of [
     "<script>alert(1)</script>",
+    "Data file: /private",
+    "Data file:relative/path",
+    "Data file: relative/path",
+    "Source File: ../Opportunity cost.docx.",
+    "Data File: C:\\private\\file.pdf",
+    "Data file: %2Fprivate.pdf",
+    "Data file: name.pdf/secret",
+    "Source File: notes.pdf.exe",
+    "Source File: notes.pdf%2fprivate",
+    "Source File: notes.pdf?download=1",
+    "Source File:" + " ".repeat(247) + "notes.pdf/private",
+    "Source File: notes.pdf. file:relative.pdf",
+    "Data file: notes.pdf. Source File: /private.pdf",
+    "Data file: notes.pdf. javascript:alert(1)",
+    "Source File: cost.docx. <script>alert(1)</script>",
+    "[Open](file: notes.pdf)",
+    "0 < input < 10. <input name=evil>",
+    "0 < input < 10. file:///private",
+    "0 <input> 10",
+    "0 <input type=hidden> 10",
+    "0 <input < 10 onfocus=alert(1)>",
+    "0 < input onfocus=alert(1)>",
+    "0 <input <script>alert(1)</script>",
+    "0 < input < 10 <img src=x onerror=alert(1)>",
+    "Data file: annual production figures. file:///private",
+    "Data file: annual returns. <input type=text>",
+    "x <p> 1",
+    "x < p > 1 <script>alert(1)</script>",
+    "Assume $0 < input < 10$. <input>",
+    "$0 <input name=x> 10$",
+    "Assume $0 < input < 10$. java\u200bscript:alert(1)",
+    "Data ＦＩＬＥ： ///private",
     "file:///etc/passwd",
     "[link](FiLe :/private)",
     "附件ＦＩＬＥ：///private",

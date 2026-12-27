@@ -19,6 +19,8 @@ import {
   locationHref,
 } from "../../lib/workbench-state.mjs";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { beijingDay } from "../../lib/learning/dashboard";
+import { reviewDateIssue } from "../../lib/learning/review-date";
 import { useArrangeReview } from "./useArrangeReview";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
@@ -130,9 +132,9 @@ export function ReviewSchedule({
     `ui:review-skip:${sessionId}:${answer.answerId}`,
     false,
   );
-  const [selectedDate, setSelectedDate] = useRetainedState(
+  const [selectedDate, setSelectedDate] = useRetainedState<string | null>(
     `ui:review-date:${sessionId}:${answer.answerId}`,
-    "",
+    null,
   );
   const {
     arrange,
@@ -206,6 +208,9 @@ export function ReviewSchedule({
       pendingArrangement?.payload.sessionId === sessionId &&
       pendingArrangement?.payload.answerId === answer.answerId);
   const suggestedDate = result?.state === "ready" ? result.date : null;
+  const today = beijingDay(new Date().toISOString());
+  const chosenDate = selectedDate ?? suggestedDate ?? "";
+  const dateIssue = reviewDateIssue(chosenDate, today);
   const arrangingDate = pendingDate ?? pendingArrangement?.payload.date;
   const arrangingSuggested =
     arrangingThis && (arrangingDate == null || arrangingDate === suggestedDate);
@@ -261,7 +266,7 @@ export function ReviewSchedule({
                     onClick={() => void retryOriginal()}
                   >
                     <ControlIcon icon={RefreshCw} />
-                    使用原操作重试
+                    按原日期重试
                   </button>
                 )}
               </>
@@ -295,7 +300,7 @@ export function ReviewSchedule({
                     onClick={() => void retryOriginal()}
                   >
                     <ControlIcon icon={RefreshCw} />
-                    使用另一道题的原操作重试
+                    按原日期重试另一道题
                   </button>
                 )}
               </>
@@ -404,16 +409,22 @@ export function ReviewSchedule({
                       复习日期
                       <input
                         type="date"
-                        value={selectedDate || result.date}
+                        required
+                        min={today}
+                        aria-invalid={!!dateIssue}
+                        value={chosenDate}
                         onChange={(event) =>
                           setSelectedDate(event.target.value)
                         }
                         disabled={busy || Boolean(pendingArrangement)}
                       />
                     </label>
+                    {dateIssue && <p role="alert">{dateIssue}</p>}
                     <button
                       type="button"
-                      disabled={busy || Boolean(pendingArrangement)}
+                      disabled={
+                        !!dateIssue || busy || Boolean(pendingArrangement)
+                      }
                       {...actionPendingProps(arrangingCustom)}
                       onClick={() =>
                         void arrange(
@@ -423,7 +434,7 @@ export function ReviewSchedule({
                             sessionId,
                             answerId: answer.answerId,
                           },
-                          selectedDate || result.date,
+                          chosenDate,
                         )
                       }
                     >

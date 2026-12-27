@@ -213,12 +213,12 @@
   gap: 4px 10px;
   margin-bottom: 9px;
 }
-.task-group-heading h3 {
+.task-group-heading :is(h2, h3) {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
-.task-group-heading h3 span,
+.task-group-heading :is(h2, h3) span,
 .task-completed summary span {
   display: inline-block;
   min-width: 22px;

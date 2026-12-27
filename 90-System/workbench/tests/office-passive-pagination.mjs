@@ -129,6 +129,12 @@ test("local reference and date fields return only cached text", async (t) => {
     "REF _Ref123 \\h",
     "REF Chapter_One \\h \\* MERGEFORMAT",
     "PAGEREF Chapter_One \\h",
+    "PAGEREF Chapter_One \\h \\* MERGEFORMAT",
+    "SEQ 图 \\* ARABIC",
+    "CITATION Smith2025 \\l 1033",
+    "CITATION Wang2026 \\l 2052",
+    'CITATION Smith2025 \\l "1033"',
+    "HYPERLINK https://private.invalid/secret",
     'HYPERLINK \\l "Chapter_One"',
   ]) {
     for (const simple of [false, true]) {
@@ -144,6 +150,11 @@ test("local reference and date fields return only cached text", async (t) => {
     "TITLE INCLUDETEXT file:///secret",
     "REF _Ref123 INCLUDETEXT secret",
     "REF ../secret",
+    "SEQ 图 \\* ARABIC INCLUDETEXT file:///secret",
+    "PAGEREF Chapter_One \\h \\* MERGEFORMAT INCLUDETEXT secret",
+    "CITATION Smith2025 \\l 1033 INCLUDETEXT secret",
+    "CITATION Smith2025 \\l 123456",
+    "CITATION Smith2025 \\x 1033",
     'HYPERLINK \\l "Chapter_One" https://example.invalid',
   ]) {
     await assert.rejects(
@@ -160,7 +171,7 @@ test("pagination exception retains denial of other fields and active nested cont
     "INCLUDETEXT https://private.invalid/secret",
     "INCLUDEPICTURE file:///secret",
     "DDEAUTO cmd /c secret",
-    "HYPERLINK https://private.invalid/secret",
+    "HYPERLINK https://private.invalid/secret INCLUDETEXT secret",
     "PAGE INCLUDETEXT secret",
     "PAGE \\* MERGEFORMAT INCLUDETEXT secret",
     "PAGE \\# secret",
@@ -209,9 +220,15 @@ test("standard Word contents field exposes cached text only and still rejects ex
     api.inspectDocument(bytes, filename);
     const result = await api.parseDocument(bytes, filename);
     assert.equal(result.pages[0].text, base.pages[0].text + "7");
+    const styled = await api.parseDocument(
+      pagination(instruction + '\\t "Data: 分析,1"', { simple }),
+      filename,
+    );
+    assert.equal(styled.pages[0].text, result.pages[0].text);
     for (const bad of [
       instruction + " INCLUDETEXT secret",
       ' TOC \\o "1-3" \\h \\z \\u \\t "file:///secret" ',
+      instruction + '\\t "data:text/html,secret"',
     ]) {
       await assert.rejects(
         api.parseDocument(pagination(bad, { simple }), filename),

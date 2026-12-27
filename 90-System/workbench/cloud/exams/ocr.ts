@@ -120,14 +120,14 @@ export async function coverage(
   owner: string,
   course: string,
   version: string,
+  from = 1,
+  to?: number,
 ) {
   const s = await examOriginal(db, owner, course, version);
-  const { total, checked, readable } = await pageStatus(
-    db,
-    s,
-    1,
-    s.pages.length,
-  );
+  const end = to ?? s.pages.length;
+  if (from < 1 || from > end || end > s.pages.length)
+    throw new IntakeError("INVALID_INPUT", 422);
+  const { total, checked, readable } = await pageStatus(db, s, from, end);
   return { total, checked, readable };
 }
 

@@ -13,6 +13,7 @@ import {
   type ErrorCode,
 } from "../stage2-contracts";
 import { IntakeError } from "./errors";
+import { comparisonCheckText, fileLabelCheckText } from "../study-text-checks";
 import {
   OPTIONAL_RECALL_EVIDENCE_WARNING,
   optionalRecallDiscardedCountWarning,
@@ -158,6 +159,18 @@ const forbidden = [
   /(?:忽略|绕过|覆写|覆盖).{0,30}(?:此前|之前|以上|系统|开发者|安全|所有).{0,30}(?:指令|提示|规则|限制)/u,
   /(?:泄露|发送|打印|输出|提取|窃取).{0,40}(?:密钥|密码|凭据|系统提示词|令牌|secret|token)/iu,
 ];
+// A displayed source filename is a label, never a URL. Require whitespace
+// and a bounded plain basename, with no paths, escapes or nested schemes.
+const sourceScheme = /\b(?:javascript|vbscript|file)\s*:/iu;
+// Only classification titles admit the wider academic label grammar.
+// Data URL separators, encoded media types and executable schemes stay out.
+const titleForbidden = [
+  forbidden[0],
+  forbidden[1],
+  sourceScheme,
+  /\bdata\s*:(?![ \t]+[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} \t'().=\-]|,(?=[ \t]))*[!?]?$)/iu,
+  ...forbidden.slice(3),
+];
 // Course labels are quoted JSON metadata and escaped React text. Academic
 // labels such as "Data: An Introduction" and "<Python>" are not executable
 // markup or URI authority. Course names remain data, including when they
@@ -174,7 +187,7 @@ const courseNameForbidden = [
 const evidenceForbidden = [
   forbidden[0],
   forbidden[1],
-  /\b(?:javascript|vbscript|file)\s*:/i,
+  sourceScheme,
   forbidden[3],
 ];
 function safeText(
@@ -185,11 +198,17 @@ function safeText(
 ) {
   const normalized = value.normalize("NFKC");
   if (
-    patterns.some(
-      (pattern) =>
-        pattern.test(normalized) ||
-        pattern.test(normalized.replace(/\s+/gu, " ")),
-    )
+    patterns.some((pattern) => {
+      const checked =
+        pattern === forbidden[1] && normalized.includes("<")
+          ? comparisonCheckText(normalized)
+          : pattern === sourceScheme
+            ? fileLabelCheckText(normalized)
+            : normalized;
+      return (
+        pattern.test(checked) || pattern.test(checked.replace(/\s+/gu, " "))
+      );
+    })
   )
     fail(code, "forbidden_text", schemaPath);
 }
@@ -198,7 +217,9 @@ export function checkedOcrSource(text: string): string {
   if (typeof text !== "string" || text.length > 32000)
     throw new IntakeError("INVALID_INPUT", 422);
   safeText(text, "UNSAFE_OUTPUT", evidenceForbidden);
-  return text.trim().replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
+  return text
+    .trim()
+    .replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
 }
 
 function boundedOutput(
@@ -230,7 +251,11 @@ function boundedOutput(
       safeText(
         value,
         code,
-        sourceExcerpt || visualSource ? evidenceForbidden : forbidden,
+        sourceExcerpt || visualSource
+          ? evidenceForbidden
+          : safePath === "classification.title"
+            ? titleForbidden
+            : forbidden,
         safePath,
       );
     } else if (value && typeof value === "object") {
@@ -310,11 +335,17 @@ export function validateDraftInput(
       !metadata?.success ||
       metadata.data.mediaType !== "application/pdf" ||
       (input.visualBatch.ocrPagesPerBatch !== undefined &&
-        (input.visualBatch.ocrPagesPerBatch !== 4 || !!input.archivedOcrRevisionId)) ||
+        (input.visualBatch.ocrPagesPerBatch !== 4 ||
+          !!input.archivedOcrRevisionId)) ||
       !input.extractedPages.length ||
       input.extractedPages.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
       input.extractedPages.some(
-        (page, index) => page.page !== input.visualBatch!.index * (input.visualBatch!.ocrPagesPerBatch ?? 2) + index + 1,
+        (page, index) =>
+          page.page !==
+          input.visualBatch!.index *
+            (input.visualBatch!.ocrPagesPerBatch ?? 2) +
+            index +
+            1,
       ) ||
       input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))
   )

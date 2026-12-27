@@ -188,12 +188,21 @@
   height: 96px;
   margin-block: 12px 24px;
 }
+#workbench-main .guide-space[data-task-guide] {
+  height: 44px;
+  margin-block: 0;
+}
+@media (min-width: 981px) {
+  #workbench-main .course-page > .guide-space[data-intro] {
+    height: 149px;
+  }
+}
 @media (max-width: 768px) {
   #workbench-main .guide-space {
     height: 44px;
   }
   #workbench-main .guide-space[data-intro] {
-    height: 152px;
+    height: 190px;
   }
 }
 
@@ -900,6 +909,7 @@
     width: 120px;
   }
   #workbench-main .course-page > .course-library,
+  #workbench-main .course-page > .guide-space[data-intro],
   #workbench-main .processing-page > .studio-flow-queue,
   #workbench-main
     :is(.course-page, .processing-page)
@@ -1250,7 +1260,7 @@
     > .material-direct-practice {
     width: 100%;
     margin: 0;
-    min-height: 42px;
+    min-height: 44px;
     justify-content: center;
   }
 }
@@ -2398,6 +2408,17 @@
   padding: 12px 14px;
 }
 
+#workbench-main .studio-flow-tasks .task-center-card[data-next] {
+  background: var(--academic-ice);
+  border-color: var(--academic-ice-border);
+  box-shadow: inset 3px 0 var(--academic-primary);
+}
+#workbench-main .task-center-card .task-next-label {
+  display: block;
+  color: var(--academic-primary);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
 #workbench-main .studio-flow-next .task-next-actions {
   max-width: 100%;
 }
@@ -2601,8 +2622,26 @@
   #workbench-main .studio-flow-task-tools .tasks-heading-left {
     width: 100%;
   }
+  #workbench-main .studio-flow-task-tools {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    margin-bottom: 8px;
+  }
   #workbench-main .studio-flow-task-tools .task-card-actions {
-    margin-left: auto;
+    width: 100%;
+  }
+  #workbench-main .studio-flow-task-tools .task-result-count {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  #workbench-main .studio-flow-task-tools .section-heading {
+    margin-bottom: 2px;
+  }
+  #workbench-main .studio-flow-task-tools .task-toolbar :is(input, select) {
+    font-size: 16px;
   }
   #workbench-main .studio-flow-next {
     padding: 12px 14px 12px 17px;

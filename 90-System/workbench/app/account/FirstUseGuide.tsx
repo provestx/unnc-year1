@@ -12,7 +12,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  FastForward,
+  Pause,
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
@@ -203,8 +203,8 @@ function CompactGuide({
             onClick={(event) => onPause(event.detail === 0)}
             aria-label="暂停引导"
           >
-            <ControlIcon icon={FastForward} />
-            跳过
+            <ControlIcon icon={Pause} />
+            暂停
           </button>
         </div>
         <div className="first-practice-context-message">
@@ -430,6 +430,11 @@ export function FirstUseGuide({
   useEffect(() => {
     if (active && beginFocus.current) {
       beginFocus.current = false;
+      const disclosure =
+        currentAction.current?.closest<HTMLDetailsElement>(
+          "details.task-guide",
+        );
+      if (disclosure) disclosure.open = true;
       if (currentAction.current && !currentAction.current.disabled)
         currentAction.current.focus({ preventScroll: true });
       else document.getElementById(title)?.focus({ preventScroll: true });
@@ -2022,8 +2027,12 @@ export function FirstUseGuide({
     return finished ? null : (
       <div
         className="guide-space"
+        data-task-guide={location.view === "tasks" || undefined}
         data-intro={
-          active || (!choice && location.view === "today") || undefined
+          (location.view !== "tasks" &&
+            (active ||
+              (!choice && ["today", "courses"].includes(location.view)))) ||
+          undefined
         }
         aria-hidden="true"
       />
@@ -2124,8 +2133,8 @@ export function FirstUseGuide({
           onClick={() => pause("paused")}
           aria-label="暂停引导"
         >
-          <ControlIcon icon={FastForward} />
-          跳过引导
+          <ControlIcon icon={Pause} />
+          暂停引导
         </button>
       </div>
       <div className="first-practice-progress" aria-hidden="true">
@@ -2164,7 +2173,7 @@ export function FirstUseGuide({
   );
   return (
     <>
-      {location.view === "tasks" && location.troute && !shownSpotlight ? (
+      {location.view === "tasks" && !shownSpotlight ? (
         <details className="task-guide">
           <DisclosureSummary>练习引导 · 第 {step}/7 步</DisclosureSummary>
           {guide}
@@ -2184,8 +2193,8 @@ export function FirstUseGuide({
               <div className="first-practice-context-heading">
                 <span>一轮练习 · {step}/7</span>
                 <button tabIndex={-1} type="button">
-                  <ControlIcon icon={FastForward} />
-                  跳过
+                  <ControlIcon icon={Pause} />
+                  暂停
                 </button>
               </div>
               <div className="first-practice-context-message">

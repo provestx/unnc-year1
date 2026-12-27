@@ -113,10 +113,18 @@ async function fixture(t, kinds) {
   };
   const service = api.examService(f.env, identity, { storage, renderer });
   const own = service(actor);
-  const input = (from = 1, to = kinds.length) => ({
+  const input = (from, to) => ({
     courseId,
     mode: "notes",
-    sources: [{ role: "course", versionId, from, to }],
+    sources: [
+      {
+        role: "course",
+        versionId,
+        ...(from === undefined && to === undefined
+          ? {}
+          : { from, to: to ?? kinds.length }),
+      },
+    ],
   });
   const preview = async (page, session = own, course = courseId) =>
     (await session.read({ courseId: course, preview: versionId, page }))
@@ -528,6 +536,56 @@ test("D1: whole-file selection requires coverage of every page, not text on ever
   assert.equal(complete.sources[0].used, 2);
   assert.deepEqual((await f.own.read({ id: custom.id })).batch, custom);
   assert.deepEqual((await f.own.read({ id: complete.id })).batch, complete);
+});
+
+test("D1: typing a full or partial mixed PDF range requires explicit consent before skipping unread pages", async (t) => {
+  const f = await fixture(t, ["text", "image", "text", "image"]);
+  const write = (source) =>
+    f.own.write({
+      action: "create",
+      contractVersion,
+      id: randomUUID(),
+      input: { ...f.input(), sources: [source] },
+    });
+  const base = { role: "course", versionId: f.versionId };
+  for (const range of [
+    { from: 1, to: 4 },
+    { from: 2, to: 3 },
+    { from: 3 },
+    { to: 2 },
+  ]) {
+    await assert.rejects(write({ ...base, ...range }), {
+      code: "SOURCE_UNAVAILABLE",
+      reason: "file-scan-0",
+    });
+  }
+  const coverage = () =>
+    f.own.read({ courseId, coverage: f.versionId, from: 2, to: 3 });
+  assert.deepEqual((await coverage()).coverage, {
+    total: 2,
+    checked: 1,
+    readable: 1,
+  });
+  await assert.rejects(
+    f.own.read({ courseId, coverage: f.versionId, from: 3, to: 5 }),
+    { code: "INVALID_INPUT" },
+  );
+  const selected = { ...base, from: 2, to: 3 };
+  const partial = await write({ ...selected, readableOnly: true });
+  assert.equal(partial.sources[0].used, 1);
+  assert.deepEqual(f.calls, []);
+  await f.scan(2, 3);
+  assert.deepEqual((await coverage()).coverage, {
+    total: 2,
+    checked: 2,
+    readable: 2,
+  });
+  assert.equal((await write(selected)).sources[0].used, 2);
+  assert.deepEqual((await f.own.read({ id: partial.id })).batch, partial);
+  await assert.rejects(write({ ...base, from: 1, to: 4 }), {
+    reason: "file-scan-0",
+  });
+  assert.deepEqual(f.calls, [[2]]);
 });
 
 test("D1: a completely empty file stays unavailable after a blank scan", async (t) => {

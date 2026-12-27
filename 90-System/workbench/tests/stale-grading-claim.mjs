@@ -1,5 +1,5 @@
-// Exercise the real grading handler and SQLite with synthetic assets/model
-// responses. Controlled time reproduces an expired claim without a real wait.
+// Legacy writes are retired. Exercise that boundary on its original SQLite
+// fixture and exercise the active claim protocol with two service instances.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,6 +8,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import {
+  code,
+  setup,
+  queued,
+  mutation,
+  syntheticGrade,
+} from "./stage3-learning-fixture.mjs";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
@@ -301,146 +308,194 @@ function fixture(t) {
   };
 }
 
+test("retired grading returns 410 without acquiring a claim or changing history", async (t) => {
+  const f = fixture(t);
+  f.sql
+    .prepare(
+      "INSERT INTO cloud_reviews(session_id,status,started_at,error) VALUES(?,'failed',?,'synthetic previous failure')",
+    )
+    .run(f.id, new Date().toISOString());
+  const history = f.row();
+  let reads = 0;
+  f.holdNextRead(async () => {
+    reads++;
+  });
+  for (const offset of [0, 300001]) {
+    f.advance(offset);
+    const result = await f.grade();
+    assert.equal(result.status, 410);
+    assert.equal(result.body.code, "LEGACY_FEATURE_RETIRED");
+    assert.equal(result.body.destination, "/practice/recall");
+    assert.deepEqual(f.row(), history);
+    f.assertLearningUnchanged();
+  }
+  assert.equal(reads, 0);
+  assert.equal(f.modelCalls, 0);
+});
+
 for (const outcome of ["success", "failure"]) {
   test(
-    `迟到的${outcome === "success" ? "成功" : "失败"}批改保留新 claim 的完整结果并返回最新 Review`,
-    { timeout: 5000 },
+    "late grading " +
+      outcome +
+      " cannot overwrite an explicitly recovered attempt",
     async (t) => {
-      const f = fixture(t),
-        entered = deferred(),
+      const entered = deferred(),
         release = deferred();
-      let assetCalls = 0;
-      f.env.ASSETS.fetch = async () => {
-        assetCalls++;
-        if (assetCalls === 1) {
+      const f = await setup(t, {
+        async send(request) {
           entered.resolve();
           await release.promise;
-          if (outcome === "failure")
-            throw new Error("synthetic stale asset failure");
-        }
-        return new Response("Synthetic revision");
-      };
-      const staleRequest = f.grade();
+          if (outcome === "failure") throw Error("synthetic late failure");
+          return { output: syntheticGrade(request) };
+        },
+      });
+      const {
+        receipt: { sessionId, operationId },
+      } = await queued(f);
+      const pending = f.service.executeGrade(f.alice, sessionId, operationId);
+      const other = new code.PrivateLearningService({
+        ...f.dependencies,
+        repository: f.reopenRepository(),
+      });
+      await entered.promise;
       try {
-        await entered.promise;
-        const oldStartedAt = f.row().started_at;
-        f.advance(300001);
-        const newer = await f.grade(),
-          newerRow = f.row();
-        assert.equal(newer.status, 200);
-        assert.equal(newerRow.status, "graded");
-        assert.notEqual(newerRow.started_at, oldStartedAt);
-        assert.equal(newer.body.items[0].basis, "NEWER_CLAIM_REPORT");
+        const current = await other.readSession(f.alice, sessionId);
+        await other.recoverGrade(f.alice, mutation(current));
+        const recovered = await other.readSession(f.alice, sessionId);
+        assert.equal(recovered.job.state, "unknown");
         release.resolve();
-        const stale = await staleRequest;
-        assert.deepEqual(f.row(), newerRow, "迟到写回不得改变新结果的任何字段");
-        assert.equal(stale.status, 200);
+        await assert.rejects(pending);
         assert.deepEqual(
-          stale.body,
-          newer.body,
-          "旧请求必须返回新 Review，不得返回旧结果或旧错误",
+          await other.readSession(f.alice, sessionId),
+          recovered,
         );
-        assert.equal(assetCalls, 2);
-        // The daily ledger treats the stale round as a replay of the same
-        // attempt, so it returns the newer review without a second paid call.
-        assert.equal(f.modelCalls, 1);
-        f.assertLearningUnchanged();
+        assert.equal(
+          (await other.executeGrade(f.alice, sessionId, operationId)).state,
+          "unknown",
+        );
+        assert.equal(f.counters.sends, 1);
+        assert.equal(f.counters.reserves, 1);
       } finally {
         release.resolve();
-        await staleRequest;
       }
     },
   );
 }
 
-test(
-  "同毫秒失败重试领取不同 claim，重复请求返回当前 grading 且不启动第二次模型",
-  { timeout: 5000 },
-  async (t) => {
-    const f = fixture(t),
-      entered = deferred(),
-      release = deferred();
-    let assetCalls = 0;
-    f.env.ASSETS.fetch = async () => {
-      assetCalls++;
-      if (assetCalls === 1) throw new Error("synthetic first failure");
+test("same-millisecond retry after confirmed non-delivery uses a new attempt and sends once", async (t) => {
+  const entered = deferred(),
+    release = deferred();
+  const f = await setup(t, {
+    async send(request) {
       entered.resolve();
       await release.promise;
-      return new Response("Synthetic revision");
-    };
-    const first = await f.grade(),
-      old = f.row();
-    assert.equal(first.status, 502);
-    assert.equal(old.status, "failed");
-    const retry = f.grade();
-    try {
-      await entered.promise;
-      const active = f.row();
-      assert.ok(
-        active.started_at > old.started_at,
-        "同毫秒新 claim 时间必须递增",
-      );
-      const duplicate = await f.grade();
-      assert.equal(duplicate.status, 202);
-      assert.equal(duplicate.body.status, "grading");
-      assert.equal(duplicate.body.startedAt, active.started_at);
-      assert.equal(assetCalls, 2);
-      assert.equal(f.modelCalls, 0);
-      release.resolve();
-      const completed = await retry;
-      assert.equal(completed.status, 200);
-      assert.equal(completed.body.startedAt, active.started_at);
-      assert.equal(f.modelCalls, 1);
-      f.assertLearningUnchanged();
-    } finally {
-      release.resolve();
-      await retry;
-    }
-  },
-);
+      return { output: syntheticGrade(request) };
+    },
+  });
+  const {
+    receipt: { sessionId, operationId },
+  } = await queued(f);
+  assert.equal(
+    await f.service.rejectQueuedGrade(
+      f.alice,
+      sessionId,
+      operationId,
+      "UNAVAILABLE",
+    ),
+    true,
+  );
+  const failed = await f.service.readSession(f.alice, sessionId);
+  const retry = await f.service.requestGrade(f.alice, mutation(failed));
+  const active = await f.service.readSession(f.alice, sessionId);
+  assert.equal(active.updatedAt, failed.updatedAt);
+  assert.notEqual(active.job.attemptId, failed.job.attemptId);
+  const running = f.service.executeGrade(f.alice, sessionId, retry.operationId);
+  const other = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: f.reopenRepository(),
+  });
+  await entered.promise;
+  try {
+    assert.equal(
+      (await other.executeGrade(f.alice, sessionId, retry.operationId)).state,
+      "running",
+    );
+    assert.equal(
+      await other.rejectQueuedGrade(
+        f.alice,
+        sessionId,
+        operationId,
+        "UNAVAILABLE",
+      ),
+      false,
+    );
+    release.resolve();
+    assert.equal((await running).state, "complete");
+    assert.equal(
+      (await other.executeGrade(f.alice, sessionId, retry.operationId)).state,
+      "complete",
+    );
+    assert.equal(f.counters.sends, 1);
+  } finally {
+    release.resolve();
+  }
+});
 
-test(
-  "旧预读在同毫秒新 claim 失败后不能重用 claim，返回可信的最新 failed Review",
-  { timeout: 5000 },
-  async (t) => {
-    const f = fixture(t),
-      entered = deferred(),
-      release = deferred();
-    f.sql
-      .prepare(
-        "INSERT INTO cloud_reviews(session_id,status,started_at,error) VALUES(?,'failed',?,'synthetic previous failure')",
-      )
-      .run(f.id, new Date().toISOString());
-    f.holdNextRead(async () => {
-      entered.resolve();
-      await release.promise;
-    });
-    let assetCalls = 0;
-    f.env.ASSETS.fetch = async () => {
-      assetCalls++;
-      throw new Error("synthetic newer failure");
-    };
-    const delayed = f.grade();
-    try {
-      await entered.promise;
-      const newer = await f.grade(),
-        newerRow = f.row();
-      assert.equal(newer.status, 502);
-      assert.equal(newerRow.status, "failed");
-      assert.equal(newerRow.error, "synthetic newer failure");
-      release.resolve();
-      const stale = await delayed;
-      assert.equal(stale.status, 200);
-      assert.equal(stale.body.status, "failed");
-      assert.equal(stale.body.startedAt, newerRow.started_at);
-      assert.equal(stale.body.error, newerRow.error);
-      assert.deepEqual(f.row(), newerRow);
-      assert.equal(assetCalls, 1, "旧预读不得再次进入批改");
-      assert.equal(f.modelCalls, 0);
-      f.assertLearningUnchanged();
-    } finally {
-      release.resolve();
-      await delayed;
-    }
-  },
-);
+test("a stale pre-read cannot claim a replaced job after a second failure in the same millisecond", async (t) => {
+  const f = await setup(t),
+    {
+      receipt: { sessionId, operationId },
+    } = await queued(f);
+  const repository = f.reopenRepository(),
+    read = repository.session.bind(repository);
+  const entered = deferred(),
+    release = deferred();
+  repository.session = async (...args) => {
+    const value = await read(...args);
+    repository.session = read;
+    entered.resolve();
+    await release.promise;
+    return value;
+  };
+  const other = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository,
+  });
+  const delayed = other.executeGrade(f.alice, sessionId, operationId);
+  await entered.promise;
+  try {
+    assert.equal(
+      await f.service.rejectQueuedGrade(
+        f.alice,
+        sessionId,
+        operationId,
+        "UNAVAILABLE",
+      ),
+      true,
+    );
+    const first = await f.service.readSession(f.alice, sessionId);
+    const retry = await f.service.requestGrade(f.alice, mutation(first));
+    assert.equal(
+      await f.service.rejectQueuedGrade(
+        f.alice,
+        sessionId,
+        retry.operationId,
+        "DAY_CHANGED",
+      ),
+      true,
+    );
+    const second = await f.service.readSession(f.alice, sessionId);
+    assert.equal(second.updatedAt, first.updatedAt);
+    assert.equal(second.job.failureCode, "DAY_CHANGED");
+    release.resolve();
+    await assert.rejects(
+      delayed,
+      (error) => error.code === "REVISION_CONFLICT",
+    );
+    assert.deepEqual(await f.service.readSession(f.alice, sessionId), second);
+    assert.equal(f.counters.sends, 0);
+    assert.equal(f.counters.reserves, 0);
+  } finally {
+    release.resolve();
+  }
+});

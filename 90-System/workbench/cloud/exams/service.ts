@@ -396,7 +396,14 @@ export function examService(
       if (q.courseId) {
         if (q.coverage)
           return {
-            coverage: await coverage(db, owner, q.courseId, q.coverage),
+            coverage: await coverage(
+              db,
+              owner,
+              q.courseId,
+              q.coverage,
+              q.from,
+              q.to,
+            ),
           };
         if (q.preview)
           return {

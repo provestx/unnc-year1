@@ -17,6 +17,7 @@ import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
 import { ArchivedOcrRunner } from "./learning/ocr-runner";
 import {
   IntakeRepository,
+  largeUploadAdmission,
   RECLAIM_CRON_OBJECT_LIMIT,
   type Statement,
 } from "./intake/repository";
@@ -502,6 +503,7 @@ export function createStage2Modules(
       },
       undefined,
       beforeDatabaseDispatch,
+      largeUploadAdmission,
     );
     const storage =
       supplied ??

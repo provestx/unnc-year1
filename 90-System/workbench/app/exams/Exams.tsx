@@ -406,7 +406,14 @@ export default function Exams({
     fail("");
     op.current = { key: "", id: "" };
     if (batch) {
-      select(batch.input);
+      // A choice to skip unread pages applies only to the current analysis.
+      select({
+        ...batch.input,
+        sources: batch.input.sources.map((source) => ({
+          ...source,
+          readableOnly: undefined,
+        })),
+      });
       choose(batch.input.courseId);
     }
   }
@@ -444,7 +451,7 @@ export default function Exams({
     changeSelection({
       ...input,
       sources: selected.map((s) =>
-        s.versionId === id ? { ...s, ...patch } : s,
+        s.versionId === id ? { ...s, readableOnly: undefined, ...patch } : s,
       ),
     });
   function choosePages(source: Inputs["sources"][number], total?: number) {
@@ -571,7 +578,9 @@ export default function Exams({
             const next = {
               ...input,
               sources: selected.map((s, i) =>
-                i === fileIndex ? { ...s, allPages: undefined } : s,
+                i === fileIndex
+                  ? { ...s, allPages: undefined, readableOnly: true as const }
+                  : s,
               ),
             };
             changeSelection(next);
@@ -801,7 +810,9 @@ export default function Exams({
                     ? "全选 " +
                       selected.reduce((n, s) => n + (s.to ?? 0), 0) +
                       " 页"
-                    : "留空使用已有文字"
+                    : selected.some((s) => s.readableOnly)
+                      ? "已选择跳过未识别页"
+                      : "留空使用已有文字"
                   : "至少选一份" + roles[required]}
               </small>
               <Button

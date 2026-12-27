@@ -9,8 +9,9 @@ import {
   type VerifiedLargeUpload,
 } from "./large-upload-storage";
 
+export const transferWindowMs = 20 * 60_000;
+
 // A transition must be stored with a compare-and-swap before its R2 action.
-// Unknown outcomes restart under a new attempt ID, never the old object key.
 const partSchema = z
   .object({
     partNumber: z.number().int().positive(),
@@ -36,6 +37,9 @@ const schema = z
     extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.boolean(),
     createdAt: z.string().datetime({ offset: true }),
+    // Only the server can renew admission. Never move creation, retention
+    // or accounting dates when reclaiming an expired queue position.
+    queueReservedAt: z.string().datetime().optional(),
     byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
     attemptId: uuid,
     revision: uuid,
@@ -117,11 +121,11 @@ function next(
   s: LargeUploadState,
   update: Partial<LargeUploadState>,
 ): LargeUploadState {
-  return validateLargeUploadState({
-    ...s,
-    ...update,
-    revision: crypto.randomUUID(),
-  });
+  const value = { ...s, ...update, revision: crypto.randomUUID() };
+  // A terminal receipt has no queue position. Keep its original wire shape.
+  if (value.state === "published" || value.state === "failed")
+    delete value.queueReservedAt;
+  return validateLargeUploadState(value);
 }
 export function createLargeUploadState(
   input: Pick<

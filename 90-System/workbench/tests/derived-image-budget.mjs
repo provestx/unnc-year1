@@ -2306,6 +2306,7 @@ test("a full account stops the scan once and does not resend a reported batch", 
     api,
     runtime: "SQLite",
     runtimeOptions: { requestDrivenIntake: true },
+    largeUploadSchema: true,
     async beforeRuntime({ DB, run }) {
       const sql = fs
         .readFileSync(
@@ -2555,6 +2556,7 @@ async function seedGenerateExercisesSwitch(t, { complete, withImages }) {
     api,
     runtime: "SQLite",
     runtimeOptions: { requestDrivenIntake: true },
+    largeUploadSchema: true,
     async beforeRuntime({ DB, run }) {
       const sql = fs
         .readFileSync(

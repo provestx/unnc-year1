@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   useIdleMemoryWarm,
   useMemoryRead,
@@ -303,6 +303,9 @@ export function CourseMonitor({
       discardOnError: discardIdentityFailure,
     },
   );
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(
+    () => new Set(),
+  );
   const result = dashboardRead.value ?? null;
   const courses = courseRead.value ?? [];
   const loading = dashboardRead.loading || courseRead.loading;
@@ -548,9 +551,19 @@ export function CourseMonitor({
                     const course = courses.find(
                       (item) => item.courseId === row.courseId,
                     );
+                    const expanded = expandedRows.has(row.materialVersionId);
+                    // A compact row previews one real action. Keep all six cells
+                    // mounted and preserve their original order and handlers.
+                    const preview =
+                      row.cells.find((cell) => cell.status === "overdue") ??
+                      row.cells.find((cell) => cell.status === "today") ??
+                      row.cells.find((cell) => cell.status === "future") ??
+                      row.cells.find((cell) => cell.key === "check") ??
+                      row.cells[0];
                     return (
                       <tr
                         key={row.materialVersionId}
+                        data-expanded={expanded}
                         data-current={
                           row.materialVersionId === materialVersionId
                             ? "true"
@@ -584,6 +597,23 @@ export function CourseMonitor({
                           <small className="mastery-course-tag">
                             {course ? courseLabel(course) : "课程归属待确认"}
                           </small>
+                          <button
+                            type="button"
+                            className="mastery-toggle"
+                            aria-expanded={expanded}
+                            aria-label={`${expanded ? "收起" : "展开全部"} · ${row.title}`}
+                            onClick={() =>
+                              setExpandedRows((previous) => {
+                                const next = new Set(previous);
+                                if (expanded)
+                                  next.delete(row.materialVersionId);
+                                else next.add(row.materialVersionId);
+                                return next;
+                              })
+                            }
+                          >
+                            {expanded ? "收起" : "展开全部"}
+                          </button>
                         </th>
                         {row.cells.map((cell) => {
                           const statusLabel = cellStatusLabel(cell);
@@ -597,6 +627,7 @@ export function CourseMonitor({
                           return (
                             <td
                               key={cell.key}
+                              data-preview={cell === preview || undefined}
                               data-status={cell.status}
                               data-label={masteryTaskLabels[cell.key]}
                               className="mastery-cell-td"
@@ -618,6 +649,9 @@ export function CourseMonitor({
                                     icon={masteryCellIcons[cell.key]}
                                     className="mastery-cell-icon"
                                   />
+                                  <span className="mastery-mobile-label">
+                                    {masteryTaskLabels[cell.key]}
+                                  </span>
                                   <Badge
                                     variant={cellBadgeVariant(cell.status)}
                                     className={`mastery-cell-status mastery-status-${cell.status}`}

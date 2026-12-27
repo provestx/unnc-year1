@@ -392,6 +392,17 @@ export async function examResponse({
     },
     questions: [unit.book === 1 ? choice : written],
   };
+  const captions = new Map([
+    ["数据文件", "Data file: Opportunity cost.docx."],
+    ["来源文件", "Source File: Opportunity cost.docx."],
+    ["正文不等式", "0 < input < 10"],
+    ["破折号对照", "Data file — Opportunity cost.docx."],
+  ]);
+  const caption = captions.get(plan.difficulty);
+  if (caption) {
+    const concept = output.chapter.concepts[0];
+    concept.body = caption + " " + concept.body;
+  }
   if (plan.difficulty === "章节补全") {
     if (unit.book === 1) {
       if (repair) {
@@ -415,7 +426,12 @@ export async function examResponse({
   }
   if (plan.difficulty === "成本分布") {
     const concept = output.chapter.concepts[0];
-    concept.body = "Cost profile: " + concept.body;
+    concept.body =
+      "Cost profile: " +
+      (unit.book === 1
+        ? "Data file: annual production figures. "
+        : "Assume $0 < input < 10$. Compare x < p > 1. ") +
+      concept.body;
   }
   if (plan.difficulty === "混合错误" && unit.book === 2 && !repair) {
     output.chapter.concepts[0].body = "<script>alert(1)</script>";

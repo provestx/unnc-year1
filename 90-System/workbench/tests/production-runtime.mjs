@@ -49,7 +49,7 @@ await build({
               : args.path === "virtual:workbench-version"
                 ? `export default 'v0.4.1';export const appCommit=${JSON.stringify(syntheticCommit)}`
                 : args.path === "virtual:workbench-range-pdf-assets"
-                  ? "export function builtRangePdfAssets(){throw Error('not installed')}"
+                  ? "export const pageOcrManifest=[];export function builtRangePdfAssets(){throw Error('not installed')}"
                   : args.path.startsWith("vinext/server/")
                     ? "export default {fetch:async()=>new Response('synthetic framework')}"
                     : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,

@@ -35,6 +35,10 @@ import { citations, ref } from "./citations";
 import { originality } from "./originality";
 import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
 import {
+  comparisonCheckText,
+  fileLabelCheckText,
+} from "../../lib/study-text-checks";
+import {
   unsafeModelOutput,
   type ExamIssue,
 } from "../../lib/model-output-diagnostics";
@@ -294,12 +298,22 @@ function checkVisible(value?: string) {
 // "metadata: text/html" are ordinary labels, even after NFKC normalization.
 const activeSyntax =
   /<\s*\/?\s*(?:script|iframe|img|object|embed|svg|style|html|link|meta|video|audio|form|input|button|math)\b|<\/?[a-z][\w:-]*(?:\s+[^<>$]*?)?\/?>|<\|[^>]*\|>|\b(?:https?:\/\/|(?:javascript|vbscript|file)\s*:|data\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg))|\\(?:href|includegraphics|html|url|def|gdef|newcommand|color|phantom)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/iu;
+// Only disambiguate plain prose captions and bounded variables. Keep the
+// original reply for validation and rendering, and inspect every other token,
+// including any dangerous text later in the same sentence or in another field.
+function containsActiveSyntax(value: string) {
+  if (!activeSyntax.test(value)) return false;
+  const caption =
+    /\b(data|source|input|output)[ \t]+file[ \t]*:(?=[ \t]*$|[ \t]+\p{L}[\p{L}\p{M}\p{N} '\t,-]*(?:[.!?。！？](?=\s|$)|$))/giu;
+  const prose = fileLabelCheckText(value).replace(caption, "$1 file");
+  return activeSyntax.test(comparisonCheckText(prose));
+}
 function checkSyntax(value: string) {
   const normalized = value.normalize("NFKC");
   if (
-    activeSyntax.test(normalized) ||
+    containsActiveSyntax(normalized) ||
     (/\p{Cf}/u.test(normalized) &&
-      activeSyntax.test(normalized.replace(/\p{Cf}/gu, "")))
+      containsActiveSyntax(normalized.replace(/\p{Cf}/gu, "")))
   )
     unsafeModelOutput("forbidden_text");
 }

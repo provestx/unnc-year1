@@ -88,6 +88,11 @@ test("multipart state requires a persisted claim and matching part before comple
   value = state.claimLargeUploadCompletion(value);
   assert.throws(() => state.recordLargeUploadVerification(value, {}));
   value = state.recordLargeUploadCompletion(value);
+  value.queueReservedAt = new Date().toISOString();
+  assert.equal(
+    state.recordLargeUploadVerificationFailure(value).queueReservedAt,
+    undefined,
+  );
   assert.equal(
     state.recordLargeUploadVerificationFailure(value).state,
     "failed",
@@ -122,10 +127,12 @@ test("multipart state requires a persisted claim and matching part before comple
       proof,
     ),
   );
-  assert.equal(
-    state.recordLargeUploadVerification(value, proof).state,
-    "complete",
-  );
+  const verified = state.recordLargeUploadVerification(value, proof);
+  assert.equal(verified.state, "complete");
+  assert.equal(verified.queueReservedAt, value.queueReservedAt);
+  const receipt = state.recordLargeUploadPublication(verified, randomUUID());
+  assert.equal(receipt.queueReservedAt, undefined);
+  assert.equal(receipt.createdAt, value.createdAt);
 });
 
 test("an uncertain part resumes on the same attempt; a full restart still opens a new one", () => {

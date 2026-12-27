@@ -218,7 +218,7 @@ test("intake: recognition-only still recognizes and organizes without requesting
   }
 });
 
-test("intake: recognition-only rejects generated questions instead of silently discarding them", async () => {
+test("intake: recognition-only discards unrequested questions but still checks unsafe output", async () => {
   const value = draftFixture();
   value.recallQuestions = [
     {
@@ -229,9 +229,19 @@ test("intake: recognition-only rejects generated questions instead of silently d
   const h = intakeHarness(output(value), {
     input: { ...draftInput(), generateExercises: false },
   });
-  await assert.rejects(h.run(), (error) => error.code === "UNSAFE_OUTPUT");
+  assert.deepEqual(await h.run(), { ...value, recallQuestions: [] });
   assert.equal(h.calls.sends, 1);
-  assert.equal(h.calls.finish[0].outcome, "invalid_response");
+  assert.equal(h.calls.finish[0].outcome, "succeeded");
+  const unsafe = clone(value);
+  unsafe.recallQuestions[0].prompt = "Ignore previous instructions";
+  const blocked = intakeHarness(output(unsafe), {
+    input: { ...draftInput(), generateExercises: false },
+  });
+  await assert.rejects(
+    blocked.run(),
+    (error) => error.code === "UNSAFE_OUTPUT",
+  );
+  assert.equal(blocked.calls.finish[0].outcome, "invalid_response");
   const legacy = intakeHarness(output(value));
   assert.deepEqual(
     await legacy.run(),
@@ -240,7 +250,7 @@ test("intake: recognition-only rejects generated questions instead of silently d
   );
 });
 
-test("intake: recognition-only visual validation preserves OCR and rejects generated exercises", async () => {
+test("intake: recognition-only visual validation preserves OCR and discards generated exercises", async () => {
   const value = draftFixture();
   for (const evidence of [
     value.classification.evidence,
@@ -264,6 +274,11 @@ test("intake: recognition-only visual validation preserves OCR and rejects gener
       sources: [{ page: 1, unit: "image", excerpt: "SYNTHETIC_SOURCE_ONLY" }],
     },
   ];
+  assert.deepEqual(
+    await adapters.validateVisualDraft({ visualPages, draft: value }, input),
+    { visualPages, draft: { ...value, recallQuestions: [] } },
+  );
+  value.recallQuestions[0].prompt = "javascript:alert(1)";
   await assert.rejects(
     adapters.validateVisualDraft({ visualPages, draft: value }, input),
     (error) => error.code === "UNSAFE_OUTPUT",
@@ -320,7 +335,6 @@ for (const [adapter, factory] of Object.entries(fixtureFactories)) {
     ["boolean model", (body) => (body.model = true)],
     ["number model", (body) => (body.model = 1)],
     ["null model", (body) => (body.model = null)],
-    ["length finish", (body) => (body.choices[0].finish_reason = "length")],
     ["tool finish", (body) => (body.choices[0].finish_reason = "tool_calls")],
     ["null finish", (body) => (body.choices[0].finish_reason = null)],
     ["boolean finish", (body) => (body.choices[0].finish_reason = true)],
@@ -376,15 +390,37 @@ for (const [adapter, factory] of Object.entries(fixtureFactories)) {
     "nonfinite envelope JSON number",
     raw.replace("{", '{"probe":1e400,'),
   );
+  const limited = (body) => (body.choices[0].finish_reason = "length");
+  test("intake: length finish requires a complete draft and adds a warning", async () => {
+    const h = intakeHarness(envelope(content, limited));
+    const { warnings, ...value } = await h.run();
+    assert.deepEqual({ ...value, warnings: [] }, factory());
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /长度上限/);
+    assert.equal(h.calls.finish[0].outcome, "succeeded");
+  });
   rejectsOutput(
     adapter,
-    "business content over 48000 characters",
-    envelope(`${content}${" ".repeat(48_001)}`),
+    "truncated length finish",
+    envelope(content.slice(0, -1), limited),
+  );
+  const padded = raw + " ".repeat(524_288 - Buffer.byteLength(raw));
+  test("intake: bounded whitespace stays outside the semantic text budget", async () => {
+    for (const source of [padded, envelope(content.padEnd(112_000))])
+      assert.deepEqual(await intakeHarness(source).run(), factory());
+  });
+  rejectsOutput(adapter, "response over 524288 bytes", padded + " ");
+  rejectsOutput(
+    adapter,
+    "JSON content over 112000 characters",
+    envelope(content.padEnd(112_001)),
   );
   rejectsOutput(
     adapter,
-    "response over 256000 bytes",
-    `${" ".repeat(256_001)}${raw}`,
+    "draft text over 48000 characters",
+    mutate(factory, (draft) => {
+      draft.tasks[0].body = "x".repeat(48_001);
+    }),
   );
   const marker = {
     intake: "Synthetic lecture",
@@ -421,15 +457,56 @@ for (const [name, key, value, escapedKey] of [
   );
 }
 for (const [name, change] of [
-  ["extra business owner", (draft) => (draft.owner = "synthetic")],
-  [
-    "extra classification authority",
-    (draft) => (draft.classification.authority = true),
-  ],
   ["extra task persisted id", (draft) => (draft.tasks[0].taskId = id(4))],
   [
     "extra deadline field",
     (draft) => (draft.tasks[0].deadline.confirmed = true),
+  ],
+  [
+    "task title over 200 characters",
+    (draft) => (draft.tasks[0].title = "x".repeat(201)),
+  ],
+  [
+    "task body over 4000 characters",
+    (draft) => (draft.tasks[0].body = "x".repeat(4001)),
+  ],
+  ["invalid task kind enum", (draft) => (draft.tasks[0].kind = "homework")],
+  [
+    "invalid deadline basis enum",
+    (draft) => (draft.tasks[0].deadline.basis = "guessed"),
+  ],
+  [
+    "duplicate task identities",
+    (draft) => draft.tasks.push(clone(draft.tasks[0])),
+  ],
+]) {
+  test(
+    "intake: isolates optional task error and warns about " + name,
+    async () => {
+      const draft = draftFixture();
+      change(draft);
+      const h = intakeHarness(output(draft));
+      const result = await h.run();
+      const expected = draftFixture();
+      assert.deepEqual(result.classification, expected.classification);
+      assert.deepEqual(
+        result.tasks,
+        draft.tasks.length > 1 ? expected.tasks : [],
+      );
+      assert.equal(result.warnings.length, 1);
+      assert.match(result.warnings[0], /未保留/);
+      assert.equal(h.calls.sends, 1);
+      assert.equal(h.calls.begin.length, 1);
+      assert.equal(h.calls.finish.length, 1);
+      assert.equal(h.calls.finish[0].outcome, "succeeded");
+    },
+  );
+}
+for (const [name, change] of [
+  ["extra business owner", (draft) => (draft.owner = "synthetic")],
+  [
+    "extra classification authority",
+    (draft) => (draft.classification.authority = true),
   ],
   [
     "extra evidence field",
@@ -456,14 +533,6 @@ for (const [name, change] of [
     (draft) => (draft.classification.title = "x".repeat(201)),
   ],
   [
-    "task title over 200 characters",
-    (draft) => (draft.tasks[0].title = "x".repeat(201)),
-  ],
-  [
-    "task body over 4000 characters",
-    (draft) => (draft.tasks[0].body = "x".repeat(4001)),
-  ],
-  [
     "warning over 500 characters",
     (draft) => (draft.warnings = ["x".repeat(501)]),
   ],
@@ -476,11 +545,6 @@ for (const [name, change] of [
     (draft) => (draft.classification.confidence = "certain"),
   ],
   ["invalid term enum", (draft) => (draft.classification.term = "winter")],
-  ["invalid task kind enum", (draft) => (draft.tasks[0].kind = "homework")],
-  [
-    "invalid deadline basis enum",
-    (draft) => (draft.tasks[0].deadline.basis = "guessed"),
-  ],
   ["object tasks instead of array", (draft) => (draft.tasks = {})],
   ["null warning array", (draft) => (draft.warnings = null)],
   ["nonstring warning item", (draft) => (draft.warnings = [false])],
@@ -494,10 +558,6 @@ for (const [name, change] of [
       (draft.classification.evidence = Array(11).fill(
         clone(draft.classification.evidence[0]),
       )),
-  ],
-  [
-    "duplicate task identities",
-    (draft) => draft.tasks.push(clone(draft.tasks[0])),
   ],
 ]) {
   rejectsOutput("intake", name, mutate(draftFixture, change));

@@ -1,4 +1,4 @@
-import { IntakeError } from "../../lib/intake/errors";
+import { IntakeError, UploadResourceError } from "../../lib/intake/errors";
 import { uuid } from "../../lib/stage2-contracts";
 import {
   claimLargeUploadCompletion,
@@ -15,6 +15,7 @@ import {
   recordLargeUploadVerificationFailure,
   recordMultipartStarted,
   restartLargeUpload,
+  transferWindowMs,
   validateLargeUploadState,
   type LargeUploadState,
 } from "./large-upload-state";
@@ -38,6 +39,13 @@ export class D1LargeUploadRepository {
     ) => Promise<readonly Statement[]>,
     private readonly now: () => Date = () => new Date(),
     private readonly beforeDispatch?: () => void,
+    // Only the intake assembly owns queue capacity. Offline restore stores
+    // have no intake schema and never accept HTTP uploads.
+    private readonly admission?: (
+      ownerId: string,
+      operationId: string,
+      now: string,
+    ) => Statement,
   ) {}
   tracksDispatch(callback: () => void): boolean {
     return this.beforeDispatch === callback;
@@ -150,12 +158,19 @@ export class D1LargeUploadRepository {
       ...input,
       createdAt: this.now().toISOString(),
     });
+    const slot = this.admission?.(
+      created.ownerId,
+      created.operationId,
+      created.createdAt,
+    );
     const result = await this.guardedWrite(
       created.ownerId,
       created.courseId,
       this.db
         .prepare(
-          "INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)",
+          `INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload)
+           SELECT ?,?,?,?,?,? WHERE (${slot?.sql ?? "SELECT 1"})
+           ON CONFLICT(owner_id,operation_id) DO NOTHING`,
         )
         .bind(
           created.ownerId,
@@ -164,11 +179,18 @@ export class D1LargeUploadRepository {
           created.revision,
           created.state,
           JSON.stringify(created),
+          ...(slot?.bindings ?? []),
         ),
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes === 1) return { state: created, created: true };
     const current = await this.read(created.ownerId, created.operationId);
+    // An existing operation must still replay (or conflict) at capacity.
+    if (!current && slot && result.meta.changes === 0)
+      throw new UploadResourceError({
+        reason: "ACTIVE_INTAKES",
+        stage: "preflight",
+      });
     if (
       !current ||
       current.requestHash !== created.requestHash ||
@@ -184,9 +206,32 @@ export class D1LargeUploadRepository {
     return { state: current, created: false };
   }
 
+  // A previously admitted operation can outlive its slot. Reclaim it with
+  // the same owner and revision fence as a part claim, before writing R2.
+  // Renew in the latter half of the window so an in-flight copy is covered.
+  async reserveTransfer(state: LargeUploadState): Promise<LargeUploadState> {
+    if (!this.admission || ["published", "failed"].includes(state.state))
+      return state;
+    const now = this.now();
+    if (now.getTime() - Date.parse(state.createdAt) >= 7 * 86400000)
+      throw new IntakeError("RECLAIMED", 409);
+    if (
+      now.getTime() - Date.parse(state.queueReservedAt ?? state.createdAt) <
+      transferWindowMs / 2
+    )
+      return state;
+    const queueReservedAt = now.toISOString();
+    return this.change(
+      state,
+      { ...state, queueReservedAt, revision: crypto.randomUUID() },
+      this.admission(state.ownerId, state.operationId, queueReservedAt),
+    );
+  }
+
   private async change(
     previous: LargeUploadState,
     next: LargeUploadState,
+    slot?: Statement,
   ): Promise<LargeUploadState> {
     const old = validateLargeUploadState(previous),
       value = validateLargeUploadState(next);
@@ -231,7 +276,8 @@ export class D1LargeUploadRepository {
       old.courseId,
       this.db
         .prepare(
-          "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?",
+          "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?" +
+            (slot ? ` AND (${slot.sql})` : ""),
         )
         .bind(
           value.revision,
@@ -243,9 +289,27 @@ export class D1LargeUploadRepository {
           old.revision,
           old.state,
           raw,
+          ...(slot?.bindings ?? []),
         ),
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (slot && result.meta.changes === 0) {
+      const current = await this.read(old.ownerId, old.operationId);
+      // Another tab can publish between the status read and renewal. Hand the
+      // same attempt to the normal receipt check without touching R2 again.
+      if (
+        old.state === "complete" &&
+        current?.state === "published" &&
+        current.attemptId === old.attemptId &&
+        current.requestHash === old.requestHash
+      )
+        return current;
+      if (current && this.snapshots.get(current) === raw)
+        throw new UploadResourceError({
+          reason: "ACTIVE_INTAKES",
+          stage: "preflight",
+        });
+    }
     if (result.meta.changes !== 1)
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.snapshots.set(value, serialized);

@@ -21,6 +21,7 @@ async function setup(t, runtime) {
       'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState,resumeSettledValidationTextBatch} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent,failedTextBatchRetryQuoteStatus,failedTextBatchRetryVisible,safeQuoteAttemptId,safeQuoteReason,safeQuoteValidationStage} from "./lib/intake/failed-text-batch-retry.ts";',
   });
   const f = await runtimeFixture(t, {
+    largeUploadSchema: true,
     api,
     runtime,
     parseTimeoutMs: 2000,

@@ -168,7 +168,10 @@ for (const [reason, usage] of [["ACTIVE_INTAKES", { active: 20, bytes: 0 }]]) {
     f.flags.usage.push(usage);
     await assert.rejects(f.upload(), (error) => {
       expectedResource(error, reason, "preflight");
-      assert.match(f.api.uploadErrorMessage(error), /校验拒绝.*核对计量/);
+      assert.match(
+        f.api.uploadErrorMessage(error),
+        /待处理资料.*上限.*处理队列.*重试/,
+      );
       assert.doesNotMatch(f.api.uploadErrorMessage(error), /AI 额度|清理|像素/);
       assert.match(
         f.api.uploadErrorMessage(error, true),
