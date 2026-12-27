@@ -338,6 +338,28 @@ export function isGuidedUnknownAnswer(answer: Answer | undefined): boolean {
     answer.grade === null
   );
 }
+// Kept outside guided: the prompt and grading context are immutable model evidence.
+export const followupStateSchema = z.enum(["paused", "ended"]);
+export type FollowupState = z.infer<typeof followupStateSchema>;
+export const followupCheckSchema = z
+  .object({
+    sessionId: uuid,
+    operationId: uuid,
+    answerId: uuid,
+    questionId,
+    text: z.string().min(1).max(8000),
+    submittedAt: z.string().datetime({ offset: true }),
+    usage: z
+      .object({
+        delivery: z.enum(["not_sent", "answered", "unknown"]),
+        accounting: z.enum(["external", "historical", "none", "unknown"]),
+        questions: z.number().int().min(0).max(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type FollowupCheck = z.infer<typeof followupCheckSchema>;
+
 export type GradeJob = {
   operationId: string;
   attemptId: string;
@@ -413,6 +435,7 @@ export type LearningSession = {
   understanding?: UnderstandingContext;
   guided?: GuidedContext;
   guidedDraft?: z.infer<typeof guidedDraftSchema>;
+  followupState?: FollowupState;
   reviewBasis?: z.infer<typeof guidedBasisSchema>;
   reviewLegacyTask?: z.infer<typeof reviewLegacyProofSchema>;
   answers: Answer[];
@@ -471,6 +494,12 @@ export type LearningHistorySummary = {
   understandingQuestion?: string;
   understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
+  followupState?: FollowupState;
+  incorrectQuestions?: number;
+  understandingPage?: number;
+  understandingTopic?: string;
+  understandingAssistance?: Answer["condition"];
+  understandingCheck?: "correct" | "partial" | "incorrect" | "pending";
   basis?: z.infer<typeof guidedBasisSchema>;
   materialVersionId: string;
   materialTitle: string | null;
@@ -493,6 +522,12 @@ export type LearningHistorySnapshot = {
   understandingQuestion?: string;
   understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
+  followupState?: FollowupState;
+  incorrectQuestions?: number;
+  understandingPage?: number;
+  understandingTopic?: string;
+  understandingAssistance?: Answer["condition"];
+  understandingCheck?: "correct" | "partial" | "incorrect" | "pending";
   basis?: z.infer<typeof guidedBasisSchema>;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
@@ -512,10 +547,16 @@ export type GradeDelivery = {
   questions: number | null;
 };
 export interface LearningRepository {
+  followupOperation?(
+    ownerId: string,
+    sessionId: string,
+    answerId: string,
+  ): Promise<string | null>;
   gradeDelivery?(
     ownerId: string,
     sessionId: string,
     operationId: string,
+    attempt?: { attemptId: string; requestHash: string; fingerprint: string },
   ): Promise<GradeDelivery>;
   tutorialComplete?(ownerId: string): Promise<boolean>;
   completeTutorial?(

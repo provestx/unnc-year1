@@ -26,6 +26,8 @@ await build({
       'export * from "./cloud/learning/repository.ts";',
       'export * from "./cloud/site-tasks.ts";',
       'export * from "./cloud/learning/model.ts";',
+      'export {requestHash} from "./lib/intake/primitives.ts";',
+      'export {gradingReport,reportOverview} from "./lib/learning/report.ts";',
       'export { resolveLearningSource } from "./cloud/learning/source.ts";',
       'export { stage2Request } from "./cloud/stage2-router.ts";',
       'export { DailyUsageError } from "./cloud/intake/daily-usage.ts";',

@@ -391,14 +391,14 @@ ServerCrashAfterClaim ==
                  queue, inflight, ui, visible, conflictId, leaked, recoverPort,
                  commits>>
 
-\* cancelGrade unknown → failed + GRADE_UNCERTAIN + not_sent. No refund.
+\* cancelGrade unknown → failed + GRADE_UNCERTAIN + possibly_sent. No refund.
 \* Same answer ids still cannot requestGrade. New save is a new 作答 (out of bound).
 ClientAcknowledgeUnknown ==
   /\ session = "own"
   /\ job = "unknown"
   /\ inflight = "none"
   /\ job' = "failed"
-  /\ delivery' = "not_sent"
+  /\ delivery' = "possibly_sent"
   /\ ui' = "drafting"
   /\ queue' = "empty"
   /\ reserved' = FALSE
@@ -430,7 +430,7 @@ OtherAccountRead ==
 Done ==
   /\ inflight = "none"
   /\ \/ job \in {"complete", "cancelled"}
-     \/ job = "failed" /\ delivery = "not_sent"
+     \/ job = "failed" /\ delivery \in {"not_sent", "possibly_sent"}
      \/ session = "none" /\ ui = "idle"
   /\ UNCHANGED vars
 
@@ -491,6 +491,9 @@ ConflictAlwaysDirected == ~(ui = "conflict" /\ conflictId = "missing")
 NoForeignDisclosure == leaked = FALSE
 
 \* Quota is not charged before authorizeSend (job still queued / unsent).
+NoFalseUnsent ==
+  job = "failed" /\ charged = 1 => delivery = "possibly_sent"
+
 NoChargeBeforeSend ==
   charged = 0 \/ delivery \in {"possibly_sent", "returned"} \/ job \in
     {"running", "validated", "complete", "unknown", "failed", "cancelled"}

@@ -334,7 +334,7 @@ try {
     { times: 1 },
   );
   await button("下载试卷 PDF").click();
-  await page.getByText(/文件版本已更新/).waitFor();
+  await page.getByText(/试卷已更新或仍有题目需修正/).waitFor();
   assert.equal(downloads.length, 5);
   // Even a byte-identical cached PDF is inaccessible after the source
   // is actually withdrawn. No cached preview or archive may be delivered.

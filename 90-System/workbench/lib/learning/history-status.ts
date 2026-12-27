@@ -1,17 +1,35 @@
-import type { LearningSession } from "./domain";
 import { hasConfirmedGrade, latestAnswers } from "./completion";
+import {
+  isGuidedUnknownAnswer,
+  type Answer,
+  type LearningSession,
+} from "./domain";
+
+export function recordedDontKnow(answer: Answer | undefined, guided: boolean) {
+  return (
+    answer?.kind === "dont_know" || (guided && isGuidedUnknownAnswer(answer))
+  );
+}
+
+export function followupStateLabel(state?: LearningSession["followupState"]) {
+  return state === "paused" ? "稍后继续" : state === "ended" ? "已结束" : "";
+}
 
 export function learningAnswerCounts(session: LearningSession) {
   const latest = latestAnswers(session);
   let answeredQuestions = 0,
     dontKnowQuestions = 0,
+    incorrectQuestions = 0,
     gradedQuestions = 0;
   for (const { questionId } of session.source.questions) {
     const answer = latest.get(questionId);
-    if (answer?.kind === "dont_know") dontKnowQuestions++;
+    if (recordedDontKnow(answer, !!session.guided)) dontKnowQuestions++;
     else if (answer?.text.trim()) {
       answeredQuestions++;
-      if (hasConfirmedGrade(answer)) gradedQuestions++;
+      if (hasConfirmedGrade(answer)) {
+        gradedQuestions++;
+        if (answer.grade?.verdict === "incorrect") incorrectQuestions++;
+      }
     }
   }
   const totalQuestions = session.source.questions.length;
@@ -20,6 +38,7 @@ export function learningAnswerCounts(session: LearningSession) {
     dontKnowQuestions,
     gradedQuestions,
     totalQuestions,
+    incorrectQuestions,
     hasFeedback: totalQuestions > 0 && gradedQuestions === totalQuestions,
   };
 }
@@ -72,7 +91,13 @@ export function learningHistoryStatus(
   const job = session.job;
   if (job?.state === "queued") return "queued";
   if (job?.state === "running" || job?.state === "validated") return "grading";
-  if (job?.state === "unknown" || job?.delivery === "possibly_sent")
+  if (session.guided && recordedDontKnow(session.answers.at(-1), true))
+    return "not_known";
+  if (
+    job?.state === "unknown" ||
+    job?.delivery === "possibly_sent" ||
+    job?.failureCode === "GRADE_UNCERTAIN"
+  )
     return "unknown";
   if (job?.state === "failed") return "failed";
   if (job?.state === "cancelled") return "cancelled";

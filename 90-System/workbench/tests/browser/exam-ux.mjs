@@ -262,11 +262,14 @@ try {
     await button("确认生成 1 套").press("Enter");
     await button("停止生成").waitFor();
     await screenshot("running");
-    assert.equal(await button(/从第 .*步继续|补全题目/).count(), 0);
+    assert.equal(
+      await button(/从第 .*步继续|补全(?:题目|第 .* 题)/).count(),
+      0,
+    );
   } finally {
     release();
   }
-  const retry = button("补全题目");
+  const retry = button("补全第 2 题");
   await retry.waitFor();
   const first = posts.find((p) => p.action === "confirm");
   assert.equal(first.plan.minutes, 15);
@@ -275,7 +278,10 @@ try {
   assert.equal(first.plan.sections[0].marks, 2);
   assert.equal(await button("停止生成").count(), 0);
   assert.equal(await button(/下载空白练习/).count(), 0);
-  assert.match(await page.locator(".exam-progress").innerText(), /第 1–2 题/);
+  assert.match(
+    await page.locator(".exam-progress").innerText(),
+    /待补第 2 题 · 本套已保留 1 题/,
+  );
   await screenshot("incomplete");
   const beforeView = posts.length;
   await refresh();

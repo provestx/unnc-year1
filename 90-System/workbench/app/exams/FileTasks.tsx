@@ -28,6 +28,8 @@ type Job = {
 
 function describe(e: unknown, batch: Batch, action: Action) {
   if (e instanceof EditionChanged) return { error: e.message };
+  if (e instanceof ExamError && e.code === "REVISION_CONFLICT")
+    return { error: new EditionChanged().message };
   if (e instanceof ExamError && e.code === "SOURCE_UNAVAILABLE") {
     const match = e.reason.match(/^file-\w+-(\d+)$/);
     const name = match && batch.sources[+match[1]]?.title;
@@ -42,9 +44,7 @@ function describe(e: unknown, batch: Batch, action: Action) {
     return { error: "本卷需要重新核对，请从考试库重新打开。" };
   if (
     e instanceof ExamError &&
-    ["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND", "REVISION_CONFLICT"].includes(
-      e.code,
-    )
+    ["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(e.code)
   )
     return { error: e.message };
   return {
@@ -159,7 +159,10 @@ export function useFileTasks(
   onCourses: () => void,
   preview: (entry: FileEntry, reading: Reading) => void,
 ) {
-  const version = batch.blueprintVersion ?? batch.revision;
+  const version =
+    batch.state === "complete"
+      ? batch.revision
+      : (batch.blueprintVersion ?? batch.revision);
   function layoutVersion(entry: FileEntry) {
     return entry.part === "index" || batch.state === "complete"
       ? batch.revision

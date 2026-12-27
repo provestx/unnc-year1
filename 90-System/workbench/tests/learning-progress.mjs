@@ -154,3 +154,12 @@ test("a saved new answer does not inherit a previous job's completion label", ()
   };
   assert.equal(learningProgress(value), null);
 });
+
+test("legacy end-wait flags do not imply that an uncertain request was unsent or charged", () => {
+  const progress = learningProgress(
+    session("failed", "not_sent", { failureCode: "GRADE_UNCERTAIN" }),
+  );
+  assert.equal(progress.phase, "uncertain");
+  assert.match(progress.detail, /额度待核对/);
+  assert.doesNotMatch(progress.title + progress.detail, /未发送|额度不退|已扣/);
+});

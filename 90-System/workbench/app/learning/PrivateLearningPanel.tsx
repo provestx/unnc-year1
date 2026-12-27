@@ -11,7 +11,6 @@ import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
-import { InlinePending } from "../../components/inline-pending";
 import { ContentLoading } from "../../components/content-loading";
 import { Button } from "../../components/ui/button";
 import {
@@ -104,6 +103,7 @@ import "./learning-records.css";
 import { learningContinuation } from "../../lib/learning/continuation";
 import {
   learningAnswerCounts,
+  followupStateLabel,
   learningHistoryStatus,
   learningHistoryStatusLabels,
   pendingGradeLabel,
@@ -119,6 +119,7 @@ type Props = {
   materialVersionId?: string;
   ownerIdentity?: string;
   historyMaterialVersionId?: string;
+  drillHistory?: boolean;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
   preparationManaged?: boolean;
@@ -183,6 +184,7 @@ function BoundPrivateLearningPanel({
   withdrawnMaterialVersionId,
   mode,
   presentation = "inline",
+  drillHistory = false,
   pentry,
   practiceSessionId,
   practiceRequestId = 0,
@@ -1399,12 +1401,12 @@ function BoundPrivateLearningPanel({
       .map((entry) => entry.sessionId),
   );
   const [journalSearch, setJournalSearch] = useRetainedState(
-    "ui:records:search",
+    drillHistory ? "ui:records:drill-search" : "ui:records:search",
     "",
   );
   const [recordScope, setRecordScope] = useRetainedState<
-    "all" | "unfinished" | "feedback" | "check"
-  >("ui:records:scope", "all");
+    "all" | "unfinished" | "feedback" | "check" | "ended"
+  >(drillHistory ? "ui:records:drill-scope" : "ui:records:scope", "all");
   const journalInput = useRef<HTMLInputElement>(null);
   const journalTerms = searchWords(journalSearch);
   const visibleHistory =
@@ -1416,11 +1418,9 @@ function BoundPrivateLearningPanel({
         )
       : scopedHistory.filter(
           (entry) =>
-            showDeleted ||
-            entry.state !== "archived" ||
-            ["failed", "conflict"].includes(
-              archives.items.get(entry.sessionId)?.phase ?? "",
-            ),
+            needsArchiveRecovery(entry) ||
+            ((!drillHistory || entry.mode === "drill") &&
+              (showDeleted || entry.state !== "archived")),
         );
   const deleteHistoryRecord = (entry: LearningHistory[number]) => {
     if (session?.sessionId === entry.sessionId) {
@@ -1488,7 +1488,9 @@ function BoundPrivateLearningPanel({
             ? "本轮操作尚未确认，打开详情恢复。"
             : resumeReadFailed === session.sessionId
               ? "本轮状态读取未完成，可打开详情重试。"
-              : undefined
+              : resumeReading
+                ? "正在更新本轮状态…"
+                : undefined
         }
         onFollowup={onFollowup}
         onSave={(id, text, answerKind = "text", condition = "unknown") =>
@@ -1518,11 +1520,6 @@ function BoundPrivateLearningPanel({
         messages={
           <>
             {sessionReadRecovery}
-            {resumeReading && (
-              <p role="status">
-                <InlinePending>正在更新本轮状态…</InlinePending>
-              </p>
-            )}
             {resumeReadFailed === session.sessionId && (
               <p role="status">
                 本轮状态暂未更新，作答仍保留。{" "}
@@ -1572,7 +1569,7 @@ function BoundPrivateLearningPanel({
             )}
             {session.job?.state === "unknown" && (
               <p role="status">
-                发送结果无法确认。作答已保留。可结束等待；额度不退，改写后再检查会作为新的一轮计费。
+                发送和额度待核对。作答已保留，提交新版本会使用新的检查额度。
               </p>
             )}
             {session.job?.state !== "unknown" &&
@@ -1586,13 +1583,15 @@ function BoundPrivateLearningPanel({
   }
   const historyModeLabel = (entry: LearningHistory[number]) =>
     entry.mode === "drill"
-      ? "针对性补练"
+      ? "练错题"
       : entry.mode === "understanding"
         ? "帮我理解"
         : "回忆作答";
   const recordGroup = (entry: LearningHistory[number]) => {
     const status = entry.summary?.status;
     if (entry.state === "archived") return "archived";
+    if (entry.summary?.followupState === "paused") return "unfinished";
+    if (entry.summary?.followupState === "ended") return "ended";
     if (
       status === "failed" ||
       status === "unknown" ||
@@ -1618,6 +1617,8 @@ function BoundPrivateLearningPanel({
             journalTerms,
             entry.summary?.materialTitle ?? "已保存的练习",
             historyModeLabel(entry),
+            entry.summary?.followupPrompt ?? "",
+            followupStateLabel(entry.summary?.followupState),
             entry.summary?.status
               ? learningHistoryStatusLabels[entry.summary.status]
               : "状态待核对",
@@ -2206,6 +2207,13 @@ function BoundPrivateLearningPanel({
                     ).length,
                   },
                   {
+                    value: "ended",
+                    label: "已结束",
+                    count: searchedHistory.filter(
+                      (e) => recordGroup(e) === "ended",
+                    ).length,
+                  },
+                  {
                     value: "feedback",
                     label: "已批改",
                     count: searchedHistory.filter(
@@ -2288,6 +2296,19 @@ function BoundPrivateLearningPanel({
                 </div>
                 <p className="learning-history-meta">
                   <span>{historyModeLabel(entry)}</span>
+                  {entry.summary?.followupState && entry.state === "active" && (
+                    <strong>
+                      {followupStateLabel(entry.summary.followupState)}
+                    </strong>
+                  )}
+                  {entry.summary?.followupPrompt && (
+                    <span className="followup-record-prompt">
+                      {entry.summary.followupPrompt}
+                    </span>
+                  )}
+                  {Boolean(entry.summary?.incorrectQuestions) && (
+                    <span>答错 {entry.summary!.incorrectQuestions} 题</span>
+                  )}
                   <span>
                     {entry.summary
                       ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
@@ -2346,6 +2367,30 @@ function BoundPrivateLearningPanel({
                   />
                 )}
                 <div className="history-row-actions">
+                  {entry.mode === "drill" &&
+                    entry.state === "active" &&
+                    entry.summary &&
+                    !entry.summary.readOnly &&
+                    entry.summary.status !== "graded" &&
+                    onContinue && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          if (!privatePracticeBlocked())
+                            onContinue(entry.sessionId, "drill");
+                        }}
+                      >
+                        <ControlIcon icon={Pencil} />
+                        {entry.summary.followupState === "ended"
+                          ? "查看已结束的练习"
+                          : ["unknown", "queued", "grading", "failed"].includes(
+                                entry.summary.status ?? "",
+                              )
+                            ? "查看检查进度"
+                            : "继续练错题"}
+                      </button>
+                    )}
                   <button
                     className="learning-history-open"
                     type="button"
@@ -2820,7 +2865,7 @@ function BoundPrivateLearningPanel({
               </div>
               {session.job?.state === "unknown" ? (
                 <p role="status" className="learning-job-state">
-                  发送结果无法确认。结束等待不会退回额度，也不会重新发送。改写后再检查会作为新的一轮计费。
+                  发送和额度待核对。结束等待不会重发，提交新版本会使用新的检查额度。
                 </p>
               ) : session.job?.delivery === "possibly_sent" ? (
                 <p role="status" className="learning-job-state">
@@ -2834,7 +2879,7 @@ function BoundPrivateLearningPanel({
                   session.answers,
                 ) ? (
                 <p role="status" className="learning-job-state">
-                  上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。
+                  上次检查结果与额度待核对。提交新版本会使用新的检查额度。
                 </p>
               ) : session.job?.state === "failed" &&
                 session.job.delivery === "not_sent" ? (

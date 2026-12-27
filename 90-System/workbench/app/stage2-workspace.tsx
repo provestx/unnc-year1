@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useFollowupAvailability } from "../hooks/use-followup-availability";
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useMaterialWithdrawals } from "../hooks/use-material-withdrawals";
 import { readSharedCourseCatalog } from "../lib/materials/course-catalog-read";
@@ -136,23 +137,46 @@ function PracticeMaterialOptions({
   mode,
   courses,
   groupByCourse,
+  count,
 }: {
   items: readonly OwnedMaterial[];
   mode: "recall" | "drill";
   courses: readonly CourseIdentity[];
   groupByCourse: boolean;
+  count?: (id: string) => number | undefined;
 }) {
+  const label = (item: OwnedMaterial) => {
+    const n = count?.(item.materialVersionId);
+    if (mode !== "drill") return practiceMaterialLabel(item);
+    return (
+      practiceMaterialLabel(item) +
+      " · " +
+      (n === undefined
+        ? "错题待核对"
+        : n === 0
+          ? "暂无可补练的错题"
+          : n + " 道错题可练")
+    );
+  };
   if (!groupByCourse)
     return items.map((item) => (
-      <option key={item.materialVersionId} value={item.materialVersionId}>
-        {practiceMaterialLabel(item)}
+      <option
+        key={item.materialVersionId}
+        value={item.materialVersionId}
+        disabled={count?.(item.materialVersionId) === 0}
+      >
+        {label(item)}
       </option>
     ));
   return groupPracticeMaterialsByCourse(items, courses, mode).map((group) => (
     <optgroup key={group.courseId || "ungrouped"} label={group.name}>
       {group.items.map((item) => (
-        <option key={item.materialVersionId} value={item.materialVersionId}>
-          {practiceMaterialLabel(item)}
+        <option
+          key={item.materialVersionId}
+          value={item.materialVersionId}
+          disabled={count?.(item.materialVersionId) === 0}
+        >
+          {label(item)}
         </option>
       ))}
     </optgroup>
@@ -202,7 +226,7 @@ type WorkspaceProps = {
   practiceMode?: RecallMode;
   pentry?: string;
   onExams?: (courseId?: string) => void;
-  onPracticeHistory?: () => void;
+  onPracticeHistory?: (mode?: "drill") => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
@@ -212,6 +236,8 @@ type WorkspaceProps = {
   sidebarRootRevision?: number;
   onPracticeSessionOpen?: (sessionId: string, mode?: RecallMode) => void;
   followupBasis?: FollowupBasis;
+  startFromReport?: boolean;
+  startUnderstanding?: boolean;
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
   onFollowupBack?: () => void;
@@ -230,6 +256,7 @@ type WorkspaceProps = {
     materialVersionId?: string,
     reviewStart?: boolean,
     courseId?: string,
+    entry?: "understanding",
   ) => void;
   onChanged: () => void;
   onReviewTaskChanged?: () => void;
@@ -302,6 +329,8 @@ function WorkspaceSession({
   sidebarRootRevision = 0,
   onPracticeSessionOpen,
   followupBasis,
+  startFromReport,
+  startUnderstanding,
   invalidFollowupTarget,
   onFollowup,
   onFollowupBack,
@@ -502,7 +531,10 @@ function WorkspaceSession({
   );
   const [localPracticeCourse, setLocalPracticeCourse] = useState("all");
   const [practiceCourseNotice, setPracticeCourseNotice] = useState("");
-  const [practiceSearch, setPracticeSearch] = useState("");
+  const [practiceSearch, setPracticeSearch] = useRetainedState(
+    "ui:practice-search:" + queryAccountId,
+    "",
+  );
   const practiceSourceMaterial =
     practiceMaterialVersionId ??
     (practiceSessionId &&
@@ -542,19 +574,42 @@ function WorkspaceSession({
   const matchingPracticeMaterials = practiceMaterials.filter((item) =>
     matchesWords(searchTerms, item.displayName, item.filename),
   );
+  const drill = practiceMode === "drill";
+  const availability = useFollowupAvailability(
+    queryAccountId,
+    csrfToken,
+    active &&
+      practiceRoot &&
+      drill &&
+      learningEnabled &&
+      !followupEntryLocked &&
+      library.length > 0,
+  );
   const rankedPracticeMaterials = rankPracticeMaterials(
-    practiceMode === "drill"
-      ? matchingPracticeMaterials.filter((item) => item.sourceReady !== "none")
-      : matchingPracticeMaterials,
-    practiceMode === "drill" ? "drill" : "recall",
-  );
-  const practiceDraw = rankedPracticeMaterials.filter(
-    (item) => item.sourceReady !== "none",
-  );
-  const preferredMaterial = preferredPracticeMaterial(
     matchingPracticeMaterials,
-    practiceMode === "drill" ? "drill" : "recall",
+    drill ? "drill" : "recall",
   );
+  const eligibleForPractice = (item: OwnedMaterial) =>
+    drill
+      ? (availability.count(item.materialVersionId) ?? 0) > 0
+      : item.sourceReady === "questions";
+  if (drill)
+    rankedPracticeMaterials.sort(
+      (a, b) => Number(eligibleForPractice(b)) - Number(eligibleForPractice(a)),
+    );
+  const practiceDraw = rankedPracticeMaterials.filter(eligibleForPractice);
+  const preferredMaterial = drill
+    ? practiceDraw[0]
+    : preferredPracticeMaterial(practiceDraw, "recall");
+  const askAI = (item: OwnedMaterial) =>
+    onPractice?.(
+      undefined,
+      "recall",
+      item.materialVersionId,
+      false,
+      resolvedPracticeCourse ?? undefined,
+      "understanding",
+    );
   const exitPracticeMaterial = () => {
     onPractice?.(undefined, practiceMode);
   };
@@ -1214,7 +1269,11 @@ function WorkspaceSession({
     learningPurposeChoice.materialId === previewVersion &&
     learningPurposeChoice.requestId === practiceRequestId
       ? learningPurposeChoice.purpose
-      : "practice";
+      : startUnderstanding &&
+          !practiceSessionId &&
+          previewVersion === practiceMaterialVersionId
+        ? "understanding"
+        : "practice";
   const chooseLearningPurpose = (purpose: "practice" | "understanding") =>
     setLearningPurposeChoice({
       materialId: previewVersion ?? "",
@@ -1641,9 +1700,9 @@ function WorkspaceSession({
                 },
                 {
                   value: "drill",
-                  label: "精细追问",
+                  label: "练错题",
                   icon: MessageCircleQuestion,
-                  detail: "围绕一个难点补答",
+                  detail: "系统提问，你来回答",
                 },
               ]}
             />
@@ -1657,9 +1716,46 @@ function WorkspaceSession({
                 <FileText aria-hidden /> 模拟试卷与考前讲义
               </Button>
             )}
+            {onPractice && learningEnabled && (
+              <label className="practice-root-picker practice-ask-picker">
+                <span>帮我理解 · 问 AI</span>
+                <select
+                  aria-label="帮我理解，选择资料"
+                  value=""
+                  onChange={(event) => {
+                    const selected = matchingPracticeMaterials.find(
+                      (item) => item.materialVersionId === event.target.value,
+                    );
+                    if (selected) askAI(selected);
+                  }}
+                >
+                  <option disabled value="">
+                    你来提问，AI 依据选中的原文解释
+                  </option>
+                  {rankedPracticeMaterials
+                    .filter((item) => item.sourceReady !== "none")
+                    .map((item) => (
+                      <option
+                        key={item.materialVersionId}
+                        value={item.materialVersionId}
+                      >
+                        {item.displayName ?? item.filename}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {drill && availability.failed && (
+              <p role="alert">
+                未能核对错题数量。
+                <button type="button" onClick={availability.retry}>
+                  重新核对
+                </button>
+              </p>
+            )}
             <p className="practice-mode-guide">
               {practiceMode === "drill"
-                ? "选一个问题，按反馈逐步补答。"
+                ? "练错题时系统提问，你来回答。想接着问 AI，请打开理解记录。"
                 : pentry === "review" || reviewStartBasis
                   ? "按复习安排重做先前的题目，批改后更新掌握进度。"
                   : pentry === "initial"
@@ -1679,7 +1775,13 @@ function WorkspaceSession({
             {preferredMaterial && onPractice && !previewVersion && (
               <div className="practice-preferred-source studio-flow-resume">
                 <div className="practice-resume-copy">
-                  <span className="practice-resume-eyebrow">推荐立即开练</span>
+                  <span className="practice-resume-eyebrow">
+                    {drill
+                      ? availability.count(
+                          preferredMaterial.materialVersionId,
+                        ) + " 道错题可练"
+                      : "推荐立即开练"}
+                  </span>
                   <p>
                     最近可用资料：
                     <strong>
@@ -1738,6 +1840,7 @@ function WorkspaceSession({
                       </option>
                       <PracticeMaterialOptions
                         items={rankedPracticeMaterials}
+                        count={drill ? availability.count : undefined}
                         mode={practiceMode === "drill" ? "drill" : "recall"}
                         courses={courses}
                         groupByCourse={practiceCourse === "all"}
@@ -1871,6 +1974,28 @@ function WorkspaceSession({
                       查看或上传课程资料
                     </Button>
                   )}
+                {drill &&
+                  (onPracticeHistory ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => onPracticeHistory("drill")}
+                    >
+                      <ControlIcon icon={History} />
+                      回看练错题记录
+                    </Button>
+                  ) : (
+                    <a href="/history?hmode=drill">回看练错题记录</a>
+                  ))}
+                {onUnderstandingRecord ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => onUnderstandingRecord()}
+                  >
+                    接着问 AI
+                  </Button>
+                ) : (
+                  <a href="/history?hmode=understanding">接着问 AI</a>
+                )}
                 {practiceMode === "recall" && (
                   <Button
                     variant={
@@ -1931,17 +2056,41 @@ function WorkspaceSession({
                     (c) => c.courseId === item.courseId,
                   )?.name;
                   const count = questionCounts[item.materialVersionId];
+                  const available = availability.count(item.materialVersionId);
+                  const noText = item.sourceReady === "none";
+                  const textOnly =
+                    item.sourceReady === "page_text" ||
+                    item.sourceReady === "empty_questions";
+                  const fallback = drill && available === 0;
+                  const entry = noText
+                    ? "需要补识别"
+                    : textOnly
+                      ? "可先读懂原文 · 帮我理解"
+                      : drill
+                        ? available === undefined
+                          ? "错题数量待核对"
+                          : fallback
+                            ? "暂无可补练的错题 · 先练一道题"
+                            : available + " 道错题可练"
+                        : count
+                          ? count + " 道回忆题"
+                          : item.sourceReady === "questions"
+                            ? "可做回忆题"
+                            : "查看资料";
                   return (
                     <li key={item.materialVersionId}>
                       <button
                         type="button"
                         className="practice-shelf-item"
+                        disabled={noText}
                         onClick={() =>
-                          onPractice(
-                            undefined,
-                            practiceMode,
-                            item.materialVersionId,
-                          )
+                          textOnly
+                            ? askAI(item)
+                            : onPractice(
+                                undefined,
+                                fallback ? "recall" : practiceMode,
+                                item.materialVersionId,
+                              )
                         }
                       >
                         <FileTypeEmblem filename={item.filename} size="sm" />
@@ -1949,7 +2098,7 @@ function WorkspaceSession({
                           <strong>{item.displayName ?? item.filename}</strong>
                           <small>
                             {courseName ? `${courseName} · ` : ""}
-                            {count ? `${count} 题 · ` : ""}
+                            {entry} ·{" "}
                             {new Date(item.committedAt).toLocaleDateString(
                               "zh-CN",
                               {
@@ -2957,7 +3106,9 @@ function WorkspaceSession({
                       : ArrowLeft
                   }
                 />
-                {learningPurpose === "practice" ? "需要讲解？" : "返回练习准备"}
+                {learningPurpose === "practice"
+                  ? "帮我理解 · 问 AI"
+                  : "返回练习准备"}
               </Button>
             </header>
           )}
@@ -3118,6 +3269,7 @@ function WorkspaceSession({
                   : drillTarget?.materialId
               }
               practiceSessionId={drillSession}
+              startFromReport={startFromReport}
               practiceRequestId={
                 publicDrillTarget ? practiceRequestId : drillTarget?.requestId
               }

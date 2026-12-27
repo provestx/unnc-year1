@@ -1,6 +1,6 @@
 import { validGuidedVersions } from "../../lib/learning/guided-answers";
 import { prepareReviewTaskCompletion } from "../site-tasks";
-import { bytesHash } from "../../lib/intake/primitives";
+import { bytesHash, requestHash } from "../../lib/intake/primitives";
 import {
   understandingContextSchema,
   understandingSummary,
@@ -23,6 +23,7 @@ import {
   guidedSchema,
   guidedDraftSchema,
   guidedSubmissionSchema,
+  followupStateSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
   LearningError,
@@ -62,6 +63,7 @@ const sessionSchema = z
       .optional(),
     guided: guidedSchema.optional(),
     guidedDraft: guidedDraftSchema.optional(),
+    followupState: followupStateSchema.optional(),
     reviewBasis: guidedBasisSchema.optional(),
     reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
@@ -208,6 +210,7 @@ function consistentSession(value: LearningSession) {
       (value.source.questions.length !== 1 || value.guided)) ||
     (value.mode === "drill") !== !!value.guided ||
     !validGuidedVersions(value) ||
+    (!!value.followupState && !value.guided) ||
     (value.reviewLegacyTask &&
       (!value.reviewBasis ||
         value.reviewLegacyTask.taskId !==
@@ -1407,6 +1410,9 @@ export class D1LearningRepository implements LearningRepository {
           status: learningHistoryStatus(session),
           continuation: learningContinuation(session),
           jobOperationId: session.job?.operationId ?? null,
+          ...(session.followupState
+            ? { followupState: session.followupState }
+            : {}),
           ...(session.guided
             ? {
                 followupPrompt: Array.from(session.guided.prompt)
@@ -1419,6 +1425,28 @@ export class D1LearningRepository implements LearningRepository {
             ? {
                 understandingQuestion: session.understanding.question,
                 understandingHistory: understandingSummary(session),
+                understandingPage:
+                  session.source.questions[0]?.sources[0]?.page,
+                ...(session.understanding.excerpt
+                  ? {
+                      understandingTopic: Array.from(
+                        session.understanding.excerpt,
+                      )
+                        .slice(0, 100)
+                        .join(""),
+                    }
+                  : {}),
+                ...(session.answers.length > 1
+                  ? {
+                      understandingAssistance:
+                        session.answers.at(-1)?.condition,
+                      understandingCheck: session.answers.at(-1)?.grade
+                        ?.formatIssues?.length
+                        ? ("pending" as const)
+                        : (session.answers.at(-1)?.grade?.verdict ??
+                          ("pending" as const)),
+                    }
+                  : {}),
               }
             : {}),
           ...learningAnswerCounts(session),
@@ -1528,10 +1556,30 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     return receipt;
   }
+  // An answer may outlive session.job. Resolve it against immutable grade
+  // admissions, never against session.updatedAt or the current quota day.
+  async followupOperation(
+    ownerId: string,
+    sessionId: string,
+    answerId: string,
+  ) {
+    owner(ownerId);
+    const row = await this.db
+      .prepare(
+        `SELECT operation_id FROM private_learning_operations
+      WHERE owner_id=? AND session_id=? AND route='grade'
+        AND json_extract(evidence,'$.session.job.answerIds[0]')=?
+      ORDER BY rowid DESC LIMIT 1`,
+      )
+      .bind(ownerId, uuid.parse(sessionId), uuid.parse(answerId))
+      .first<{ operation_id: string }>();
+    return row ? uuid.parse(row.operation_id) : null;
+  }
   async gradeDelivery(
     ownerId: string,
     sessionId: string,
     operationId: string,
+    attempt?: { attemptId: string; requestHash: string; fingerprint: string },
   ): Promise<import("../../lib/learning/domain").GradeDelivery> {
     owner(ownerId);
     if (
@@ -1547,6 +1595,18 @@ export class D1LearningRepository implements LearningRepository {
     const rows = await this.db
       .prepare(
         `SELECT a.state,a.questions,a.sent_at,a.settled_at,a.charged_cost_micros,
+        m.attempt_id, m.state AS model_state,
+        a.request_hash AS budget_request_hash, a.budget_binding, a.reserved_cost_micros,
+        json_extract(a.budget_binding,'$.request') AS budget_request,
+        json_extract(m.payload,'$.result') AS model_result,
+        json_extract(m.payload,'$.resultHash') AS model_result_hash,
+        json_extract(m.payload,'$.start.payloadHash') AS payload_hash,
+        json_extract(m.payload,'$.start.sourceFingerprint') AS fingerprint,
+        json_extract(m.payload,'$.result.attemptId') AS result_attempt,
+        json_extract(m.payload,'$.result.operationId') AS result_operation,
+        json_extract(m.payload,'$.result.payloadHash') AS result_payload,
+        json_extract(a.budget_binding,'$.request.payloadHash') AS budget_hash,
+        json_extract(a.budget_binding,'$.request.sourceFingerprint') AS budget_fingerprint,
         json_extract(a.budget_binding,'$.accounting') AS accounting,
         json_extract(m.payload,'$.result.billing') AS billing
        FROM private_learning_model_calls m
@@ -1567,11 +1627,90 @@ export class D1LearningRepository implements LearningRepository {
         sent_at: string | null;
         settled_at: string | null;
         charged_cost_micros: number | null;
+        attempt_id: string;
+        model_state: string;
+        budget_request_hash: string;
+        budget_binding: string;
+        reserved_cost_micros: number;
+        budget_request: string;
+        model_result: string | null;
+        model_result_hash: string | null;
+        payload_hash: string;
+        fingerprint: string;
+        result_attempt: string | null;
+        result_operation: string | null;
+        result_payload: string | null;
+        budget_hash: string;
+        budget_fingerprint: string;
         accounting: string | null;
         billing: string | null;
       }>();
-    if (!rows.success || rows.results.length !== 1) return unknown;
+    if (!rows.success) return unknown;
+    if (attempt && !rows.results.length) {
+      // Rejection before claim has no model/usage pair. Absence alone is
+      // never proof. Require an immutable pre-dispatch rejection as well.
+      const rejected = await this.db
+        .prepare(
+          `SELECT 1 AS proven FROM private_learning_operations o
+        WHERE o.owner_id=? AND o.session_id=? AND o.operation_id=?
+        AND (o.route='grade.unsent' OR (o.route='grade.failure' AND json_extract(evidence,'$.session.job.failureCode') IN ('USAGE_LIMIT','DAY_CHANGED')))
+        AND json_extract(evidence,'$.session.job.attemptId')=?
+        AND json_extract(evidence,'$.session.job.delivery')='not_sent'
+        AND NOT EXISTS (SELECT 1 FROM private_learning_model_calls WHERE attempt_id=?)
+        AND NOT EXISTS (SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND (state!='prepared' OR sent_at IS NOT NULL))`,
+        )
+        .bind(
+          ownerId,
+          sessionId,
+          operationId,
+          attempt.attemptId,
+          attempt.attemptId,
+          attempt.attemptId,
+        )
+        .first();
+      return rejected
+        ? { delivery: "not_sent", accounting: "none", questions: 0 }
+        : unknown;
+    }
+    if (rows.results.length !== 1) return unknown;
     const row = rows.results[0];
+    // The version, account and attempt must agree across both immutable
+    // records. A dispatch claim or the current day's balance is insufficient.
+    if (
+      attempt &&
+      (!row.budget_request ||
+        !row.model_result ||
+        // D1DailyUsage hashes the full reservation envelope, including the
+        // original binding string. Do not initialize the ledger on a GET.
+        (await requestHash({
+          principalKey: "native:" + ownerId,
+          attemptId: row.attempt_id,
+          requestHash: await requestHash(JSON.parse(row.budget_request)),
+          purpose: "practice",
+          questions: row.questions,
+          reservedCostMicros: row.reserved_cost_micros,
+          budgetBinding: row.budget_binding,
+        } satisfies import("../intake/daily-usage").DailyUsageRequest)) !==
+          row.budget_request_hash ||
+        (await requestHash(JSON.parse(row.model_result))) !==
+          row.model_result_hash ||
+        row.attempt_id !== attempt.attemptId ||
+        row.payload_hash !== attempt.requestHash ||
+        row.budget_hash !== attempt.requestHash ||
+        row.fingerprint !== attempt.fingerprint ||
+        row.budget_fingerprint !== attempt.fingerprint ||
+        row.questions !== 1 ||
+        row.result_attempt !== attempt.attemptId ||
+        row.result_operation !== operationId ||
+        row.result_payload !== attempt.requestHash ||
+        !row.settled_at ||
+        (row.billing === "not_sent" &&
+          (row.model_state !== "complete" ||
+            (row.charged_cost_micros ?? 0) !== 0)) ||
+        (row.billing === "reported" &&
+          (row.state !== "settled" || row.model_state !== "complete")))
+    )
+      return unknown;
     if (row.state === "not_sent" && !row.sent_at && row.billing === "not_sent")
       return { delivery: "not_sent", accounting: "none", questions: 0 };
     if (!row.sent_at || !Number.isInteger(row.questions) || row.questions < 0)

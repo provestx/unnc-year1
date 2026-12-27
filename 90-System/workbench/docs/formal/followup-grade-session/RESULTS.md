@@ -1,6 +1,6 @@
 # TLC 与状态图结果
 
-工具：TLA+ TLC 2.19（tla2tools 1.7.4）+ pstack `/statechart`。未跑 GitHub CI，未调模型 API，未碰线上数据。
+本次在云端开发环境直接运行 TLA+ TLC 2.19（tla2tools 1.7.4）。该模型检查不访问线上数据或模型接口。
 
 同步点：以本目录最近一次提交为准，不把 Git SHA 写进本文件。
 
@@ -8,11 +8,11 @@
 
 | 配置 | 生成状态 | 互异状态 | 搜索深度 | 结果 |
 | --- | ---: | ---: | ---: | --- |
-| `FollowupGradeSession.cfg`（含不变量 3、4） | 2182 | 468 | 17 | 全部不变量通过 |
-| `FollowupGradeSessionSafety.cfg` | 2182 | 468 | 17 | 安全不变量通过 |
+| `FollowupGradeSession.cfg`（含不变量 3、4） | 2243 | 484 | 17 | 全部不变量通过 |
+| `FollowupGradeSessionSafety.cfg` | 2243 | 484 | 17 | 安全不变量通过 |
 | `FollowupGradeSessionBroken.cfg` | （反例） | — | — | `AtMostOneCharge` 失败（突变体，证明检查能红） |
 
-指纹碰撞乐观估计约 `4.3E-14`。
+指纹碰撞乐观估计约 `4.6E-14`。
 
 本界不覆盖「结束等待后改写作答、再计第二次费」：`commits=1` 且同一 `answerIds` 在 `failed`+`GRADE_UNCERTAIN` 后禁止 `ClientSubmitGrade`。产品允许改写后再扣一次，由服务端测试覆盖。
 
@@ -22,6 +22,7 @@
 | --- | --- | --- |
 | `AtMostOneCharge` | 通过（现行模型） | 同一次作答最多扣一次额度 |
 | `ReadsDoNotCharge` | 通过 | 只读 GET / 刷新 / 「查看上次批改状态」不扣额度 |
+| `NoFalseUnsent` | 通过 | 结束等待不会把未知的发送状态改成未发送 |
 | `NoChargeBeforeSend` | 通过 | `requestGrade` 入队不扣；`authorizeSend` 才扣 |
 | `QueuedImpliesCommitted` | 通过 | queued 及以上意味着 grade 操作已提交 |
 | `ConflictIsOwnOrMissing` | 通过 | 若带了 `conflictSessionId`，只可能是本人会话 |
@@ -51,7 +52,7 @@ stateDiagram-v2
   已校验 --> 完成: completeValidatedGrade
   待确认已排队 --> 完成: 查看上次批改状态 GET\nreadSession
   发送中 --> 已取消: cancelGrade queued/running
-  结果未知 --> 未发送失败: 结束等待\ncancelGrade unknown\n不退额
+  结果未知 --> 结果待核对: 结束等待\ncancelGrade unknown\n保留原发送状态
 ```
 
 ## `/statechart` 全图
@@ -68,7 +69,7 @@ stateDiagram-v2
 
 ### 2. `NotStuckNonterminal`
 
-`cancelGrade` 接受 `unknown`：写成 `failed` + `GRADE_UNCERTAIN` + `delivery=not_sent`，不 abort、不 settle 退额。`sameAnswersAsUncertainJob` 按已计费行的 `questionId` + `text` 判定同一作答（save 会换新 `answerId`）。学生看到「结束等待并保留作答」。
+`cancelGrade` 结束精细追问的等待时保留原发送状态 `possibly_sent`，不退款。只读查询逐项匹配本账号、本会话、提交记录中的原文和账本。同一原答仅能在确认未送达且未计用量后重试。新答案版本、跨请求账本匹配与暂停恢复由 SQLite 和浏览器测试覆盖，不在单版本状态空间内。
 
 ### 3. 原题「查看上次批改状态」
 

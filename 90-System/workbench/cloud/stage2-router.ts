@@ -811,6 +811,22 @@ async function dispatch(
           .then((history) => ({ history })),
       );
     }
+    if (path.endsWith("/followup-check")) {
+      const input = query(
+        url,
+        z
+          .object({
+            sessionId: uuid,
+            answerId: uuid,
+            operationId: uuid.optional(),
+          })
+          .strict(),
+      );
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        check: await learning.readFollowupCheck(principal, input),
+      });
+    }
     if (path.endsWith("/grade-report")) {
       const input = query(
         url,
@@ -1084,6 +1100,12 @@ async function dispatch(
       receipt = await learning.saveAnswer(principal, input);
     else if (path.endsWith("/cancel"))
       receipt = await learning.cancelGrade(principal, input);
+    else if (path.endsWith("/pause"))
+      receipt = await learning.setFollowupState(principal, input, "pause");
+    else if (path.endsWith("/end"))
+      receipt = await learning.setFollowupState(principal, input, "end");
+    else if (path.endsWith("/resume"))
+      receipt = await learning.setFollowupState(principal, input, "resume");
     else if (path.endsWith("/archive"))
       receipt = await learning.archive(principal, input);
     else if (path.endsWith("/restore"))

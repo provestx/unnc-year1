@@ -1,5 +1,6 @@
 // Offline integration only: real SQLite, identity, repository and service;
 // synthetic material, budget and model ports never contact a provider.
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -989,7 +990,7 @@ test("guided incorrect and don't-know answers require correction; passed feedbac
   assert.equal(f.counters.sends, 4);
 });
 
-test("guided draft updates replace only ungraded, unclaimed answers", async (t) => {
+test("guided draft edits replace only the draft and never an already submitted answer", async (t) => {
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);
   const opened = await openGuided(f, candidate);
@@ -1006,9 +1007,13 @@ test("guided draft updates replace only ungraded, unclaimed answers", async (t) 
     draft: true,
   });
   let session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(session.answers.length, 0);
+  assert.equal(session.guidedDraft.text, "SECOND_DRAFT");
+  assert.deepEqual(session.guidedDraft.target, { mode: "full" });
+  session = (await gradeSaved(f, saved)).session;
+  assert.equal(session.guidedDraft, undefined);
   assert.equal(session.answers.length, 1);
   assert.equal(session.answers[0].text, "SECOND_DRAFT");
-  session = (await gradeSaved(f, saved)).session;
   const gradedId = session.answers[0].answerId;
   saved = await f.service.saveAnswer(f.alice, {
     ...mutation(session),
@@ -1017,7 +1022,9 @@ test("guided draft updates replace only ungraded, unclaimed answers", async (t) 
     draft: true,
   });
   session = await f.service.readSession(f.alice, saved.sessionId);
-  assert.equal(session.answers.length, 2);
+  assert.equal(session.answers.length, 1);
+  assert.equal(session.answers[0].text, "SECOND_DRAFT");
+  assert.equal(session.guidedDraft.text, "CORRECTION_DRAFT");
   assert.equal(session.answers[0].answerId, gradedId);
   assert.ok(session.answers[0].grade);
 });
@@ -1042,7 +1049,13 @@ test("guided unknown preserves old-readable state and only a restored answer can
   let session = await f.service.readSession(f.alice, saved.sessionId);
   assert.deepEqual(
     session.answers.map((answer) => answer.text),
-    ["SAVED_DRAFT", ""],
+    [""],
+  );
+  assert.equal(session.guidedDraft.text, "SAVED_DRAFT");
+  assert.equal(session.guidedDraft.paused, true);
+  assert.deepEqual(
+    (await f.reopenRepository().session(aliceId, session.sessionId)).guidedDraft,
+    session.guidedDraft,
   );
   assert.equal(session.answers.at(-1).kind, "text");
   assert.equal(session.answers.at(-1).condition, "unknown");
@@ -1093,7 +1106,7 @@ test("guided unknown preserves old-readable state and only a restored answer can
   session = await f.service.readSession(f.alice, saved.sessionId);
   assert.deepEqual(
     session.answers.map((answer) => answer.text),
-    ["SAVED_DRAFT", "", "SAVED_DRAFT"],
+    ["", "SAVED_DRAFT"],
   );
   const typed = await f.service.saveAnswer(f.alice, {
     ...mutation(session),
@@ -1102,9 +1115,12 @@ test("guided unknown preserves old-readable state and only a restored answer can
     draft: true,
   });
   const typedSession = await f.service.readSession(f.alice, typed.sessionId);
-  assert.equal(typedSession.answers.at(-1).text, "不会");
-  assert.notEqual(typedSession.answers.at(-1).condition, "unknown");
+  assert.equal(typedSession.guidedDraft.text, "不会");
+  assert.deepEqual(typedSession.answers, session.answers);
   await f.service.requestGrade(f.alice, mutation(typed));
+  const submitted = await f.service.readSession(f.alice, typed.sessionId);
+  assert.equal(submitted.answers.at(-1).text, "不会");
+  assert.notEqual(submitted.answers.at(-1).condition, "unknown");
 });
 
 test("a guided result without current key points cannot unlock passed state", async (t) => {
@@ -1486,4 +1502,335 @@ test("the followup-context router returns only the cookie owner's saved Q/A/feed
   );
   assert.equal(extra.status, 422);
   assert.equal((await extra.json()).context, undefined);
+});
+
+test("guided pause, end, reopening and recycle-bin restoration keep the same saved answers and separate counts", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  const { sessionId } = opened.receipt;
+  const read = () => f.service.readSession(f.alice, sessionId);
+  const summary = async () =>
+    (
+      await f.service.readHistory(f.alice, 50, true, false, undefined, true)
+    ).find((x) => x.sessionId === sessionId).summary;
+  const counts = async (expected) => {
+    const row = await summary();
+    assert.deepEqual(
+      [
+        row.answeredQuestions,
+        row.dontKnowQuestions,
+        row.incorrectQuestions ?? 0,
+        row.totalQuestions - row.answeredQuestions - row.dontKnowQuestions,
+      ],
+      expected,
+    );
+  };
+  await counts([0, 0, 0, 1]);
+  const skip = (receipt) =>
+    f.service.saveAnswer(f.alice, {
+      ...mutation(receipt),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+      draft: true,
+    });
+  const skipped = await skip(await skip(opened.receipt));
+  const original = (await read()).answers;
+  assert.equal(original.length, 1);
+  await counts([0, 1, 0, 0]);
+  const pause = mutation(skipped);
+  await rejects(
+    f.service.setFollowupState(f.bob, pause, "pause"),
+    "NOT_FOUND",
+    404,
+  );
+  const viaRoute = async (route, payload) => {
+    const response = await code.stage2Request(
+      new Request("https://synthetic.invalid/api/local/v2/learning/" + route, {
+        method: "POST",
+        headers: {
+          Cookie: "__Host-workbench=v2." + "1".repeat(64),
+          Origin: "https://synthetic.invalid",
+          "Content-Type": "application/json",
+          "X-Learning-Readback": "session",
+          "X-Guided-Answer-Contract": "2",
+          "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+        },
+        body: JSON.stringify({ contractVersion: "unnc-stage2-v1", ...payload }),
+      }),
+      {
+        identity: {
+          ...f.identity,
+          resolve: (request) => f.principal(aliceId, request),
+        },
+        learning: f.service,
+        mutationGuard: async (_r, p) => f.identity.revalidate(p),
+      },
+    );
+    assert.equal(response.status, 200);
+    const { session, receipt } = await response.json();
+    assert.equal(session.revision, receipt.revision);
+    assert.deepEqual(session.answers, original);
+    return receipt;
+  };
+  const paused = await viaRoute("pause", pause);
+  assert.deepEqual(
+    await f.service.setFollowupState(f.alice, pause, "pause"),
+    paused,
+  );
+  assert.equal((await summary()).followupState, "paused");
+  assert.equal((await summary()).status, "not_known");
+  await rejects(skip(paused), "REVISION_CONFLICT");
+  await rejects(
+    f.service.setFollowupState(f.alice, mutation(skipped), "resume"),
+    "REVISION_CONFLICT",
+  );
+  const resumed = await viaRoute("resume", mutation(paused));
+  const ended = await viaRoute("end", mutation(resumed));
+  const report = code.gradingReport(await read());
+  assert.equal(report.followupState, "ended");
+  assert.equal(code.reportOverview(report).rows[0].answer.kind, "dont_know");
+  assert.equal(
+    (await read()).answers[0].kind,
+    "text",
+    "report rendering must not overwrite stored evidence",
+  );
+  assert.equal((await read()).state, "active");
+  assert.equal((await summary()).followupState, "ended");
+  const archived = await f.service.archive(f.alice, mutation(ended));
+  assert.equal((await read()).state, "archived");
+  const restored = await f.service.restore(f.alice, mutation(archived));
+  assert.equal((await summary()).followupState, "ended");
+  const reopened = await f.service.setFollowupState(
+    f.alice,
+    mutation(restored),
+    "resume",
+  );
+  assert.deepEqual((await read()).answers, original);
+  assert.equal(f.counters.sends, 1);
+  await counts([0, 1, 0, 0]);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(reopened),
+    questionId,
+    answer: "INCOMPLETE_SYNTHETIC_ANSWER",
+  });
+  await gradeSaved(f, saved);
+  await counts([1, 0, 1, 0]);
+});
+function installUsageTables(f) {
+  const migration = (name) =>
+    readFileSync(
+      new URL("../cloud/migrations/" + name, import.meta.url),
+      "utf8",
+    );
+  f.sql.exec(migration("0012-ai-daily-usage.sql"));
+  f.sql.exec(
+    migration("0009-private-learning.sql").match(
+      /CREATE TABLE private_learning_model_calls [\s\S]*?\n\);/,
+    )[0],
+  );
+}
+test("guided lookup is owner-only, binds original text and attempt across days and versions, and never resends", async (t) => {
+  let first = true;
+  const f = await fixture(t, {
+    async sendGuided(request) {
+      if (first) {
+        first = false;
+        throw new Error("synthetic dropped response");
+      }
+      return {
+        output: outputFor(request),
+        usage: { inputTokens: 10, outputTokens: 20 },
+      };
+    },
+  });
+  installUsageTables(f);
+  const { candidate } = await formalBasis(f);
+  const { receipt } = await openGuided(f, candidate);
+  const { sessionId } = receipt;
+  const save = (row, answer) =>
+    f.service.saveAnswer(f.alice, {
+      ...mutation(row),
+      questionId,
+      answer,
+      draft: true,
+    });
+  const saved = await save(receipt, "SYNTHETIC_VERSION_ONE");
+  const request = mutation(saved);
+  await f.service.requestGrade(f.alice, request);
+  await rejects(
+    f.service.executeGrade(f.alice, sessionId, request.operationId),
+    "GRADE_UNCERTAIN",
+    503,
+  );
+  const old = await f.service.readSession(f.alice, sessionId);
+  const { attemptId, operationId, requestHash: payloadHash } = old.job;
+  const original = old.answers[0];
+  const query = { sessionId, operationId, answerId: original.answerId };
+  const lookup = async (input = query, actor = "1") => {
+    const response = await code.stage2Request(
+      new Request(
+        "https://synthetic.invalid/api/local/v2/learning/followup-check?" +
+          new URLSearchParams(input),
+        { headers: { Cookie: "__Host-workbench=v2." + actor.repeat(64) } },
+      ),
+      {
+        identity: f.identity,
+        learning: f.service,
+        mutationGuard: async (_r, p) => f.identity.revalidate(p),
+      },
+    );
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(response.status, actor === "1" ? 200 : 404);
+    const body = await response.json();
+    if (actor !== "1") assert.ok(!JSON.stringify(body).includes(original.text));
+    return body.check;
+  };
+  await lookup(query, "2");
+  assert.equal(await lookup({ ...query, operationId: op() }), null);
+  assert.deepEqual((await lookup()).usage, {
+    delivery: "unknown",
+    accounting: "unknown",
+    questions: null,
+  });
+  const start = {
+    attemptId,
+    operationId,
+    payloadHash,
+    ownerId: aliceId,
+    sourceFingerprint: old.source.fingerprint,
+    resource: { kind: "learning_session", id: sessionId },
+  };
+  const result = { attemptId, operationId, payloadHash, billing: "reported" };
+  f.sql
+    .prepare("INSERT INTO private_learning_model_calls VALUES(?,?,?,?,?)")
+    .run(
+      attemptId,
+      aliceId,
+      sessionId,
+      "complete",
+      JSON.stringify({
+        version: 1,
+        start,
+        result,
+        resultHash: await code.requestHash(result),
+      }),
+    );
+  const binding = (hash) =>
+    JSON.stringify({
+      request: { ...start, payloadHash: hash },
+      accounting: "external",
+    });
+  const dailyHash = await code.requestHash({
+    principalKey: "native:" + aliceId,
+    attemptId,
+    requestHash: await code.requestHash(start),
+    purpose: "practice",
+    questions: 1,
+    reservedCostMicros: 0,
+    budgetBinding: binding(payloadHash),
+  });
+  f.sql
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,budget_binding,sent_at,settled_at) VALUES(?,?,?,?,?,1,0,0,'settled',?,?,?)",
+    )
+    .run(
+      attemptId,
+      "2026-10-12",
+      "native:" + aliceId,
+      "practice",
+      dailyHash,
+      binding("wrong"),
+      "2026-10-12T13:00:00Z",
+      "2026-10-12T13:01:00Z",
+    );
+  assert.equal((await lookup()).usage.delivery, "unknown");
+  f.sql
+    .prepare("UPDATE ai_daily_usage SET budget_binding=? WHERE attempt_id=?")
+    .run(binding(payloadHash), attemptId);
+  const proof = await lookup();
+  f.sql
+    .prepare("UPDATE ai_daily_usage SET request_hash=? WHERE attempt_id=?")
+    .run("f".repeat(64), attemptId);
+  assert.equal((await lookup()).usage.delivery, "unknown");
+  f.sql
+    .prepare("UPDATE ai_daily_usage SET request_hash=? WHERE attempt_id=?")
+    .run(dailyHash, attemptId);
+  assert.equal(proof.text, original.text);
+  assert.equal(proof.answerId, original.answerId);
+  assert.deepEqual(proof.usage, {
+    delivery: "answered",
+    accounting: "external",
+    questions: 1,
+  });
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(old)),
+    "GRADE_UNCERTAIN",
+  );
+  const next = await save(old, "SYNTHETIC_VERSION_TWO");
+  assert.equal(f.counters.sends, 2);
+  const second = await gradeSaved(f, next);
+  assert.equal(second.session.answers.length, 2);
+  assert.deepEqual(
+    await lookup({ sessionId, answerId: original.answerId }),
+    proof,
+  );
+  assert.equal(
+    await lookup({ ...query, operationId: second.request.operationId }),
+    null,
+  );
+  const duplicate = await save(second.session, "SYNTHETIC_VERSION_ONE");
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(duplicate)),
+    "GRADE_UNCERTAIN",
+  );
+  assert.equal(f.counters.sends, 3);
+  assert.equal(f.counters.reserves, 3);
+});
+test("a guided version can retry only after a bound pre-send rejection", async (t) => {
+  const f = await fixture(t);
+  installUsageTables(f);
+  const { candidate } = await formalBasis(f);
+  const { receipt } = await openGuided(f, candidate);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(receipt),
+    questionId,
+    answer: "SYNTHETIC_NOT_SENT",
+  });
+  const request = mutation(saved);
+  const { sessionId, operationId } = request;
+  const queued = await f.service.requestGrade(f.alice, request);
+  const answerId = (await f.service.readSession(f.alice, sessionId)).answers[0]
+    .answerId;
+  const check = () =>
+    f.service.readFollowupCheck(f.alice, { sessionId, operationId, answerId });
+  assert.equal((await check()).usage.delivery, "unknown");
+  await rejects(
+    f.service.setFollowupState(f.alice, mutation(queued), "pause"),
+    "REVISION_CONFLICT",
+  );
+  assert.equal(
+    await f.service.rejectQueuedGrade(
+      f.alice,
+      sessionId,
+      operationId,
+      "UNAVAILABLE",
+    ),
+    true,
+  );
+  assert.deepEqual((await check()).usage, {
+    delivery: "not_sent",
+    accounting: "none",
+    questions: 0,
+  });
+  assert.equal(f.counters.sends, 1);
+  const retried = await gradeSaved(
+    f,
+    await f.service.readSession(f.alice, sessionId),
+  );
+  assert.notEqual(retried.request.operationId, operationId);
+  assert.equal(retried.session.answers.length, 1);
+  assert.equal(retried.session.answers[0].answerId, answerId);
+  assert.equal(f.counters.sends, 2);
 });

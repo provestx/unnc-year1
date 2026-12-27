@@ -19,6 +19,8 @@ import {
   guidedSchema,
   guidedDraftSchema,
   guidedSubmissionSchema,
+  followupStateSchema,
+  followupCheckSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
   followupCandidateSchema,
@@ -74,6 +76,7 @@ const sessionSchema = z
       .optional(),
     guided: guidedSchema.optional(),
     guidedDraft: guidedDraftSchema.optional(),
+    followupState: followupStateSchema.optional(),
     reviewBasis: guidedBasisSchema.optional(),
     reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
@@ -158,6 +161,16 @@ const historyEntry = z
         understandingQuestion: z.string().trim().min(1).max(2000).optional(),
         understandingHistory: understandingHistorySchema.optional(),
         followupPrompt: z.string().min(1).max(360).optional(),
+        followupState: followupStateSchema.optional(),
+        incorrectQuestions: z.number().int().min(0).max(20).optional(),
+        understandingPage: z.number().int().positive().max(2000).optional(),
+        understandingTopic: z.string().max(240).optional(),
+        understandingAssistance: z
+          .enum(["independent", "hinted", "unknown"])
+          .optional(),
+        understandingCheck: z
+          .enum(["correct", "partial", "incorrect", "pending"])
+          .optional(),
         basis: guidedBasisSchema.optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
@@ -340,6 +353,7 @@ export function validatedLearningSession(
       (session.source.questions.length !== 1 || session.guided)) ||
     (session.mode === "drill") !== !!session.guided ||
     !validGuidedVersions(session) ||
+    (!!session.followupState && !session.guided) ||
     (session.reviewLegacyTask &&
       (!session.reviewBasis ||
         session.reviewLegacyTask.taskId !==
@@ -408,7 +422,15 @@ async function boundedJson(
 }
 export type LearningHistory = z.infer<typeof historyEntry>[];
 export type LearningRoute =
-  "open" | "answer" | "grade" | "cancel" | "archive" | "restore";
+  | "open"
+  | "answer"
+  | "grade"
+  | "cancel"
+  | "archive"
+  | "restore"
+  | "pause"
+  | "end"
+  | "resume";
 type Open = z.infer<typeof openSchema>;
 type Save = z.infer<typeof saveSchema>;
 type Mutation = z.infer<typeof gradeRequestSchema>;
@@ -925,6 +947,47 @@ export function createLearningClient(options: {
         sessionId,
       );
     },
+    async followupCheck(
+      sessionId: string,
+      answer: Pick<
+        LearningSession["answers"][number],
+        "answerId" | "text" | "questionId"
+      >,
+      operationId?: string,
+    ) {
+      const query = new URLSearchParams({
+        sessionId: uuid.parse(sessionId),
+        answerId: uuid.parse(answer.answerId),
+      });
+      if (operationId) query.set("operationId", uuid.parse(operationId));
+      const response = await request(
+        "learning/followup-check?" + query,
+        undefined,
+        LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+        false,
+        false,
+        false,
+        AbortSignal.timeout(15000),
+      );
+      const parsed = z
+        .object({ ...envelope, check: followupCheckSchema.nullable() })
+        .strict()
+        .safeParse(response);
+      if (!parsed.success) throw invalid();
+      const check = parsed.data.check;
+      if (
+        check &&
+        (check.sessionId !== sessionId ||
+          (operationId && check.operationId !== operationId) ||
+          check.answerId !== answer.answerId ||
+          check.questionId !== answer.questionId ||
+          check.text !== answer.text ||
+          (check.usage.delivery === "not_sent" &&
+            (check.usage.questions !== 0 || check.usage.accounting !== "none")))
+      )
+        throw invalid();
+      return check;
+    },
     async originalGrade(
       sessionId: string,
       operationId: string,
@@ -1187,7 +1250,9 @@ export class LearningMutationQueue {
           if (
             (pending.route === "answer" ||
               pending.route === "archive" ||
-              pending.route === "cancel" ||
+              ["cancel", "pause", "end", "resume", "restore"].includes(
+                pending.route,
+              ) ||
               (pending.route === "grade" && pending.backgroundGrade)) &&
             error instanceof LearningResponseError &&
             ((error.code === "REVISION_CONFLICT" && error.status === 409) ||
@@ -1244,7 +1309,9 @@ export class LearningMutationQueue {
     if (
       (pending.route !== "answer" &&
         pending.route !== "archive" &&
-        pending.route !== "cancel" &&
+        !["cancel", "pause", "end", "resume", "restore"].includes(
+          pending.route,
+        ) &&
         !(pending.route === "grade" && pending.backgroundGrade)) ||
       !("sessionId" in pending.payload)
     )
