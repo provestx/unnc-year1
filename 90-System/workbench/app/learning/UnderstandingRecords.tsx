@@ -26,6 +26,91 @@ import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import "./understanding-records.css";
 import { unpackUnderstandingFollowup } from "../../lib/learning/understanding";
 
+type HistoryRow = LearningHistory[number];
+function conversationGroups(history: LearningHistory) {
+  // New rounds carry a server-derived thread ID. For older unlinked records
+  // only join a uniquely identifiable initial question on the same source.
+  const roots = new Map<string, string | null>();
+  const legacyKey = (entry: HistoryRow, question: string) => {
+    const { materialVersionId, understandingHistory: info } =
+      entry.summary ?? {};
+    return JSON.stringify([
+      materialVersionId,
+      info?.page,
+      info?.unit,
+      info?.topic,
+      question,
+    ]);
+  };
+  for (const entry of history) {
+    const question = entry.summary?.understandingQuestion;
+    if (
+      !question ||
+      !entry.summary?.understandingHistory ||
+      unpackUnderstandingFollowup(question)
+    )
+      continue;
+    const key = legacyKey(entry, question.slice(0, 200));
+    roots.set(key, roots.has(key) ? null : entry.sessionId);
+  }
+  const groups = new Map<string, HistoryRow[]>();
+  for (const entry of history) {
+    const info = entry.summary?.understandingHistory;
+    const previous = unpackUnderstandingFollowup(
+      entry.summary?.understandingQuestion ?? "",
+    );
+    const legacy =
+      previous && !previous.omittedRounds && info?.threadId === entry.sessionId
+        ? roots.get(legacyKey(entry, previous.thread[0].question))
+        : null;
+    const id = legacy ?? info?.threadId ?? entry.sessionId;
+    const group = groups.get(id) ?? [];
+    group.push(entry);
+    groups.set(id, group);
+  }
+  return [...groups].map(([id, rounds]) => {
+    const first = rounds.find((r) => r.sessionId === id);
+    const latest = rounds[0];
+    const info = (first ?? latest).summary?.understandingHistory;
+    const raw = (first ?? latest).summary?.understandingQuestion;
+    const thread = unpackUnderstandingFollowup(raw ?? "");
+    const question =
+      (!thread?.omittedRounds && thread?.thread[0]?.question) ||
+      thread?.question ||
+      raw;
+    const check = rounds.find((r) => r.summary?.understandingHistory?.check)
+      ?.summary?.understandingHistory?.check;
+    return {
+      id,
+      latest,
+      rounds,
+      topic:
+        !question || question === "请解释我选中的这段资料。"
+          ? info?.topic || question
+          : question,
+      location: info
+        ? info.unit === "document"
+          ? "文档单位 " + info.page
+          : "第 " +
+            info.page +
+            (info.unit === "slide"
+              ? " 张幻灯片"
+              : info.unit === "image"
+                ? " 张图片"
+                : " 页")
+        : "",
+      check: check
+        ? "最近检查" +
+          (check === "correct"
+            ? "通过"
+            : check === "partial"
+              ? "部分正确"
+              : "未通过")
+        : "",
+    };
+  });
+}
+
 type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -244,53 +329,94 @@ function OwnedRecords({
       )}
       {!sessionId && (
         <ul>
-          {history.map((entry) => (
-            <li key={entry.sessionId}>
-              <strong>
-                {unpackUnderstandingFollowup(
-                  entry.summary?.understandingQuestion ?? "",
-                )?.question ??
-                  entry.summary?.understandingQuestion ??
-                  "理解问题（提问摘要暂不可用）"}
-              </strong>
-              <p>{entry.summary?.materialTitle ?? "资料名称暂不可用"}</p>
-              <p>
-                <time dateTime={entry.updatedAt}>
-                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
-                    timeZone: "Asia/Shanghai",
-                  })}
-                </time>{" "}
-                ·{" "}
-                <span className="understanding-record-status">
-                  {entry.summary?.status
-                    ? (understandingHistoryStatusLabels[entry.summary.status] ??
-                      learningHistoryStatusLabels[entry.summary.status])
-                    : "状态待核对"}
-                </span>
-                {entry.state === "archived" ? " · 已归档" : ""}
-              </p>
-              <a
-                href={
-                  "/history?hmode=understanding&hsid=" +
-                  encodeURIComponent(entry.sessionId)
-                }
-                onClick={(event) => {
-                  if (
-                    event.button === 0 &&
-                    !event.metaKey &&
-                    !event.ctrlKey &&
-                    !event.shiftKey &&
-                    !event.altKey
-                  ) {
-                    event.preventDefault();
-                    onSelect(entry.sessionId);
+          {conversationGroups(history).map(
+            ({ id, latest: entry, rounds, topic, location, check }) => (
+              <li key={id}>
+                <strong>{topic ?? "理解问题（提问摘要暂不可用）"}</strong>
+                <p>
+                  {[location, rounds.length + " 轮问答", check]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <p>{entry.summary?.materialTitle ?? "资料名称暂不可用"}</p>
+                <p>
+                  <time dateTime={entry.updatedAt}>
+                    {new Date(entry.updatedAt).toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                    })}
+                  </time>{" "}
+                  ·{" "}
+                  <span className="understanding-record-status">
+                    {entry.summary?.status
+                      ? (understandingHistoryStatusLabels[
+                          entry.summary.status
+                        ] ?? learningHistoryStatusLabels[entry.summary.status])
+                      : "状态待核对"}
+                  </span>
+                  {entry.state === "archived" ? " · 已归档" : ""}
+                </p>
+                <a
+                  href={
+                    "/history?hmode=understanding&hsid=" +
+                    encodeURIComponent(entry.sessionId)
                   }
-                }}
-              >
-                查看这次理解
-              </a>
-            </li>
-          ))}
+                  onClick={(event) => {
+                    if (
+                      event.button === 0 &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey
+                    ) {
+                      event.preventDefault();
+                      onSelect(entry.sessionId);
+                    }
+                  }}
+                >
+                  查看这次理解
+                </a>
+                {rounds.length > 1 && (
+                  <details>
+                    <summary>查看各轮问题与检查</summary>
+                    <ol>
+                      {[...rounds]
+                        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+                        .map((round) => {
+                          const text =
+                            round.summary?.understandingQuestion ?? "";
+                          return (
+                            <li key={round.sessionId}>
+                              <a
+                                href={
+                                  "/history?hmode=understanding&hsid=" +
+                                  encodeURIComponent(round.sessionId)
+                                }
+                                onClick={(event) => {
+                                  if (
+                                    event.button !== 0 ||
+                                    event.metaKey ||
+                                    event.ctrlKey ||
+                                    event.shiftKey ||
+                                    event.altKey
+                                  )
+                                    return;
+                                  event.preventDefault();
+                                  onSelect(round.sessionId);
+                                }}
+                              >
+                                {unpackUnderstandingFollowup(text)?.question ||
+                                  text ||
+                                  "查看这轮问答"}
+                              </a>
+                            </li>
+                          );
+                        })}
+                    </ol>
+                  </details>
+                )}
+              </li>
+            ),
+          )}
         </ul>
       )}
       {!sessionId && olderAvailable && (

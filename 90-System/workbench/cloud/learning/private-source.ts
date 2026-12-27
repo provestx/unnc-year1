@@ -457,15 +457,28 @@ export async function privateOriginalPageSourceSet(
   signal?: AbortSignal,
 ): Promise<InitialQuestionSet | null> {
   assertLearningSourceSignal(signal);
-  const pages = snapshot.pages
-    .filter((page) => page.text.trim())
-    .slice(0, 100);
+  // Each independently selectable fragment has exactly one verifiable page.
+  // Keep the original first-fragment IDs for existing saved sessions.
+  const pages = snapshot.pages.flatMap((page) => {
+    const chunks: {
+      page: number;
+      unit?: typeof page.unit;
+      text: string;
+      offset: number;
+    }[] = [];
+    const text = page.text.trim();
+    for (let offset = 0; offset < text.length; offset += 4000) {
+      const chunk = text.slice(offset, offset + 4000);
+      if (chunk.trim()) chunks.push({ ...page, text: chunk, offset });
+    }
+    return chunks;
+  });
   if (!pages.length) return null;
   const digest = snapshot.sourceDigest;
   const questions = await Promise.all(
     pages.map(async (page) => {
       assertLearningSourceSignal(signal);
-      const text = page.text.trim().slice(0, 4000);
+      const text = page.text;
       const excerptHash = await bytesHash(new TextEncoder().encode(text));
       assertLearningSourceSignal(signal);
       const source = {
@@ -474,8 +487,13 @@ export async function privateOriginalPageSourceSet(
         ...(page.unit ? { unit: page.unit } : {}),
       };
       return {
-        questionId: `PAGE-${digest.slice(0, 16)}-${page.page}`,
-        prompt: page.unit === "slide" ? `第 ${page.page} 张幻灯片` : `第 ${page.page} 页资料`,
+        questionId:
+          `PAGE-${digest.slice(0, 16)}-${page.page}` +
+          (page.offset ? `-${page.offset}` : ""),
+        prompt:
+          page.unit === "slide"
+            ? `第 ${page.page} 张幻灯片`
+            : `第 ${page.page} 页资料`,
         sources: [source],
         sourceText: [{ ...source, text }],
       };
@@ -598,14 +616,18 @@ export function createD1PrivateLearningSource(
         : null) ??
       null;
     assertLearningSourceSignal(signal);
-    const understandingQuestions =
-      initialQuestions ??
-      (ocr?.pages.some((page) => page.text.trim())
-        ? await privateOriginalPageSourceSet(
-            { ...snapshot, pages: ocr.pages, sourceDigest: ocr.digest },
-            signal,
-          )
-        : await privateOriginalPageSourceSet(snapshot, signal));
+    // Do not hash a whole PDF for ordinary practice reads. Page text can
+    // cover pages that no generated question cites. This loader stays on
+    // the authorized server snapshot and is never sent in the API response.
+    let pages: Promise<InitialQuestionSet | null> | undefined;
+    const loadPages = () =>
+      (pages ??= privateOriginalPageSourceSet(
+        ocr
+          ? { ...snapshot, pages: ocr.pages, sourceDigest: ocr.digest }
+          : snapshot,
+        signal,
+      ));
+    const understandingQuestions = initialQuestions ?? (await loadPages());
     assertLearningSourceSignal(signal);
     return {
       availability: {
@@ -621,6 +643,9 @@ export function createD1PrivateLearningSource(
       },
       initialQuestions,
       understandingQuestions,
+      ...(initialQuestions && snapshot.version.mediaType === "application/pdf"
+        ? { loadUnderstandingPages: loadPages }
+        : {}),
       qualificationRevision: snapshot.lifecycleRevision,
     };
   };

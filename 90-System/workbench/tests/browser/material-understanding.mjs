@@ -565,6 +565,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       exact: true,
     })
     .waitFor();
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByText("提交检查占 1 次练习额度。", { exact: true }).waitFor();
   const usedSource = page.locator(".understanding-used-source");
   assert.match(await usedSource.innerText(), /选中的文字/);
@@ -633,6 +634,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "hsid",
   );
   await page.getByLabel("理解检查答案").fill("Draft for the original check.");
+  await page.getByRole("button", { name: "接着问 AI", exact: true }).click();
   await page.getByLabel("继续追问").fill("Old pending follow-up");
   const lateMaterialOpen = holdNextOpen();
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -645,7 +647,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByLabel("继续追问").fill("A newer follow-up draft");
   lateMaterialOpen.release();
   await lateMaterialOpen.sent;
-  await page.getByRole("button", { name: "新建空白问题" }).waitFor();
+  await page.getByRole("button", { name: "问新问题" }).waitFor();
   assert.equal(
     await page.getByLabel("继续追问").inputValue(),
     "A newer follow-up draft",
@@ -696,6 +698,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .getAttribute("href");
   const recordId = new URL(recordUrl, "http://local").searchParams.get("hsid");
   assert.notEqual(recordId, originalId);
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   assert.equal(await page.getByLabel("理解检查答案").inputValue(), "");
   await page.waitForFunction(() => window.understandingProtected === true);
   await page.getByLabel("理解检查答案").fill("Answer for the follow-up check.");
@@ -727,6 +730,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     window.recordId = id;
   }, originalId);
   await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByLabel("理解检查答案").waitFor();
   assert.equal(
     await page.getByLabel("理解检查答案").inputValue(),
@@ -740,6 +744,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     window.recordId = id;
   }, recordId);
   await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByLabel("理解检查答案").waitFor();
   assert.equal(
     await page.getByLabel("理解检查答案").inputValue(),
@@ -766,6 +771,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     window.recordId = id;
   }, recordId);
   await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByLabel("理解检查答案").waitFor();
   await page
     .getByLabel("理解检查答案")
@@ -781,6 +787,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, recordId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "接着问 AI", exact: true }).click();
   await page.getByLabel("继续追问").fill("What changes in this case?");
   const lateHistoryOpen = holdNextOpen();
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -805,7 +812,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   );
   lateHistoryOpen.release();
   await lateHistoryOpen.sent;
-  await page.getByRole("button", { name: "新建空白问题" }).waitFor();
+  await page.getByRole("button", { name: "问新问题" }).waitFor();
   const afterLateOpen = await page
     .getByRole("link", { name: "查看这次理解记录" })
     .getAttribute("href");
@@ -863,7 +870,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   );
   await page.getByLabel("继续追问").fill("An unsent follow-up draft.");
   await page.waitForFunction(() => window.memoryContents?.length > 0);
-  await page.getByRole("button", { name: "新建空白问题" }).click();
+  await page.getByRole("button", { name: "问新问题" }).click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   await page.evaluate((id) => {
     window.recordId = id;
@@ -887,7 +894,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("继续追问").inputValue(),
     "An unsent follow-up draft.",
   );
-  await page.getByRole("button", { name: "基于当前资料片段提问" }).click();
+  await page.getByRole("button", { name: "沿用原文另问" }).click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   await page.evaluate((id) => {
     window.recordId = id;
@@ -911,7 +918,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("继续追问").inputValue(),
     "An unsent follow-up draft.",
   );
-  await page.getByRole("button", { name: "新建空白问题" }).click();
+  await page.getByRole("button", { name: "问新问题" }).click();
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Keep this new draft after navigation.");
@@ -943,7 +950,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       ),
     recordId,
   );
-  await page.getByRole("button", { name: "新建空白问题" }).click();
+  await page.getByRole("button", { name: "问新问题" }).click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   assert.equal(
     await page.getByLabel("针对当前资料的问题").inputValue(),
@@ -974,6 +981,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, originalId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByText(/额度不足，本次未发送/).waitFor();
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   const sendsBeforeStatus = f.counters.sends;
   overriddenJob = {
     state: "failed",

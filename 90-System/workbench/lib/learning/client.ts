@@ -1,4 +1,7 @@
-import { understandingContextSchema } from "./understanding";
+import {
+  understandingContextSchema,
+  understandingHistorySchema,
+} from "./understanding";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { z } from "zod";
 import { learningHistoryStatuses } from "./history-status";
@@ -147,6 +150,7 @@ const historyEntry = z
         hasFeedback: z.boolean(),
         status: z.enum(learningHistoryStatuses).optional(),
         understandingQuestion: z.string().trim().min(1).max(2000).optional(),
+        understandingHistory: understandingHistorySchema.optional(),
         followupPrompt: z.string().min(1).max(360).optional(),
         basis: guidedBasisSchema.optional(),
         sourceAvailable: z.boolean(),
@@ -623,6 +627,10 @@ export function createLearningClient(options: {
         "materials/initial-questions?materialVersionId=" +
           encodeURIComponent(materialVersionId) +
           (purpose === "understanding" ? "&purpose=understanding" : ""),
+        undefined,
+        purpose === "understanding"
+          ? LEARNING_SESSION_RESPONSE_MAX_BYTES
+          : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
       );
       if (value === null) return null;
       const parsed = initialSetSchema.safeParse(value);

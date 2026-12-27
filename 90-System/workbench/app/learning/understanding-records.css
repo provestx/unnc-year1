@@ -162,3 +162,17 @@
   color: var(--academic-primary, var(--primary));
   font-size: 14px;
 }
+.understanding-records li > details {
+  grid-column: 1 / -1;
+}
+.understanding-records li > details > summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.understanding-records ol > li {
+  display: list-item;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}

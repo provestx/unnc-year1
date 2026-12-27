@@ -9,7 +9,10 @@ import {
 import { canonical } from "../intake/primitives";
 import { rawModelFormat } from "./raw-model-format";
 import { decodeWrappedGradeJson } from "./decode-grade-json";
-import { understandingHasExcerpt } from "./understanding";
+import {
+  understandingHasExcerpt,
+  unpackUnderstandingFollowup,
+} from "./understanding";
 import {
   registerModelOutputDiagnostic,
   unsafeModelSchema,
@@ -80,6 +83,64 @@ function validUnderstandingCheck(prompt: string) {
     !numbered.test(instruction.normalize("NFKC")) &&
     !/(?:^|[\r\n。；])\s*[①②③④⑤]/u.test(instruction)
   );
+}
+// The provider can recognise an evidence gap while still proposing a
+// different fact to recall. For these two narrowly identified tasks we
+// can ask for the reasoning directly, without copying untrusted text or
+// assuming the answer. Do not turn arbitrary "or" or numeric text into a quiz.
+function alignUnderstandingCheck(
+  item: ValidatedGrade["items"][number],
+  raw: string,
+) {
+  const explanation = item.understanding;
+  if (!explanation) return;
+  if (explanation.support === "missing") {
+    item.nextPrompt = "NEEDS_SOURCE";
+    return;
+  }
+  const question = unpackUnderstandingFollowup(raw)?.question ?? raw;
+  const chinese =
+    /用中文|in Chinese/iu.test(question) ||
+    (/[\p{Script=Han}]/u.test(question) &&
+      !/用英语|用英文|in English/iu.test(question));
+  const quantity =
+    /数量|多少|几个|几份|比[例值]|用量|数目|how (?:many|much)|quantit(?:y|ies)|amounts?|ratios?/iu;
+  const disclaimed =
+    /(?:没[有给]|未[给提列说]|无法|不能|不足以|缺[少乏]|not (?:given|stated|specified|provided)|does(?: not|n't) (?:give|state|specify|provide)|cannot|can't|insufficient)/iu;
+  const body = explanation.explanation + " " + explanation.limitation;
+  if (
+    quantity.test(question) &&
+    quantity.test(body) &&
+    (explanation.support === "boundary" ||
+      /(?:无法|不能|不足以).{0,8}(?:推[算断]|估[计算]|确定|算出)|(?:cannot|can't|not enough to) (?:infer|tell|calculate|determine)/iu.test(
+        explanation.explanation,
+      ) ||
+      (!explanation.support &&
+        disclaimed.test(body) &&
+        !quantity.test(item.nextPrompt)))
+  ) {
+    explanation.support = "boundary";
+    item.nextPrompt = chinese
+      ? "仅凭这段原文能否推算具体数量，请说明判断依据或缺少的定量关系？"
+      : "Can you infer the amounts from this passage, and what evidence supports your judgment or is missing?";
+    return;
+  }
+  if (
+    explanation.support === "direct" &&
+    /(?:是|究竟|到底|表示|指).{1,60}还是.{1,60}|(?:\b(?:is|are|does|do|did|means?|either)\b.{2,80}\bor\b.{1,80})/iu.test(
+      question,
+    ) &&
+    !/(?:还是说|或者说|and\/or|\b(?:more|less|greater|equal)\s+or\b)/iu.test(
+      question,
+    ) &&
+    !/还是|两种|区分|哪一|哪种|\bor\b|\bwhich (?:of|interpretation|reading|meaning)/iu.test(
+      item.nextPrompt,
+    )
+  ) {
+    item.nextPrompt = chinese
+      ? "你问的两种理解中，原文支持哪一种，哪个词或短语能说明这一点？"
+      : "Which of the two interpretations you asked about does the passage support, and what wording shows this?";
+  }
 }
 function reject(
   reason: ModelOutputReason,
@@ -235,10 +296,7 @@ const exactGradeValidator: LearningGradeValidatorPort = {
         if (canonical(item.sources) !== canonical(question.sources))
           reject("grade_source_binding", "items.[].sources");
         const explaining = !request.understanding.checkPrompt;
-        if (
-          explaining !== !!item.understanding ||
-          (explaining && !validUnderstandingCheck(item.nextPrompt))
-        )
+        if (explaining !== !!item.understanding)
           reject("grade_guided_context", "items");
         if (
           item.understanding &&
@@ -250,6 +308,12 @@ const exactGradeValidator: LearningGradeValidatorPort = {
         if (explaining) {
           // Match the persisted checkPrompt trim without changing its content.
           item.nextPrompt = item.nextPrompt.trim();
+          alignUnderstandingCheck(item, request.understanding.question);
+          if (
+            item.understanding?.support !== "missing" &&
+            !validUnderstandingCheck(item.nextPrompt)
+          )
+            reject("grade_guided_context", "items");
           // The help request was never an independent student response.
           item.verdict = "incorrect";
           item.errorKind = "core";

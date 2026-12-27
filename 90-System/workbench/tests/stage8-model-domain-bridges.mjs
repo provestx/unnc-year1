@@ -22,6 +22,7 @@ await build({
   stdin: {
     contents: [
       'export * from "./cloud/model-domain-bridges.ts";',
+      'export {UNDERSTANDING_TEMPLATE} from "./cloud/learning/understanding-template.ts";',
       'export * from "./cloud/model-request-proof.ts";',
       'export * from "./cloud/model-execution.ts";',
       'export * from "./cloud/intake/budget.ts";',
@@ -3589,7 +3590,19 @@ test("understanding sends an identical help thread only once, preserving excerpt
     f.learning.answers[0].text = checking ? "A fixed rate." : question;
     f.learning.requestHash = await api.learningModelHash(f.learning);
     let sends = 0;
-    const pair = f.bridge({
+    // Exercise both a new tutoring call and recovery of a previously
+    // delivered check under the original template after the upgrade.
+    const options = f.options();
+    const authority = api.createSyntheticModelProofAuthority(evidence, [
+      ...templates,
+      api.UNDERSTANDING_TEMPLATE,
+    ]);
+    const upgraded = {
+      ...options.templates,
+      understanding: api.UNDERSTANDING_TEMPLATE.id,
+    };
+    const wiring = {
+      authority,
       learningEgress: {
         authorize: async (request) =>
           assert.deepEqual(request.understanding, f.learning.understanding),
@@ -3598,7 +3611,12 @@ test("understanding sends an identical help thread only once, preserving excerpt
         ...f.options().execution,
         transport: async (body) => {
           sends++;
-          const text = JSON.parse(JSON.parse(body).messages[1].content).source;
+          const wire = JSON.parse(body);
+          assert.equal(
+            wire.messages[0].content,
+            checking ? templates[1].text : api.UNDERSTANDING_TEMPLATE.text,
+          );
+          const text = JSON.parse(wire.messages[1].content).source;
           const sent = JSON.parse(text);
           assert.equal(text.split(question).length, 2);
           assert.equal(sent.understanding.excerpt, excerpt);
@@ -3621,6 +3639,10 @@ test("understanding sends an identical help thread only once, preserving excerpt
           return envelope(output);
         },
       },
+    };
+    const pair = f.bridge({
+      ...wiring,
+      templates: checking ? options.templates : upgraded,
     });
     const first = await pair.learningModel.grade(
       f.learning,
@@ -3629,7 +3651,9 @@ test("understanding sends an identical help thread only once, preserving excerpt
     );
     assert.equal(first.items[0].nextPrompt, checkPrompt);
     assert.deepEqual(
-      await pair.learningModel.grade(f.learning, undefined, async () => {}),
+      await f
+        .bridge({ ...wiring, templates: upgraded })
+        .learningModel.grade(f.learning, undefined, async () => {}),
       first,
     );
     assert.equal(sends, 1);

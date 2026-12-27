@@ -1,6 +1,9 @@
 import { prepareReviewTaskCompletion } from "../site-tasks";
 import { bytesHash } from "../../lib/intake/primitives";
-import { understandingContextSchema } from "../../lib/learning/understanding";
+import {
+  understandingContextSchema,
+  understandingSummary,
+} from "../../lib/learning/understanding";
 import { ReviewPreferenceStore } from "./review-preferences";
 import type { ReviewPreferencesRequest } from "../../lib/learning/review-preferences";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
@@ -1387,7 +1390,10 @@ export class D1LearningRepository implements LearningRepository {
               }
             : {}),
           ...(session.mode === "understanding" && session.understanding
-            ? { understandingQuestion: session.understanding.question }
+            ? {
+                understandingQuestion: session.understanding.question,
+                understandingHistory: understandingSummary(session),
+              }
             : {}),
           ...learningAnswerCounts(session),
         };
