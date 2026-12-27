@@ -5,6 +5,7 @@ import {
   schedule,
   sectionParts,
   type Question,
+  type QuestionIssue,
   type Batch,
   type Reading,
   type Plan,
@@ -24,6 +25,8 @@ import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
 import { consistentDirection } from "./direction";
+import { choiceProof } from "./choice-proof";
+import { canonical } from "../../lib/intake/primitives";
 import {
   checkLinearChoice,
   checkLinearAnswer,
@@ -390,11 +393,53 @@ export function validatePlan(
 // batch response or include them in the next provider prompt.
 export type PendingChoices = {
   slots: (Question | null)[];
+  corrections?: ChoiceCorrection[];
   language?: Reading;
   chapter?: Reading["chapter"];
   issue?: ExamIssue;
   formulae?: Reading["formulae"];
 };
+export type ChoiceCorrection = {
+  index: number;
+  issue: QuestionIssue;
+  draft: Question;
+};
+export function questionIssue(
+  book: number,
+  number: number,
+  q: Question,
+  reason: QuestionIssue["reason"],
+): QuestionIssue {
+  const first = q.refs?.[0];
+  return { book, number, reason, source: first?.source, page: first?.page };
+}
+function givens(q: Omit<Question, "refs">) {
+  return {
+    stem: q.stem,
+    chart: q.chart,
+    parts: q.parts.map(({ ask, marks }) => ({ ask, marks })),
+  };
+}
+export function correctionFor(
+  plan: Plan,
+  unit: ReturnType<typeof schedule>[number],
+  index: number,
+  q: Question,
+  reason: QuestionIssue["reason"],
+): ChoiceCorrection {
+  const number =
+    plan.sections.slice(0, unit.section).reduce((n, s) => n + s.count, 0) +
+    unit.start +
+    index +
+    1;
+  return {
+    index,
+    issue: questionIssue(unit.book, number, q, reason),
+    // Keep the exact question for an opt-in draft view. Never retain the
+    // incorrect key, explanation or answer-bearing review as trusted data.
+    draft: { ...givens(q), options: q.options, topic: q.topic, refs: q.refs },
+  };
+}
 export function generation(
   batch: Batch,
   pages: Page[],
@@ -426,6 +471,8 @@ export function generation(
           checkReply(raw);
           const next = translationTask(draft)!.apply(raw, validateText);
           validateText(next);
+          if (next.questions.some((q) => choiceProof(q)?.state === "conflict"))
+            unsafe("exam_language");
           return next;
         } catch (error) {
           return rejectOutput(error, "exam_language");
@@ -490,15 +537,30 @@ export function generation(
     // Correction details come last so they do not invalidate the shared
     // system, ordered source pages, confirmed plan or assigned unit prefix.
     repair:
-      batch.repair || (notes && pending)
+      batch.repair || (notes && pending) || pending?.corrections?.length
         ? {
             check: correction[batch.repair ?? pending?.issue ?? "exam_schema"],
+            ...(pending?.corrections?.length && target
+              ? {
+                  locked: pending.corrections.map(
+                    ({ index, draft, issue }) => ({
+                      index: target.start + index,
+                      ...givens(draft),
+                      topic: draft.topic,
+                      optionCount: draft.options.length,
+                      reason: issue.reason,
+                    }),
+                  ),
+                }
+              : {}),
             only:
               notes && pending
                 ? pending.chapter
                   ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
                   : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
-                : undefined,
+                : pending?.corrections?.length
+                  ? "Return only unit.indices in order. For each locked position copy stem, asks, marks and chart exactly. Keep the original quantities and units. Recompute from those givens, fixing the options, key, scoring steps and review together."
+                  : undefined,
           }
         : undefined,
   });
@@ -689,6 +751,9 @@ export function generation(
         };
       };
       const original = originality(pages, previous);
+      const corrections = new Map(
+        pending?.corrections?.map((r) => [r.index, r]),
+      );
       const validateQuestion = (item: unknown, position: number) => {
         validateText(item);
         const compiled = compileQuestion(item, batch.plan!, section);
@@ -708,28 +773,14 @@ export function generation(
         )
           unsafe("exam_scope");
         const choice = section ? section.choice : q.options.length > 0;
-        if (choice) {
-          if (
-            q.parts.length !== 1 ||
-            !q.correct ||
-            q.options.length < 3 ||
-            q.correct > q.options.length ||
-            q.options.some((s) => optionLabel.test(s.normalize("NFKC"))) ||
-            new Set(q.options.map(optionKey)).size !== q.options.length ||
-            (q.parts[0].answer !== q.options[q.correct - 1] &&
-              !sameNumericOption(q.parts[0].answer, q.options[q.correct - 1]))
-          )
-            unsafe();
-          q.parts[0].answer = q.options[q.correct! - 1];
-          validateEliminations(q);
-          if (section && !matchesObjective(section, position, q))
-            unsafe("exam_scope");
-        } else if (
-          q.options.length ||
-          q.correct !== undefined ||
-          q.eliminations
+        const index = position - unit.start;
+        const lock = corrections.get(index)?.draft;
+        if (
+          lock &&
+          (canonical(givens(q)) !== canonical(givens(lock)) ||
+            q.options.length !== lock.options.length)
         )
-          unsafe("exam_layout");
+          unsafe("exam_answer");
         if (
           section &&
           !matchesLayout(
@@ -758,6 +809,55 @@ export function generation(
           ...(q.chart?.lines.map((l) => l.name) ?? []),
         ];
         exposed.forEach(checkVisible);
+        const proof = choice ? choiceProof(q) : undefined;
+        const rejectAnswer = (
+          reason: QuestionIssue["reason"] = "wrong_answer",
+        ): never => {
+          // A failed candidate must not enter the originality index of
+          // accepted siblings or prevent a matching spare from fixing it.
+          if (
+            section &&
+            choice &&
+            keepValid &&
+            (proof || data.questions.length >= unit.size || pending) &&
+            q.parts.length === 1 &&
+            !seen.has(scenario(q.stem + " " + q.parts[0].ask)) &&
+            matchesObjective(section, position, q) &&
+            originality(pages, previous)(q)
+          ) {
+            corrections.set(
+              index,
+              correctionFor(batch.plan!, unit, index, cite(q), reason),
+            );
+          }
+          return unsafe();
+        };
+        if (proof?.state === "conflict") rejectAnswer(proof.reason);
+        if (choice) {
+          if (
+            q.parts.length !== 1 ||
+            !q.correct ||
+            q.options.length < 3 ||
+            q.correct > q.options.length ||
+            q.options.some((s) => optionLabel.test(s.normalize("NFKC")))
+          )
+            return unsafe();
+          if (
+            new Set(q.options.map(optionKey)).size !== q.options.length ||
+            (q.parts[0].answer !== q.options[q.correct - 1] &&
+              !sameNumericOption(q.parts[0].answer, q.options[q.correct - 1]))
+          )
+            rejectAnswer();
+          q.parts[0].answer = q.options[q.correct! - 1];
+          validateEliminations(q);
+          if (section && !matchesObjective(section, position, q))
+            unsafe("exam_scope");
+        } else if (
+          q.options.length ||
+          q.correct !== undefined ||
+          q.eliminations
+        )
+          unsafe("exam_layout");
         const current = new Set<string>();
         const unverifiedParts: number[] = [];
         for (const [index, p] of q.parts.entries()) {
@@ -780,7 +880,7 @@ export function generation(
           // A positive proof is distinct from the absence of a contradiction.
           // Every verifier can veto an inconsistent result, including a later
           // award step which contradicts an otherwise valid answer.
-          let verified = derived;
+          let verified = derived || proof?.state === "verified";
           const confirm = () => {
             verified = true;
           };
@@ -806,8 +906,11 @@ export function generation(
               confirm,
             )
           )
-            unsafe();
-          if (!verified && quantitativeAnswer(p.answer, q.options))
+            rejectAnswer();
+          if (
+            proof?.state === "unverified" ||
+            (!verified && quantitativeAnswer(p.answer, q.options))
+          )
             unverifiedParts.push(index);
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks)
             unsafe("exam_layout");
@@ -849,7 +952,11 @@ export function generation(
       let issue: ExamIssue | undefined;
       function rejected(error: unknown) {
         const reason = examIssue(error);
-        if (reason === "blocked" || !keepValid || (!notes && !partial))
+        if (
+          reason === "blocked" ||
+          !keepValid ||
+          (!notes && !partial && !corrections.size)
+        )
           throw error;
         issue ??= reason ?? "exam_answer";
       }
@@ -875,6 +982,7 @@ export function generation(
         if (index < 0) break;
         try {
           slots[index] = validateQuestion(item, unit.start + index);
+          corrections.delete(index);
         } catch (e) {
           rejected(e);
           slots[index] = null;
@@ -969,14 +1077,18 @@ export function generation(
         : added;
       if (questions.length !== slots.length) {
         if (
+          !corrections.size &&
           questions.length <=
-          (pending ? pending.slots.filter(Boolean).length : 0)
+            (pending ? pending.slots.filter(Boolean).length : 0)
         )
           unsafe(issue ?? "exam_layout");
         return {
           questions: [],
           pending: {
             slots,
+            ...(corrections.size
+              ? { corrections: [...corrections.values()] }
+              : {}),
             issue: issue ?? "exam_layout",
             ...(formulae ? { formulae } : {}),
           },
@@ -1098,10 +1210,48 @@ function formulaSheet(steps: Reading[]) {
   }
   return [...index.values()];
 }
+// Re-evaluate historical questions as well as fresh ones, before throwing
+// away the answer fields on the paper/sheet path. Never promote a previously
+// unverified claim solely because the provider repeated it.
+export function inspectChoice(q: Question) {
+  if (!q.options.length) return { question: q };
+  const proof = choiceProof(q);
+  if (proof?.state === "conflict") return { reason: proof.reason };
+  const p = q.parts[0];
+  if (
+    !q.correct ||
+    q.options.length < 3 ||
+    q.options.length > 6 ||
+    q.parts.length !== 1 ||
+    !p.answer ||
+    !p.steps?.length ||
+    q.options[q.correct - 1] !== p.answer ||
+    new Set(q.options.map(optionKey)).size !== q.options.length ||
+    !checkLinearChoice(q.stem, p.ask, q.options, q.correct, p.steps) ||
+    !checkRelations(
+      q.stem,
+      { ...p, answer: p.answer, steps: p.steps },
+      q.options,
+    ) ||
+    !consistentDirection(p.answer, p.steps) ||
+    !checkWorkedAnswer(p.answer, p.steps, p.ask, q.stem, q.options)
+  )
+    return { reason: "wrong_answer" as const };
+  if (proof?.state === "verified" && q.unverifiedParts?.length) {
+    const checked = { ...q };
+    delete checked.unverifiedParts;
+    return { question: checked };
+  }
+  if (proof?.state === "unverified")
+    return { question: { ...q, unverifiedParts: [0] } };
+  return { question: q };
+}
 export function project(steps: Reading[], part: string): Reading {
+  const questions = steps.flatMap((s) =>
+    s.questions.map((q) => inspectChoice(q).question ?? unsafe()),
+  );
   if (part === "formula")
     return { questions: [], formulae: formulaSheet(steps) };
-  const questions = steps.flatMap((s) => s.questions);
   if (part === "key" || part === "review") return { questions };
   if (part === "notes") return { chapter: steps[0].chapter, questions: [] };
   if (part === "index")

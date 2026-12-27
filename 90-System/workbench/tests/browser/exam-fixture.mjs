@@ -2,6 +2,7 @@
 export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let invalidChoices = 0;
+let marketCorrections = 0;
 let merged = 0;
 let partialRepairs = 0;
 let chapterRepairs = 0;
@@ -131,6 +132,29 @@ export async function examResponse({
     };
   if (pages[0].text !== lesson) throw Error("Unexpected synthetic lecture");
   if (unit.book === 2) await new Promise((r) => setTimeout(r, 900));
+  if (mode === "mock" && plan.difficulty === "单选复算") {
+    const { first, second, old, stem } =
+      await import("../fixtures/market-choices.mjs");
+    if (!repair) return { questions: [first, old] };
+    if (
+      JSON.stringify(unit.indices) !== "[1]" ||
+      repair.locked?.[0]?.stem !== stem ||
+      repair.locked[0].parts[0].ask !== old.parts[0].ask ||
+      JSON.stringify(repair).includes(first.parts[0].answer)
+    )
+      throw Error("Expected only the original Q2 givens");
+    // One failed automatic repair. Only an explicit retry may proceed.
+    return {
+      questions: [
+        marketCorrections++
+          ? {
+              ...second,
+              strategy: "熟练时约 1 至 2 分钟。先看限价，再检查方向。",
+            }
+          : old,
+      ],
+    };
+  }
   const rate = unit.book + 1;
   const chart = {
     title: "Production possibilities",
