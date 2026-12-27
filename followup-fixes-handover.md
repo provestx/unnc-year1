@@ -1,5 +1,7 @@
 # 精细追问页 11 项修复 — 交接包
 
+> **历史交接记录**。下文的授权和工具限制仅记录当时情况。现行项目授权见 [AGENTS.md](AGENTS.md#需求与工作范围)。本次规则更新不重启当时叫停的工作。
+
 > 交接时间：2026-11-13 09:57（周五）。接手方：另一条工作线（新对话 / Cursor / 其他 agent）。
 > 状态：**合并已完成，验证未完成，推分支 / PR / 审查 / merge / publish 全部未开始。**
 > 线上与主分支均未动过，生产仍是用户自己的提交。
@@ -10,8 +12,7 @@
 
 - 11 项修复已全部合入本地合并树，头提交 `b9c7fccc`，树干净；tsc 与 `CLOUDFLARE_DEPLOY=1` 构建已通过。
 - LSF（`tests/browser/learning-specific-followup.mjs`）没有干净的整文件结果：首轮被虚拟机重启杀在 16/53；重跑出结果 55 测 13 过 42 败，但 29 败是浏览器进程死亡的连锁失败（<1 秒），13 个真实超时失败全在基线内；F9 修正后的单测通过；F1 的 polished-flow 结果未定。
-- **接手后第一件事：干净重跑一次 LSF 全文件**（见 §5）。再补 material-understanding 回归与 390px 截图，然后按 §6 推分支、开 PR、开审查对话，审查通过后 merge，再问用户是否 publish。
-- **publish 永远需要用户明确允许**，不要自行发布。
+- **接手后第一件事：干净重跑一次 LSF 全文件**（见 §5）。再补 material-understanding 回归与 390px 截图，然后按 §6 推分支、开 PR、开审查对话，审查通过后 merge。原交接时点的发布限制见 §10。
 
 ## 2. 背景与范围
 
@@ -80,7 +81,7 @@
 2. 跑 material-understanding 回归；做 390px 截图（F1/F5/F6/F7/F11）。
 3. 推分支 `review/followup-page-fixes`：用 GitHub 连接器的 `push-files`，**source-dir 必须是仓库根 `/home/hatch/workspace/dev/unnc-year1`**（用 workbench 目录作 source-dir 会把文件推到仓库根，位置错误），manifest 路径用仓库相对路径（如 `90-System/workbench/app/...`），manifest 文件放在 source-dir 之外。先读 `/opt/hatch/connectors/github/references/snapshot-push.md`。
 4. 开一个 PR（base main），开一个专供审查的独立对话，审查通过后 merge。
-5. merge 后**问用户是否允许 publish**，得到明确允许再发布。发布：`python3 ~/workspace/custom-connectors/custom.github/bin/github_api.py dispatch provestx unnc-year1 publish-site.yml main code`，随后轮询 `runs` 直到成功，再核验生产：Cloudflare Worker 最新版本的 annotation 须为 `UNNC Study 1.1 <merge-sha>`，且首页 HTTP 200。已知发布运行：42821988972（62d914d）、42960991524（b7e44d29）、42973274992（7845f8ee）、42979619224（c251f139）、43168922309（9ff83549），均成功。
+5. 当时的发布授权仅按该任务的时间线核对。原发布命令为 `python3 ~/workspace/custom-connectors/custom.github/bin/github_api.py dispatch provestx unnc-year1 publish-site.yml main code`，随后轮询 `runs` 直到成功，再核验生产：Cloudflare Worker 最新版本的 annotation 须为 `UNNC Study 1.1 <merge-sha>`，且首页 HTTP 200。已知发布运行：42821988972（62d914d）、42960991524（b7e44d29）、42973274992（7845f8ee）、42979619224（c251f139）、43168922309（9ff83549），均成功。
 6. 发布成功后更新 `~/MEMORY.md`（发布运行号 + 线上版本），并在目标 `goal_c5032dff8601` 记一条时间线。
 
 ## 7. 恢复命令（在合并树 `~/workspace/dev/unnc-year1/90-System/workbench` 下执行）
@@ -109,7 +110,7 @@ CHROMIUM_EXECUTABLE=$HOME/.cache/ms-playwright/chromium-1248/chrome-linux64/chro
 - **对话内不使用子智能体**；并行工作用独立对话，不是用 subagent。推进工作时告知进展，不静默探索。
 - 汇报用五段式：结论、已完成、验证情况、待处理、下一步；用户偏好简体中文、直接、高密度、500 字以内、自然段为主、少用列表。
 - 环境：`CHROMIUM_EXECUTABLE=$HOME/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`（系统 chrome 被 Hatch 策略拦截；测试硬编码 `/usr/bin/chromium` 时务必设此变量）。Node >= 22.13.0。`/tmp` 会在会话间清空，日志与脚本放 `~/workspace/dev/`。机器 1.5 核、约 8GB 内存，构建与测试极易 OOM、虚拟机也常重启：**验证一律串行，绝不 11 路并行**；构建被杀是环境问题，先看日志再重跑，不要反复重试。
-- GitHub 写入（push-files、建 PR、dispatch）每次调用都要用户审批；`gh` 未登录、直接 git clone 被禁。内置 GitHub 连接器没有 workflow dispatch，发布走 `custom.github`（API token 在安全库，helper 在 `~/workspace/custom-connectors/custom.github/bin/github_api.py`）。
+- 当时的平台要求审批 GitHub 写入（push-files、建 PR、dispatch）。`gh` 未登录、直接 git clone 被禁。内置 GitHub 连接器没有 workflow dispatch，发布走 `custom.github`（API token 在安全库，helper 在 `~/workspace/custom-connectors/custom.github/bin/github_api.py`）。
 - 不要碰 `~/workspace/dev/unnc-year1/` 之外的主树；不要动线上 D1/R2 数据；浏览器测试只用合成账号，绝不登录生产、不动真实数据。
 - 已知遗留（**未授权，顺手也不要修**）：dont-know-native / learning-continuation / course-container-focus 等过期 E2E 测试、`.course-create-disclosure` 的死 CSS 规则、`DueReviewSummary.tsx` 孤儿组件。
 

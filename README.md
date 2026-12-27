@@ -15,7 +15,7 @@
 | :--- | :--- | :--- |
 | `90-System/workbench/` | 线上网站应用源码、构建配置、D1 迁移、测试与发布脚本 | **现行生产主工程** |
 | `90-System/cloud-backup/` | 发布并发租约（`lease.mjs`，被 `deploy-quick.mjs` 引用）与云端备用辅助 | 现行保留 |
-| `.github/workflows/` | 5 个标准工作流：`publish-site.yml`、`workbench-regression.yml`、`workbench-format.yml`、`emergency-rollback.yml`、`codex-study-backup.yml` | 现行收敛 |
+| `.github/workflows/` | 保留 `publish-site.yml`、`workbench-regression.yml`、`workbench-format.yml`、`emergency-rollback.yml`、`codex-study-backup.yml` | [网站工程仅发布使用 CI](AGENTS.md#不可逾越的高压线) |
 | `金句.md` | 网站构建期虚拟模块 `virtual:study-quotes` 读取的公开文案源 | 现行保留 |
 | `90-System/workbench/docs/` | 网站设计、契约、CI 经验（`ci-lessons.md`）及 `evidence/**/*.md` 文字验证记录 | 完整保留 |
 | `90-System/workbench/CHANGELOG.md` | 网站版本与演进文字记录 | 完整保留 |
@@ -48,7 +48,8 @@ CLOUDFLARE_DEPLOY=1 npm run build
 npm run test:release-preflight
 npm run test:recall
 
-# 6. 已授权的普通代码发布（构建 + D1 迁移 + 保留资产部署 + 首页 HTTP 200 冒烟）
+# 6. 普通代码按 AGENTS.md 的持续授权发布（构建、保留资产部署、首页 HTTP 200 检查）
+# 如有待执行的 D1 迁移，须先核实对应授权。
 npm run deploy:quick
 ```
 
