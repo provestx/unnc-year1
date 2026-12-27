@@ -918,7 +918,7 @@ function OwnedLearningCalendar({
                   disabled={scheduleBusy}
                   onClick={() => void retryOriginal()}
                 >
-                  使用原操作重试
+                  按原日期重试
                 </button>
               )}
             </>

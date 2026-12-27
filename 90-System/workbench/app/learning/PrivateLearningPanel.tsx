@@ -1198,18 +1198,21 @@ function BoundPrivateLearningPanel({
   };
   useEffect(() => {
     const navigation = pendingSessionNavigation.current;
-    if (!navigation) return;
+    // Offscreen workspaces may temporarily have no selected material. Check
+    // the target only after the user returns, before binding the saved round.
+    if (!navigation || suspended || presentation !== "practice") return;
     // A later explicit source/round choice wins over an older background open.
     if (
       navigation.requestId !== practiceRequestId ||
       navigation.materialVersionId !== materialVersionId ||
-      practiceSessionId
+      // onSessionReady also retains a background result in memory. Returning
+      // to that same round still needs to bind its ID in the visible URL.
+      (practiceSessionId && practiceSessionId !== navigation.sessionId)
     ) {
       pendingSessionNavigation.current = null;
       return;
     }
-    if (suspended || presentation !== "practice" || !focused || !session)
-      return;
+    if (!focused || !session) return;
     pendingSessionNavigation.current = null;
     if (session.sessionId === navigation.sessionId)
       onSessionOpen?.(navigation.sessionId);

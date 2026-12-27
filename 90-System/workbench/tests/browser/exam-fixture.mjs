@@ -415,7 +415,12 @@ export async function examResponse({
   }
   if (plan.difficulty === "成本分布") {
     const concept = output.chapter.concepts[0];
-    concept.body = "Cost profile: " + concept.body;
+    concept.body =
+      "Cost profile: " +
+      (unit.book === 1
+        ? "Data file: annual production figures. "
+        : "Assume $0 < input < 10$. ") +
+      concept.body;
   }
   if (plan.difficulty === "混合错误" && unit.book === 2 && !repair) {
     output.chapter.concepts[0].body = "<script>alert(1)</script>";

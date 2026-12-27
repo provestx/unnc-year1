@@ -189,14 +189,75 @@ export function useArrangeReview({
     );
     const committed =
       (value as { committedTask?: typeof task } | null)?.committedTask ?? task;
-    return Boolean(
-      task &&
+    return task &&
       committed &&
       committed.reviewLink?.sessionId === row.payload.sessionId &&
       committed.reviewLink?.answerId === row.payload.answerId &&
       committed.due === row.payload.date &&
-      committed.reviewLink?.materialVersionId === row.materialVersionId,
+      committed.reviewLink?.materialVersionId === row.materialVersionId
+      ? task
+      : null;
+  }
+  async function readReceipt(row: Pending, signal: AbortSignal) {
+    const { operationId, sessionId, answerId, date } = row.payload;
+    const query = new URLSearchParams({
+      operationId,
+      sessionId,
+      answerId,
+      date,
+    });
+    const response = await fetch(
+      `/api/local/v2/learning/review-arrangement-receipt?${query}`,
+      { credentials: "same-origin", cache: "no-store", signal },
     );
+    return { response, value: await boundedLearningJson(response) };
+  }
+  // An absent receipt alone never ends an uncertain operation. Another tab
+  // can win the same answer on another date. Require both the exact active
+  // assignment and that other operation's independently verified receipt.
+  async function otherArrangement(row: Pending, signal: AbortSignal) {
+    const { sessionId, answerId } = row.payload;
+    const query = new URLSearchParams({ sessionId, answerId });
+    const response = await fetch(
+      `/api/local/v2/learning/review-result?${query}`,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      },
+    );
+    if (!response.ok) return;
+    const result = z
+      .object({
+        result: z.object({
+          state: z.literal("ready"),
+          scheduled: z.literal(true),
+          scheduledDate: z.string().refine(validDate),
+          taskId: z.string(),
+        }),
+      })
+      .safeParse(await boundedLearningJson(response));
+    if (!result.success) return;
+    const { scheduledDate: date, taskId } = result.data.result;
+    if (date === row.payload.date) return;
+    const id = await operationId(accountId, row.payload, date);
+    if (taskId !== "site_" + id) return;
+    const other = {
+      ...row,
+      payload: { ...row.payload, operationId: id, date },
+    };
+    const receipt = await readReceipt(other, signal);
+    const task = confirmed(other, receipt.response.status, receipt.value);
+    if (
+      task &&
+      !task.completed &&
+      !task.archived &&
+      task.due === date &&
+      task.reviewLink?.sessionId === sessionId &&
+      task.reviewLink?.answerId === answerId &&
+      task.reviewLink?.materialVersionId === row.materialVersionId
+    )
+      return date;
   }
   async function verify(row: Pending): Promise<ArrangeResult> {
     if (request.current || inFlightAccounts.has(accountId)) return "not-sent";
@@ -242,24 +303,11 @@ export function useArrangeReview({
         throw Error();
       }
       identified = true;
-      const query = new URLSearchParams({
-        operationId: row.payload.operationId,
-        sessionId: row.payload.sessionId,
-        answerId: row.payload.answerId,
-        date: row.payload.date,
-      });
-      const response = await fetch(
-        `/api/local/v2/learning/review-arrangement-receipt?${query}`,
-        {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(30000),
-          ]),
-        },
-      );
-      const value = await boundedLearningJson(response);
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(30000),
+      ]);
+      const { response, value } = await readReceipt(row, signal);
       if (
         response.ok &&
         z
@@ -267,9 +315,21 @@ export function useArrangeReview({
           .strict()
           .safeParse(value).success
       ) {
+        const date = await otherArrangement(row, signal).catch(() => undefined);
+        if (controller.signal.aborted) return "unknown";
+        if (date) {
+          if (!persist(null, row)) return "unknown";
+          setError(`这道题已在另一处安排到 ${date}，无需重复添加。`);
+          try {
+            onSaved();
+          } catch {
+            setError(`这道题已安排到 ${date}，请刷新查看最新任务。`);
+          }
+          return "rejected";
+        }
         setVerification("absent");
         setError(
-          "暂未找到原安排的保存回执，操作仍可能在处理中。可稍后再次核对，或使用原操作重试。",
+          "还没查到这次安排，可能仍在保存。可稍后再核对，或按原日期重试。",
         );
         return "unknown";
       }

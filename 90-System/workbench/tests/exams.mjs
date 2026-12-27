@@ -3821,6 +3821,21 @@ test("exam scheme checks respect label boundaries and preserve cost mathematics"
   }
 });
 
+test("academic file captions and bounded input variables preserve the exact reply", () => {
+  for (const body of [
+    "Data file:",
+    "Data file: annual production figures.",
+    "Data file: annual production figures. Assume $0 < input < 10$.",
+    "Source ＦＩＬＥ： annual returns.",
+    "Assume $0<input<10$.",
+    "Use \\(-1.5 < input < N\\) for the comparison.",
+  ]) {
+    const d = structuredClone(handout);
+    d.chapter.concepts[0].body = body;
+    assert.equal(validateNotes(d).chapter.concepts[0].body, body);
+  }
+});
+
 test("unsafe syntax takes priority over missing fields, layout and partial repair", () => {
   const work = request(0, [], notes, "notes");
   const d = structuredClone(handout);
@@ -3828,6 +3843,15 @@ test("unsafe syntax takes priority over missing fields, layout and partial repai
   assert.equal(work.validate(d, true).pending.issue, "exam_schema");
   for (const bad of [
     "<script>alert(1)</script>",
+    "Data file: /private",
+    "Data file:relative/path",
+    "Data file: relative/path",
+    "Data file: annual production figures. file:///private",
+    "Data file: annual returns. <input type=text>",
+    "Assume $0 < input < 10$. <input>",
+    "$0 <input name=x> 10$",
+    "Assume $0 < input < 10$. java\u200bscript:alert(1)",
+    "Data ＦＩＬＥ： ///private",
     "file:///etc/passwd",
     "[link](FiLe :/private)",
     "附件ＦＩＬＥ：///private",

@@ -83,9 +83,11 @@ export async function collect(
         source.from ?? 1,
         source.to ?? s.pages.length,
       );
-      // A partial cache must not silently turn an explicit whole-file
-      // selection into just the first successful scan window.
-      if (source.allPages && pending.length && readable) unavailable("scan");
+      // Explicit page selections need full coverage or a separate choice to
+      // skip unread pages. Blank fields still mean "use existing text".
+      const explicit = source.from !== undefined || source.to !== undefined;
+      if (explicit && !source.readableOnly && pending.length && readable)
+        unavailable("scan");
       for (const p of range) {
         if (!p.text.trim() && index?.get(p.page)?.readable)
           supplemental.add(p.page);

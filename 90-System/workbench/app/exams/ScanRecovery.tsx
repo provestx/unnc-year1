@@ -26,19 +26,23 @@ export function ScanRecovery({
   useReadable: () => void;
 }) {
   const { versionId, allPages, from = 1 } = source;
+  const explicit = source.from !== undefined || source.to !== undefined;
   const [last, setLast] = useState(source.to);
   const [progress, report] = useState<ScanProgress>();
   const [running, setRunning] = useState(false);
   const [notice, tell] = useState("");
   const region = useRef<HTMLDivElement>(null);
   const task = useRef<AbortController | null>(null);
-  const to = source.to ?? Math.min(from + 7, last ?? from + 7);
+  const to =
+    source.to ??
+    (explicit ? last : undefined) ??
+    Math.min(from + 7, last ?? from + 7);
   const range =
     from === to ? "第 " + from + " 页" : "第 " + from + "–" + to + " 页";
   const complete = progress && progress.checked === progress.total;
   const blank = complete && !progress.readable;
   const detail =
-    allPages && progress && !complete
+    explicit && progress && !complete
       ? "已处理 " +
         progress.checked +
         " / " +
@@ -72,16 +76,28 @@ export function ScanRecovery({
       for (const event of ["pointerdown", "wheel", "keydown", "touchstart"])
         window.addEventListener(event, stop, { once: true, signal });
     }
-    if (allPages) {
-      // A read-only refresh shows the saved window without starting a scan.
+    if (explicit) {
+      // Only count pages in this selection. Reload never initiates a scan.
       client
-        .get({ courseId, coverage: versionId }, controller.signal)
+        .get(
+          {
+            courseId,
+            coverage: versionId,
+            from,
+            ...(source.to ? { to: source.to } : {}),
+          },
+          controller.signal,
+        )
         .then(({ coverage }) => {
-          if (!controller.signal.aborted && coverage.total === source.to)
-            report((prior) => prior ?? { ...coverage, busy: false });
+          if (controller.signal.aborted) return;
+          const end = from + coverage.total - 1;
+          if (source.to && source.to !== end) throw Error();
+          setLast(end);
+          report((prior) => prior ?? { ...coverage, busy: false });
         })
         .catch(() => {
-          /* The scan endpoint always rechecks saved pages. */
+          if (!controller.signal.aborted)
+            tell("暂时无法核对已识别页数，请重试。");
         });
     } else if (source.to === undefined) {
       client
@@ -97,7 +113,7 @@ export function ScanRecovery({
       controller.abort();
       task.current?.abort();
     };
-  }, [client, courseId, versionId, from, source.to, restored, allPages]);
+  }, [client, courseId, versionId, from, source.to, restored, explicit]);
 
   async function scan() {
     if (task.current) return;
@@ -114,7 +130,7 @@ export function ScanRecovery({
           controller.signal,
         );
         setLast(preview.total);
-        end = Math.min(end, preview.total);
+        end = explicit ? preview.total : Math.min(end, preview.total);
       }
       while (!controller.signal.aborted) {
         const state = await client.scan(
@@ -162,7 +178,12 @@ export function ScanRecovery({
           ? "已保留上次的选页"
           : allPages
             ? "已全选 " + to + " 页"
-            : "所选页没有可读文字"}
+            : explicit
+              ? "已选择第 " +
+                from +
+                (last && last !== from ? "–" + last : "") +
+                " 页"
+              : "所选页没有可读文字"}
       </strong>
       <p role="status" aria-live="polite">
         {running
@@ -176,7 +197,7 @@ export function ScanRecovery({
             ? range + "未识别到文字，可能是空白页或图片不清晰。请调整页码。"
             : complete
               ? "所选页面已处理，可继续分析蓝图。"
-              : allPages
+              : explicit && (last || notice)
                 ? detail +
                   (notice ||
                     "将分批识别" +
@@ -191,7 +212,7 @@ export function ScanRecovery({
                     : "正在读取页数…")}
       </p>
       {(running ||
-        (allPages && progress && !complete && progress.checked > 0)) && (
+        (explicit && progress && !complete && progress.checked > 0)) && (
         <progress
           aria-label="文字识别进度"
           value={progress?.checked}
@@ -231,7 +252,7 @@ export function ScanRecovery({
                 </Button>
               )
             )}
-            {allPages && !!progress?.readable && !complete && (
+            {explicit && !!progress?.readable && !complete && (
               <Button
                 type="button"
                 variant="outline"

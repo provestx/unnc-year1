@@ -13,6 +13,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { reviewDateIssue } from "@/lib/learning/review-date";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
@@ -454,13 +455,7 @@ export function TodayCalendar({
   }, [calendar, selected]);
   const schedule = async (item: ReviewItem, date: string) => {
     if (!onSchedule || scheduleInFlight.current || arrangePending) return;
-    const parsed = new Date(`${date}T00:00:00Z`);
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-      !Number.isFinite(+parsed) ||
-      parsed.toISOString().slice(0, 10) !== date
-    )
-      return;
+    if (reviewDateIssue(date, today)) return;
     scheduleInFlight.current = true;
     setScheduleDates((current) => ({
       ...current,
@@ -752,6 +747,28 @@ export function TodayCalendar({
         </button>
       );
     });
+  // Use only verified plan text. A stored task title may refer to material
+  // that is no longer available, even when a manually linked source remains.
+  const scheduledByTask = useMemo(
+    () =>
+      new Map(
+        eligibleReviews.flatMap((item) =>
+          item.scheduled && item.taskId ? [[item.taskId, item] as const] : [],
+        ),
+      ),
+    [eligibleReviews],
+  );
+  const reviewPrompt = (task: Task) => {
+    const item = scheduledByTask.get(taskRouteId(task));
+    const link = task.reviewLink;
+    return item &&
+      link &&
+      item.sessionId === link.sessionId &&
+      item.answerId === link.answerId &&
+      item.materialVersionId === link.materialVersionId
+      ? item.title.trim()
+      : "";
+  };
   const taskList = (rows: Task[], label = "复习") => (
     <CalendarTaskList rows={rows} label={label} key={selected + label}>
       {(task, i) => {
@@ -770,9 +787,12 @@ export function TodayCalendar({
               onClick={() => onTask(task)}
             >
               {task.reviewLink ? (
-                <strong className="calendar-review-title" title={reviewTitle}>
-                  {reviewTitle}
-                </strong>
+                <>
+                  <strong className="calendar-review-title" title={reviewTitle}>
+                    {reviewTitle}
+                  </strong>
+                  {reviewPrompt(task) && <span>{reviewPrompt(task)}</span>}
+                </>
               ) : (
                 task.title
               )}
@@ -829,15 +849,16 @@ export function TodayCalendar({
           today={today}
           onTask={onTask}
           onCreate={onCreateTask}
-          titleFor={(task) =>
-            task.reviewLink
-              ? "复测 · " +
-                calendarTaskSource(task, provenance, sourceIndex).label.replace(
-                  /^来源：/,
-                  "",
-                )
-              : task.title
-          }
+          titleFor={(task) => {
+            if (!task.reviewLink) return task.title;
+            const source = calendarTaskSource(
+              task,
+              provenance,
+              sourceIndex,
+            ).label.replace(/^来源：/, "");
+            const prompt = reviewPrompt(task);
+            return prompt ? `复测 · ${prompt} · ${source}` : `复测 · ${source}`;
+          }}
           suggestions={
             reviews.filter(
               (item) =>
@@ -1124,6 +1145,8 @@ export function TodayCalendar({
                 preferred={preferredReview?.id}
               >
                 {(item) => {
+                  const chosenDate = scheduleDates[item.id]?.date ?? item.date;
+                  const dateIssue = reviewDateIssue(chosenDate, today);
                   const pending =
                     reviewPendingKey ===
                     reviewActionKey(item.sessionId, item.answerId);
@@ -1277,9 +1300,15 @@ export function TodayCalendar({
                                   安排日期{" "}
                                   <input
                                     type="date"
-                                    value={
-                                      scheduleDates[item.id]?.date ?? item.date
+                                    required
+                                    min={today}
+                                    aria-invalid={!!dateIssue}
+                                    aria-describedby={
+                                      dateIssue
+                                        ? moduleId + "-date-issue"
+                                        : undefined
                                     }
+                                    value={chosenDate}
                                     disabled={
                                       scheduleBusy ||
                                       arrangePending ||
@@ -1298,9 +1327,18 @@ export function TodayCalendar({
                                     }
                                   />
                                 </label>{" "}
+                                {dateIssue && (
+                                  <p id={moduleId + "-date-issue"} role="alert">
+                                    {dateIssue}
+                                  </p>
+                                )}
                                 <button
                                   type="button"
-                                  disabled={scheduleBusy || arrangePending}
+                                  disabled={
+                                    !!dateIssue ||
+                                    scheduleBusy ||
+                                    arrangePending
+                                  }
                                   {...actionPendingProps(
                                     schedulePendingId === item.id &&
                                       scheduleDates[item.id]?.status ===
@@ -1309,10 +1347,7 @@ export function TodayCalendar({
                                         item.date,
                                   )}
                                   onClick={() =>
-                                    void schedule(
-                                      item,
-                                      scheduleDates[item.id]?.date ?? item.date,
-                                    )
+                                    void schedule(item, chosenDate)
                                   }
                                 >
                                   <ActionPendingLabel
@@ -1340,6 +1375,19 @@ export function TodayCalendar({
                 <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
               )}
             </>
+          ) : reviewTasks.length > 0 ? (
+            <div className="calendar-status calendar-review-empty">
+              <p>
+                {selected === today ? "今天" : "当天"}已安排{" "}
+                {reviewTasks.length} 项复习，见上方
+                {selected === today ? "复习卡" : "已安排列表"}。
+              </p>
+              <p>
+                {calendar.reviewCoverage === "partial"
+                  ? "当前可核实的记录中暂无额外建议。"
+                  : "暂无额外复习建议。"}
+              </p>
+            </div>
           ) : calendar.reviewCoverage === "partial" ? (
             <div className="calendar-status calendar-review-empty">
               <p>记录覆盖不完整，暂未找到可核实的复习建议。</p>

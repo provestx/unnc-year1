@@ -44,27 +44,11 @@ try {
       return r.continue();
     });
     const go = async (label, view) => {
-      if (width < 768) {
-        await p.getByRole("button", { name: "切换导航", exact: true }).click();
-        await p
-          .getByRole("button", { name: "关闭导航", exact: true })
-          .waitFor();
-      }
       await p
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true })
+        .locator(".studio-nav-tab:visible")
+        .filter({ hasText: label })
         .click();
-      await p.waitForFunction(
-        (v) =>
-          document
-            .querySelector(".workbench-page")
-            ?.dataset.page.startsWith(v + ":"),
-        view,
-      );
-      if (width < 768)
-        await p
-          .getByRole("button", { name: "关闭导航", exact: true })
-          .waitFor({ state: "hidden" });
+      await p.waitForURL((url) => url.pathname.startsWith("/" + view));
     };
     try {
       await f.login(p, "entry_user");
@@ -78,11 +62,11 @@ try {
       await start.click();
       await waiting;
       assert.equal(
-        await start.isDisabled(),
+        await panel.locator(".learning-start-practice").isDisabled(),
         true,
         "pending start cannot be clicked twice",
       );
-      await go("任务中心", "tasks");
+      await go("任务", "tasks");
       held = false;
       release();
       const answer = p.getByRole("textbox", {
@@ -96,7 +80,7 @@ try {
         "/tasks",
         "late open must not redirect",
       );
-      await go("回忆练习", "practice");
+      await go("练习", "practice");
       await answer.waitFor();
       await p.screenshot({
         path: path.join(dir, `returned-${width}.png`),
@@ -107,8 +91,25 @@ try {
         "return must bind the same opened round for refresh",
       );
       const sid = new URL(p.url()).searchParams.get("psid");
+      const saved = p.waitForResponse(
+        (r) =>
+          r.url().endsWith("/learning/answer") &&
+          r.request().method() === "POST",
+      );
+      await answer.fill("Synthetic draft after navigation");
+      const reply = await saved;
+      assert.equal(reply.status(), 200);
+      assert.equal(reply.request().postDataJSON().sessionId, sid);
+      await p
+        .getByText("作答已自动保存并确认", { exact: true })
+        .first()
+        .waitFor();
       await p.reload();
       await answer.waitFor();
+      assert.equal(
+        await answer.inputValue(),
+        "Synthetic draft after navigation",
+      );
       assert.equal(new URL(p.url()).searchParams.get("psid"), sid);
       assert.equal(posts.length, 1);
       assert.deepEqual(errors, []);

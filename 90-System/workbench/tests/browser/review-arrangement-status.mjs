@@ -169,11 +169,11 @@ test("review arrangement distinguishes saving, read-only recovery and explicit s
   mode = "lost-absent";
   await page.reload();
   await page.getByRole("button", { name: "按建议安排复习" }).click();
-  await page.getByText(/暂未找到原安排的保存回执/).waitFor();
+  await page.getByText(/还没查到这次安排/).waitFor();
   assert.equal(posts.length, 3);
   const original = posts.at(-1);
   mode = "ok";
-  await page.getByRole("button", { name: "使用原操作重试" }).click();
+  await page.getByRole("button", { name: "按原日期重试" }).click();
   await page.getByText(`已安排复习：${day}`, { exact: false }).waitFor();
   assert.equal(posts.length, 4);
   assert.deepEqual(posts.at(-1), original);

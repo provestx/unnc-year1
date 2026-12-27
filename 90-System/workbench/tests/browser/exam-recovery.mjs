@@ -192,6 +192,14 @@ try {
       (await chapter(cost.id, book)).concepts[0].body,
       /^Cost profile:/u,
     );
+  assert.ok(
+    (await chapter(cost.id, 1)).concepts[0].body.includes(
+      "Data file: annual production figures.",
+    ),
+  );
+  assert.ok(
+    (await chapter(cost.id, 2)).concepts[0].body.includes("$0 < input < 10$"),
+  );
   assert.equal(sent(), 13);
 
   await start("混合错误");
