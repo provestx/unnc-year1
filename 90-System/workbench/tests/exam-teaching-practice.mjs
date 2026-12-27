@@ -81,6 +81,73 @@ test("a shortage may exceed actual sales, including in earlier notes with only t
   }
 });
 
+test("quantity-only checks never subtract different products, periods or price observations", () => {
+  const c = (text) => example("Shortage at a binding price ceiling", text);
+  for (const text of [
+    "At a binding ceiling $Q_d=40$ boxes are wanted daily and $Q_s=10$ boxes per hour are offered.",
+    "$Q_d=40$ kg and $Q_s=10$ tonnes.",
+    "$Q_d=40$ units per week, $Q_s=10$ units per hour.",
+    "At $P=3$, $Q_d=40$. At $P=5$, $Q_s=10$.",
+    "$Q_d=40$ and $Q_s=10$ at different prices.",
+    "需求量 $Q_d=40$ 千克，供给量 $Q_s=10$ 吨。",
+    "$Q_d-Q_s=30$ and $Q_d=40$.",
+    "$Q_d=40 x$, $Q_s=10$.",
+  ])
+    assert.deepEqual(teachingPractice(c(text), true), {}, text);
+  for (const text of [
+    "At a binding ceiling $Q_d=40$ and $Q_s=10$.",
+    "$Q_s=10$ units per week and $Q_d=40$ units per week.",
+    "限价生效时，$Q_d=40$ 单位，$Q_s=10$ 单位。",
+  ])
+    assert.match(read(c(text)).pitfall, /40-10=30/u, text);
+});
+
+test("only complete isolated assignments can establish an example or a plotted line", () => {
+  for (const [heading, text] of [
+    ["Straight line", "The straight line is $2x-y=3x+2$."],
+    ["Straight line", "$-y=3x+1$."],
+    ["Straight line", "$2 y=4x+6$."],
+    ["Straight line", "$2\\,y=4x+6$."],
+    ["Straight line", "x = y=2x+1."],
+    ["Straight line", "$y=2x+3!$."],
+    ["Straight line", "$y=2x+3,000$."],
+    ["Straight line", "Given (0,1), (2,5) and $y=2x+1/2$."],
+    ["Quadratic", "The function is $2 f(x)=x^2+3$."],
+    ["Quadratic", "$x-y=x^2-3x$."],
+    ["Quadratic", "$f(x)=x^2+3 ab$."],
+    ["Quadratic", "$f(x)=x^2+2,000$."],
+    ["Shortage", "$2 Q_d=40$, $Q_s=10$."],
+    ["Market equilibrium", "Demand $-P_d=16-Q$, supply $P_s=Q$."],
+    ["Market equilibrium", "Demand $D(P)=20-P$, supply $2 S(P)=P$."],
+    ["Market equilibrium", "Demand $P_d=16-Q$ + 2, supply $P_s=Q$."],
+    ["Market equilibrium", "Demand $P_d=16-Q$, supply $P_s=Q+3,000$."],
+    ...["2 P_c=6", "-P_c=6", "P_c=6x", "P_c=6(2)", "P_c=6,000", "P_c=6/2"].map(
+      (cap) => ["Ceiling", "Demand $P_d=16-Q$, supply $P_s=Q$. $" + cap + "$."],
+    ),
+  ])
+    assert.deepEqual(teachingPractice(example(heading, text), true), {}, text);
+  for (const text of [
+    "The straight line is $y=3x+2$.",
+    "The equation is y = 2 + 3x.",
+    "直线方程为 $y=3x+2$。",
+  ])
+    assert.deepEqual(
+      read(example("Straight line", text)).chart.lines[0].points,
+      [
+        [0, 2],
+        [2, 8],
+      ],
+      text,
+    );
+  const ordinary = read(
+    example(
+      "Price ceiling",
+      "Demand $P_d=16-Q$, supply $P_s=Q$. $P_c=6$. The shortage is $Q_d-Q_s=10-6=4$.",
+    ),
+  );
+  assert.match(ordinary.pitfall, /10-6=4/u);
+});
+
 test("binding, equal and nonbinding caps use the original axes and independent quiz values", () => {
   const curves = "Demand $P_d=32-2Q$, supply $P_s=2+Q$.";
   const c = example("Graphing a ceiling", curves + " $P_c=6$.");

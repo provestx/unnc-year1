@@ -69,7 +69,7 @@ function ticks(min: number, max: number) {
   return [...values, max];
 }
 
-function plot(p: Paper, c: Chart) {
+function plot(p: Paper, c: Chart, compact = false) {
   const doc = p.doc,
     points = c.lines.flatMap((l) => l.points);
   const xs = points.map((a) => a[0]),
@@ -80,8 +80,15 @@ function plot(p: Paper, c: Chart) {
     hi = Math.max(...ys);
   const minY = lo === hi ? lo - 1 : lo,
     maxY = lo === hi ? hi + 1 : hi;
-  p.need(275 + 18 * c.lines.length);
-  p.para(c.title, { bold: true, center: true, size: 11, gap: 4, keep: 235 });
+  const span = compact ? 102 : 146;
+  p.need(129 + span + 18 * c.lines.length);
+  p.para(c.title, {
+    bold: true,
+    center: true,
+    size: 11,
+    gap: 4,
+    keep: 89 + span,
+  });
   p.para(c.y, { size: 9, indent: 48, gap: 4 });
   const xt = ticks(minX, maxX),
     yt = ticks(minY, maxY);
@@ -89,9 +96,9 @@ function plot(p: Paper, c: Chart) {
     doc.font("SC").fontSize(8.5).widthOfString(String(v));
   const left = Math.max(128, 64 + Math.max(...yt.map(width))),
     right = 468;
-  const base = p.y + 152,
+  const base = p.y + span + 6,
     x = (v: number) => left + ((v - minX) / (maxX - minX)) * (right - left),
-    y = (v: number) => base - ((v - minY) / (maxY - minY)) * 146;
+    y = (v: number) => base - ((v - minY) / (maxY - minY)) * span;
   doc.save();
   for (const yy of yt) {
     p.rule(y(yy), right - left, left, 0.25, "#c8c8c8");
@@ -177,10 +184,12 @@ export async function makePdf(
     const p = await createPaper(
       [guide, display, topic, plan.excluded],
       name,
-      ref + "   /   " + title,
+      ref.toUpperCase() + "   /   " + title,
       signal,
     );
-    writeGuide(p, guide, display, topic, plan.excluded || "", plot);
+    writeGuide(p, guide, display, topic, plan.excluded || "", (page, c) =>
+      plot(page, c, guide.units.length === 1 && c.lines.length === 1),
+    );
     return { file: await p.finish(reminder), name };
   }
   const p = await createPaper([reading, plan], name, name, signal);

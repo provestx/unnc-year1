@@ -23,6 +23,7 @@ export function writeGuide(
   plot: (p: Paper, chart: Chart) => void,
 ) {
   const { english, units, formulas, checks } = guide;
+  const short = units.length === 1 && checks.length === 1;
   const t = (zh: string, en: string) => (english ? en : zh);
   const no = (i: number) => String(i + 1).padStart(2, "0");
   const height = (text: string, style: Style = body) => p.height(text, style);
@@ -73,7 +74,9 @@ export function writeGuide(
   );
   for (const [i, u] of units.entries()) {
     const line =
-      u.heading === u.focus ? u.heading : u.heading + "   ·   " + u.focus;
+      short || u.heading === u.focus
+        ? u.focus
+        : u.heading + "   ·   " + u.focus;
     number(i, line, { ...step, gap: 6, color: navy });
   }
   p.gap(4);
@@ -82,7 +85,8 @@ export function writeGuide(
       ? t("适用条件　", "Condition   ") + u.condition
       : "";
     const first = lead || u.body || u.formula || u.example[0] || "";
-    titleRow(no(i) + "    " + u.heading, Math.max(70, opening(first) + 18));
+    if (!short || title !== u.heading)
+      titleRow(no(i) + "    " + u.heading, Math.max(70, opening(first) + 18));
     if (lead) p.para(lead, { ...body, bold: true, color: teal });
     if (u.body) p.para(u.body, body);
     if (u.terms.length) p.para(u.terms.join("   ·   "), quiet);
@@ -140,9 +144,9 @@ export function writeGuide(
       )
       .join("    ");
     const keep = opening(label) + opening(loc, quiet);
-    if (!i) titleRow(t("常用公式", "Formula reference"), keep);
+    if (!i && !short) titleRow(t("常用公式", "Formula reference"), keep);
     p.need(keep);
-    p.para(label, body);
+    p.para(label, short ? { ...quiet, color: navy } : body);
     p.para(loc, quiet);
   }
   for (const [label, text] of display.warnings)
@@ -158,10 +162,18 @@ export function writeGuide(
   );
   // Start a full worksheet when it would otherwise split needlessly.
   p.need(Math.min(need, 700));
-  titleRow(
-    t("即时自测", "Self-check"),
-    opening(checks[0].prompt, question) + scratch,
-  );
+  if (short)
+    smallTitle(
+      t("即时自测", "Self-check"),
+      checks[0].prompt,
+      question,
+      scratch,
+    );
+  else
+    titleRow(
+      t("即时自测", "Self-check"),
+      opening(checks[0].prompt, question) + scratch,
+    );
   for (const [i, q] of checks.entries()) {
     number(i, q.prompt, question, scratch);
     p.rule(p.y + scratch - 9, 457, 82, 0.45, "#A7B6BF");
@@ -170,13 +182,20 @@ export function writeGuide(
   // A flip of the page hides the key. For a short legacy exercise a divider
   // and enough space to cover the entire key avoid an almost empty final sheet.
   if (checks.length >= 4) p.newPage();
-  else p.gap(24);
+  else if (!short) p.gap(24);
   const ans = { ...step, bold: true, color: teal },
     reason = { ...step, gap: 11 };
   for (const [i, q] of checks.entries()) {
     const detail = q.reason !== q.answer ? q.reason : "";
     const h = opening(q.answer, ans) + opening(detail, reason);
-    if (!i) titleRow(t("答案与解析", "Answers and explanations"), h);
+    if (short)
+      smallTitle(
+        t("答案与解析", "Answers and explanations"),
+        q.answer,
+        ans,
+        opening(detail, reason),
+      );
+    else if (!i) titleRow(t("答案与解析", "Answers and explanations"), h);
     p.need(h);
     number(i, q.answer, ans);
     if (detail) p.para(detail, reason);

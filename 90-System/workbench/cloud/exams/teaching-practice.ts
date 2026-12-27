@@ -1,4 +1,5 @@
 import type { Chapter, Chart } from "../../lib/exams/contract";
+import { splitStudyMath } from "../../lib/study-math";
 import { market } from "./linear";
 
 type Concept = Chapter["concepts"][number];
@@ -13,6 +14,31 @@ type Practice = {
 const close = (a: number, b: number) => Math.abs(a - b) < 1e-8;
 const bounded = (x: number) => Number.isFinite(x) && Math.abs(x) <= 10000;
 const signed = (n: number) => (n < 0 ? String(n) : "+" + n);
+
+// A word boundary before y is not an equation boundary in 2x-y=... .
+// Accept standalone assignments after prose or punctuation. Never let an
+// unsupported relation fall back to a graph built from a few nearby points.
+function completeAssignments(text: string) {
+  for (const match of text.matchAll(
+    /\b(?:y|[a-z]\s*\(\s*[xpq]\s*\)|[qp](?:\s*[_^]?\s*\{?[dsc]\}?)?(?:\s*\([pq]\))?|demand|supply|d|s)\s*=/giu,
+  )) {
+    const before = text.slice(0, match.index).trimEnd();
+    if (
+      before &&
+      !/(?:[,，。;；:：.]|\p{Script=Han}|(?:^|[\s,;:])\p{L}{2,})$/u.test(before)
+    )
+      return false;
+  }
+  // Never treat a grouped number as a terminated integer in an equation.
+  return !/=[^=,，;；()\n]{0,80}\d[,，]\d/u.test(text);
+}
+
+function endsNumber(match: RegExpMatchArray) {
+  const tail = match.input!.slice(match.index! + match[0].length);
+  return /^(?:$|[,，](?!\d)|[。;；:：]|\.(?!\d)|\s*\p{Script=Han}|\s+(?:and|or|at|in|is|was|are|will|with|so|but|where|when|gives|yields|implies|applies|units?|dollars?|credits?)\b)/iu.test(
+    tail,
+  );
+}
 
 // Repeated bilingual givens identify one point, never two observations.
 function points(text: string): Point[] {
@@ -55,10 +81,17 @@ function linearPractice(c: Concept, text: string, en: boolean): Practice {
   let fit = line(pts);
   if (pts.length && !fit) return {};
   // Only a complete y=mx+b (or its term reversal) can supply missing points.
-  for (const match of text.matchAll(
-    /\by\s*=\s*((?:[+-]?\s*\d+(?:\.\d+)?\s*[+-]\s*)?[+-]?\s*(?:\d+(?:\.\d+)?)?\s*x(?:\s*[+-]\s*\d+(?:\.\d+)?)?)(?=$|[,，。;；!?]|\.(?!\d)|\s+(?:and|so|for|is)\b)/giu,
-  )) {
-    const eq = match[1].replace(/\s+/gu, "");
+  for (const match of text.matchAll(/\by\s*=\s*/giu)) {
+    const rhs = text
+      .slice(match.index + match[0].length)
+      .split(
+        /[,，。;；]|\.(?!\d)|\s+(?:and|so|for|is|with|where|when)\b/iu,
+        1,
+      )[0];
+    // Numeric substitutions such as y=2(4)+1 are not another line.
+    if (!/x/iu.test(rhs)) continue;
+    if (/\d\s+\d/u.test(rhs)) return {};
+    const eq = rhs.replace(/\s+/gu, "");
     const pieces =
       /^([+-]?\d+(?:\.\d+)?(?=[+-]))?([+-]?(?:\d+(?:\.\d+)?)?)x([+-]\d+(?:\.\d+)?)?$/iu.exec(
         eq,
@@ -139,7 +172,7 @@ function quadraticPractice(
   const coefficient = (s: string) => Number(/^[+-]?$/u.test(s) ? s + "1" : s);
   const forms = new Set<string>();
   for (const m of clean.matchAll(
-    /\b(?:y|[a-z]\s*\(\s*x\s*\))\s*=\s*([\d ()x^+\t-]{1,80})(?=$|[,，。;；\n]|\.(?!\d)|\s+[a-wyz]\w+\b)/giu,
+    /\b(?:y|[a-z]\s*\(\s*x\s*\))\s*=\s*([\d ()x^+\t-]{1,80})(?=$|[,，。;；\n]|\.(?!\d)|\s+(?:and|so|for|is|on|with|has|where|when)\b)/giu,
   )) {
     const expr = m[1]
       .replace(/\s+/gu, "")
@@ -282,21 +315,22 @@ function givenAmounts(text: string, context: string, en: boolean): Practice {
     /non[- ]?binding|无约束|没有约束/iu.test(text)
   )
     return {};
-  const amounts = (key: string) =>
-    new Set(
-      [
-        ...text.matchAll(
-          /\bQ_?\{?([ds])\}?\s*=\s*(\d{1,4})(?=$|[\s,，;；。]|\.(?!\d))(?!\s*[+*/-])/giu,
-        ),
-      ]
-        .filter((m) => m[1].toLowerCase() === key)
-        .map((m) => +m[2]),
-    );
-  const d = amounts("d"),
-    s = amounts("s");
-  const [want] = d,
-    [offer] = s;
-  if (d.size !== 1 || s.size !== 1 || want <= offer) return {};
+  // Without schedules, only a single joint reading is evidence of
+  // comparable units, period and price. Never combine separate claims.
+  const pair = text
+    .replace(
+      /^(?:at (?:a |the )?binding (?:price )?ceiling|在?(?:限价生效|价格上限有约束力)时)[,，:：]?\s*/iu,
+      "",
+    )
+    .replace(/[。.]$/u, "")
+    .split(/\s*(?:[,，;；]|and|和|与)\s*/iu);
+  const amount =
+    /^Q_?\{?([ds])\}?\s*=\s*(\d{1,4})(?:\s*(units?(?: per (?:hour|day|week|month))?|单位(?:\/[时天周月])?))?$/iu;
+  if (pair.length !== 2) return {};
+  const [a, b] = pair.map((part) => amount.exec(part.trim().toLowerCase()));
+  if (!a || !b || a[1] === b[1] || a[3] !== b[3]) return {};
+  const [want, offer] = a[1] === "d" ? [+a[2], +b[2]] : [+b[2], +a[2]];
+  if (want <= offer) return {};
   return {
     formula: shortSide,
     condition: en
@@ -373,10 +407,28 @@ function marketQuiz(
 
 export function teachingPractice(concept: Concept, english: boolean): Practice {
   const en = english;
-  const text = concept.example
+  // The difference in a worked solution is never a new supply schedule.
+  const source = concept.example
+    .replace(/\\(?:mathrm|text)\{([ds])\}/giu, "$1")
+    .replace(/\\[,;! ]|\\(?:quad|qquad)\b/gu, " ")
+    .replace(/[ \t]+/gu, " ")
+    .replace(/\bQ_?\{?[ds]\}?\s*[-−－]\s*Q_?\{?[ds]\}?\s*=/giu, "difference=");
+  const parts = splitStudyMath(source).filter((part) => part.raw.trim());
+  if (
+    parts.some(
+      (part, i) =>
+        part.expression?.includes("=") &&
+        /^\s*(?:[+*/^=(−－-]|\\(?:times|cdot|div)\b)/u.test(
+          parts[i + 1]?.expression ?? parts[i + 1]?.raw ?? "",
+        ),
+    )
+  )
+    return {};
+  const text = source
     .replace(/\$|\\[()[\]]/gu, "")
     .replace(/[−－]/gu, "-")
     .trim();
+  if (!completeAssignments(text)) return {};
   const context = concept.heading + " " + text;
   if (
     /quadratic|parabol|vertex|二次|抛物线|顶点|最值/iu.test(context) &&
@@ -395,7 +447,7 @@ export function teachingPractice(concept: Concept, english: boolean): Practice {
     )
   )
     return {};
-  const curves = market(concept.example, "p");
+  const curves = market(source, "p");
   const plotted = !curves.size && plottedMarket(concept, text);
   if (!curves.size && !plotted) return givenAmounts(text, context, en);
   const demand = curves.get("d"),
@@ -419,12 +471,15 @@ export function teachingPractice(concept: Concept, english: boolean): Practice {
         ...text.matchAll(
           /(?:\bP_?\{?c\}?\s*=|(?:\b(?:ceiling|price cap|maximum price|legal maximum)\b|价格上限|最高价|限价)\s*(?:(?:is|of|at|set|为|是|定为)\s*)*(?:P\s*=)?[:：=]?)\s*(\d{1,4}(?:\.\d{1,2})?)(?!\d|\.\d|\s*[/+*%^-])/giu,
         ),
-      ].map((m) => +m[1]),
+      ]
+        .filter(endsNumber)
+        .map((m) => +m[1]),
     ),
   ].sort((a, b) => a - b);
   if (
     caps.length > 2 ||
-    (caps.length === 0 && /ceiling|price cap|上限|限价|最高价/iu.test(context))
+    (caps.length === 0 &&
+      /ceiling|price cap|上限|限价|最高价|\bP_?\{?c\}?\s*=/iu.test(context))
   )
     return {};
   if (caps.some((k) => k < c)) return {};
@@ -488,7 +543,9 @@ export function teachingPractice(concept: Concept, english: boolean): Practice {
               ...text.matchAll(
                 /(?:at (?:a |the )?price of |价格为\s*)(\d+(?:\.\d+)?)(?!\d|\.\d|\s*[/+*%^-])/giu,
               ),
-            ].map((m) => +m[1]),
+            ]
+              .filter(endsNumber)
+              .map((m) => +m[1]),
           ),
         ]
       : [];

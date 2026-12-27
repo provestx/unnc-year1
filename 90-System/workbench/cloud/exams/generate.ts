@@ -104,14 +104,25 @@ Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concept
 // Keep the planning, paper and in-flight v1 prompts byte-for-byte stable.
 // The chapter prompt shares the numerical exercise protocol with mock papers.
 const notesWriting =
-  writing.slice(0, writing.indexOf("2. Standard Q:")) +
-  `2. Standard Q: {"topic":"exact plan topic","stem":"new context and all givens","options":[],"parts":[{"ask":"one clear task","marks":2,"answer":"result with units","steps":[{"text":"calculation or argument","marks":2}],"review":"one misconception and correction"}],"refs":[R]}. Show each step and its integer award. Their sum must match part marks. Put an English sentence then Chinese in each written answer and step on bilingual plans. No answers in stem or ask.
-Return {"questions":[COMPACT or standard Q],"chapter":{"concepts":[C],"index":[I],"gaps":""}}. Write questions first. Use one independent practice problem on unit.topic, a separate scenario from teaching and self-tests. Never include its solution in the chapter. If repair.only specifies one side of the object, return only that side.
-C={"heading":"short key term","focus":"one testable takeaway","condition":"decision rule or assumption","body":"short explanation of mechanism and link to previous idea","formula":"one general identity with variables and units","example":"new self-contained problem, then one step per line and a verified conclusion","pitfall":"specific tempting error, why it fails and how to correct it","check":{"prompt":"complete new problem including givens and one explicit task","answer":"concise conclusion with units","reason":"show substitution and explain why"},"recall":{"prompt":"a short conceptual decision or true/false claim. Ask why","answer":"decision","reason":"justification or concrete counterexample"},"refs":[R]}. Optional chart G. Omit formula only if irrelevant. Each recall tests a common misconception, separate from the numerical check. All fields are strings except check, recall, refs and chart. No other keys.
-Teach only unit.topic. For a full topic teach four distinct, substantive concepts in source order (e.g. definition, decision rule, calculation, graph or boundary case). Combine only when the material is too narrow. Each concept needs its own concrete worked example, explanation in depth, explicit error and a different transfer task. Aim for 3–5 short worked lines and 2–3 sentences of reasoning per concept. Include essential terminology and the conditions that change the conclusion. Lead with the main decision a student must make. No exam predictions, invented weights, generic study advice or doubled paragraphs. For bilingual NOTES use the English technical term and Chinese title in heading, then teach in Chinese with English terms at first use. This replaces paired translations for chapter prose. For monolingual plans follow the chosen language. Use line breaks for worked steps. State what each number means. Show derivation and a check, not just a result. Do not copy paragraphs between focus, body and condition. Distinguish definitions, assumptions and new hypothetical numbers.
-Every check is an independent, answerable problem. Change the scenario and values. Include all inputs in prompt including equations, domain, units and any constraints. Never refer to the example, graph or above. Never include hints, solutions or target results in prompt. Check the separate answer by substitution and show this in reason. On a given closed domain compare feasible endpoints. In a simple competitive market a price ceiling binds below equilibrium only. Under full short-side trade, quantity traded is the smaller quantity. Shortage is unsatisfied demand and may be greater than sales.
-I={"kind":"term"|"formula"|"tool","name":"short English term if bilingual","detail":"meaning or formula with variables and conditions","refs":[R]}. Use the strongest course reference for every concept, question and index entry. Include relevant formulas and key terminology, up to 10 index entries. Include only real gaps or limitations in gaps, no repeated exclusions.
-If graphing is a learning objective include ONE fully checked, labelled hypothetical illustration in its concept, matching its example precisely. G={"title":"short title","x":"horizontal unit","y":"vertical unit","caption":"interpret the plotted example","lines":[{"name":"series","xs":[0,1],"ys":[0,1]}]}. Use 1–4 series with paired 2–16 numbers each, increasing xs. Check every point. For price controls quantity is horizontal and price vertical, plot inverse demand, supply and the horizontal limit. If unable to verify coordinates, provide exact equations in example instead. Never emit SVG.`;
+  common.slice(0, common.indexOf("Where bilingual,")) +
+  `
+Write a revision chapter for unit.topic ONLY, not other topics in plan. Return this exact envelope under 5500 tokens. Omit a side only if repair.only says to.
+{"questions":[Q],"chapter":{"concepts":[C,C,C,C],"index":[I],"gaps":""}}
+1. Issue ONE separate original exercise Q for this topic, with its own course refs. Match unit.topic exactly. No other questions in this array. For any supported topic use the following COMPACT form. The app supplies the full stem, data, solution and marks. In this form never add stem, answer, parts, steps, options, solution, correct, chart or commentary.
+Q={"topic":"exact unit.topic","refs":[R],"model":{"type":"line","values":[1,9,5,21],"targets":["slope","equation"]}}
+Choose NEW small integers, no repeated context, numbers or question from sources, previous or chapter. Use exactly four integers and only these targets:
+- line through (a,b),(c,d), a<c, b differs from d. Use ["slope","equation"].
+- lines y=ax+b, y=cx+d, a differs from c. Use ["intersection"].
+- quadratic y=a(x-b)^2+c, a nonzero, d positive, abs values <=100. Use ["vertex"] or ["vertex","span"] for vertex and length within |a|d^2 of the extremum.
+- market P=a-bQ, P=c+dQ (a>c>=0, b,d>0). For equilibrium use ["equilibrium"]. For a price ceiling use ["shortage"] and include "cap" as an integer key INSIDE model, strictly above c and below equilibrium price.
+Only for a topic not supported above, use standard Q instead. Do not add refs inside parts or extra solution fields. Write an English task, each answer and step in both English and Chinese for bilingual plans. Include marks that sum exactly.
+Q={"topic":"exact unit.topic","stem":"context and givens","options":[],"parts":[{"ask":"task","marks":2,"answer":"conclusion","steps":[{"text":"one calculation","marks":2}],"review":"specific misconception and correction"}],"refs":[R]}
+2. Teach through four distinct concepts if the source supports them. Follow plan.language. For bilingual reading use the following Chinese format. Only technical terms and names are bilingual. Never translate whole paragraphs twice. For a monolingual plan use its chosen language.
+中英双语讲义以中文为正文，英文术语放在标题及首次出现处。不要输出成段英文。形成有递进关系的四节（例如概念、判别条件、计算方法、图示或边界情况），勿把目录、范围和学习建议当成小节。每节一个完整例题，一个新的数值或应用自测和一个易混辨析小测。资料不足可合并。重要性依据课程材料，不预测考试、不虚构权重。
+C={"heading":"中文标题 · English term","focus":"一句可验证的复习结论","condition":"成立条件和失效边界","body":"解释原理、因果和联系，避免复述前两项","formula":"独列关键通式，解释变量与单位。无公式则省略","example":"给出新设例题的已知条件、单位及目标\\n列式说明为什么\\n代入数值计算\\n写结论并验算","pitfall":"具体误区及纠正理由","check":{"prompt":"独立新题干，给全数据、单位、方程、约束和明确求解目标","answer":"简明结论和单位","reason":"列式、代入并解释"},"recall":{"prompt":"给出一个明确命题，问是否成立及理由","answer":"判断结果","reason":"依据或反例"},"refs":[R]}
+每个问答必须独立，题干不得带答案、泛泛提示或依赖例题。练习、例题、自测更换情境和数值。逐题复算，数据简洁精确。斜率注意坐标相减次序，极值区分位置和值，闭区间须比较可行顶点和两端。最高限价低于均衡价才起约束作用。短缺可大于成交量，成交量还取决于能否充分交易。
+3. When relevant include ONE visible diagram by adding chart to the corresponding C. For graph topics this is essential. Use the same givens and coordinates as its worked example and explain the reading. In a price ceiling graph label price vertically and quantity horizontally, show inverse demand, supply and the horizontal cap. Verify each point. G={"title":"图名","x":"横轴与单位","y":"纵轴与单位","caption":"从图中如何读出结论","lines":[{"name":"曲线名","xs":[0,1],"ys":[0,1]}]}. 1–4 named series, 2–16 paired numbers each, xs strictly increasing. Never generate SVG.
+I={"kind":"term"|"formula"|"tool","name":"名称","detail":"定义或公式及使用条件","refs":[R]}. Include key formulas and terms up to 8 entries. For every C, Q and I use the strongest exact supporting page/line reference, not generic page headers. Gaps only for actual missing evidence. Return only the JSON. No commentary.`;
 
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
@@ -119,7 +130,7 @@ export const templates: ModelTemplate[] = [
 ];
 export const guideTemplates: ModelTemplate[] = [
   templates[0],
-  { id: "exam-notes-v2", purpose: "intake_draft", text: common + notesWriting },
+  { id: "exam-notes-v2", purpose: "intake_draft", text: notesWriting },
 ];
 // Translation has its own immutable operation template and never
 // receives the student's pages. Keep the two exam catalogues separate.
@@ -242,6 +253,23 @@ const chapter = z
     gaps: z.string().max(1200),
   })
   .strict();
+// Keep old attempt receipts verifiable, including an original partial result
+// when a field that is now supported was rejected by the old strict schema.
+const legacyChapter = chapter.extend({
+  concepts: z
+    .array(
+      chapter.shape.concepts.element.pick({
+        heading: true,
+        body: true,
+        example: true,
+        check: true,
+        refs: true,
+        chart: true,
+      }),
+    )
+    .min(1)
+    .max(6),
+});
 const normal = (s: string) =>
   s
     .normalize("NFKC")
@@ -520,6 +548,7 @@ export function generation(
     };
   }
   const notes = mode === "notes";
+  const guide = notes && !!target && batch.attempt?.guide === 2;
   if (
     pending &&
     (!target ||
@@ -574,6 +603,12 @@ export function generation(
     plan: batch.plan,
     unit: scope,
     previous: previous.slice(-60).map((s) => s.slice(0, 120)),
+    ...(guide && examLanguage(batch.plan!.language) === "bilingual"
+      ? {
+          languageGuide:
+            "本章以中文讲解，保留关键英文术语。example、check、recall、focus、condition、body、pitfall 和图注用中文。每节须有独立可解题与辨析题。只写本章，独立练习优先使用 COMPACT。",
+        }
+      : {}),
     // Correction details come last so they do not invalidate the shared
     // system, ordered source pages, confirmed plan or assigned unit prefix.
     repair:
@@ -748,7 +783,7 @@ export function generation(
           formulae: z.array(z.unknown()).max(8).optional(),
         })
         .strict()
-        .parse(normalizeExamUnit(raw, notes));
+        .parse(normalizeExamUnit(raw, notes, guide));
       const partial = keepValid && section?.choice && (target?.size ?? 0) > 1;
       if (
         section
@@ -803,13 +838,16 @@ export function generation(
         return [accepted];
       };
       const prepareChapter = () => {
-        const content = chapter.parse(data.chapter);
+        const content: z.infer<typeof chapter> = (
+          guide ? chapter : legacyChapter
+        ).parse(data.chapter);
         validateText(content, locateMath);
         for (const concept of content.concepts) {
           concept.example = teachingMarket(concept.example);
-          concept.check = teachingMarket(
-            slopeCheck(concept.example, concept.check),
-          );
+          if (!concept.quiz)
+            concept.check = teachingMarket(
+              slopeCheck(concept.example, concept.check),
+            );
           for (const field of [
             "focus",
             "condition",
@@ -834,14 +872,10 @@ export function generation(
                 concept.body,
                 concept.example,
                 concept.check,
-                ...(batch.attempt?.guide === 2 ? [concept.heading] : []),
+                ...(guide ? [concept.heading] : []),
               ].join(" "),
             ) &&
-            !(
-              batch.attempt?.guide === 2 &&
-              chinese(concept.body) &&
-              chinese(concept.example)
-            ) &&
+            !(guide && chinese(concept.body) && chinese(concept.example)) &&
             (!keepValid || !english(prose(concept.body)))
           )
             unsafe("exam_language");
@@ -1287,7 +1321,7 @@ export function generation(
     source,
     templateId: !unit
       ? "exam-plan-v1"
-      : notes && batch.attempt?.guide === 2
+      : guide
         ? "exam-notes-v2"
         : "exam-unit-v1",
     unit,
@@ -1448,6 +1482,8 @@ function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
       prompt,
     ) &&
     prompt !== answer &&
+    !leak.test(prompt.normalize("NFKC")) &&
+    checkLinearAnswer("", { ask: prompt, answer, steps }) &&
     [prompt, answer, reason].every(checkCalculations) &&
     checkRelations("", { ask: prompt, answer, steps }, []) &&
     checkWorkedAnswer(answer, steps, prompt)

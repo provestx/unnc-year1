@@ -51,6 +51,7 @@ function concise(original: string, translation?: string) {
   const at = text.search(/(?:\n|\.\s+)(?=\s*\p{Script=Han})/u);
   if (at < 1 || han.test(text.slice(0, at))) return text;
   const first = text.slice(0, at);
+  if (/[:：<>—]|\w\.\w{2,5}\b/u.test(first)) return text;
   const second = text.slice(at).replace(/^[.\s]+/u, "");
   const facts = first.match(/\d+(?:\.\d+)?/gu) ?? [];
   if (
@@ -96,7 +97,31 @@ function steps(text: string) {
 // Recall a fact the chapter actually states. Never promote free-form legacy
 // hints or a question with its solution attached to a standalone quiz.
 function retrieval(c: Concept, body: string, english: boolean): Check {
-  const statement = steps(body)[0] || body;
+  const lines = steps(body);
+  const statement =
+    (!english && lines.find((s) => han.test(s))) || lines[0] || body;
+  const example = english ? c.example : concise(c.example, c.exampleZh);
+  // Use the actual given amounts as a scenario when the explanation
+  // describes the quantities. Do not strip prices from the source example.
+  const relation =
+    /^(.{2,32}?)(?:取决于|是指|定义为|等于)([^。！？\n]{2,60})。?$/u.exec(
+      statement,
+    );
+  if (!english && relation && !statement.includes("$"))
+    return {
+      prompt: "填空。" + statement.replace(relation[1], "________"),
+      answer: relation[1],
+      reason: example,
+    };
+  if (!english && c.heading.includes("·") && han.test(statement)) {
+    const name = c.heading.split("·").at(-1)!.trim();
+    if (name.length > 1 && statement.includes(name))
+      return {
+        prompt: "填空。" + statement.replace(name, "________"),
+        answer: name,
+        reason: example,
+      };
+  }
   const math = splitStudyMath(statement).find((s) => s.expression);
   if (
     math &&
@@ -118,7 +143,7 @@ function retrieval(c: Concept, body: string, english: boolean): Check {
         "” and illustrate it with an example."
       : "请用一句话说明「" + c.heading + "」的核心结论，并举一例说明。",
     answer: statement,
-    reason: c.exampleZh || c.example,
+    reason: example,
   };
 }
 
@@ -139,7 +164,13 @@ export function studyGuide(batch: Batch, chapter: Chapter) {
   const units = chapter.concepts.map((c) => {
     const body = short(c.body, c.bodyZh);
     const first = steps(body)[0];
-    const focus = c.focus || (first?.length <= 170 ? first : c.heading);
+    const focus =
+      c.focus ||
+      (first?.length <= 170 &&
+      !/[:：—<>]/u.test(first) &&
+      !/\w\.\w{2,5}\b/u.test(first)
+        ? first
+        : c.heading);
     const example = steps(short(c.example, c.exampleZh));
     const terms =
       language === "bilingual"

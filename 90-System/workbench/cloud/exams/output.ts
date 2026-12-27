@@ -141,7 +141,7 @@ export function normalizeExamPlan(raw: unknown) {
 // Normalize only unambiguous representations of provider fields. Do not
 // coerce user commands or guess an answer, page, award or quotation. The
 // strict schemas and all semantic checks still see every unknown field.
-export function normalizeExamUnit(raw: unknown, notes: boolean) {
+export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
   if (!object(raw)) return raw;
   const unit = structuredClone(raw);
   // Some bilingual replies encode a literal backslash-n at the paragraph
@@ -184,7 +184,7 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
   if (notes && object(unit.chapter)) {
     const c = unit.chapter;
     paragraphs(c);
-    if (Array.isArray(c.concepts))
+    if (guide && Array.isArray(c.concepts))
       for (const concept of c.concepts) {
         if (!object(concept)) continue;
         for (const k of ["focus", "condition", "pitfall", "formula"])
@@ -209,6 +209,11 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
             quiz.reason = quiz.explanation;
             delete quiz.explanation;
           }
+          if (
+            typeof quiz.answer === "boolean" ||
+            Number.isSafeInteger(quiz.answer)
+          )
+            quiz.answer = String(quiz.answer);
           paragraphs(quiz);
           if (key === "quiz") concept.check ??= quiz.prompt;
           // Missing solutions fall back to local retrieval practice, never a guessed answer.
@@ -280,6 +285,13 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       if (Array.isArray(q.parts))
         for (const part of q.parts) {
           if (!object(part)) continue;
+          if (
+            guide &&
+            Array.isArray(part.refs) &&
+            Array.isArray(q.refs) &&
+            JSON.stringify(part.refs) === JSON.stringify(q.refs)
+          )
+            delete part.refs;
           paragraphs(part);
           part.marks = integer(part.marks);
           if (Number.isSafeInteger(part.answer))
