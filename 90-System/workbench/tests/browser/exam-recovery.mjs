@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { chromium, webkit } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 
@@ -103,7 +104,7 @@ try {
   const chapter = async (id, book) =>
     (await (await api("?id=" + id + "&book=" + book + "&part=notes")).json())
       .reading.chapter;
-  const downloadChapter = async (name, book) => {
+  const downloadChapter = async (name, book, expected) => {
     await page
       .getByLabel("文件目录", { exact: true })
       .selectOption(String(book));
@@ -111,7 +112,28 @@ try {
     await button("下载讲义 PDF").tap();
     const filename = path.join(out, name + "-" + book + ".pdf");
     await (await ready).saveAs(filename);
-    assert.equal(fs.readFileSync(filename).subarray(0, 5).toString(), "%PDF-");
+    const bytes = fs.readFileSync(filename);
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    const job = getDocument({
+      data: new Uint8Array(bytes),
+      useSystemFonts: true,
+      verbosity: 0,
+    });
+    try {
+      const pdf = await job.promise;
+      // These short samples fit one page, including the review reminder.
+      assert.equal(pdf.numPages, 1, filename);
+      const content = await (await pdf.getPage(1)).getTextContent();
+      const text = content.items
+        .map((item) => item.str ?? "")
+        .join("")
+        .replace(/\s+/gu, "");
+      assert.ok(text.includes("TOPIC0" + book));
+      assert.ok(text.includes(expected.replace(/\s+/gu, "")), filename);
+      assert.ok(text.includes("AI生成的练习材料"));
+    } finally {
+      await job.destroy();
+    }
   };
   const start = async (difficulty) => {
     await page.goto(f.url + "/exams");
@@ -181,7 +203,11 @@ try {
         "Source File: Opportunity cost.docx.",
       ),
     );
-    await downloadChapter("retry-source", book);
+    await downloadChapter(
+      "retry-source",
+      book,
+      "Source File: Opportunity cost.docx.",
+    );
   }
   assert.equal(sent(), 8);
 
@@ -219,7 +245,8 @@ try {
     (await chapter(cost.id, 2)).concepts[0].body.includes("$0 < input < 10$"),
   );
   assert.ok((await chapter(cost.id, 2)).concepts[0].body.includes("x < p > 1"));
-  for (const book of [1, 2]) await downloadChapter("cost", book);
+  for (const book of [1, 2])
+    await downloadChapter("cost", book, "Cost profile:");
   assert.equal(sent(), 13);
 
   await start("混合错误");
@@ -310,7 +337,7 @@ try {
     for (const book of [1, 2]) {
       const body = (await chapter(batch.id, book)).concepts[0].body;
       assert.ok(body.startsWith(text));
-      await downloadChapter(name, book);
+      await downloadChapter(name, book, text);
     }
     assert.equal(sent() - before, 3, "plan and two chapters only");
     console.log(difficulty, "2/2, two downloads, three local sends");
