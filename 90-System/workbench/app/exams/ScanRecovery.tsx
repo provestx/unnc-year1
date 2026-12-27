@@ -12,6 +12,9 @@ export function ScanRecovery({
   restored,
   onBusy,
   adjust,
+  singlePage,
+  replace,
+  onCourses,
   resume,
   useReadable,
 }: {
@@ -22,6 +25,9 @@ export function ScanRecovery({
   restored: boolean;
   onBusy: (value: boolean) => void;
   adjust: () => void;
+  singlePage: boolean;
+  replace: () => void;
+  onCourses: () => void;
   resume: () => void;
   useReadable: () => void;
 }) {
@@ -41,6 +47,7 @@ export function ScanRecovery({
     from === to ? "第 " + from + " 页" : "第 " + from + "–" + to + " 页";
   const complete = progress && progress.checked === progress.total;
   const blank = complete && !progress.readable;
+  const onlyPage = singlePage || (last === 1 && (!source.to || allPages));
   const detail =
     explicit && progress && !complete
       ? "已处理 " +
@@ -174,16 +181,18 @@ export function ScanRecovery({
     >
       <strong>
         《{title}》
-        {restored
-          ? "已保留上次的选页"
-          : allPages
-            ? "已全选 " + to + " 页"
-            : explicit
-              ? "已选择第 " +
-                from +
-                (last && last !== from ? "–" + last : "") +
-                " 页"
-              : "所选页没有可读文字"}
+        {onlyPage && !progress?.readable
+          ? "唯一一页没有可读文字"
+          : restored
+            ? "已保留上次的选页"
+            : allPages
+              ? "已全选 " + to + " 页"
+              : explicit
+                ? "已选择第 " +
+                  from +
+                  (last && last !== from ? "–" + last : "") +
+                  " 页"
+                : "所选页没有可读文字"}
       </strong>
       <p role="status" aria-live="polite">
         {running
@@ -194,22 +203,27 @@ export function ScanRecovery({
               ? " 已处理 " + progress.checked + " / " + progress.total + " 页。"
               : "")
           : blank
-            ? range + "未识别到文字，可能是空白页或图片不清晰。请调整页码。"
+            ? onlyPage
+              ? "这份资料只有一页，未识别到文字。请更换资料，或到课程中检查原件。"
+              : range + "未识别到文字，可能是空白页或图片不清晰。请调整页码。"
             : complete
-              ? "所选页面已处理，可继续分析蓝图。"
-              : explicit && (last || notice)
-                ? detail +
-                  (notice ||
-                    "将分批识别" +
-                      range +
-                      "，跳过已有文字和已处理的页面，完成后继续分析蓝图。")
-                : notice ||
-                  (last
-                    ? (last > to
-                        ? "共 " + last + " 页，先识别" + range + "。"
-                        : "将识别" + range + "。") +
-                      "OCR 会跳过已有文字的页面，完成后继续分析蓝图。"
-                    : "正在读取页数…")}
+              ? "所选页面已处理，可继续分析资料。"
+              : onlyPage
+                ? notice ||
+                  "请换一份资料。如果原件上有文字，也可以先用 OCR 识别。"
+                : explicit && (last || notice)
+                  ? detail +
+                    (notice ||
+                      "将分批识别" +
+                        range +
+                        "，跳过已有文字和已处理的页面，完成后继续分析资料。")
+                  : notice ||
+                    (last
+                      ? (last > to
+                          ? "共 " + last + " 页，先识别" + range + "。"
+                          : "将识别" + range + "。") +
+                        "OCR 会跳过已有文字的页面，完成后继续分析资料。"
+                      : "正在读取页数…")}
       </p>
       {(running ||
         (explicit && progress && !complete && progress.checked > 0)) && (
@@ -236,14 +250,24 @@ export function ScanRecovery({
           </Button>
         ) : (
           <>
+            {onlyPage && (
+              <Button
+                type="button"
+                variant={progress?.readable ? "outline" : "default"}
+                onClick={replace}
+              >
+                换一份资料
+              </Button>
+            )}
             {complete && !blank ? (
               <Button type="button" onClick={resume}>
-                继续分析蓝图
+                继续分析资料
               </Button>
             ) : (
               !blank && (
                 <Button
                   type="button"
+                  variant={onlyPage ? "outline" : "default"}
                   disabled={!last && !notice}
                   onClick={scan}
                 >
@@ -265,9 +289,15 @@ export function ScanRecovery({
                 </span>
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={adjust}>
-              调整页码
-            </Button>
+            {onlyPage ? (
+              <Button type="button" variant="ghost" onClick={onCourses}>
+                查看课程资料
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={adjust}>
+                调整页码
+              </Button>
+            )}
           </>
         )}
       </div>

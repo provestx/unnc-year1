@@ -12,7 +12,6 @@ import {
   StudioPage,
   StudioMasthead,
   StudioResponsiveSheet,
-  FileTypeEmblem,
 } from "@/components/ui/studio";
 import { ContentLoading } from "@/components/content-loading";
 import { resolveMaterialCourseId } from "../../lib/materials/display";
@@ -29,22 +28,36 @@ import {
   type Client,
   type Preview,
 } from "./client";
-import { PageChoice } from "./PageChoice";
+import { Selection } from "./Selection";
+import {
+  examDrafts,
+  selectionKey,
+  type Draft,
+  type EditedPlan,
+} from "./drafts";
 import { ScanRecovery } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
 import { Downloads } from "./Downloads";
+import {
+  availableFiles,
+  checkpoint,
+  currentStep,
+  correctionLabel,
+  practiceReady,
+  problems,
+} from "./quality";
+import { Corrections, RetryDetails } from "./Corrections";
 import "./exams.css";
 
 const states = {
   queued: "待生成",
   running: "正在生成",
   confirm: "待确认范围",
-  complete: "已完成",
-  failed: "未完成",
+  complete: "已生成",
+  failed: "生成中断",
   uncertain: "正在确认结果",
   cancelled: "已停止",
 };
-const roles = { mock: "参考模考题", course: "课程资料", syllabus: "考纲" };
 const modes = { mock: "模拟试卷", notes: "考前讲义" };
 type Catalog = Awaited<ReturnType<Client["catalog"]>>;
 const failure = {
@@ -56,7 +69,7 @@ const failure = {
   exam_chart: "图表数据与题目或示例不一致，可重新生成这一部分。",
   exam_answer: "计算或答案未能核对一致，可重新生成这一部分。",
   exam_language: "中英文内容未能核对一致，可继续补全。",
-  exam_layout: "题量、分问或分值与蓝图不符，可继续补全。",
+  exam_layout: "题量、分问或分值与设置不符，可继续补全。",
   exam_scope: "内容偏离了确认的主题，可按原范围继续生成。",
   exam_originality: "有题目与已有内容重复，可换一道新题。",
   exam_leak: "题面提前给出了答案，可重新生成这一部分。",
@@ -70,14 +83,22 @@ const failure = {
 
 function progressLabel(batch: Batch, waiting: boolean) {
   if (waiting) return "已保存进度";
-  if (batch.state === "failed" && batch.done) return "部分完成";
+  if (batch.state === "failed" && problems(batch).length)
+    return "需修正 " + problems(batch).length + " 题";
+  if (practiceReady(batch)) return "可练习 · 试卷已通过检查";
+  if (batch.state === "failed" && batch.failure === "exam_answer")
+    return "答案需修正";
+  if (batch.state === "failed" && batch.failure === "exam_reference")
+    return "引用需核对";
+  if (batch.state === "complete")
+    return batch.input.mode === "notes" ? "可阅读" : "已生成 · 请核对后练习";
   if (batch.state !== "running" && batch.state !== "queued")
     return states[batch.state];
   if (batch.translating) return "正在补全中文解析";
   if (batch.missing === "chapter") return "正在补全讲义正文";
   if (batch.missing === "questions") return "正在补全题目";
   if (batch.repair) return "正在修正本次内容";
-  if (!batch.plan) return "正在分析范围与蓝图";
+  if (!batch.plan) return "正在分析资料";
   return (
     "正在生成第 " +
     (batch.done + 1) +
@@ -87,24 +108,92 @@ function progressLabel(batch: Batch, waiting: boolean) {
 
 function resumeLabel(batch: Batch) {
   if (batch.translating) return "继续补译";
+  const pending = currentStep(batch)?.pending;
+  if (pending) {
+    const more = batch.progress + 1 < batch.total ? "并继续" : "";
+    if (!pending.length) return "补全公式表" + more;
+    return (
+      (problems(batch).length ? "修正" : "补全") +
+      "第 " +
+      pending.join("、") +
+      " 题" +
+      more
+    );
+  }
+  const correction = correctionLabel(batch);
+  if (correction) return correction;
   if (!batch.plan) return "重新分析范围";
   if (batch.missing === "chapter") return "补全讲义正文";
   if (batch.missing === "questions") return "补全题目";
-  return batch.input.mode === "notes" ? "继续生成本章" : "继续生成本套";
+  return batch.total > 0
+    ? "从第 " + (batch.progress + 1) + " 步继续"
+    : "继续生成";
+}
+
+function savedStep(batch: Batch) {
+  if (!batch.plan || !batch.total || batch.progress >= batch.total) return "";
+  const unit = currentStep(batch);
+  if (!unit) return "";
+  if (unit.topic) return "下一步为第 " + unit.book + " 章 · " + unit.topic;
+  if (!unit.type) return "";
+  // Older records identify a scheduled group, not the individual failures.
+  const scope = unit.pending
+    ? unit.pending.length
+      ? "待补第 " + unit.pending.join("、") + " 题"
+      : "待补公式表"
+    : "第 " +
+      unit.first +
+      (unit.size > 1 ? "–" + (unit.first + unit.size - 1) : "") +
+      " 题";
+  return (
+    "当前范围为第 " +
+    unit.book +
+    " 套 · " +
+    unit.type +
+    " · " +
+    scope +
+    (unit.saved && !batch.translating
+      ? " · 本套已保留 " + unit.saved + " 题"
+      : "")
+  );
+}
+
+function taskName(b: BatchSummary, detail?: Batch) {
+  const plan = detail?.plan;
+  if (!plan)
+    return (
+      b.titles[0] +
+      (b.titles.length > 1 ? " 等 " + b.titles.length + " 份" : "")
+    );
+  if (b.mode === "notes")
+    return (
+      plan.topics[0] +
+      (plan.topics.length > 1 ? " 等 " + plan.topics.length + " 章" : "")
+    );
+  return (
+    (plan.sections.every((s) => s.choice)
+      ? "单选卷"
+      : plan.sections.length > 1
+        ? "混合卷"
+        : (plan.sections[0]?.type ?? "模拟卷")) +
+    (plan.minutes ? " · " + plan.minutes + " 分钟" : "")
+  );
 }
 
 function PreviewSheet({
   client,
   id,
   course,
+  initialPage,
   close,
 }: {
   client: Client;
   id: string;
   course: string;
+  initialPage: number;
   close: () => void;
 }) {
-  const [page, go] = useState(1);
+  const [page, go] = useState(initialPage);
   const [data, set] = useState<Preview>();
   const [error, fail] = useState("");
   useEffect(() => {
@@ -174,31 +263,85 @@ type Props = {
   provider: string;
   initialCourse: string;
   onCourses: (course: string) => void;
+  onCourseChange: (course: string) => void;
 };
 export default function Exams({
   owner,
   csrf,
   provider,
   initialCourse,
+  onCourseChange,
   onCourses,
 }: Props) {
   const client = useMemo(() => examClient(owner, csrf), [owner, csrf]);
   const [catalog, load] = useState<Catalog>();
-  const [course, choose] = useState("");
-  const [input, select] = useState<Inputs>({
+  const drafts = useMemo(() => examDrafts(owner), [owner]);
+  const [entryCourse] = useState(initialCourse);
+  const [input, select] = useState<Draft>({
     mode: "mock",
     courseId: "",
     sources: [],
+    goal: "reference",
   });
+  const course = input.courseId;
+  const [totals, setTotals] = useState<Record<string, number | undefined>>({});
+  const setPageTotal = useCallback(
+    (id: string, n?: number) => setTotals((prior) => ({ ...prior, [id]: n })),
+    [],
+  );
+  const [edits, saveEdits] = useState<EditedPlan[]>([]);
+  const rememberPlan = useCallback((draft: EditedPlan) => {
+    saveEdits((current) =>
+      [
+        draft,
+        ...current.filter(
+          (item) => item.id !== draft.id || item.goal !== draft.goal,
+        ),
+      ].slice(0, 24),
+    );
+  }, []);
+  const last = edits.find((e) => e.key === selectionKey(input));
   const customRanges = useRef(
     new Map<string, { from?: number; to?: number }>(),
   );
   const [search, filter] = useState("");
   const [preview, inspect] = useState("");
+  const [previewPage, setPreviewPage] = useState(1);
   const previewTrigger = useRef<HTMLButtonElement>(null);
   const [library, showLibrary] = useState(false);
   const [history, list] = useState<BatchSummary[]>();
+
   const [batch, setBatch] = useState<Batch>();
+  const downloadBatch = batch && availableFiles(batch);
+  const [advancing, setAdvancing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [recent, setRecent] = useState<Record<string, Batch>>({});
+  const [latestId, setLatestId] = useState("");
+  const historyContentOrder = useMemo(
+    () =>
+      history?.toSorted((a, b) => {
+        const rank = (h: BatchSummary) =>
+          h.id === latestId
+            ? 0
+            : h.state === "complete" || h.state === "cancelled"
+              ? 2
+              : 1;
+        return rank(a) - rank(b);
+      }),
+    [history, latestId],
+  );
+  const [readAt, setReadAt] = useState(0);
+  const reusable =
+    last && recent[last.id]?.state === "confirm"
+      ? last.id
+      : history?.find(
+          (h) =>
+            h.state === "confirm" &&
+            (!recent[h.id] || recent[h.id].state === "confirm") &&
+            (h.id === last?.id ||
+              (recent[h.id] &&
+                selectionKey(recent[h.id].input) === selectionKey(input))),
+        )?.id;
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [paused, pause] = useState(false);
@@ -221,11 +364,11 @@ export default function Exams({
       .then((data) => {
         if (!open) return;
         load(data);
-        const requested = resolveMaterialCourseId(initialCourse, data.courses);
+        const requested = resolveMaterialCourseId(entryCourse, data.courses);
         const pending = client.pendingSelection();
         if (
           pending &&
-          (!requested || requested === pending.input.courseId) &&
+          (!entryCourse || requested === pending.input.courseId) &&
           pending.input.sources.every((s) =>
             data.materials.some(
               (m) =>
@@ -234,8 +377,14 @@ export default function Exams({
             ),
           )
         ) {
-          choose(pending.input.courseId);
-          select(pending.input);
+          select({
+            ...drafts.restore(
+              pending.input.courseId,
+              data.materials,
+              pending.input.mode,
+            ),
+            ...pending.input,
+          });
           op.current = { key: JSON.stringify(pending.input), id: pending.id };
           setReadingId(pending.id);
           setIssue(
@@ -244,14 +393,19 @@ export default function Exams({
           fail("resume-scan");
           return;
         }
-        choose(
-          requested ??
+        const initial = entryCourse
+          ? (requested ?? "")
+          : (requested ??
+            resolveMaterialCourseId(
+              drafts.recent() ?? undefined,
+              data.courses,
+            ) ??
             data.courses.find((c) =>
               data.materials.some((m) => m.courseId === c.courseId),
             )?.courseId ??
             data.courses[0]?.courseId ??
-            "",
-        );
+            "");
+        select(drafts.restore(initial, data.materials));
       })
       .catch((e) => {
         if (open) fail(errorText(e));
@@ -259,9 +413,12 @@ export default function Exams({
     return () => {
       open = false;
     };
-  }, [client, initialCourse, reload]);
+  }, [client, entryCourse, reload, drafts]);
   useEffect(() => {
-    if (!course) return;
+    if (course) drafts.save(input);
+  }, [course, input, drafts]);
+  useEffect(() => {
+    if (!course || (batch && !library)) return;
     let open = true;
     client
       .get({ courseId: course })
@@ -277,7 +434,29 @@ export default function Exams({
     return () => {
       open = false;
     };
-  }, [client, course, library, batch?.state, reload, historyRefresh]);
+  }, [client, course, library, batch, reload, historyRefresh]);
+  // Older summaries contain only a counter of finished books. Read the
+  // latest saved steps on demand, never trigger a model call on inspection.
+  useEffect(() => {
+    if (!historyContentOrder || batch) return;
+    const controller = new AbortController();
+    for (const item of historyContentOrder.slice(0, 4)) {
+      client
+        .get({ id: item.id }, controller.signal)
+        .then(({ batch: detail }) => {
+          if (
+            !controller.signal.aborted &&
+            detail.id === item.id &&
+            detail.input.courseId === course
+          )
+            setRecent((current) => ({ ...current, [item.id]: detail }));
+        })
+        .catch(() => {
+          /* A revoked record remains selectable for its precise error. */
+        });
+    }
+    return () => controller.abort();
+  }, [client, course, historyContentOrder, batch]);
   const run = useCallback(
     async (work: () => Promise<Batch>, background = false) => {
       const seq = ++active.current;
@@ -285,9 +464,15 @@ export default function Exams({
       setIssue(undefined);
       setRetryStop(false);
       setBusy(!background);
+      setAdvancing(background);
       try {
         const b = await work();
         if (active.current === seq) {
+          if (b.input.courseId !== course)
+            throw Error("记录与当前课程不符，请返回考试库。");
+          setReadAt(Date.now());
+          setRecent((current) => ({ ...current, [b.id]: b }));
+          setLatestId(b.id);
           setBatch(b);
           showLibrary(false);
         }
@@ -299,32 +484,60 @@ export default function Exams({
           fail(stopTarget.current ? "尚未确认停止，请重试。" : errorText(e));
         }
       } finally {
-        if (active.current === seq) setBusy(false);
+        if (active.current === seq) {
+          setBusy(false);
+          setAdvancing(false);
+        }
       }
     },
-    [],
+    [course],
   );
+  // React may not commit disabled before two clicks in the same turn.
+  // A check or stop can still supersede an active generation request.
+  const requests = useRef(new Set<string>());
   const action = useCallback(
-    (b: Batch, action: string, params: object = {}, background = false) =>
-      run(
-        () =>
-          client.post({ id: b.id, revision: b.revision, action, ...params }),
-        background,
-      ),
+    async (
+      b: Batch,
+      action: string,
+      params: object = {},
+      background = false,
+    ) => {
+      const key = [b.id, b.revision, action].join("/");
+      if (requests.current.has(key)) return;
+      requests.current.add(key);
+      try {
+        await run(
+          () =>
+            client.post({ id: b.id, revision: b.revision, action, ...params }),
+          background,
+        );
+      } finally {
+        requests.current.delete(key);
+      }
+    },
     [run, client],
   );
   const read = useCallback(
-    (id: string, inspectOnly = true) => {
+    (id: string, inspectOnly = true, reuse = false) => {
+      if (inspectOnly) setCreating(reuse);
       pause(inspectOnly);
       readTarget.current = id;
       setReadingId(id);
       stopTarget.current = null;
-      return run(async () => (await client.get({ id })).batch);
+      return run(async () => {
+        const result = (await client.get({ id })).batch;
+        if (
+          result.id !== id ||
+          (reuse && selectionKey(result.input) !== selectionKey(input))
+        )
+          throw Error("资料范围已变化，请重新选择。");
+        return result;
+      });
     },
-    [client, run],
+    [client, run, input],
   );
   useEffect(() => {
-    if (!batch || busy || error || library) return;
+    if (!batch || busy || error || library || advancing) return;
     if (batch.state === "queued" && !paused) {
       const timer = setTimeout(() => action(batch, "advance", {}, true), 200);
       return () => clearTimeout(timer);
@@ -332,21 +545,22 @@ export default function Exams({
     if (batch.state === "running") {
       const timer = setTimeout(
         () =>
-          Date.now() - batch.attempt!.since > 150000
+          !paused && Date.now() - batch.attempt!.since > 150000
             ? action(batch, "recover")
             : read(batch.id, paused),
         2500,
       );
       return () => clearTimeout(timer);
     }
-  }, [action, batch, busy, error, library, read, paused]);
+  }, [action, batch, busy, error, library, read, paused, advancing]);
   const step = !batch ? 1 : batch.count ? 3 : 2;
+  const confirming = batch?.state === "confirm";
   useEffect(() => {
     if (step > 1) {
       heading.current?.focus({ preventScroll: true });
       heading.current?.scrollIntoView({ block: "start" });
     }
-  }, [step]);
+  }, [step, batch?.id, confirming]);
   // The mobile dock is outside the scrolling page. When a downward
   // scroll ends with only part of the primary action above the dock,
   // reveal its bottom edge. Never shift an input during a tap or typing.
@@ -402,46 +616,44 @@ export default function Exams({
     setRetryStop(false);
     active.current++;
     setBatch(undefined);
+    setCreating(false);
+    setAdvancing(false);
     setBusy(false);
     fail("");
     op.current = { key: "", id: "" };
-    if (batch) {
-      // A choice to skip unread pages applies only to the current analysis.
+    // Viewing a different record must not replace the active selection.
+    if (input.sources.some((s) => s.readableOnly))
       select({
-        ...batch.input,
-        sources: batch.input.sources.map((source) => ({
-          ...source,
-          readableOnly: undefined,
-        })),
+        ...input,
+        sources: input.sources.map((s) => ({ ...s, readableOnly: undefined })),
       });
-      choose(batch.input.courseId);
-    }
   }
   function create(selection = input) {
     pause(false);
-    const data = { ...selection, courseId: course };
+    setCreating(true);
+    const data: Inputs = {
+      courseId: course,
+      mode: selection.mode,
+      sources: selection.sources,
+    };
     const key = JSON.stringify(data);
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
     readTarget.current = op.current.id;
     setReadingId(op.current.id);
     const id = op.current.id;
+    if (requests.current.has(id)) return;
+    requests.current.add(id);
     void run(async () => {
       const next = await client.post({ action: "create", input: data, id });
       if (client.pendingSelection()?.id === id) client.forgetSelection();
       return next;
-    });
+    }).finally(() => requests.current.delete(id));
   }
   const files = catalog?.materials.filter((m) => m.courseId === course) ?? [];
-  const match = files.filter((m) =>
-    (m.displayName ?? m.filename)
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
-  );
   const selected = input.sources;
-  const required = input.mode === "mock" ? "mock" : "course";
-  function changeSelection(next: Inputs) {
+  function changeSelection(next: Draft) {
     client.forgetSelection();
-    if (issue?.reason.startsWith("file-")) {
+    if (issue?.reason.startsWith("file-") || issue?.code === "INVALID_INPUT") {
       fail("");
       setIssue(undefined);
     }
@@ -457,10 +669,12 @@ export default function Exams({
   function choosePages(source: Inputs["sources"][number], total?: number) {
     const { versionId, from, to } = source;
     if (total) {
-      customRanges.current.set(versionId, { from, to });
+      customRanges.current.set(course + input.mode + versionId, { from, to });
       update(versionId, { allPages: true, from: 1, to: total });
     } else {
-      const previous = customRanges.current.get(versionId);
+      const previous = customRanges.current.get(
+        course + input.mode + versionId,
+      );
       update(versionId, {
         allPages: undefined,
         from: previous?.from,
@@ -473,7 +687,58 @@ export default function Exams({
   }
   const title = catalog?.courses.find((c) => c.courseId === course)?.name ?? "";
   const waiting = paused && batch?.state === "queued";
-  const working = batch && ["running", "queued"].includes(batch.state);
+  const delayed =
+    batch?.state === "running" &&
+    paused &&
+    batch.attempt &&
+    readAt - batch.attempt.since > 150000;
+  const working =
+    !error && ((batch?.state === "running" && !delayed) || advancing);
+  const mode = batch?.input.mode ?? input.mode;
+  const goal = creating
+    ? input.goal
+    : (edits.find((e) => e.id === batch?.id)?.goal ?? "reference");
+  const previous =
+    batch &&
+    edits.find(
+      (e) =>
+        e.key === selectionKey(batch.input) &&
+        e.goal === goal &&
+        (creating || e.id === batch.id),
+    );
+  function switchDraft(next: string, mode?: Inputs["mode"]) {
+    if (!catalog) return;
+    reset();
+    filter("");
+    if (next !== course) {
+      list(undefined);
+      setHistoryError(false);
+      setRecent({});
+      setLatestId("");
+      setTotals({});
+      onCourseChange(next);
+    }
+    select(drafts.restore(next, catalog.materials, mode));
+  }
+  function openSource(button: HTMLButtonElement, id: string, page: number) {
+    previewTrigger.current = button;
+    setPreviewPage(page);
+    inspect(id);
+  }
+  function replaceFile() {
+    changeSelection({
+      ...input,
+      sources: selected.filter((_, i) => i !== fileIndex),
+    });
+    filter("");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          ".exam-picker :is(input,button:not(:disabled))",
+        )
+        ?.focus(),
+    );
+  }
   const problem = issue?.reason.match(
     /^file-(range|empty|scan|missing)-(\d+)$/,
   );
@@ -484,7 +749,12 @@ export default function Exams({
       ? batch.sources[fileIndex]?.title
       : (history?.find((b) => b.id === readingId)?.titles[fileIndex] ??
         files.find((m) => m.materialVersionId === file)?.filename);
-  const canAdjust = !!problem && problem[1] !== "missing" && !batch;
+  const canAdjust =
+    !!problem &&
+    problem[1] !== "missing" &&
+    !!file &&
+    !batch &&
+    (creating || error === "resume-scan");
   const canScan =
     canAdjust &&
     (problem[1] === "empty" || problem[1] === "scan") &&
@@ -504,6 +774,7 @@ export default function Exams({
         ?.focus(),
     );
   }
+  const singleBlank = canAdjust && problem[1] === "empty" && totals[file] === 1;
   const edit = issue && ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(issue.code);
   const missing = !!problem && !canAdjust;
   const message = problem
@@ -513,7 +784,9 @@ export default function Exams({
       (problem[1] === "range"
         ? "超出了原文范围，请调整起始页或末页。"
         : problem[1] === "empty"
-          ? "所选页没有可读文字，请换一页或在课程中完成识别。"
+          ? singleBlank
+            ? "唯一一页没有可读文字。"
+            : "所选页没有可读文字，请换一页或在课程中完成识别。"
           : "暂时无法读取。请在课程中查看或恢复原文件。")
     : error;
   const historyContent = (limit?: number) =>
@@ -529,7 +802,11 @@ export default function Exams({
         </Button>
       </p>
     ) : (
-      <History history={history?.slice(0, limit)} read={read} />
+      <History
+        history={historyContentOrder?.slice(0, limit)}
+        read={read}
+        recent={recent}
+      />
     );
   return (
     <StudioPage className="exam-space">
@@ -540,7 +817,7 @@ export default function Exams({
           <Button
             variant="outline"
             type="button"
-            disabled={!course || scanning}
+            disabled={!course || scanning || busy}
             onClick={() => showLibrary(true)}
           >
             <FolderClock />
@@ -549,7 +826,11 @@ export default function Exams({
         }
       />
       <div className="exam-steps" ref={heading} tabIndex={-1}>
-        {["选择资料", "核对蓝图", "下载文件"].map((s, i) => (
+        {[
+          "选择资料",
+          mode === "mock" ? "确认考点和题型" : "确认章节",
+          "查看与下载",
+        ].map((s, i) => (
           <span key={s} aria-current={i + 1 === step ? "step" : undefined}>
             <b aria-hidden>0{i + 1}</b> {s}
           </span>
@@ -567,12 +848,15 @@ export default function Exams({
             if (value)
               client.saveSelection(
                 op.current.id,
-                { ...input, courseId: course },
+                { mode: input.mode, sources: input.sources, courseId: course },
                 fileIndex,
               );
             setScanning(value);
           }}
           adjust={adjustRange}
+          singlePage={totals[file] === 1}
+          replace={replaceFile}
+          onCourses={() => onCourses(course)}
           resume={() => create()}
           useReadable={() => {
             const next = {
@@ -596,6 +880,7 @@ export default function Exams({
               variant="outline"
               onClick={() => {
                 fail("");
+                if (singleBlank) return replaceFile();
                 if (missing) return onCourses(course);
                 if (canAdjust || edit) adjustRange();
                 else if (stopTarget.current) stop(stopTarget.current);
@@ -604,18 +889,29 @@ export default function Exams({
                 else refresh((n) => n + 1);
               }}
             >
-              {missing
-                ? "查看课程资料"
-                : canAdjust
-                  ? "调整页码"
-                  : edit
-                    ? "检查设置"
-                    : retryStop || !readingId
-                      ? "重试"
-                      : issue?.code === "NOT_FOUND"
-                        ? "返回选材"
-                        : "查看进度"}
+              {singleBlank
+                ? "换一份资料"
+                : missing
+                  ? "查看课程资料"
+                  : canAdjust
+                    ? "调整页码"
+                    : edit
+                      ? "检查设置"
+                      : retryStop || !readingId
+                        ? "重试"
+                        : issue?.code === "NOT_FOUND"
+                          ? "返回选材"
+                          : "查看进度"}
             </Button>
+            {singleBlank && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => onCourses(course)}
+              >
+                查看课程资料
+              </Button>
+            )}
           </div>
         )
       )}
@@ -626,9 +922,9 @@ export default function Exams({
           className="exam-sheet"
           id="exam-form"
           tabIndex={-1}
-          inert={scanning}
+          inert={scanning || busy}
         >
-          <div className="exam-row">
+          <div className="exam-row exam-toolbar">
             <SegmentedControl
               label="生成内容"
               value={input.mode}
@@ -645,22 +941,19 @@ export default function Exams({
                 },
               ]}
               onValueChange={(mode: Inputs["mode"]) => {
-                reset();
-                select({ ...input, mode, sources: [] });
+                if (mode !== input.mode) switchDraft(course, mode);
               }}
             />
             <select
               aria-label="考试课程"
               value={course}
-              onChange={(e) => {
-                reset();
-                choose(e.target.value);
-                select({ ...input, sources: [] });
-                filter("");
-                list(undefined);
-                fail("");
-              }}
+              onChange={(e) => switchDraft(e.target.value)}
             >
+              {!course && (
+                <option value="" disabled>
+                  请选择课程
+                </option>
+              )}
               {catalog.courses.map((c) => (
                 <option key={c.courseId} value={c.courseId}>
                   {c.name}
@@ -669,167 +962,29 @@ export default function Exams({
             </select>
           </div>
           <div className="exam-grid exam-selection">
-            <section>
-              <h2>
-                {input.mode === "mock" ? "选择参考模考题" : "选择课程资料"}
-              </h2>
-              <p>
-                {input.mode === "mock"
-                  ? "参考题型与分值另编新卷，试卷、答题卡与答案分开下载。"
-                  : "按章生成讲义，习题和答案分别下载。"}
-                可另选考纲限定范围。所选页文本将交给 {provider}
-                ，长资料可能只读取节选。
-              </p>
-              {files.length > 4 && (
-                <input
-                  type="search"
-                  placeholder="搜索本课程资料"
-                  aria-label="搜索本课程资料"
-                  value={search}
-                  onChange={(e) => filter(e.target.value)}
-                />
-              )}
-              <div className="exam-scroll">
-                {match.map((m) => {
-                  const id = m.materialVersionId,
-                    s = selected.find((x) => x.versionId === id);
-                  return (
-                    <div className="exam-item" key={id}>
-                      <div className="exam-row">
-                        <label className="exam-check">
-                          <input
-                            type="checkbox"
-                            checked={!!s}
-                            disabled={!s && selected.length >= 12}
-                            onChange={(e) =>
-                              changeSelection({
-                                ...input,
-                                sources: e.target.checked
-                                  ? [
-                                      ...selected,
-                                      { versionId: id, role: required },
-                                    ]
-                                  : selected.filter((x) => x.versionId !== id),
-                              })
-                            }
-                          />
-                          <FileTypeEmblem filename={m.filename} size="sm" />
-                          <span>{m.displayName ?? m.filename}</span>
-                        </label>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={(event) => {
-                            previewTrigger.current = event.currentTarget;
-                            inspect(id);
-                          }}
-                        >
-                          预览
-                        </Button>
-                      </div>
-                      {s && (
-                        <div className="exam-range">
-                          <select
-                            aria-label="资料用途"
-                            value={s.role}
-                            onChange={(e) =>
-                              update(id, {
-                                role: e.target.value as typeof s.role,
-                              })
-                            }
-                          >
-                            {Object.entries(roles).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v}
-                              </option>
-                            ))}
-                          </select>
-                          {!s.allPages && (
-                            <>
-                              <input
-                                type="number"
-                                id={"exam-range-" + id}
-                                aria-label="起始页"
-                                placeholder="首页"
-                                min={1}
-                                max={2000}
-                                value={s.from ?? ""}
-                                onChange={(e) =>
-                                  update(id, {
-                                    from: +e.target.value || undefined,
-                                  })
-                                }
-                              />
-                              <input
-                                type="number"
-                                aria-label="末页"
-                                placeholder="末页"
-                                min={s.from ?? 1}
-                                max={2000}
-                                value={s.to ?? ""}
-                                onChange={(e) =>
-                                  update(id, {
-                                    to: +e.target.value || undefined,
-                                  })
-                                }
-                              />
-                            </>
-                          )}
-                          <PageChoice
-                            client={client}
-                            courseId={course}
-                            source={s}
-                            choose={(total) => choosePages(s, total)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {!match.length && (
-                  <p>
-                    {files.length
-                      ? "没有匹配的资料。"
-                      : "请先在课程中上传并归档资料。"}
-                  </p>
-                )}
-              </div>
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => onCourses(course)}
-              >
-                前往课程与资料
-              </Button>
-            </section>
-            <div className="exam-actions">
-              <small>
-                已选 {selected.length} / 12 份 ·{" "}
-                {selected.some((s) => s.role === required)
-                  ? selected.every((s) => s.allPages)
-                    ? "全选 " +
-                      selected.reduce((n, s) => n + (s.to ?? 0), 0) +
-                      " 页"
-                    : selected.some((s) => s.readableOnly)
-                      ? "已选择跳过未识别页"
-                      : "留空使用已有文字"
-                  : "至少选一份" + roles[required]}
-              </small>
-              <Button
-                type="button"
-                disabled={
-                  busy ||
-                  !!error ||
-                  !selected.some((s) => s.role === required) ||
-                  selected.some((s) => (s.from ?? 1) > (s.to ?? 2000))
-                }
-                onClick={() => create()}
-              >
-                分析范围与蓝图
-              </Button>
-            </div>
+            <Selection
+              key={course + input.mode}
+              input={input}
+              client={client}
+              files={files}
+              totals={totals}
+              setPageTotal={setPageTotal}
+              provider={provider}
+              search={search}
+              filter={filter}
+              change={changeSelection}
+              choosePages={choosePages}
+              onCourses={() => onCourses(course)}
+              preview={(button, id) => {
+                previewTrigger.current = button;
+                inspect(id);
+              }}
+              analyze={() => create()}
+              disabled={busy || !!error}
+              reuse={reusable ? () => read(reusable, true, true) : undefined}
+            />
             <aside>
-              <h2>最近的文件包</h2>
+              <h2>最近任务</h2>
               {historyContent(4)}
               <p>请在生成前核对资料和范围。仅供自主练习，非官方试卷。</p>
             </aside>
@@ -850,6 +1005,9 @@ export default function Exams({
             <Blueprint
               key={batch.id}
               batch={batch}
+              goal={goal}
+              previous={previous}
+              onEdit={rememberPlan}
               busy={busy || !!error}
               confirm={(plan, count) => {
                 pause(false);
@@ -864,28 +1022,36 @@ export default function Exams({
               >
                 <div className="exam-row">
                   <div role="status">
-                    <strong>{progressLabel(batch, waiting)}</strong>
+                    <strong>
+                      {delayed ? "正在确认结果" : progressLabel(batch, waiting)}
+                    </strong>
                     {batch.total > 0 && (
                       <span>
                         {" · "}
                         {batch.done} / {batch.count}{" "}
                         {batch.input.mode === "mock" ? "套" : "章"}
-                        {working
-                          ? " · " + batch.progress + " / " + batch.total + " 步"
-                          : ""}
+                        {batch.state !== "complete" &&
+                          " · 已保存 " +
+                            batch.progress +
+                            " / " +
+                            batch.total +
+                            " 步"}
                       </span>
                     )}
                   </div>
-                  {waiting && (
+                  {!error && waiting && (
                     <Button
                       type="button"
                       disabled={busy}
                       onClick={() => pause(false)}
                     >
-                      继续生成
+                      {batch.plan
+                        ? "从第 " + (batch.progress + 1) + " 步继续"
+                        : "继续分析资料"}
                     </Button>
                   )}
-                  {batch.state === "failed" &&
+                  {!error &&
+                    batch.state === "failed" &&
                     batch.failure !== "source" &&
                     batch.failure !== "blocked" && (
                       <Button
@@ -899,19 +1065,22 @@ export default function Exams({
                         {resumeLabel(batch)}
                       </Button>
                     )}
-                  {(batch.state === "uncertain" ||
-                    (batch.state === "cancelled" && batch.attempt)) && (
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => action(batch, "recover")}
-                    >
-                      查看进度
-                    </Button>
-                  )}
-                  {(working ||
-                    batch.state === "uncertain" ||
-                    batch.state === "failed") && (
+                  {!error &&
+                    (batch.state === "uncertain" ||
+                      delayed ||
+                      (batch.state === "cancelled" && batch.attempt)) && (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          pause(true);
+                          void action(batch, "recover");
+                        }}
+                      >
+                        查看进度
+                      </Button>
+                    )}
+                  {working && !waiting && (
                     <Button
                       variant="outline"
                       type="button"
@@ -929,47 +1098,96 @@ export default function Exams({
                     aria-label="已完成生成步骤"
                   />
                 )}
+                {!error && batch.state === "uncertain" && (
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    variant="outline"
+                    onClick={() => stop(batch)}
+                  >
+                    结束等待并保留已有内容
+                  </Button>
+                )}
+                {!error && waiting && (
+                  <small>
+                    继续将使用 AI，保留已保存的步骤。查看记录不会重新生成。
+                  </small>
+                )}
                 {working && !waiting && (
                   <small>
-                    请保持本页打开，离开后可从考试库继续。停止会保留已完成的内容，已发出的请求可能仍会执行。
+                    请保持本页打开，离开后可从考试库继续。停止会保留已完成的内容，已发出的请求仍可能计入
+                    AI 用量。
                   </small>
                 )}
                 {batch.state === "cancelled" && batch.attempt ? (
                   <p>
                     已停止后续生成。已发出的请求仍可能执行，查看进度不会重新发送。
                   </p>
-                ) : batch.state === "uncertain" ? (
+                ) : batch.state === "uncertain" || delayed ? (
                   <p>暂时无法确认生成结果。查看进度不会重新发送资料。</p>
+                ) : batch.state === "failed" && problems(batch).length ? (
+                  <Corrections
+                    key={batch.revision}
+                    client={client}
+                    batch={batch}
+                    preview={openSource}
+                  />
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
-                    {failure[batch.failure]}
+                    {savedStep(batch) && (
+                      <>
+                        {savedStep(batch)}。<br />
+                      </>
+                    )}
+                    {batch.failure === "blocked" && checkpoint(batch)?.block
+                      ? "本次内容未通过检查，已停止后续生成。可返回选材调整范围。"
+                      : failure[batch.failure]}
+                    {["invalid", "response", "service"].includes(
+                      batch.failure,
+                    ) && <small> 记录编号 {batch.id}</small>}
                     {batch.missing === "chapter"
                       ? " 本章练习已保留。"
                       : batch.missing === "questions" &&
                           batch.input.mode === "notes"
                         ? " 本章正文已保留。"
                         : ""}
-                    {batch.done ? " 已完成的内容可在下方下载。" : ""}
+                    {batch.done ? " 之前生成的文件仍可在下方查看。" : ""}
                     {batch.failure !== "source" &&
                       batch.failure !== "blocked" &&
-                      " 继续生成会使用 AI。"}
+                      " 将保留已保存的步骤。继续可能增加 AI 用量，具体用量暂时无法估算。"}
                   </p>
                 ) : null}
+                {batch.state === "failed" && checkpoint(batch) && (
+                  <RetryDetails batch={batch} preview={openSource} />
+                )}
               </div>
               <details>
                 <summary>所选资料与范围</summary>
                 <Scope batch={batch} />
+                {batch.input.sources.map((source, i) => (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    key={source.versionId}
+                    onClick={(e) => {
+                      previewTrigger.current = e.currentTarget;
+                      inspect(source.versionId);
+                    }}
+                  >
+                    查看第 {i + 1} 份原文
+                  </Button>
+                ))}
                 <p>{batch.plan?.topics.join(" · ")}</p>
                 {batch.plan?.excluded && (
                   <p>不考范围 · {batch.plan.excluded}</p>
                 )}
               </details>
-              {!!batch.done && (
+              {downloadBatch && !!downloadBatch.done && (
                 <Downloads
                   key={batch.id}
                   onCourses={() => onCourses(course)}
                   client={client}
-                  batch={batch}
+                  batch={downloadBatch}
                   course={title}
                 />
               )}
@@ -982,8 +1200,10 @@ export default function Exams({
           client={client}
           id={preview}
           course={course}
+          initialPage={previewPage}
           close={() => {
             inspect("");
+            setPreviewPage(1);
             requestAnimationFrame(() => {
               previewTrigger.current?.focus({ preventScroll: true });
             });
@@ -1006,44 +1226,76 @@ export default function Exams({
 
 function History({
   history,
+  recent,
   read,
 }: {
   history?: BatchSummary[];
+  recent: Record<string, Batch>;
   read: (id: string) => void;
 }) {
-  if (!history) return <p role="status">读取中…</p>;
+  if (!history)
+    return (
+      <p role="status" className="exam-history-loading">
+        正在读取记录…
+      </p>
+    );
   if (!history.length)
     return <p>生成的文件会保存在这里，可随时回来下载或继续生成。</p>;
   return (
     <div>
-      {history.map((b) => (
-        <button
-          type="button"
-          className="exam-history"
-          key={b.id}
-          onClick={() => read(b.id)}
-        >
-          <span>
-            {modes[b.mode]}{" "}
-            <small>
-              {new Date(b.created).toLocaleString("zh-CN", {
-                month: "numeric",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </small>
-            <small>
-              {b.titles[0]}
-              {b.titles.length > 1 ? " 等 " + b.titles.length + " 份" : ""}
-            </small>
-          </span>
-          <span>
-            {b.state === "failed" && b.done ? "部分完成" : states[b.state]}{" "}
-            {b.count ? b.done + "/" + b.count : ""}
-          </span>
-        </button>
-      ))}
+      {history.map((b) => {
+        const detail =
+          recent[b.id]?.state === b.state ? recent[b.id] : undefined;
+        const issues = problems(detail ?? b);
+        const next =
+          b.state === "failed" && issues.length
+            ? "查看第 " + issues[0].number + " 题"
+            : b.state === "failed" && detail?.total
+              ? "第 " + (detail.progress + 1) + " 步"
+              : b.state === "confirm"
+                ? "确认设置"
+                : b.state === "complete"
+                  ? "查看文件"
+                  : b.state === "queued"
+                    ? "继续"
+                    : "查看进度";
+        return (
+          <button
+            type="button"
+            className="exam-history"
+            key={b.id}
+            onClick={() => read(b.id)}
+          >
+            <span>
+              {modes[b.mode]}{" "}
+              <small>
+                {new Date(b.created).toLocaleString("zh-CN", {
+                  month: "numeric",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </small>
+              <small>{taskName(b, detail)}</small>
+            </span>
+            <span>
+              {b.state === "failed" && issues.length
+                ? "需修正 " + issues.length + " 题"
+                : detail && practiceReady(detail)
+                  ? "可练习"
+                  : detail?.state === "failed" &&
+                      detail.failure === "exam_answer"
+                    ? "需修正"
+                    : detail?.state === "failed" &&
+                        detail.failure === "exam_reference"
+                      ? "引用需核对"
+                      : states[b.state]}{" "}
+              {b.count ? b.done + "/" + b.count : ""}
+              <small>{next}</small>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

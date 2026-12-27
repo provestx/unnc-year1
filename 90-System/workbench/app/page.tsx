@@ -3261,6 +3261,7 @@ function WorkbenchContent() {
                         view !== "today" &&
                         view !== "history" &&
                         view !== "practice" &&
+                        view !== "exams" &&
                         view !== "monitor"
                       }
                     />
@@ -3275,6 +3276,9 @@ function WorkbenchContent() {
                           accountSession.modelProvider ?? "站内 AI",
                         )}
                         initialCourse={location.course}
+                        onCourseChange={(course) =>
+                          navigate({ view: "exams", course }, true, false)
+                        }
                         onCourses={(course) =>
                           navigate({
                             view: "courses",
@@ -3712,6 +3716,12 @@ function WorkbenchContent() {
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
                         pentry={location.pentry}
+                        onExams={
+                          learningOpen
+                            ? (course) =>
+                                navigate({ view: "exams", course: course ?? "" })
+                            : undefined
+                        }
                         onPracticeHistory={() => openHistory()}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey

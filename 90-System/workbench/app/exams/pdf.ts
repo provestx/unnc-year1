@@ -12,6 +12,7 @@ import {
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
+import { chapterDisplay } from "./notes-display";
 
 export type Edition = {
   batch: Batch;
@@ -283,7 +284,8 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     );
   }
   if (part === "notes" && reading.chapter) {
-    const { concepts, gaps } = reading.chapter;
+    const { concepts } = reading.chapter;
+    const notes = chapterDisplay(batch, reading.chapter);
     p.para(
       "章节导航   /   " +
         concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
@@ -304,12 +306,16 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         p.para(label, { bold: true, keep: height < 186 ? height : 64 });
         p.para(body, opts);
       }
-      references(c.refs);
+      for (const ref of notes.references?.[i] ?? [])
+        p.para(
+          ref.label + "  /  " + ref.location + "   “" + ref.excerpt + "”",
+          { indent: 12, size: 9, color: "#424242", gap: 3 },
+        );
     }
     const scopeStyle = { size: 10, gap: 4 };
-    if (gaps) p.para("缺少依据    " + gaps, scopeStyle);
+    for (const [label, text] of notes.warnings)
+      p.para(label + "    " + text, scopeStyle);
     if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
-    if (plan.unknown) p.para("尚待核实    " + plan.unknown, scopeStyle);
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {

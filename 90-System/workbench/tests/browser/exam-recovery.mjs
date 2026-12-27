@@ -45,8 +45,7 @@ page.on("response", async (r) => {
   )
     updates.push((await r.json()).batch);
 });
-const complete = () =>
-  page.locator(".exam-progress").getByText("已完成", { exact: true }).waitFor();
+const complete = () => page.locator(".exam-progress[data-complete]").waitFor();
 
 function localDb() {
   const dir = path.join(
@@ -138,8 +137,11 @@ try {
   const start = async (difficulty) => {
     await page.goto(f.url + "/exams");
     await button("考前讲义").tap();
-    await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).tap();
-    await button("分析范围与蓝图").tap();
+    const source = page.getByRole("checkbox", {
+      name: new RegExp(seed.filename),
+    });
+    if (!(await source.isChecked())) await source.tap();
+    await button("分析所选资料").tap();
     await page.getByLabel("难度", { exact: true }).first().fill(difficulty);
     await button("确认生成 2 章").tap();
   };
@@ -191,7 +193,7 @@ try {
   const legacy = legacyBatch(id);
   await page.reload();
   await page.locator(".exam-history").filter({ hasText: "0/2" }).first().tap();
-  await button("继续生成本章").tap();
+  await button("从第 1 步继续").tap();
   await complete();
   const current = (await (await api("?id=" + legacy.id)).json()).batch;
   assert.deepEqual(current.plan, legacy.plan);
@@ -215,7 +217,10 @@ try {
   await page.getByText(/无法安全使用/u).waitFor();
   const blocked = updates.at(-1);
   assert.equal(blocked.failure, "blocked");
-  assert.equal(await button("继续生成本章").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: /从第 .*步继续/ }).count(),
+    0,
+  );
   assert.equal(
     (
       await api("", {
@@ -255,7 +260,10 @@ try {
   assert.equal(mixed.failure, "blocked");
   assert.equal(mixed.progress, 1);
   assert.equal(mixed.attempt, undefined);
-  assert.equal(await button("继续生成本章").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: /从第 .*步继续/ }).count(),
+    0,
+  );
   const first = await chapter(mixed.id, 1);
   assert.equal(
     (await api("?id=" + mixed.id + "&book=2&part=notes")).status(),
@@ -314,9 +322,9 @@ try {
   await bob.close();
   await page.reload();
   await page.locator(".exam-history").filter({ hasText: "1/2" }).first().tap();
-  await button("继续生成本章").waitFor();
+  await button("从第 2 步继续").waitFor();
   assert.equal(sent(), 16);
-  await button("继续生成本章").tap();
+  await button("从第 2 步继续").tap();
   await complete();
   await api("", retry);
   assert.equal(sent(), 17);
