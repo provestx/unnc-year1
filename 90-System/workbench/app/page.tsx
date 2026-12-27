@@ -52,7 +52,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
-  SidebarInset,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
@@ -2500,7 +2499,17 @@ function WorkbenchContent() {
     restore();
     return stop;
   }, [data, location, sessionValidationPending, sessionUnconfirmed]);
+  const openModule = (view: string, mode?: string) => {
+    if (!navigateRoot(view, mode)) return false;
+    onUploadOpenChange(false);
+    setUploadChooserScope(null);
+    setSidebarRootRevision((value) => value + 1);
+    return true;
+  };
   const initialLoading = !data && !error;
+  // Match the anonymous first paint to the pending validation screen.
+  // Confirmed sessions can keep using the workspace's own loading state.
+  const openingWorkspace = initialLoading && !accountSession;
   const identityPending =
     !isPreview &&
     !account?.username &&
@@ -2511,7 +2520,7 @@ function WorkbenchContent() {
   return (
     <SessionModelProvider.Provider value={accountSession?.modelProvider}>
       <style>{sessionValidationCss}</style>
-      {(sessionUnconfirmed || sessionValidationPending) && (
+      {(openingWorkspace || sessionUnconfirmed || sessionValidationPending) && (
         <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
@@ -2549,6 +2558,7 @@ function WorkbenchContent() {
           data-session-owner={account?.id}
           inert={
             maintenanceBlocked ||
+            openingWorkspace ||
             sessionUnconfirmed ||
             (sessionValidationPending && !initialLoading) ||
             undefined
@@ -2556,6 +2566,7 @@ function WorkbenchContent() {
           style={
             {
               "--sidebar-width": "228px",
+              visibility: openingWorkspace ? "hidden" : undefined,
             } as CSSProperties
           }
         >
@@ -2586,13 +2597,7 @@ function WorkbenchContent() {
                       accountPreview={isAccountPreview}
                       learningOpen={learningOpen}
                       followupLocked={followupEntryLocked}
-                      onNavigate={(view, mode) => {
-                        if (!navigateRoot(view, mode)) return false;
-                        onUploadOpenChange(false);
-                        setUploadChooserScope(null);
-                        setSidebarRootRevision((value) => value + 1);
-                        return true;
-                      }}
+                      onNavigate={openModule}
                     />
                   </SidebarMenu>
                 </SidebarGroupContent>
@@ -2602,25 +2607,13 @@ function WorkbenchContent() {
               {canOpenAdmin && (
                 <WorkbenchAdminLink
                   active={view === "admin"}
-                  onNavigate={() => {
-                    if (!navigateRoot("admin")) return false;
-                    onUploadOpenChange(false);
-                    setUploadChooserScope(null);
-                    setSidebarRootRevision((value) => value + 1);
-                    return true;
-                  }}
+                  onNavigate={() => openModule("admin")}
                 />
               )}
               <WorkbenchSettingsLink
                 label={settingsLabel}
                 active={view === "sync"}
-                onNavigate={() => {
-                  if (!navigateRoot("sync")) return false;
-                  onUploadOpenChange(false);
-                  setUploadChooserScope(null);
-                  setSidebarRootRevision((value) => value + 1);
-                  return true;
-                }}
+                onNavigate={() => openModule("sync")}
               />
               {canManagePasswords && (
                 <Button
@@ -2751,7 +2744,11 @@ function WorkbenchContent() {
               </div>
             </SidebarFooter>
           </Sidebar>
-          <SidebarInset>
+          {/* SidebarInset renders a main. Keep the single landmark on the skip target. */}
+          <div
+            data-slot="sidebar-inset"
+            className="relative flex w-full flex-1 flex-col"
+          >
             <header className="workbench-mobile-bar">
               <SidebarTrigger
                 className="workbench-nav-toggle"
@@ -2769,7 +2766,7 @@ function WorkbenchContent() {
                 <button
                   type="button"
                   className="studio-brand-trigger"
-                  onClick={() => navigate({ view: "today" })}
+                  onClick={() => openModule("today")}
                   aria-label="返回今天"
                 >
                   <WorkbenchBrand />
@@ -2813,13 +2810,7 @@ function WorkbenchContent() {
                         aria-label={item.label}
                         className={`studio-nav-tab${active ? " is-active" : ""}`}
                         aria-current={active ? "page" : undefined}
-                        onClick={() =>
-                          navigate(
-                            item.id === "practice"
-                              ? { view: "practice", mode: "recall" }
-                              : { view: item.id },
-                          )
-                        }
+                        onClick={() => openModule(item.id)}
                       >
                         <item.icon size={18} aria-hidden="true" />
                         <span>{item.short}</span>
@@ -2839,7 +2830,7 @@ function WorkbenchContent() {
                     <button
                       type="button"
                       className={`studio-icon-btn${view === "admin" ? " is-active" : ""}`}
-                      onClick={() => navigate({ view: "admin" })}
+                      onClick={() => openModule("admin")}
                       title="管理员管理"
                     >
                       管理
@@ -2860,7 +2851,7 @@ function WorkbenchContent() {
                   <button
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
-                    onClick={() => navigate({ view: "sync" })}
+                    onClick={() => openModule("sync")}
                     title={settingsLabel}
                   >
                     {settingsLabel === "状态与额度" ? "额度" : "设置"}
@@ -4078,7 +4069,7 @@ function WorkbenchContent() {
                 </WorkbenchPageTransition>
               )}
             </main>
-          </SidebarInset>
+          </div>
         </SidebarProvider>
       </BackgroundIntakeUploadProvider>
     </SessionModelProvider.Provider>

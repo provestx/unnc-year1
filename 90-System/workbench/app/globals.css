@@ -303,6 +303,10 @@ a:focus-visible {
   min-height: min(72vh, 56rem);
   view-transition-name: workbench-page;
 }
+/* During a spotlight the guide must be able to paint above the body portal. */
+.workbench-page:has(.first-practice-focus) {
+  view-transition-name: none;
+}
 .control-icon {
   width: 16px;
   height: 16px;

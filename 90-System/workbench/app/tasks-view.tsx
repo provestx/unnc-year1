@@ -232,7 +232,10 @@ export function TasksView({
       )
       .map((c) => ({ id: c.courseId, name: c.name, code: c.code })),
   ];
+  const filterPanel = useId();
   const filterToggle = useRef<HTMLButtonElement>(null);
+  const editorTrigger = useRef<HTMLElement | null>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
   const filterSearch = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [launch] = useState(() =>
@@ -490,6 +493,11 @@ export function TasksView({
   }, [location.tpage, page, navigate]);
   function open(t: Task | null, discardChecked = false, due = data.today) {
     if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
+    editorTrigger.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
     editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
     setReviewId(undefined);
     setUndo(null);
@@ -899,13 +907,16 @@ export function TasksView({
       title: disabled ? blockedReason(t, "remove") : undefined,
     };
   }
+  const GroupHeading = compact ? "h3" : "h2";
   const taskTitlePrefix = useId();
   function card(t: Task) {
     const titleId = taskTitlePrefix + "-" + encodeURIComponent(taskRouteId(t));
     const pending = pendingTask?.id === taskRouteId(t);
+    const isNext = mode === "list" && !compact && page === 1 && t === nextTask;
     return (
       <article
         className="task-center-card"
+        data-next={isNext || undefined}
         data-archived={t.archived || undefined}
         key={taskRouteId(t)}
         data-completed={t.completed}
@@ -950,6 +961,11 @@ export function TasksView({
           </ActionControl>
         )}
         <div className="task-card-main">
+          {isNext && (
+            <span className="task-next-label">
+              {t.reviewLink ? "接下来 · 练习复习" : "接下来"}
+            </span>
+          )}
           {mode === "board" && t === nextTask && (
             <span className="board-next">
               {dueViews.get(t) ? "最近截止" : "下一项"}
@@ -1008,7 +1024,11 @@ export function TasksView({
             </span>
           )}
         </div>
-        <div className="task-card-actions">
+        <div
+          className={
+            isNext ? "task-card-actions task-next-actions" : "task-card-actions"
+          }
+        >
           {!t.archived && (
             <Button
               variant="ghost"
@@ -1029,7 +1049,7 @@ export function TasksView({
               onClick={() => openQuick(t)}
             >
               <Eye className="size-4" aria-hidden="true" />
-              详情
+              {isNext && t.reviewLink ? "查看复习安排" : "详情"}
             </Button>
           )}
           <ArchiveTask
@@ -1053,24 +1073,48 @@ export function TasksView({
   const selectedTasks = monthTasks.filter(
     (t) => dueViews.get(t)?.date === selectedDay,
   );
+  const hasFilters = Boolean(
+    scope !== "all" ||
+    q ||
+    (!course && filter) ||
+    location.tshow !== "open" ||
+    activeRange !== "all",
+  );
   const filterTools = (
     <>
-      <button
-        ref={filterToggle}
-        className="task-filter-disclosure"
-        type="button"
-        aria-expanded={filtersOpen}
-        onClick={() => setFiltersOpen(!filtersOpen)}
+      <div
+        id={filterPanel}
+        className="task-controls"
+        data-expanded={filtersOpen}
       >
-        {filtersOpen ? "收起筛选" : "搜索与筛选"}
-        {showArchived
-          ? " · 已归档"
-          : q || filter || location.tshow !== "open"
-            ? " · 已筛选"
-            : ""}
-        <span aria-hidden="true">{filtersOpen ? "−" : "＋"}</span>
-      </button>
-      <div className="task-controls" data-expanded={filtersOpen}>
+        <div className="task-origin-tools">
+          <ChoiceBar
+            label="任务来源"
+            value={scope}
+            disabled={busy}
+            onChange={(value) => {
+              if (location.tpage === 1 || change({})) {
+                setRange("all");
+                setCompletedPage(1);
+                setScope(value);
+              }
+            }}
+            options={[
+              { value: "all", label: "全部来源" },
+              { value: "tasks", label: "普通待办" },
+              { value: "review", label: "练习复习" },
+            ]}
+          />
+          <details>
+            <summary>待办从哪里来？</summary>
+            <p>
+              用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
+            </p>
+            <p>
+              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。取消安排会归档待办，保留作答，可从已归档列表恢复。
+            </p>
+          </details>
+        </div>
         <div className="task-toolbar">
           <label className="task-filter-search">
             <span>搜索任务</span>
@@ -1128,6 +1172,41 @@ export function TasksView({
             </Button>
           </div>
         </div>
+        {mode === "list" && !showArchived && location.tshow === "open" && (
+          <div
+            className="task-periods"
+            role="group"
+            aria-label="按截止日期筛选"
+          >
+            {Object.entries({
+              all: "全部待办",
+              late: "往日逾期",
+              today: "今天",
+              week: "未来七天",
+              undated: "未定日期",
+            }).map(([key, text]) => (
+              <button
+                type="button"
+                aria-pressed={range === key}
+                key={key}
+                onClick={() => {
+                  if (location.tpage === 1 || change({})) {
+                    setRange(key);
+                    setCompletedPage(1);
+                  }
+                }}
+              >
+                {text}
+                <span>
+                  {
+                    matchingTasks.filter((t) => !t.completed && inRange(t, key))
+                      .length
+                  }
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="task-filter-summary">
         <p className="task-result-count" role="status">
@@ -1135,11 +1214,7 @@ export function TasksView({
           {mode === "calendar" ? monthTasks.length : tasks.length} 项匹配
           {q && ` · “${q}”`}
         </p>
-        {(scope !== "all" ||
-          q ||
-          (!course && filter) ||
-          location.tshow !== "open" ||
-          activeRange !== "all") && (
+        {hasFilters && (
           <Button
             variant="ghost"
             onClick={() => {
@@ -1166,34 +1241,6 @@ export function TasksView({
   return (
     <section className="tasks-view studio-flow-tasks" data-view={mode}>
       <div className="studio-flow-task-tools">
-        <div className="task-origin-tools">
-          <ChoiceBar
-            label="任务来源"
-            value={scope}
-            disabled={busy}
-            onChange={(value) => {
-              if (location.tpage === 1 || change({})) {
-                setRange("all");
-                setCompletedPage(1);
-                setScope(value);
-              }
-            }}
-            options={[
-              { value: "all", label: "全部来源" },
-              { value: "tasks", label: "普通待办" },
-              { value: "review", label: "练习复习" },
-            ]}
-          />
-          <details>
-            <summary>待办从哪里来？</summary>
-            <p>
-              用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
-            </p>
-            <p>
-              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。取消安排会归档待办，保留作答，可从已归档列表恢复。
-            </p>
-          </details>
-        </div>
         <div className="section-heading">
           <div className="tasks-heading-left">
             {compact && <h2>课程任务</h2>}
@@ -1210,6 +1257,18 @@ export function TasksView({
             />
           </div>
           <div className="task-card-actions">
+            <button
+              ref={filterToggle}
+              className="task-filter-disclosure"
+              type="button"
+              aria-expanded={filtersOpen}
+              aria-controls={filterPanel}
+              onClick={() => setFiltersOpen(!filtersOpen)}
+            >
+              {filtersOpen ? "收起筛选" : "搜索与筛选"}
+              {showArchived ? " · 已归档" : hasFilters ? " · 已筛选" : ""}
+              <span aria-hidden="true">{filtersOpen ? "−" : "＋"}</span>
+            </button>
             <ActionControl
               variant={mode === "board" ? "ghost" : "outline"}
               disabled={busy}
@@ -1223,6 +1282,7 @@ export function TasksView({
               <span className="task-refresh-text">刷新任务</span>
             </ActionControl>
             <Button
+              ref={createButton}
               disabled={!canWrite || busy}
               title={
                 !canWrite || busy ? blockedReason(null, "create") : undefined
@@ -1315,88 +1375,53 @@ export function TasksView({
           )}
         </div>
       )}
-      {mode === "list" && !showArchived && location.tshow === "open" && (
-        <div className="task-periods" role="group" aria-label="按截止日期筛选">
-          {Object.entries({
-            all: "全部待办",
-            late: "往日逾期",
-            today: "今天",
-            week: "未来七天",
-            undated: "未定日期",
-          }).map(([key, text]) => (
-            <button
-              type="button"
-              aria-pressed={range === key}
-              key={key}
-              onClick={() => {
-                if (location.tpage === 1 || change({})) {
-                  setRange(key);
-                  setCompletedPage(1);
+      {nextTask && mode === "calendar" && (
+        <div className="task-next studio-flow-next" aria-label="下一项任务">
+          <div>
+            <span className="task-next-label">
+              {nextTask.reviewLink
+                ? "接下来 · 练习复习"
+                : dueViews.get(nextTask)
+                  ? "接下来 · 最近截止"
+                  : "接下来 · 自主安排"}
+            </span>
+            <strong>{nextTask.title}</strong>
+            <span className="task-next-meta">{dueLabel(nextTask)}</span>
+          </div>
+          <div className="task-next-actions">
+            {!nextTask.reviewLink && (
+              <ActionControl
+                className="task-next-complete"
+                pending={
+                  pendingTask?.id === taskRouteId(nextTask) &&
+                  pendingTask?.field === "completed"
                 }
-              }}
-            >
-              {text}
-              <span>
-                {
-                  matchingTasks.filter((t) => !t.completed && inRange(t, key))
-                    .length
+                pendingLabel="标记完成中…"
+                disabled={!canEdit(nextTask) || busy}
+                title={
+                  !canEdit(nextTask) || busy
+                    ? blockedReason(nextTask, "edit")
+                    : undefined
                 }
-              </span>
-            </button>
-          ))}
+                onClick={() => mutateTask(nextTask, "completed")}
+              >
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                完成
+              </ActionControl>
+            )}
+            {canReadDetails && taskRouteId(nextTask) && (
+              <Button variant="ghost" onClick={() => openQuick(nextTask)}>
+                <Eye className="size-4" aria-hidden="true" />
+                {nextTask.reviewLink ? "查看复习安排" : "查看任务"}
+              </Button>
+            )}
+            <ArchiveTask
+              {...archiveProps(nextTask)}
+              onClick={() => mutateTask(nextTask, "archived")}
+            />
+          </div>
         </div>
       )}
-      {nextTask &&
-        (mode === "calendar" ||
-          (mode === "list" && page === 1 && !compact)) && (
-          <div className="task-next studio-flow-next" aria-label="下一项任务">
-            <div>
-              <span className="task-next-label">
-                {nextTask.reviewLink
-                  ? "接下来 · 练习复习"
-                  : dueViews.get(nextTask)
-                    ? "接下来 · 最近截止"
-                    : "接下来 · 自主安排"}
-              </span>
-              <strong>{nextTask.title}</strong>
-              <span className="task-next-meta">{dueLabel(nextTask)}</span>
-            </div>
-            <div className="task-next-actions">
-              {!nextTask.reviewLink && (
-                <ActionControl
-                  className="task-next-complete"
-                  pending={
-                    pendingTask?.id === taskRouteId(nextTask) &&
-                    pendingTask?.field === "completed"
-                  }
-                  pendingLabel="标记完成中…"
-                  disabled={!canEdit(nextTask) || busy}
-                  title={
-                    !canEdit(nextTask) || busy
-                      ? blockedReason(nextTask, "edit")
-                      : undefined
-                  }
-                  onClick={() => mutateTask(nextTask, "completed")}
-                >
-                  <CheckCircle2 className="size-4" aria-hidden="true" />
-                  完成
-                </ActionControl>
-              )}
-              {canReadDetails && taskRouteId(nextTask) && (
-                <Button variant="ghost" onClick={() => openQuick(nextTask)}>
-                  <Eye className="size-4" aria-hidden="true" />
-                  {nextTask.reviewLink ? "查看复习安排" : "查看任务"}
-                </Button>
-              )}
-              {mode === "calendar" && (
-                <ArchiveTask
-                  {...archiveProps(nextTask)}
-                  onClick={() => mutateTask(nextTask, "archived")}
-                />
-              )}
-            </div>
-          </div>
-        )}
       {showArchived && (
         <p className="task-archive-note">
           已归档任务可恢复，课件与练习记录保留。
@@ -1450,9 +1475,9 @@ export function TasksView({
                     aria-label={group.title}
                   >
                     <div className="task-group-heading">
-                      <h3>
+                      <GroupHeading>
                         {group.title} <span>{total}</span>
-                      </h3>
+                      </GroupHeading>
                       <small>{group.hint}</small>
                     </div>
                     <div className="task-center-list">{items.map(card)}</div>
@@ -2015,6 +2040,19 @@ export function TasksView({
       >
         <DialogContent
           className="task-editor folio-editor"
+          onCloseAutoFocus={(event) => {
+            const origin = editorTrigger.current;
+            editorTrigger.current = null;
+            const target =
+              origin?.isConnected &&
+              !origin.matches(":disabled") &&
+              origin.getClientRects().length
+                ? origin
+                : createButton.current;
+            if (!target?.isConnected || target.matches(":disabled")) return;
+            event.preventDefault();
+            target.focus();
+          }}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&

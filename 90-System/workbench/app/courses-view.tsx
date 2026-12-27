@@ -642,7 +642,7 @@ export function CoursesView({
             id={secondaryId}
             data-open={moreOpen}
           >
-            {onMonitor && (
+            {!selected && onMonitor && (
               <Button type="button" variant="outline" onClick={onMonitor}>
                 <ChartColumn size={16} aria-hidden="true" />
                 掌握情况
