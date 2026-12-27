@@ -91,24 +91,31 @@ export function bindGradeSources(
         // explanation object. Preserve its text for the same strict length
         // and safety checks. Never overwrite nested data or drop extra keys.
         const explanation = item.understanding;
+        const bound: Record<string, unknown> = { ...item, sources };
         if (
           request.understanding &&
           !request.understanding.checkPrompt &&
           !request.guided &&
           explanation &&
           typeof explanation === "object" &&
-          !Array.isArray(explanation) &&
-          !Object.hasOwn(explanation, "example") &&
-          typeof item.example === "string"
+          !Array.isArray(explanation)
         ) {
-          const { example, ...rest } = item;
-          return {
-            ...rest,
-            understanding: { ...explanation, example },
-            sources,
-          };
+          if (
+            !Object.hasOwn(explanation, "example") &&
+            typeof item.example === "string"
+          ) {
+            bound.understanding = { ...explanation, example: item.example };
+            delete bound.example;
+          }
+          // A repeated check is redundant only on exact string equality.
+          // A differing second question remains an unsupported field.
+          if (
+            typeof item.nextPrompt === "string" &&
+            item.nextPrompt2 === item.nextPrompt
+          )
+            delete bound.nextPrompt2;
         }
-        return { ...item, sources };
+        return bound;
       }
       // Only ordinary, uniquely matched feedback is projected. Claimed model
       // sources are ignored; the original authorized references always win.

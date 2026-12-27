@@ -104,7 +104,8 @@ try {
   );
   await button("展开答案与复盘").tap();
   const download = page.waitForEvent("download");
-  await page.locator(".exam-file-grid details summary").tap();
+  assert.equal(await button("展开答案与复盘").count(), 0);
+  assert.equal(await button("下载分步答案 PDF").isVisible(), true);
   await button("下载分步答案 PDF").tap();
   await (await download).saveAs(path.join(out, "language-key.pdf"));
   console.log(
@@ -137,7 +138,8 @@ try {
   );
   await button("展开答案与复盘").tap();
   const english = page.waitForEvent("download");
-  await page.locator(".exam-file-grid details summary").tap();
+  assert.equal(await button("展开答案与复盘").count(), 0);
+  assert.equal(await button("下载分步答案 PDF").isVisible(), true);
   await button("下载分步答案 PDF").tap();
   await (await english).saveAs(path.join(out, "english-key.pdf"));
   console.log(

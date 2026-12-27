@@ -3613,6 +3613,13 @@ test("only a matched explanation may move a sibling example inside understanding
       { schemaVersion: "unnc-private-grade-v1", items: [row] },
       request,
     );
+  const duplicate = { ...item, nextPrompt2: item.nextPrompt };
+  const same = await api.strictGradeValidator.validate(
+    bind(duplicate),
+    context,
+  );
+  assert.equal(same.items[0].nextPrompt, item.nextPrompt);
+  assert.equal(same.items[0].understanding.example, sample);
   const normalized = bind(item).items[0];
   const accepted = await api.strictGradeValidator.validate(bind(item), context);
   assert.equal(accepted.items[0].understanding.example, sample);
@@ -3632,6 +3639,8 @@ test("only a matched explanation may move a sibling example inside understanding
     sample,
   );
   for (const extra of [
+    { nextPrompt2: "A different question?" },
+    { nextPrompt2: ["Bad"] },
     { example: ["not text"] },
     { example: "x".repeat(801) },
     { example: "Bad\u202eexample" },
