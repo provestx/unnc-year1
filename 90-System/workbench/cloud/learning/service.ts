@@ -1,6 +1,11 @@
 import { sameReviewQuestion, type ReviewTaskLink } from "../review-task-link";
 import { prepareReviewTaskCompletion } from "../site-tasks";
-import { understandingHasExcerpt } from "../../lib/learning/understanding";
+import {
+  understandingHasExcerpt,
+  understandingFollowup,
+  unpackUnderstandingFollowup,
+  type UnderstandingContext,
+} from "../../lib/learning/understanding";
 import { hasConfirmedGrade } from "../../lib/learning/completion";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
@@ -1532,6 +1537,11 @@ export class PrivateLearningService {
       await this.actor(principal);
       return existing;
     }
+    if (
+      !request.understanding &&
+      request.source.setRevision.startsWith("private-pages-v1:")
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const source = await this.source(principal, request.source);
     if (
       request.understanding &&
@@ -1539,6 +1549,28 @@ export class PrivateLearningService {
         !understandingHasExcerpt(request.understanding, source.questions))
     )
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const understanding: UnderstandingContext | undefined =
+      request.understanding;
+    if (understanding?.parentSessionId) {
+      const parent = await this.owned(principal, understanding.parentSessionId);
+      const followup = unpackUnderstandingFollowup(understanding.question);
+      if (
+        !followup ||
+        !followup.question.trim() ||
+        parent.mode !== "understanding" ||
+        !parent.understanding ||
+        parent.state !== "active" ||
+        parent.source.fingerprint !== source.fingerprint ||
+        parent.understanding.excerpt !== understanding.excerpt ||
+        parent.understanding.citationPage !== understanding.citationPage ||
+        !parent.answers.some((a) => a.grade?.understanding) ||
+        understandingFollowup(parent, followup.question).question !==
+          understanding.question
+      )
+        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      understanding.threadId =
+        parent.understanding.threadId ?? parent.sessionId;
+    }
     let reviewWatermark: number | undefined;
     let reviewPreferenceRevision: string | null | undefined;
     let reviewTaskPayload: string | null | undefined;
@@ -1647,9 +1679,7 @@ export class PrivateLearningService {
       ...(guided ? { guided } : {}),
       ...(request.reviewBasis ? { reviewBasis: request.reviewBasis } : {}),
       ...(reviewLegacyTask ? { reviewLegacyTask } : {}),
-      ...(request.understanding
-        ? { understanding: request.understanding }
-        : {}),
+      ...(understanding ? { understanding } : {}),
       answers: [],
       job: null,
       state: "active",
@@ -2707,7 +2737,17 @@ export class PrivateLearningService {
             : {}),
           ...(page && row.basis ? { basis: row.basis } : {}),
           ...(understanding && row.understandingQuestion
-            ? { understandingQuestion: row.understandingQuestion }
+            ? {
+                understandingQuestion: row.understandingQuestion,
+                ...(row.understandingHistory
+                  ? {
+                      understandingHistory: {
+                        ...row.understandingHistory,
+                        topic: "",
+                      },
+                    }
+                  : {}),
+              }
             : {}),
           materialVersionId: row.source.selection.materialVersionId,
           materialTitle: null,
@@ -2768,6 +2808,10 @@ export class PrivateLearningService {
             )
               throw new LearningError("SOURCE_UNAVAILABLE", 403);
             summary.sourceAvailable = true;
+            // Only add the excerpt preview after verifying current access
+            // and the original source fingerprint for this owner.
+            if (understanding && row.understandingHistory)
+              summary.understandingHistory = row.understandingHistory;
             summary.readOnly = current.fingerprint !== row.source.fingerprint;
           } catch (error) {
             if (
@@ -2868,7 +2912,8 @@ export class PrivateLearningService {
       old.understanding &&
       (archiveBlockedByGrade(old.job) ||
         (!old.understanding.checkPrompt &&
-          request.answer !== old.understanding.question))
+          (old.answers.some((a) => a.grade?.understanding) ||
+            request.answer !== old.understanding.question)))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
     if (old.guided?.state === "passed")
@@ -3304,7 +3349,11 @@ export class PrivateLearningService {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
       if (item.report?.review) item.report.review.generatedAt = next.updatedAt;
       answer.grade = item;
-      if (next.understanding && item.understanding)
+      if (
+        next.understanding &&
+        item.understanding &&
+        item.understanding.support !== "missing"
+      )
         next.understanding.checkPrompt = item.nextPrompt;
       if (next.guided)
         next.guided.state =

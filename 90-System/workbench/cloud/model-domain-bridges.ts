@@ -134,6 +134,7 @@ export type ModelDomainBridgeOptions = {
     intakeRecallLegacy?: string;
     learning: string;
     learningLegacy?: string;
+    understanding?: string;
   };
   // Synthetic fixtures can seed a pre-upgrade execution record.
   syntheticLegacyLearning?: boolean;
@@ -1218,10 +1219,19 @@ function bridge(
           previous === null
             ? [options.syntheticLegacyLearning ? legacyText : currentText]
             : [currentText, sourceFirstText, legacyText];
+        // Never change the body of an ordinary grade. A stored tutoring job
+        // may predate the dedicated system prompt: recover by its exact hash.
+        const tutoring = input.understanding && options.templates.understanding;
         const templates =
-          previous === null || !options.templates.learningLegacy
-            ? [options.templates.learning]
-            : [options.templates.learning, options.templates.learningLegacy];
+          previous === null
+            ? [tutoring ?? options.templates.learning]
+            : [
+                ...(tutoring ? [tutoring] : []),
+                options.templates.learning,
+                ...(options.templates.learningLegacy
+                  ? [options.templates.learningLegacy]
+                  : []),
+              ];
         let prepared: PreparedModelRequest | undefined;
         for (const serialize of texts) {
           const candidateText = serialize();

@@ -268,6 +268,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     /共带上 2 轮问答/,
     "the panel says how many rounds the follow-up carried",
   );
+  await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByText(withInstruction, { exact: true }).waitFor();
   await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
   await page.getByRole("button", { name: "保存并检查我的理解" }).click();

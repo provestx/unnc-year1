@@ -1,7 +1,10 @@
 "use client";
+import { PdfReader } from "../pdf-reader";
+import { ModelProviderName } from "../../components/model-provider-name";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -46,9 +49,8 @@ import type {
 import { useUnderstandingDrafts } from "../../hooks/use-understanding-drafts";
 import {
   normalizeUnderstandingWhitespace,
-  buildUnderstandingFollowupQuestion,
+  understandingFollowup,
   unpackUnderstandingFollowup,
-  type UnderstandingThreadRound,
 } from "../../lib/learning/understanding";
 import { isPrivateMaterialAccessFailure } from "../../lib/learning/access-failure";
 import "./material-understanding.css";
@@ -66,6 +68,7 @@ type Props = {
   recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
+  readerPage?: number;
   onLocatePage?: (page: number) => void;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
@@ -86,6 +89,9 @@ type Draft = {
   sessionId?: string;
   recordSelectionVersion?: number;
   newQuestion?: boolean;
+  pinned?: boolean;
+  reboundNote?: string;
+  action?: "ask" | "check";
 };
 const freshDraft = (): Draft => ({
   open: false,
@@ -104,7 +110,11 @@ const splitUnderstandingSentences = (text: string): UnderstandingSentence[] => {
   const raw: UnderstandingSentence[] = [];
   let start = 0;
   for (let index = 0; index < text.length; index += 1) {
-    if (!/[。！？!?；;…\n]/u.test(text[index])) continue;
+    if (
+      !/[。！？!?；;…\n]/u.test(text[index]) &&
+      !(text[index] === "." && /\s/u.test(text[index + 1] ?? ""))
+    )
+      continue;
     const end = index + 1;
     if (text.slice(start, end).trim())
       raw.push({ text: text.slice(start, end), start, end });
@@ -143,6 +153,20 @@ const splitUnderstandingSentences = (text: string): UnderstandingSentence[] => {
   }
   return sentences.filter((sentence) => sentence.text.trim());
 };
+
+// The timer remains mounted across the submit → background polling handoff.
+function ProgressElapsed() {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = window.setInterval(
+      () => setElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000))),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+  return <p>已等待约 {elapsed} 秒。</p>;
+}
 
 // Stages of one explanation chain (open → answer → grade), shown to the user
 // in plain language. Raw job states (queued/running/validated/unknown and
@@ -218,13 +242,20 @@ const findReboundQuestion = (
   // regeneration. If the passage changed under the same id, fall through to
   // the text search below instead of trusting the id.
   const same = scored.find((entry) => entry.sameId);
-  if (same && (!excerpt || same.excerptContained || same.overlap >= 0.8))
+  if (
+    same?.sameLocation &&
+    (excerpt ? same.excerptContained : same.overlap >= 0.8)
+  )
     return same.question;
   if (excerpt) {
     // The selected passage survives under another id. Rebind only to a clear
     // winner: a short excerpt is weak evidence on its own, so it also needs
     // the same page/unit or a strong text overlap.
-    const containing = scored.filter((entry) => entry.excerptContained);
+    const containing = scored.filter(
+      (entry) =>
+        entry.excerptContained &&
+        (anchor.sourcePage === undefined || entry.sameLocation),
+    );
     if (containing.length) {
       const ranked = [...containing].sort(
         (a, b) =>
@@ -363,12 +394,28 @@ function BoundUnderstanding({
   onViewRecord,
   onPrepareQuestions,
   onLocatePage,
+  readerPage,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
   // Input remains in the established identity-scoped page cache through app
   // navigation. Credentials and pending mutations are never written to storage.
   const [sourceQuery, setSourceQuery] = useState("");
+  const pdfPage = onLocatePage && originalId ? readerPage : undefined;
+  const [pageCount, setPageCount] = useState<number>();
+  const [unverified, setUnverified] = useState<number>();
+  const [confirmed, setConfirmed] = useState("");
+  const [pickedWhileFixed, setPickedWhileFixed] = useState(false);
+  const [showChoices, setShowChoices] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const sourceSelect = useRef<HTMLSelectElement>(null);
+  const readingArea = useRef<HTMLElement>(null);
+  const navigate = (page: number) => {
+    setPickedWhileFixed(false);
+    setConfirmed("");
+    setUnverified(undefined);
+    onLocatePage?.(page);
+  };
   const [draft, setDraft] = useRetainedState<Draft>(
     "understanding:draft:" +
       materialVersionId +
@@ -387,26 +434,14 @@ function BoundUnderstanding({
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [reboundNote, setReboundNote] = useState<string | null>(null);
   const sourceInput = useRef<HTMLInputElement>(null);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const [pollState, setPollState] = useState<"active" | "retrying" | "paused">(
     "active",
   );
-  // Stage + elapsed time for the current explanation chain and its polling.
-  // progressStartedAt survives the hand-off from the chain to polling so the
-  // wait keeps counting; it resets only once nothing is progressing anymore.
   const [progressStage, setProgressStage] = useState<ProgressPhase | null>(
     null,
   );
-  const [progressStartedAt, setProgressStartedAt] = useState<number | null>(
-    null,
-  );
-  const [progressNow, setProgressNow] = useState(0);
-  const setProgress = (stage: ProgressPhase | null) => {
-    setProgressStage(stage);
-    if (stage !== null) setProgressStartedAt((prev) => prev ?? Date.now());
-  };
   const scope = useRetainedOperation(
     "understanding:operation:" +
       materialVersionId +
@@ -504,13 +539,25 @@ function BoundUnderstanding({
       scope.listeners.delete(changed);
     };
   }, [scope, recordSelectionVersion]);
+  const pageQuestions = pdfPage
+    ? (initial?.questions.filter((q) =>
+        q.sourceText?.some(
+          (s) => s.page === pdfPage && (s.unit ?? "page") === "page",
+        ),
+      ) ?? [])
+    : [];
+  const pageQuestion =
+    pageQuestions.length === 1 ? pageQuestions[0] : undefined;
   const setField = (patch: Partial<Draft>) => {
     if (!selectionIsCurrent()) return;
     if ("question" in patch || "excerpt" in patch || "questionId" in patch) {
       const questionId =
         patch.questionId ??
         (draft.questionId ||
-          initial?.questions.find((q) => q.sourceText?.length)?.questionId ||
+          (pdfPage
+            ? pageQuestion
+            : initial?.questions.find((q) => q.sourceText?.length)
+          )?.questionId ||
           "");
       const rebinding = "questionId" in patch || !draft.questionId;
       const sourceSetId = rebinding
@@ -569,7 +616,11 @@ function BoundUnderstanding({
         ]),
       );
     }
-    setDraft((value) => ({ ...value, ...patch }));
+    setDraft((value) => ({
+      ...value,
+      ...("questionId" in patch ? { reboundNote: undefined } : {}),
+      ...patch,
+    }));
   };
   const accept = (value: LearningSession) => {
     if (
@@ -607,6 +658,9 @@ function BoundUnderstanding({
     setSession(value);
     setField({
       sessionId: value.sessionId,
+      ...(value.sessionId !== draft.sessionId
+        ? { action: "ask" as const }
+        : {}),
       newQuestion: false,
       recordSelectionVersion,
     });
@@ -690,8 +744,10 @@ function BoundUnderstanding({
         );
         const history =
           pointer ||
-          (hasUncommittedLocalDraft &&
-            (draft.newQuestion || draft.question.trim() || draft.excerpt))
+          hasUncommittedLocalDraft ||
+          draft.newQuestion ||
+          draft.question.trim() ||
+          draft.excerpt
             ? null
             : await readClient.history(true);
         const id =
@@ -782,18 +838,45 @@ function BoundUnderstanding({
         (q) => q.questionId === draft.questionId && q.sourceText?.length,
       )),
   );
+  const boundQuestion = initial?.questions.find(
+    (q) => q.questionId === draft.questionId,
+  );
+  const followsPage = Boolean(pdfPage && !draft.pinned && !session);
+  const pageChanged =
+    followsPage && draft.questionId && !pageQuestions.includes(boundQuestion!);
   const sourceQuestion =
     session?.source.questions[0] ??
-    (sourceChanged
+    (sourceChanged || (pdfPage && unverified === pdfPage)
       ? undefined
-      : draft.questionId
-        ? initial?.questions.find((q) => q.questionId === draft.questionId)
-        : initial?.questions.find((q) => q.sourceText?.length));
+      : followsPage && (!draft.questionId || pageChanged)
+        ? pageQuestion
+        : draft.questionId
+          ? boundQuestion
+          : initial?.questions.find((q) => q.sourceText?.length));
+  // Derive eligibility synchronously. During a page change the old excerpt
+  // cannot be sent, even by a keyboard shortcut before effects run.
+  useLayoutEffect(() => {
+    if (!pageChanged || sourceChanged || !initial || lockedForRead()) return;
+    setField({ questionId: pageQuestion?.questionId ?? "", excerpt: "" });
+    function lockedForRead() {
+      return busy || scope.working || initialReadState !== "ready";
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    pageChanged,
+    sourceChanged,
+    initial,
+    pageQuestion,
+    busy,
+    scope.working,
+    initialReadState,
+    pdfPage,
+  ]);
   // A regenerated set rebinds the draft to the same passage instead of
   // discarding it. Only an unambiguous match rebinds; anything else keeps
   // the existing "please reselect" state. Runs on the freshly loaded set,
   // using the anchor captured when the fragment was chosen.
-  useEffect(() => {
+  const rebindSource = useEffectEvent(() => {
     if (session || !initial || !draft.questionId || !sourceChanged) return;
     const matched = findReboundQuestion(initial, {
       questionId: draft.questionId,
@@ -802,16 +885,8 @@ function BoundUnderstanding({
       sourceUnit: draft.sourceUnit,
       sourceText: draft.sourceText,
     });
-    if (!matched) {
-      setReboundNote(null);
-      return;
-    }
+    if (!matched) return;
     const changedId = matched.questionId !== draft.questionId;
-    setField({ questionId: matched.questionId });
-    if (!changedId) {
-      setReboundNote(null);
-      return;
-    }
     const first = matched.sourceText?.[0];
     const location = first
       ? first.unit === "slide"
@@ -822,12 +897,15 @@ function BoundUnderstanding({
             ? `第 ${first.page} 张图片`
             : `第 ${first.page} 页`
       : "";
-    setReboundNote(
-      `题集已更新，已自动对应到同一段原文${location ? `（${location}）` : ""}，摘录已保留。`,
-    );
-    // setField is recreated each render; the effect is driven by the loaded
-    // set and the draft binding, as the other effects in this file do.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setField({
+      questionId: matched.questionId,
+      reboundNote: changedId
+        ? `题集已更新，已自动对应到同一段原文${location ? `（${location}）` : ""}，摘录已保留。`
+        : undefined,
+    });
+  });
+  useEffect(() => {
+    rebindSource();
   }, [
     initial,
     session,
@@ -843,6 +921,7 @@ function BoundUnderstanding({
     !busy &&
     !error &&
     !sourceChanged &&
+    !pdfPage &&
     !sourceQuestion?.sourceText?.length;
   const readBlocked = !session && initialReadState !== "ready";
   const showQuestionControls =
@@ -854,8 +933,7 @@ function BoundUnderstanding({
     (a) => a.grade?.understanding,
   );
   const explanation = explanationAnswer?.grade?.understanding;
-  const latest = session?.answers.at(-1);
-  // Drafts stay in the account-scoped memory and follow the exact check.
+  // A draft belongs to this account, material version, session, input and prompt.
   const checkKey = JSON.stringify([
     "check",
     materialVersionId,
@@ -872,6 +950,15 @@ function BoundUnderstanding({
     session?.understanding?.question ?? "",
   ]);
   const followup = checkDrafts.entries.get(followupKey)?.text ?? "";
+  const checking = Boolean(
+    session?.understanding?.checkPrompt && draft.action === "check",
+  );
+  useLayoutEffect(() => {
+    if (!explanation) return;
+    checkDrafts.restore(followupKey, 1000);
+    if (session?.understanding?.checkPrompt)
+      checkDrafts.restore(checkKey, 8000);
+  }, [checkDrafts, checkKey, followupKey, explanation, session]);
   const checkAnswers =
     session?.answers.filter(
       (answer) => answer.answerId !== explanationAnswer?.answerId,
@@ -919,13 +1006,15 @@ function BoundUnderstanding({
     session?.state === "archived";
   const lockReason =
     session?.state === "archived"
-      ? "这次讲解已经归档，不能继续改这一条。点下方「新建空白问题」即可另开一条。"
+      ? "这次讲解已经归档，不能继续改这一条。点「问新问题」即可另开一条。"
       : resumeReadFailed
         ? "讲解记录还没核对上。先重试读取，避免再发一次请求。"
         : uncertain
           ? "结果还没确认，正在核对中。点“重新读取当前状态”查看最新结果，查看不会再扣额度。"
           : pendingJob
-            ? "正在生成讲解，请稍等。确认前不要另开一条。"
+            ? explanation
+              ? "正在核对理解检查，请稍等。"
+              : "正在生成讲解，请稍等。确认前不要另开一条。"
             : session?.readOnly
               ? "当前是只读记录，不能在这里继续提问。"
               : "";
@@ -935,28 +1024,6 @@ function BoundUnderstanding({
   // and retrying/paused states are kept verbatim: the recovery suites
   // assert on them. data-understanding-phase carries only these UI phase
   // keys, never a raw job state.
-  const progressActive =
-    progressStage !== null ||
-    Boolean(pendingJob) ||
-    (scope.working && !readBlocked);
-  useEffect(() => {
-    if (!progressActive) return;
-    setProgressStartedAt((prev) => prev ?? Date.now());
-    setProgressNow(Date.now());
-    const timer = window.setInterval(() => setProgressNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [progressActive]);
-  useEffect(() => {
-    if (!progressActive && progressStartedAt !== null)
-      setProgressStartedAt(null);
-  }, [progressActive, progressStartedAt]);
-  useEffect(() => {
-    if (!progressActive && progressStage !== null) setProgressStage(null);
-  }, [progressActive, progressStage]);
-  const progressElapsedSeconds =
-    progressStartedAt === null
-      ? null
-      : Math.max(0, Math.floor((progressNow - progressStartedAt) / 1000));
   const progressPhaseKey =
     pollState === "paused"
       ? "paused"
@@ -974,7 +1041,9 @@ function BoundUnderstanding({
                 : session?.job?.state === "validated"
                   ? "saving"
                   : session?.job?.state === "running"
-                    ? "generating"
+                    ? explanation
+                      ? "grading"
+                      : "generating"
                     : "working";
   const progressTitle =
     pollState === "paused"
@@ -1007,9 +1076,13 @@ function BoundUnderstanding({
       ? "暂时无法读取结果。点下方按钮重新核对一次就行，不会重复提交，也不会再扣额度。"
       : pollState === "retrying"
         ? "状态读取中断，正在重试读取；不会重复调用模型。"
-        : progressStage !== null
-          ? "正在处理本次请求，请勿重复提交。"
-          : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。";
+        : progressStage === "submitting-question"
+          ? "正在保存问题和所选原文，请勿重复提交。"
+          : progressStage === "submitting-check"
+            ? "正在保存本次检查答案，请勿重复提交。"
+            : explanation && progressStage !== "generating"
+              ? "本次检查答案已保存，正在核对检查结果。"
+              : "问题已保存，正在核对讲解结果。可从理解记录回到这次任务。";
   const run = async (work: (current: typeof scope) => Promise<void>) => {
     const current = scope;
     if (!current.begin()) return;
@@ -1039,9 +1112,6 @@ function BoundUnderstanding({
     } finally {
       current.finish();
       if (!current.controller.signal.aborted) setBusy(false);
-      // The chain is done; polling (if the job is still pending) takes over
-      // the progress display. progressStartedAt is left alone so the wait
-      // keeps counting across the hand-off.
       setProgressStage(null);
     }
   };
@@ -1052,7 +1122,7 @@ function BoundUnderstanding({
     stillCurrent?: () => boolean,
     stage?: ProgressPhase,
   ) => {
-    if (stage) setProgress(stage);
+    if (stage) setProgressStage(stage);
     const result = await current.queue.perform(
       route,
       input,
@@ -1082,6 +1152,7 @@ function BoundUnderstanding({
             },
             understanding: {
               question,
+              ...(citationPage ? { citationPage } : {}),
               ...(draft.excerpt
                 ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
                 : {}),
@@ -1120,7 +1191,17 @@ function BoundUnderstanding({
     });
   const submitFollowup = () =>
     run(async (current) => {
-      if (!session || !explanation || !followup.trim()) return;
+      if (
+        !session ||
+        !explanation ||
+        !followup.trim() ||
+        citationBlocked ||
+        checking ||
+        locked ||
+        mode === "disabled" ||
+        scope.queue.hasPending
+      )
+        return;
       const submittedFollowup = checkDrafts.entries.get(followupKey);
       if (!submittedFollowup) return;
       const followupIsCurrent = () =>
@@ -1133,19 +1214,7 @@ function BoundUnderstanding({
       // the oldest summarized first when the question budget runs out. The
       // thread rides inside the question, so no extra read or model call is
       // needed and the session stays a new one costing one credit.
-      const text = followup.trim();
-      const previous = unpackUnderstandingFollowup(
-        session.understanding?.question ?? "",
-      );
-      const currentRound: UnderstandingThreadRound = {
-        question: previous?.question ?? session.understanding?.question ?? "",
-        explanation: explanation.explanation,
-        checks: checkAnswers.map((answer) => answer.text),
-      };
-      const question = buildUnderstandingFollowupQuestion({
-        question: text,
-        thread: [...(previous?.thread ?? []), currentRound],
-      }).question;
+      const question = followupPreview!.question;
       let value = await perform(
         current,
         "open",
@@ -1154,6 +1223,10 @@ function BoundUnderstanding({
           source: session.source.selection,
           understanding: {
             question,
+            parentSessionId: session.sessionId,
+            ...(session.understanding?.citationPage
+              ? { citationPage: session.understanding.citationPage }
+              : {}),
             ...(session.understanding?.excerpt
               ? { excerpt: session.understanding.excerpt }
               : {}),
@@ -1191,7 +1264,16 @@ function BoundUnderstanding({
     });
   const submitCheck = () =>
     run(async (current) => {
-      if (!session || !answer.trim()) return;
+      if (
+        !session?.understanding?.checkPrompt ||
+        !answer.trim() ||
+        citationBlocked ||
+        !checking ||
+        locked ||
+        mode === "disabled" ||
+        scope.queue.hasPending
+      )
+        return;
       let value = session;
       if (value.answers.at(-1)?.text !== answer || value.answers.at(-1)?.grade)
         value = await perform(
@@ -1289,9 +1371,10 @@ function BoundUnderstanding({
         }
       }
     });
-  const startNewQuestion = (keepSource: boolean) =>
+  const startNewQuestion = (keepSource: boolean, copyFollowup = false) =>
     run(async (current) => {
       if (!session) return;
+      setPickedWhileFixed(false);
       const available =
         initial ??
         (await current.client.initial(materialVersionId, "understanding"));
@@ -1342,6 +1425,9 @@ function BoundUnderstanding({
         setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
         return;
       }
+      setConfirmed("");
+      setUnverified(undefined);
+      setSourceQuery("");
       const questionId = keepSource
         ? session.source.questions[0].questionId
         : "";
@@ -1362,7 +1448,7 @@ function BoundUnderstanding({
               ),
           ))
       ) {
-        setError("当前资料片段已不可用，请新建空白问题并重新选择片段。");
+        setError("当前资料片段已不可用，请点「问新问题」后重新选片段。");
         return;
       }
       scope.remember(null, recordSelectionVersion);
@@ -1379,6 +1465,8 @@ function BoundUnderstanding({
         open: true,
         newQuestion: true,
         recordSelectionVersion,
+        question: copyFollowup ? followup : "",
+        pinned: keepSource,
         questionId,
         excerpt,
         sourceSetId: keepSource ? available.setId : "",
@@ -1388,7 +1476,7 @@ function BoundUnderstanding({
       checkDrafts.set(
         questionKey,
         JSON.stringify([
-          "",
+          copyFollowup ? followup : "",
           excerpt,
           questionId,
           keepSource ? available.setId : "",
@@ -1424,41 +1512,355 @@ function BoundUnderstanding({
     initial?.questions.filter((q) => q.sourceText?.some(matchesSource)) ?? [];
   const selectSource = (questionId: string) => {
     const match = matches.find((q) => q.questionId === questionId);
-    if (!match || locked) return;
+    if (!match || locked || session) return;
     const source = match.sourceText?.find(matchesSource);
     if (source && (!source.unit || source.unit === "page"))
-      onLocatePage?.(source.page);
-    setReboundNote(null);
-    if (questionId !== sourceQuestion?.questionId)
-      setField({ questionId, excerpt: "" });
+      navigate(source.page);
+    if (questionId !== sourceQuestion?.questionId || draft.pinned || unverified)
+      setField({ questionId, excerpt: "", pinned: false });
+    setShowChoices(false);
+    setUnverified(undefined);
     setSourceQuery("");
   };
   const rawQuestion = session?.understanding?.question ?? "";
   const followupContext = unpackUnderstandingFollowup(rawQuestion);
-  // Rounds the next follow-up will carry: the thread stored in this session
-  // plus the round that produced the explanation on screen.
-  const followupThreadRounds = session
-    ? (followupContext?.thread.length ?? 0) + 1
-    : 0;
+  const followupPreview =
+    session && explanation ? understandingFollowup(session, followup) : null;
   const actualSources = session?.source.questions[0]?.sourceText ?? [];
   const excerpt = session?.understanding?.excerpt;
+  const citationPages = Array.from(
+    new Set(
+      sourceQuestion?.sourceText
+        ?.filter((s) => (s.unit ?? "page") === "page")
+        .map((s) => s.page) ?? [],
+    ),
+  );
+  const citationPage =
+    citationPages.length === 1 ? citationPages[0] : undefined;
+  const citationLabel = citationPages.map((n) => "第 " + n + " 页").join("、");
+  const currentText = !session
+    ? draft.question
+    : explanation
+      ? checking
+        ? ""
+        : followup
+      : (followupContext?.question ?? rawQuestion);
+  // Only literal page references prompt a choice. Quantities, equations and
+  // comparative questions are never rejected on the strength of a number.
+  const pagesMentioned = [
+    ...currentText.matchAll(/第\s*(\d{1,4})\s*页|\bpage\s+(\d{1,4})\b/giu),
+  ]
+    .map((match) => Number(match[1] ?? match[2]))
+    .filter((n) => n > 0);
+  const otherPage = pagesMentioned.find((n) => !citationPages.includes(n));
+  const conflict =
+    citationPages.length > 0 &&
+    Boolean(
+      pickedWhileFixed ||
+      (pdfPage && !citationPages.includes(pdfPage)) ||
+      otherPage,
+    );
+  const confirmationKey = JSON.stringify([
+    session?.sessionId,
+    checking,
+    pdfPage,
+    sourceQuestion?.questionId,
+    draft.excerpt,
+    currentText,
+  ]);
+  const citationBlocked =
+    (conflict && confirmed !== confirmationKey) ||
+    Boolean(pdfPage && query) ||
+    Boolean(pageChanged) ||
+    Boolean(pdfPage && unverified === pdfPage);
+  const switchToPage = (page: number) => {
+    navigate(page);
+    if (session) {
+      void startNewQuestion(false, !checking);
+      return;
+    }
+    const candidates =
+      initial?.questions.filter((q) =>
+        q.sourceText?.some(
+          (s) => s.page === page && (s.unit ?? "page") === "page",
+        ),
+      ) ?? [];
+    setField({
+      questionId: candidates.length === 1 ? candidates[0].questionId : "",
+      excerpt: "",
+      pinned: false,
+    });
+    setShowChoices(candidates.length > 1);
+  };
+  const readerPick = (page: number, id?: string, selected?: string) => {
+    if (locked) return;
+    navigate(page);
+    if (session || draft.pinned) {
+      setPickedWhileFixed(true);
+      return;
+    }
+    const question = initial?.questions.find((q) =>
+      q.sourceText?.some(
+        (s) =>
+          s.page === page &&
+          (s.unit ?? "page") === "page" &&
+          (selected
+            ? normalizeUnderstandingWhitespace(s.text).includes(selected)
+            : q.questionId === id),
+      ),
+    );
+    if (!question || (selected && selected.length > 4000)) {
+      setField({ questionId: "", excerpt: "" });
+      setUnverified(page);
+      return;
+    }
+    const text = normalizeUnderstandingWhitespace(
+      question.sourceText!.find((s) => s.page === page)!.text,
+    );
+    const sentence =
+      query && !pageNumber
+        ? splitUnderstandingSentences(text)
+            .find((part) => part.text.toLocaleLowerCase().includes(query))
+            ?.text.trim()
+        : undefined;
+    setField({
+      questionId: question.questionId,
+      excerpt: selected ?? sentence ?? text,
+    });
+    setShowChoices(false);
+  };
+  const citationNotice = (pdfPage || citationPages.length > 0) &&
+    !readBlocked && (
+      <div className="understanding-citation" aria-live="polite">
+        <strong>
+          {pdfPage && (
+            <>
+              正在看第 {pdfPage} 页
+              {pageCount ? "（共 " + pageCount + " 页）" : ""} ·{" "}
+            </>
+          )}
+          {citationLabel
+            ? (draft.pinned || session ? "已固定 · " : "") +
+              "将引用" +
+              citationLabel
+            : "未选择引用"}
+        </strong>
+        {pdfPage && !session && !sourceChanged && !sourceQuestion && (
+          <>
+            <p>
+              {unverified === pdfPage
+                ? "所选文字无法与这一页已核验的原文匹配。"
+                : pageQuestions.length > 1
+                  ? "本页有多个片段，请选择一段。"
+                  : "第 " + pdfPage + " 页没有可用的讲解片段。"}
+              你的问题已保留，尚未发送，不占额度。
+            </p>
+            <div className="understanding-actions">
+              <Button
+                variant="outline"
+                disabled={locked}
+                onClick={() => {
+                  readingArea.current
+                    ?.querySelector<HTMLElement>(".pdf-pages")
+                    ?.focus();
+                  readingArea.current?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                从第 {pdfPage} 页选原文
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={locked || !initial}
+                onClick={() => {
+                  setShowChoices(true);
+                  requestAnimationFrame(() => sourceSelect.current?.focus());
+                }}
+              >
+                改选讲解片段
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={locked}
+                onClick={() => {
+                  setShowChoices(false);
+                  setConfirmed("");
+                  questionInput.current?.focus();
+                }}
+              >
+                取消
+              </Button>
+            </div>
+            <small>
+              在阅读器划选文字后会与已保存的本页原文核对。图片或缺失的文字需先补识别。
+            </small>
+            {onPrepareQuestions && !pageQuestions.length && (
+              <Button variant="ghost" onClick={onPrepareQuestions}>
+                去补识别或生成练习题
+              </Button>
+            )}
+          </>
+        )}
+        {pdfPage && !session && sourceQuestion && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={locked}
+              onClick={() => {
+                if (draft.pinned) switchToPage(pdfPage);
+                else
+                  setField({
+                    questionId: sourceQuestion.questionId,
+                    pinned: true,
+                  });
+              }}
+            >
+              {draft.pinned ? "跟随当前页" : "固定这段原文"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={locked}
+              aria-expanded={showChoices}
+              onClick={() => {
+                setShowChoices(!showChoices);
+                if (!showChoices)
+                  requestAnimationFrame(() => sourceSelect.current?.focus());
+              }}
+            >
+              {showChoices ? "收起片段列表" : "改选讲解片段"}
+            </Button>
+          </>
+        )}
+        {conflict && (
+          <div>
+            {otherPage && <p>问题中提到了第 {otherPage} 页。</p>}
+            <p>
+              {pickedWhileFixed
+                ? "引用已固定，刚才的选择只定位到阅读页。要引用新文字，请切换到该页后重新选取。"
+                : "引用与当前页或问题不一致。"}
+              {confirmed === confirmationKey
+                ? "已确认沿用固定引用。"
+                : "确认前不会发送或占用额度。"}
+            </p>
+            <div className="understanding-actions">
+              {pdfPage && (
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() =>
+                    switchToPage(
+                      otherPage && pageCount && otherPage <= pageCount
+                        ? otherPage
+                        : pdfPage,
+                    )
+                  }
+                >
+                  {session
+                    ? "按所选页问新问题"
+                    : "改用第 " +
+                      (otherPage && pageCount && otherPage <= pageCount
+                        ? otherPage
+                        : pdfPage) +
+                      " 页"}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                disabled={locked}
+                aria-pressed={confirmed === confirmationKey}
+                onClick={() =>
+                  setConfirmed(
+                    confirmed === confirmationKey ? "" : confirmationKey,
+                  )
+                }
+              >
+                {confirmed === confirmationKey ? "已确认引用" : "确认引用"}
+                {citationLabel}
+              </Button>
+            </div>
+          </div>
+        )}
+        {pdfPage && query && <p>请点选搜索结果，或取消搜索后继续。</p>}
+      </div>
+    );
   const generateBlockedReason =
     mode === "disabled"
       ? "当前模型未启用，输入仍保留。"
-      : locked
-        ? lockReason || "正在处理，请稍候。"
-        : !session &&
-            query &&
-            !matches.some((q) => q.questionId === sourceQuestion?.questionId)
-          ? "请先选择匹配的片段，或清除搜索继续使用当前片段。"
-          : !sourceQuestion?.sourceText?.length
-            ? "还没有可讲解的文字。"
-            : !session && !draft.question.trim() && !draft.excerpt
-              ? "请先选一段原文，或写下你的问题。"
-              : scope.queue.hasPending
-                ? "还有未完成的操作，请先核对或重试。"
-                : "";
-  return (
+      : citationBlocked
+        ? "请先核对引用原文。"
+        : locked
+          ? lockReason || "正在处理，请稍候。"
+          : !session &&
+              query &&
+              !matches.some((q) => q.questionId === sourceQuestion?.questionId)
+            ? "请先选择匹配的片段，或清除搜索继续使用当前片段。"
+            : !sourceQuestion?.sourceText?.length
+              ? "还没有可讲解的文字。"
+              : !session && !draft.question.trim() && !draft.excerpt
+                ? "请先选一段原文，或写下你的问题。"
+                : scope.queue.hasPending
+                  ? "还有未完成的操作，请先核对或重试。"
+                  : "";
+  const progress =
+    (pendingJob && !uncertain) || progressStage ? (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="understanding-progress"
+        aria-label={
+          explanation && progressStage !== "submitting-question"
+            ? "理解检查处理状态"
+            : "讲解处理状态"
+        }
+        data-understanding-phase={progressPhaseKey}
+      >
+        <strong>{progressTitle}</strong>
+        <p>{progressDetail}</p>
+        <ProgressElapsed />
+        {pollState === "paused" && pendingJob && !uncertain && (
+          <Button disabled={busy} onClick={() => void refresh()}>
+            <ControlIcon icon={RefreshCw} />
+            重新核对一次
+          </Button>
+        )}
+      </div>
+    ) : null;
+  const usedSource = session && (
+    <details className="understanding-used-source" open>
+      <DisclosureSummary>本次使用的资料原文</DisclosureSummary>
+      <p>
+        {materialName ?? "当前课程资料"} ·
+        以下是随请求提供的资料片段，不代表整份资料。
+      </p>
+      {excerpt && (
+        <>
+          <p>你选中的文字：</p>
+          <blockquote>{excerpt}</blockquote>
+        </>
+      )}
+      {actualSources.length > 0 ? (
+        actualSources.map((source, index) => (
+          <div key={index}>
+            <strong>
+              {source.unit === "slide"
+                ? `第 ${source.page} 张幻灯片`
+                : source.unit === "document"
+                  ? `文档单位 ${source.page}（非页码）`
+                  : source.unit === "image"
+                    ? `第 ${source.page} 张图片`
+                    : `第 ${source.page} 页`}
+            </strong>
+            <blockquote>{source.text}</blockquote>
+          </div>
+        ))
+      ) : (
+        <p>来源文字暂不可用，请回到原资料核对。</p>
+      )}
+    </details>
+  );
+  const conversation = (
     <section className="material-understanding" aria-label="帮我理解当前资料">
       {(!embedded || !inRecord) && (
         <div className="understanding-toolbar">
@@ -1502,7 +1904,40 @@ function BoundUnderstanding({
       )}
       {draft.open && !accessDenied && (
         <div className="understanding-content">
-          <h3>{materialName ? `正在讲解：${materialName}` : "讲解当前资料"}</h3>
+          {session && (
+            <div className="understanding-new">
+              <strong>
+                {pdfPage && citationLabel
+                  ? "正在看第 " + pdfPage + " 页 · 已固定" + citationLabel
+                  : "本次对话"}
+              </strong>
+              <Button
+                variant="outline"
+                disabled={
+                  scope.queue.hasPending ||
+                  busy ||
+                  scope.working ||
+                  !!pendingJob ||
+                  !!uncertain ||
+                  resumeReadFailed
+                }
+                onClick={() => void startNewQuestion(false)}
+              >
+                <ControlIcon icon={Plus} />
+                问新问题
+              </Button>
+              {session.state !== "archived" && (
+                <Button
+                  variant="ghost"
+                  disabled={scope.queue.hasPending || locked}
+                  onClick={() => void startNewQuestion(true)}
+                >
+                  沿用原文另问
+                </Button>
+              )}
+            </div>
+          )}
+          <h3>{materialName ?? "帮我理解"}</h3>
           {readBlocked && (
             <div
               className="understanding-read-state"
@@ -1554,10 +1989,12 @@ function BoundUnderstanding({
           )}
           {!readBlocked && (
             <p className="understanding-muted">
-              内容交给 AI 服务；讲解和检查各占用一次练习额度。
+              内容交给 AI 服务（
+              {mode === "synthetic" ? "合成测试" : <ModelProviderName />}
+              ）。讲解和检查各占用一次练习额度。
             </p>
           )}
-          {lockReason && (
+          {lockReason && !pendingJob && (
             <div className="understanding-read-state" role="status">
               <p>{lockReason}</p>
             </div>
@@ -1577,35 +2014,39 @@ function BoundUnderstanding({
           )}
           {!readBlocked &&
             !session &&
-            initial?.questions.some((q) => q.sourceText?.length) && (
+            initial?.questions.some((q) => q.sourceText?.length) &&
+            (!pdfPage || showChoices || sourceChanged) && (
               <div className="understanding-locator">
-                <label>
-                  定位原文
-                  <input
-                    type="search"
-                    ref={sourceInput}
-                    value={sourceQuery}
-                    maxLength={120}
-                    disabled={locked}
-                    aria-label="输入页码或搜索原文"
-                    placeholder="输入页码或搜索原文"
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "Enter" ||
-                        event.nativeEvent.isComposing
-                      )
-                        return;
-                      event.preventDefault();
-                      if (matches.length === 1)
-                        selectSource(matches[0].questionId);
-                    }}
-                    onChange={(event) => setSourceQuery(event.target.value)}
-                  />
-                </label>
+                {!pdfPage && (
+                  <label>
+                    定位原文
+                    <input
+                      type="search"
+                      ref={sourceInput}
+                      value={sourceQuery}
+                      maxLength={120}
+                      disabled={locked}
+                      aria-label="输入页码或搜索原文"
+                      placeholder="输入页码或搜索原文"
+                      onKeyDown={(event) => {
+                        if (
+                          event.key !== "Enter" ||
+                          event.nativeEvent.isComposing
+                        )
+                          return;
+                        event.preventDefault();
+                        if (matches.length === 1)
+                          selectSource(matches[0].questionId);
+                      }}
+                      onChange={(event) => setSourceQuery(event.target.value)}
+                    />
+                  </label>
+                )}
                 <label>
                   当前资料片段
                   <select
                     aria-label="当前资料页或片段"
+                    ref={sourceSelect}
                     value={
                       matches.some(
                         (q) => q.questionId === sourceQuestion?.questionId,
@@ -1632,7 +2073,7 @@ function BoundUnderstanding({
                     ))}
                   </select>
                 </label>
-                {query && (
+                {!pdfPage && query && (
                   <p role="status">
                     {matches.length
                       ? `找到 ${matches.length} 个片段`
@@ -1687,17 +2128,22 @@ function BoundUnderstanding({
                 讲解仅使用所选片段，可能不覆盖整份资料。
               </p>
             )}
+          {!session && draft.newQuestion && (
+            <p className="understanding-muted">
+              {draft.pinned ? "引用不变，不带旧对话。" : "新问题不带旧对话。"}
+            </p>
+          )}
           {sourceChanged && (
             <p className="understanding-alert" role="alert">
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
             </p>
           )}
-          {reboundNote && !sourceChanged && (
+          {draft.reboundNote && !sourceChanged && (
             <p className="understanding-muted" role="status">
-              {reboundNote}
+              {draft.reboundNote}
             </p>
           )}
-          {!session && draft.excerpt && !sourceChanged && (
+          {!pdfPage && !session && draft.excerpt && !sourceChanged && (
             <p>切换资料片段会清除当前选中的原文，问题会保留。</p>
           )}
           {!session && !readBlocked && sourceQuestion?.sourceText?.length && (
@@ -1870,7 +2316,8 @@ function BoundUnderstanding({
           )}
           {!session && showQuestionControls && (
             <>
-              {draft.excerpt && (
+              {citationNotice}
+              {draft.excerpt && !pageChanged && !sourceChanged && (
                 <div className="understanding-excerpt">
                   <p>已选择：{draft.excerpt}</p>
                   <Button
@@ -1893,9 +2340,10 @@ function BoundUnderstanding({
                   maxLength={2000}
                   disabled={locked}
                   placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答…… (可按 ⌘Enter / Ctrl+Enter 快捷发送)"
-                  onChange={(event) =>
-                    setField({ question: event.target.value })
-                  }
+                  onChange={(event) => {
+                    setConfirmed("");
+                    setField({ question: event.target.value });
+                  }}
                   onKeyDown={(event) => {
                     if (!isModEnter(event)) return;
                     event.preventDefault();
@@ -1944,6 +2392,12 @@ function BoundUnderstanding({
               )}
             </div>
           )}
+          {session && !explanation && (
+            <>
+              {citationNotice}
+              {usedSource}
+            </>
+          )}
           {!explanation && showQuestionControls && (
             <>
               <Button
@@ -1965,9 +2419,12 @@ function BoundUnderstanding({
                       ? "重试"
                       : session
                         ? "继续生成讲解"
-                        : "解释这段资料"}
+                        : draft.excerpt
+                          ? "解释这句话 · 1 次"
+                          : "解释这段资料 · 1 次"}
                 </ActionPendingLabel>
               </Button>
+              {progress}
               {generateBlockedReason &&
                 generateBlockedReason !== lockReason && (
                   <p className="understanding-disabled-reason">
@@ -1986,6 +2443,7 @@ function BoundUnderstanding({
                 <h4>AI 解释</h4>
                 <StudyText>{explanation.explanation}</StudyText>
               </div>
+              {usedSource}
               {explanation.example && (
                 <div className="understanding-example" aria-label="补充例子">
                   <h4>补充例子 · AI 假设情境，非资料原文</h4>
@@ -1998,137 +2456,214 @@ function BoundUnderstanding({
               <p className="understanding-limitation">
                 资料可确认范围：
                 <StudyText>{explanation.limitation}</StudyText>{" "}
-                请对照下方实际来源核对。
+                请对照实际来源核对。
               </p>
               <div
                 className="understanding-actions"
                 aria-label="讲解后的下一步"
               >
-                <p>可以直接追问，或按提示做一次理解检查。</p>
+                <Button
+                  type="button"
+                  variant={!checking ? "default" : "outline"}
+                  aria-pressed={!checking}
+                  disabled={busy || !!pendingJob}
+                  onClick={() => {
+                    setConfirmed("");
+                    setField({ action: "ask" });
+                  }}
+                >
+                  接着问 AI
+                </Button>
+                {session?.understanding?.checkPrompt && (
+                  <Button
+                    type="button"
+                    variant={checking ? "default" : "outline"}
+                    aria-pressed={checking}
+                    disabled={busy || !!pendingJob}
+                    onClick={() => {
+                      setConfirmed("");
+                      setField({ action: "check" });
+                    }}
+                  >
+                    测一下
+                  </Button>
+                )}
               </div>
-              <label>
-                继续追问
-                <textarea
-                  aria-label="继续追问"
-                  maxLength={1000}
-                  disabled={locked}
-                  value={followup}
-                  placeholder="针对刚才的解答还有哪里不清楚？继续在此追问…… (可按 ⌘Enter / Ctrl+Enter 快捷发送)"
-                  onChange={(event) =>
-                    checkDrafts.set(followupKey, event.target.value, "")
-                  }
-                  onKeyDown={(event) => {
-                    if (!isModEnter(event)) return;
-                    event.preventDefault();
-                    if (
+              {!session?.understanding?.checkPrompt && (
+                <p role="status">
+                  原文不足以检查这次疑问，请先补选相关原文再问。
+                </p>
+              )}
+              {citationNotice}
+              <small className="understanding-muted" role="status">
+                {checkDrafts.memoryOnly.has(followupKey) ||
+                checkDrafts.memoryOnly.has(checkKey)
+                  ? "浏览器无法保存草稿，刷新前请先复制。"
+                  : "提问和检查草稿分开保留在本机此标签页，未同步。"}
+              </small>
+              {!checking ? (
+                <>
+                  <label>
+                    继续追问
+                    <textarea
+                      aria-label="继续追问"
+                      maxLength={1000}
+                      disabled={locked}
+                      value={followup}
+                      placeholder="针对刚才的解答还有哪里不清楚？继续在此追问…… (可按 ⌘Enter / Ctrl+Enter 快捷发送)"
+                      onChange={(event) => {
+                        setConfirmed("");
+                        checkDrafts.set(followupKey, event.target.value, "");
+                      }}
+                      onKeyDown={(event) => {
+                        if (!isModEnter(event)) return;
+                        event.preventDefault();
+                        if (
+                          citationBlocked ||
+                          locked ||
+                          mode === "disabled" ||
+                          !followup.trim() ||
+                          scope.queue.hasPending
+                        )
+                          return;
+                        void submitFollowup();
+                      }}
+                    />
+                    <small className="char-limit-hint">
+                      {followup.length} / 1000
+                    </small>
+                  </label>
+                  <Button
+                    disabled={
+                      citationBlocked ||
                       locked ||
                       mode === "disabled" ||
                       !followup.trim() ||
-                      scope.queue.hasPending
-                    )
-                      return;
-                    void submitFollowup();
-                  }}
-                />
-                <small className="char-limit-hint">
-                  {followup.length} / 1000
-                </small>
-              </label>
-              <Button
-                disabled={
-                  locked ||
-                  mode === "disabled" ||
-                  !followup.trim() ||
-                  !!scope.queue.hasPending
-                }
-                title={
-                  locked
-                    ? lockReason || "当前不能追问"
-                    : mode === "disabled"
-                      ? "当前模型未启用，输入仍保留。"
-                      : !followup.trim()
-                        ? "请先写下要追问的内容。"
-                        : scope.queue.hasPending
-                          ? "还有未完成的操作，请先核对或重试。"
-                          : undefined
-                }
-                onClick={() => void submitFollowup()}
-              >
-                <ControlIcon icon={Sparkles} />
-                生成追问讲解
-              </Button>
-              <p className="understanding-muted">
-                每次追问占 1 次练习额度，将结合当前上下文继续深入解答。
-              </p>
-              {followupThreadRounds > 0 && (
-                <p className="understanding-muted">
-                  本次追问将带上之前 {followupThreadRounds}{" "}
-                  轮问答作为上下文；内容较长时，最早的问答会先摘要。
-                </p>
-              )}
-              {mode === "disabled" && (
-                <p className="understanding-disabled-reason">
-                  当前模型未启用，输入仍保留。
-                </p>
-              )}
-              <label>
-                <strong>理解检查 · 有讲解辅助</strong>
-                <StudyText>
-                  {session?.understanding?.checkPrompt ?? ""}
-                </StudyText>
-                <textarea
-                  aria-label="理解检查答案"
-                  value={answer}
-                  maxLength={8000}
-                  disabled={locked}
-                  placeholder="尝试用自己的话写下你的理解…… (可按 ⌘Enter / Ctrl+Enter 快捷提交)"
-                  onChange={(event) =>
-                    checkDrafts.set(
-                      checkKey,
-                      event.target.value,
-                      latest?.text ?? "",
-                    )
-                  }
-                  onKeyDown={(event) => {
-                    if (!isModEnter(event)) return;
-                    event.preventDefault();
-                    if (
+                      !!scope.queue.hasPending
+                    }
+                    title={
+                      locked
+                        ? lockReason || "当前不能追问"
+                        : mode === "disabled"
+                          ? "当前模型未启用，输入仍保留。"
+                          : !followup.trim()
+                            ? "请先写下要追问的内容。"
+                            : scope.queue.hasPending
+                              ? "还有未完成的操作，请先核对或重试。"
+                              : undefined
+                    }
+                    onClick={() => void submitFollowup()}
+                  >
+                    <ControlIcon icon={Sparkles} />
+                    生成追问讲解
+                  </Button>
+                  <p className="understanding-muted">
+                    每次追问占 1 次练习额度，将结合当前上下文继续深入解答。
+                  </p>
+                  {followupPreview && (
+                    <details
+                      className="understanding-muted"
+                      onToggle={(event) =>
+                        setPreviewOpen(event.currentTarget.open)
+                      }
+                    >
+                      <DisclosureSummary>
+                        本次追问将带上之前 {followupPreview.includedRounds}{" "}
+                        轮问答
+                        {followupPreview.summarizedRounds
+                          ? "（已摘要 " +
+                            followupPreview.summarizedRounds +
+                            " 轮）"
+                          : ""}
+                        {followupPreview.omittedRounds
+                          ? "（已省略 " +
+                            followupPreview.omittedRounds +
+                            " 轮）"
+                          : ""}
+                      </DisclosureSummary>
+                      {previewOpen &&
+                        unpackUnderstandingFollowup(
+                          followupPreview.question,
+                        )?.thread.map((round, i) => (
+                          <div key={i}>
+                            <p>问题 · {round.question}</p>
+                            <p>讲解 · {round.explanation}</p>
+                            {round.checks.map((text, j) => (
+                              <p key={j}>检查 · {text}</p>
+                            ))}
+                          </div>
+                        ))}
+                    </details>
+                  )}
+                  {mode === "disabled" && (
+                    <p className="understanding-disabled-reason">
+                      当前模型未启用，输入仍保留。
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label>
+                    <strong>理解检查 · 有讲解辅助</strong>
+                    <StudyText>
+                      {session?.understanding?.checkPrompt ?? ""}
+                    </StudyText>
+                    <textarea
+                      aria-label="理解检查答案"
+                      value={answer}
+                      maxLength={8000}
+                      disabled={locked}
+                      placeholder="用自己的话写下你的理解，点击下方按钮再提交。"
+                      onChange={(event) =>
+                        checkDrafts.set(
+                          checkKey,
+                          event.target.value,
+                          checkAnswers.at(-1)?.text ?? "",
+                        )
+                      }
+                    />
+                    <NearLimitHint value={answer} max={8000} />
+                  </label>
+                  <Button
+                    variant="outline"
+                    disabled={
+                      citationBlocked ||
                       locked ||
                       mode === "disabled" ||
                       !answer.trim() ||
-                      scope.queue.hasPending
-                    )
-                      return;
-                    void submitCheck();
-                  }}
-                />
-                <NearLimitHint value={answer} max={8000} />
-              </label>
-              <Button
-                variant="outline"
-                disabled={
-                  locked ||
-                  mode === "disabled" ||
-                  !answer.trim() ||
-                  !!scope.queue.hasPending
-                }
-                title={
-                  locked
-                    ? lockReason || "当前不能提交检查"
-                    : mode === "disabled"
-                      ? "当前模型未启用，输入仍保留。"
-                      : !answer.trim()
-                        ? "请先写下你的理解。"
-                        : scope.queue.hasPending
-                          ? "还有未完成的操作，请先核对或重试。"
-                          : undefined
-                }
-                onClick={() => void submitCheck()}
-              >
-                <ControlIcon icon={Save} />
-                保存并检查我的理解
-              </Button>
-              <p className="understanding-muted">提交检查占 1 次练习额度。</p>
+                      !!scope.queue.hasPending
+                    }
+                    title={
+                      locked
+                        ? lockReason || "当前不能提交检查"
+                        : mode === "disabled"
+                          ? "当前模型未启用，输入仍保留。"
+                          : !answer.trim()
+                            ? "请先写下你的理解。"
+                            : scope.queue.hasPending
+                              ? "还有未完成的操作，请先核对或重试。"
+                              : undefined
+                    }
+                    onClick={() => void submitCheck()}
+                  >
+                    <ControlIcon icon={Save} />
+                    <ActionPendingLabel
+                      pending={
+                        progressStage === "submitting-check" ||
+                        progressStage === "grading" ||
+                        !!pendingJob
+                      }
+                      pendingLabel="正在检查理解…"
+                    >
+                      保存并检查我的理解
+                    </ActionPendingLabel>
+                  </Button>
+                  <p className="understanding-muted">
+                    提交检查占 1 次练习额度。
+                  </p>
+                </>
+              )}
+              {progress}
               {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>
@@ -2152,28 +2687,6 @@ function BoundUnderstanding({
               )}
             </>
           )}
-          {(pendingJob && !uncertain) || (scope.working && !readBlocked) ? (
-            <div
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-              className="understanding-progress"
-              aria-label={explanation ? "理解检查处理状态" : "讲解处理状态"}
-              data-understanding-phase={progressPhaseKey}
-            >
-              <strong>{progressTitle}</strong>
-              <p>{progressDetail}</p>
-              {progressElapsedSeconds !== null && (
-                <p>已等待约 {progressElapsedSeconds} 秒。</p>
-              )}
-              {pollState === "paused" && pendingJob && !uncertain && (
-                <Button disabled={busy} onClick={() => void refresh()}>
-                  <ControlIcon icon={RefreshCw} />
-                  重新核对一次
-                </Button>
-              )}
-            </div>
-          ) : null}
           {(uncertain || session?.job?.state === "failed") &&
             followupContext && (
               <p role="status">
@@ -2210,39 +2723,6 @@ function BoundUnderstanding({
             </p>
           )}
           {session && (
-            <details className="understanding-used-source" open>
-              <DisclosureSummary>本次使用的资料原文</DisclosureSummary>
-              <p>
-                {materialName ?? "当前课程资料"} ·
-                以下是随请求提供的资料片段，不代表整份资料。
-              </p>
-              {excerpt && (
-                <>
-                  <p>你选中的文字：</p>
-                  <blockquote>{excerpt}</blockquote>
-                </>
-              )}
-              {actualSources.length > 0 ? (
-                actualSources.map((source, index) => (
-                  <div key={index}>
-                    <strong>
-                      {source.unit === "slide"
-                        ? `第 ${source.page} 张幻灯片`
-                        : source.unit === "document"
-                          ? `文档单位 ${source.page}（非页码）`
-                          : source.unit === "image"
-                            ? `第 ${source.page} 张图片`
-                            : `第 ${source.page} 页`}
-                    </strong>
-                    <blockquote>{source.text}</blockquote>
-                  </div>
-                ))
-              ) : (
-                <p>来源文字暂不可用，请回到原资料核对。</p>
-              )}
-            </details>
-          )}
-          {session && (
             <a
               href={
                 "/history?hmode=understanding&hsid=" +
@@ -2277,32 +2757,54 @@ function BoundUnderstanding({
                   ? "核对／重试同一操作"
                   : "重新读取当前状态"}
               </Button>
-              {session &&
-                !scope.queue.hasPending &&
-                (session.state === "archived" || !locked) && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      onClick={() => void startNewQuestion(false)}
-                    >
-                      <ControlIcon icon={Plus} />
-                      新建空白问题
-                    </Button>
-                    {session.state !== "archived" && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => void startNewQuestion(true)}
-                      >
-                        <ControlIcon icon={CircleHelp} />
-                        基于当前资料片段提问
-                      </Button>
-                    )}
-                  </>
-                )}
             </div>
           )}
         </div>
       )}
     </section>
+  );
+  if (!readerPage || !onLocatePage || !originalId)
+    return embedded && !inRecord ? (
+      <div className="material-understanding-conversation">{conversation}</div>
+    ) : (
+      conversation
+    );
+  return (
+    <>
+      {!accessDenied && (
+        <section
+          ref={readingArea}
+          className="material-understanding-reader"
+          aria-label="对照课件"
+        >
+          <PdfReader
+            url={
+              "/api/local/v2/materials/original?originalId=" +
+              encodeURIComponent(originalId)
+            }
+            name={materialName ?? "课件"}
+            page={readerPage}
+            onPageChange={navigate}
+            expectedOwner={accountId}
+            evidence={{
+              passages:
+                initial?.questions.flatMap((q) =>
+                  (q.sourceText ?? [])
+                    .filter((s) => (s.unit ?? "page") === "page")
+                    .map((s) => ({
+                      page: s.page,
+                      text: s.text,
+                      id: q.questionId,
+                    })),
+                ) ?? [],
+              onPick: readerPick,
+              onQuery: setSourceQuery,
+              onTotal: setPageCount,
+            }}
+          />
+        </section>
+      )}
+      <div className="material-understanding-conversation">{conversation}</div>
+    </>
   );
 }

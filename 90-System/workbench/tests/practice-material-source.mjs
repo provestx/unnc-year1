@@ -466,3 +466,54 @@ test("original-only archive with page text exposes understanding pages without r
     "questions",
   );
 });
+
+test("understanding can cite a later chunk beyond the hundredth PDF page while recall keeps its own set", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/source.ts";',
+  });
+  const materialVersionId = crypto.randomUUID();
+  const digest = "a".repeat(64);
+  const pages = Array.from({ length: 102 }, (_, index) => ({
+    page: index + 1,
+    unit: "page",
+    text: index === 100 ? "A".repeat(4000) + "Verified tail." : "Other original page.",
+  }));
+  const set = await api.privateOriginalPageSourceSet({
+    version: { materialVersionId },
+    pages,
+    sourceDigest: digest,
+  });
+  assert.equal(set.questions.length, 103);
+  const first = set.questions[100];
+  const tail = set.questions[101];
+  assert.equal(first.questionId, "PAGE-" + digest.slice(0, 16) + "-101");
+  assert.notEqual(tail.questionId, first.questionId);
+  const selection = {
+    setId: set.setId,
+    setRevision: set.revision,
+    materialVersionId,
+    questionIds: [tail.questionId],
+  };
+  let reads = 0;
+  const materials = {
+    async learningSourceSnapshot() {
+      return {
+        availability: { available: true, materialVersionId, initialQuestions: "ready" },
+        initialQuestions: null,
+        async loadUnderstandingPages() {
+          reads++;
+          return set;
+        },
+      };
+    },
+  };
+  const resolved = await api.resolveLearningSource(materials, {}, selection);
+  assert.equal(resolved.questions[0].sourceText[0].text, "Verified tail.");
+  assert.equal(resolved.questions[0].sources[0].page, 101);
+  await assert.rejects(
+    api.resolveLearningSource(materials, {}, { ...selection, setRevision: "recall" }),
+    (e) => e.code === "SOURCE_UNAVAILABLE",
+  );
+  assert.equal(reads, 1);
+});

@@ -55,7 +55,8 @@ export async function resolveLearningSource(
   const parsed = initialSetSchema.safeParse(
     snapshot
       ? pageSelection
-        ? snapshot.understandingQuestions
+        ? ((await snapshot.loadUnderstandingPages?.()) ??
+          snapshot.understandingQuestions)
         : snapshot.initialQuestions
       : await materials.initialQuestions(actor, selection.materialVersionId),
   );

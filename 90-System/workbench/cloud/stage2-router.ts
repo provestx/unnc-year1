@@ -1747,7 +1747,8 @@ async function dispatch(
           asked.materialVersionId,
         );
         return json(
-          snapshot?.understandingQuestions ??
+          (await snapshot?.loadUnderstandingPages?.()) ??
+            snapshot?.understandingQuestions ??
             snapshot?.initialQuestions ??
             null,
         );

@@ -390,3 +390,108 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+
+.understanding-new,
+.understanding-citation,
+.understanding-search-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.understanding-new {
+  position: sticky;
+  top: var(--studio-chrome, 0px);
+  z-index: 2;
+  padding-block: 6px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.understanding-new strong {
+  margin-right: auto;
+}
+.understanding-citation {
+  margin-block: 8px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--academic-primary, #193d5b);
+  background: var(--academic-ice, #edf3fa);
+  font-size: 14px;
+}
+.understanding-citation > p,
+.understanding-citation > div,
+.understanding-citation > small,
+.understanding-search-results > p {
+  width: 100%;
+  margin-block: 0;
+}
+.understanding-citation .understanding-actions {
+  margin-top: 4px;
+}
+.understanding-search-results {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.understanding-search-results > button {
+  display: grid;
+  justify-items: start;
+  width: 100%;
+  height: auto;
+  padding-block: 8px;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.material-understanding-conversation .understanding-content > p,
+.material-understanding-conversation .understanding-content > label,
+.material-understanding-conversation .understanding-locator label {
+  margin-block: 6px;
+}
+.material-understanding-conversation .understanding-source,
+.material-understanding-conversation .understanding-excerpt {
+  margin-block: 6px;
+  padding: 10px 12px;
+}
+.material-understanding-conversation [aria-label="资料原文"],
+.material-understanding-conversation .understanding-excerpt,
+.understanding-used-source blockquote {
+  max-height: 12rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.material-understanding .understanding-content details {
+  overflow-wrap: anywhere;
+}
+.material-understanding .understanding-content summary {
+  cursor: pointer;
+}
+.material-understanding .understanding-new > button,
+.material-understanding .understanding-citation button {
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+}
+
+/* The material drawer scrolls below its own sticky file header. History
+   scrolls with the document and uses the site navigation offset instead. */
+.material-actions-card[data-understanding] {
+  scroll-padding-top: 76px;
+}
+.material-actions-card[data-understanding] .understanding-new,
+.material-actions-card[data-understanding] .material-understanding-reader {
+  top: 72px;
+}
+.material-understanding .understanding-content textarea {
+  scroll-margin-top: 5rem;
+}
+@media (min-width: 761px) {
+  .material-actions-card[data-understanding]
+    .material-understanding-reader
+    .pdf-pages {
+    max-height: min(65vh, calc(100dvh - var(--studio-chrome, 0px) - 224px));
+  }
+  .material-understanding-conversation [aria-label="资料原文"] h4 {
+    margin-block: 0 4px;
+  }
+}

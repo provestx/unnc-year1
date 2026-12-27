@@ -3,6 +3,7 @@ import {
   understandingRequestSchema,
   understandingExplanationSchema,
   type UnderstandingContext,
+  type UnderstandingHistory,
 } from "./understanding";
 import { reviewPlanSchema } from "./review";
 import type { LearningHistoryStatus } from "./history-status";
@@ -131,11 +132,14 @@ export const initialSetSchema = z
       "private_ocr",
       "private_pages",
     ]),
-    questions: z.array(learningQuestionSchema).min(1).max(100),
+    // Private page fragments can cover all 2,000 parsed pages plus up to
+    // 1,000,000 / 4,000 additional chunks. Recall question sets stay capped.
+    questions: z.array(learningQuestionSchema).min(1).max(2250),
   })
   .strict()
   .refine(
     (v) =>
+      (v.provenance === "private_pages" || v.questions.length <= 100) &&
       new Set(v.questions.map((q) => q.questionId)).size === v.questions.length,
   );
 export type VerifiedSource = {
@@ -434,6 +438,7 @@ export type LearningHistoryEntry = Pick<
 export type LearningHistorySummary = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
   basis?: z.infer<typeof guidedBasisSchema>;
   materialVersionId: string;
@@ -455,6 +460,7 @@ export type LearningHistorySummary = {
 export type LearningHistorySnapshot = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
   basis?: z.infer<typeof guidedBasisSchema>;
   entry: LearningHistoryEntry;

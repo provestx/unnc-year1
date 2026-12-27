@@ -1,5 +1,4 @@
 "use client";
-import { PdfReader } from "../pdf-reader";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { createLearningClient } from "../../lib/learning/client";
@@ -651,45 +650,27 @@ export function MaterialActionsCard({
                 理解当前资料
               </h3>
             </div>
-            {material.originalId && /\.pdf$/i.test(material.filename) && (
-              <section
-                className="material-understanding-reader"
-                aria-label="对照课件"
-              >
-                <PdfReader
-                  url={
-                    "/api/local/v2/materials/original?originalId=" +
-                    encodeURIComponent(material.originalId)
-                  }
-                  name={displayName}
-                  page={readingPage}
-                  onPageChange={setReadingPage}
-                  expectedOwner={principal.accountId ?? undefined}
-                />
-              </section>
-            )}
-            <div className="material-understanding-conversation">
-              <MaterialUnderstanding
-                initialOpen
-                embedded
-                principal={principal}
-                csrfToken={csrfToken}
-                materialVersionId={material.materialVersionId}
-                materialName={displayName}
-                originalId={material.originalId ?? undefined}
-                mode={mode}
-                onLocatePage={
-                  material.originalId && /\.pdf$/i.test(material.filename)
-                    ? setReadingPage
-                    : undefined
-                }
-                onViewRecord={onUnderstandingRecord}
-                onPrepareQuestions={
-                  canRegenerate ? () => chooseDetail("questions") : undefined
-                }
-                onProtectionChange={protectUnderstanding}
-              />
-            </div>
+            <MaterialUnderstanding
+              initialOpen
+              embedded
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={material.materialVersionId}
+              materialName={displayName}
+              originalId={material.originalId ?? undefined}
+              mode={mode}
+              readerPage={readingPage}
+              onLocatePage={
+                material.originalId && /\.pdf$/i.test(material.filename)
+                  ? setReadingPage
+                  : undefined
+              }
+              onViewRecord={onUnderstandingRecord}
+              onPrepareQuestions={
+                canRegenerate ? () => chooseDetail("questions") : undefined
+              }
+              onProtectionChange={protectUnderstanding}
+            />
           </div>
         )}
         {detail === "questions" &&

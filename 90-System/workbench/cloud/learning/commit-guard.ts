@@ -15,7 +15,7 @@ import {
   privateOcrQuestionSet,
   privateOriginalSnapshotChecks,
 } from "./private-source";
-import { isPrivateOcrSelection } from "./ocr-source";
+import { isPrivateOcrSelection, readCompletedOcrSource } from "./ocr-source";
 
 export function createD1LearningCommitGuard(
   db: D1Database,
@@ -60,10 +60,25 @@ export function createD1LearningCommitGuard(
         const ocr = isPrivateOcrSelection(source.selection.setRevision)
           ? await privateOcrQuestionSet(db, snapshot, signal)
           : null;
+        const pageOcr =
+          isPrivatePageSelection(source.selection.setRevision) &&
+          source.selection.setRevision !==
+            "private-pages-v1:" + snapshot.sourceDigest
+            ? await readCompletedOcrSource(db, snapshot)
+            : null;
         const set = isPrivateOcrSelection(source.selection.setRevision)
           ? (ocr?.set ?? null)
           : isPrivatePageSelection(source.selection.setRevision)
-            ? await privateOriginalPageSourceSet(snapshot, signal)
+            ? await privateOriginalPageSourceSet(
+                pageOcr
+                  ? {
+                      ...snapshot,
+                      pages: pageOcr.pages,
+                      sourceDigest: pageOcr.digest,
+                    }
+                  : snapshot,
+                signal,
+              )
             : await privateOriginalQuestionSet(snapshot);
         active();
         const verified = await resolveLearningSource(
@@ -100,7 +115,7 @@ export function createD1LearningCommitGuard(
         return [
           ...identityChecks,
           ...privateOriginalSnapshotChecks(snapshot, options),
-          ...(ocr?.checks ?? []),
+          ...(ocr?.checks ?? pageOcr?.checks ?? []),
         ];
       }
 

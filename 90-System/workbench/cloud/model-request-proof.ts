@@ -3,6 +3,7 @@ import type { TrustedPrincipal } from "../lib/stage2-contracts";
 import { account, bytesHash, requestHash } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import type { ModelUsage } from "../lib/workbench-types";
+import { UNDERSTANDING_TEMPLATE } from "./learning/understanding-template";
 import { resolveVerifiedOcrSource } from "./model-execution";
 import { validateTextModelRequest } from "./production-deepseek";
 import { deepSeekThinkingParameters } from "./model-thinking";
@@ -420,7 +421,18 @@ export async function createConfiguredModelEvidenceRoot(
   );
   const priceDigest = await requestHash(catalogue.rates);
   const map = new Map<string, ModelTemplate>();
+  // The configured catalogue optionally adds a dedicated tutoring template.
+  // Validate its exact text separately without relaxing any legacy catalogue.
+  let tutoring = false;
   for (const template of templates) {
+    if (template.id === UNDERSTANDING_TEMPLATE.id) {
+      if (tutoring ||
+        template.purpose !== UNDERSTANDING_TEMPLATE.purpose ||
+        template.text !== UNDERSTANDING_TEMPLATE.text)
+        return fail("INVALID_INPUT");
+      tutoring = true;
+      continue;
+    }
     if (
       !template.id ||
       map.has(template.id) ||
@@ -475,6 +487,10 @@ export async function createConfiguredModelEvidenceRoot(
     )
   )
     return fail("INVALID_INPUT");
+  if (tutoring) {
+    if (map.size !== 12) return fail("INVALID_INPUT");
+    map.set(UNDERSTANDING_TEMPLATE.id, UNDERSTANDING_TEMPLATE);
+  }
   const openai = provider === "openai";
   const openaiBoundDigest = await requestHash({
     model: LUNA_MODEL,

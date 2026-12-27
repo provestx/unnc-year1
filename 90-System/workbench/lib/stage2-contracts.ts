@@ -1528,6 +1528,7 @@ export type LearningSourceSnapshot = {
   availability: MaterialAvailability;
   initialQuestions: InitialQuestionSet | null;
   understandingQuestions?: InitialQuestionSet | null;
+  loadUnderstandingPages?: () => Promise<InitialQuestionSet | null>;
   qualificationRevision: string | null;
 };
 export interface MaterialPort {

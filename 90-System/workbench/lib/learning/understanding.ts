@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LearningSession } from "./domain";
 
 // This context is persisted with the learning session and bound into every
 // model hash/egress check. It can never be supplied as an independent grade.
@@ -6,10 +7,15 @@ export const understandingRequestSchema = z
   .object({
     question: z.string().trim().min(1).max(2000),
     excerpt: z.string().trim().min(1).max(4000).optional(),
+    // Legacy records omit these. The server re-resolves the original page
+    // and reconstructs a linked follow-up from the owner's saved answer.
+    citationPage: z.number().int().min(1).max(2000).optional(),
+    parentSessionId: z.string().uuid().optional(),
   })
   .strict();
 export const understandingContextSchema = understandingRequestSchema
   .extend({
+    threadId: z.string().uuid().optional(),
     checkPrompt: z.string().trim().min(1).max(600).optional(),
   })
   .strict();
@@ -19,6 +25,7 @@ export const understandingExplanationSchema = z
     explanation: z.string().trim().min(1).max(1800),
     example: z.string().trim().max(800).optional(),
     limitation: z.string().trim().min(1).max(500),
+    support: z.enum(["direct", "boundary", "missing"]).optional(),
   })
   .strict();
 export const normalizeUnderstandingWhitespace = (value: string) =>
@@ -311,8 +318,25 @@ export function unpackUnderstandingFollowup(
 
 export function understandingHasExcerpt(
   context: UnderstandingContext,
-  questions: readonly { sourceText?: readonly { text: string }[] }[],
+  questions: readonly {
+    sourceText?: readonly { text: string; page: number; unit?: string }[];
+  }[],
 ) {
+  if (
+    context.citationPage !== undefined &&
+    !questions.some((q) =>
+      q.sourceText?.some(
+        (s) =>
+          (s.unit ?? "page") === "page" &&
+          s.page === context.citationPage &&
+          (!context.excerpt ||
+            normalizeUnderstandingWhitespace(s.text).includes(
+              normalizeUnderstandingWhitespace(context.excerpt),
+            )),
+      ),
+    )
+  )
+    return false;
   return (
     !context.excerpt ||
     questions.some((q) =>
@@ -325,4 +349,62 @@ export function understandingHasExcerpt(
       ),
     )
   );
+}
+
+// The preview, actual submission and server validation share the same packing
+// rules, including the amount of earlier context that fits this request.
+export function understandingFollowup(
+  session: LearningSession,
+  question: string,
+) {
+  const raw = session.understanding?.question ?? "";
+  const previous = unpackUnderstandingFollowup(raw);
+  const explanation = session.answers.find((a) => a.grade?.understanding);
+  return buildUnderstandingFollowupQuestion({
+    question: question.trim(),
+    thread: [
+      ...(previous?.thread ?? []),
+      {
+        question: previous?.question ?? raw,
+        explanation: explanation?.grade?.understanding?.explanation ?? "",
+        checks: session.answers
+          .filter((a) => a !== explanation)
+          .map((a) => a.text),
+      },
+    ],
+  });
+}
+
+export const understandingHistorySchema = z
+  .object({
+    threadId: z.string().uuid(),
+    page: z.number().int().min(1).max(2000),
+    unit: z.enum(["page", "slide", "document", "image"]),
+    topic: z.string().max(120),
+    check: z.enum(["correct", "partial", "incorrect"]).optional(),
+  })
+  .strict();
+
+export type UnderstandingHistory = z.infer<typeof understandingHistorySchema>;
+
+export function understandingSummary(
+  session: LearningSession,
+): UnderstandingHistory | undefined {
+  const context = session.understanding;
+  const sources = session.source.questions[0]?.sourceText;
+  const source =
+    sources?.find((s) => s.page === context?.citationPage) ?? sources?.[0];
+  if (!context || !source) return;
+  const check = session.answers.findLast(
+    (a) => a.grade && !a.grade.understanding,
+  )?.grade?.verdict;
+  return {
+    threadId: context.threadId ?? session.sessionId,
+    page: source.page,
+    unit: source.unit ?? "page",
+    topic: normalizeUnderstandingWhitespace(
+      context.excerpt ?? source.text,
+    ).slice(0, 120),
+    ...(check ? { check } : {}),
+  };
 }
