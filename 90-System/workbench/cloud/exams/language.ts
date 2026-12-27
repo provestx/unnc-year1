@@ -89,12 +89,20 @@ function compatible(source: string, target: string) {
       return false;
     if (!preserve && keepDirection.test(target)) return false;
   }
+  // "A rather than B" naturally translates to "A 而不是 B". Discount
+  // only that connective, once per English contrast. Any additional
+  // negation and all subject/direction checks remain in force.
+  let contrastsLeft =
+    source.match(/\b(?:rather than|instead of)\b/giu)?.length ?? 0;
+  const forNegation = target.replace(/而不是|而非/gu, (m) =>
+    contrastsLeft-- > 0 ? "" : m,
+  );
   const negated =
     /\b(?:no|not|never|without|cannot|neither|avoid)\b|n['’]t\b/iu.test(source);
   const denied =
     keepDirection.test(target) ||
     /不(?:是|要|应|能|可|会|再|得|等于|成立|存在|正确|产生|增加|减少|上升|下降|足以|需要|计算|用)|并非|没有|无需|无须|切勿|禁止|避免|绝非|未能|并不|未出现/u.test(
-      target.replace(
+      forNegation.replace(
         /供不应求|不要忘记|不要忘了|不能忽略|不要忽略|不可忽略/gu,
         "",
       ),

@@ -622,12 +622,17 @@ function ledgerFor(options: ModelExecutionOptions, state: RequestState) {
     finish(result: Result): Promise<void>;
   };
 }
-function snapshot(raw: string | null): RecordState | null {
+function snapshot(raw: string | null, maxDepth = 12): RecordState | null {
   if (raw === null) return null;
   if (raw.length > 600000) return uncertain();
   // A stored receipt wraps the already bounded grading output; its wrapper
   // adds levels beyond the provider response's ordinary depth-8 limit.
-  const parsed = parseStrictModelJson(raw, 600000, false, 12) as RecordState;
+  const parsed = parseStrictModelJson(
+    raw,
+    600000,
+    false,
+    maxDepth,
+  ) as RecordState;
   if (
     !/^[a-f0-9]{64}$/.test(parsed.requestHash) ||
     !/^[a-f0-9]{64}$/.test(parsed.actorHash) ||
@@ -792,7 +797,9 @@ function executor(
       } else await checkIdentity();
       const key = `execution.${state.actor.kind === "account" ? state.actor.accountId : ""}.${state.operationId}`;
       let raw = await options.store.read(key),
-        record = snapshot(raw);
+        // A saved translation draft wraps chapter chart point pairs one
+        // level deeper than the regular receipt. The wire limit stays 8.
+        record = snapshot(raw, options.normalizeIntakeContent ? 13 : 12);
       if (
         record &&
         (record.requestHash !== request.requestHash ||

@@ -30,6 +30,12 @@ export const correction: Record<ExamIssue, string> = {
 };
 
 export function examIssue(error: unknown) {
+  if (error instanceof z.ZodError) {
+    const path = error.issues[0]?.path ?? [];
+    if (path.includes("refs") || path.includes("ref")) return "exam_reference";
+    if (path.includes("chart")) return "exam_chart";
+    return "exam_schema";
+  }
   const reason = modelOutputDiagnostic(error)?.reason;
   if (
     reason === "forbidden_text" ||
@@ -44,7 +50,7 @@ export function examIssue(error: unknown) {
 export function rejectOutput(error: unknown, fallback: ExamIssue): never {
   if (modelOutputDiagnostic(error)) throw error;
   return unsafeModelOutput(
-    error instanceof z.ZodError ? "exam_schema" : fallback,
+    error instanceof z.ZodError ? (examIssue(error) as ExamIssue) : fallback,
   );
 }
 
@@ -60,12 +66,38 @@ const integer = (v: unknown) =>
 export function normalizeExamUnit(raw: unknown, notes: boolean) {
   if (!object(raw)) return raw;
   const unit = structuredClone(raw);
+  // Some bilingual replies encode a literal backslash-n at the paragraph
+  // boundary. Do not touch reference strings or commands such as \\neq.
+  function paragraphs(row: unknown) {
+    if (!object(row)) return;
+    for (const key of [
+      "body",
+      "example",
+      "check",
+      "detail",
+      "gaps",
+      "answer",
+      "review",
+      "text",
+      "strategy",
+      "stem",
+      "ask",
+    ]) {
+      const text = row[key];
+      if (typeof text === "string")
+        row[key] = text.replace(
+          /(?<!\\)(?:\\r)?\\n(?=\s|\p{Script=Han}|(?:Chinese|English):)/gu,
+          "\n",
+        );
+    }
+  }
   if (notes && !("questions" in unit) && "exercises" in unit) {
     unit.questions = unit.exercises;
     delete unit.exercises;
   }
   if (notes && object(unit.chapter)) {
     const c = unit.chapter;
+    paragraphs(c);
     if (!("questions" in unit) && "questions" in c) {
       unit.questions = c.questions;
       delete c.questions;
@@ -79,6 +111,7 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
   if (!notes && unit.formulae === null) delete unit.formulae;
   function fields(value: unknown) {
     if (!object(value)) return;
+    paragraphs(value);
     if (object(value.refs)) value.refs = [value.refs];
     if (Array.isArray(value.refs))
       for (const r of value.refs) {
@@ -119,12 +152,16 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       if (Array.isArray(q.parts))
         for (const part of q.parts) {
           if (!object(part)) continue;
+          paragraphs(part);
           part.marks = integer(part.marks);
           if (Number.isSafeInteger(part.answer))
             part.answer = String(part.answer);
           if (Array.isArray(part.steps))
             for (const step of part.steps)
-              if (object(step)) step.marks = integer(step.marks);
+              if (object(step)) {
+                paragraphs(step);
+                step.marks = integer(step.marks);
+              }
         }
     }
   return unit;

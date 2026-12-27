@@ -530,10 +530,10 @@ export function generation(
               ? result.plan.topics[item.topic - 1]
               : item.topic;
           const group = grouped.get(title);
-          if (!group) return unsafe();
+          if (!group) return unsafe("exam_scope");
           const reference = bind(item.ref);
           group.set(JSON.stringify(reference), reference);
-          if (group.size > 8) unsafe();
+          if (group.size > 8) unsafe("exam_reference");
         }
         const evidence = Array.from(grouped).flatMap(([topic, group]) => {
           if (!group.size) return unsafe("exam_reference");
@@ -563,12 +563,18 @@ export function generation(
             !data.questions.length ||
             (pending && data.questions.length > unit.size) ||
             (!partial && data.questions.length !== unit.size)
-          : data.formulae ||
-            data.questions.length > 4 ||
-            (pending?.chapter && data.chapter !== undefined) ||
-            (pending?.slots.length && data.questions.length)
+          : data.formulae || data.questions.length > 4
       )
         unsafe("exam_layout");
+      // A repair may repeat the whole envelope. Never merge replacements
+      // for trusted content into the already verified side of a chapter.
+      if (notes && pending) {
+        if (pending.chapter) validateText(data.chapter);
+        else {
+          validateText(data.questions);
+          data.questions = [];
+        }
+      }
       const bilingual = examLanguage(batch.plan!.language) === "bilingual";
       const chinese = (s: string) => /\p{Script=Han}/u.test(s);
       const english = (s: string) => /[a-z]{2,}/iu.test(s);
@@ -813,9 +819,7 @@ export function generation(
           (!notes && !partial)
         )
           throw error;
-        issue ??=
-          reason ??
-          (error instanceof z.ZodError ? "exam_schema" : "exam_answer");
+        issue ??= reason ?? "exam_answer";
       }
       if (notes && !ready) {
         try {
@@ -828,7 +832,7 @@ export function generation(
       // requested slots. Preserve validated entries, including on a retry
       // of non-contiguous indices, and leave every omitted position empty.
       const slots: (Question | null)[] = pending
-        ? [...pending.slots]
+        ? structuredClone(pending.slots)
         : Array<Question | null>(section ? unit.size : 0).fill(null);
       for (const [i, item] of data.questions.entries()) {
         // Only an initial homogeneous choice group can have spare

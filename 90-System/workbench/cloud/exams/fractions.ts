@@ -34,3 +34,59 @@ export function quoteExamFractions(raw: string) {
   );
   return count > 0 && count <= 128 ? result : raw;
 }
+
+// A returned notes document can close a part but omit the enclosing parts
+// and question delimiters before the next exercise or the chapter. Only
+// insert those missing delimiters at the two known schema boundaries.
+// The shared scanner still checks the complete document, including repeated
+// keys, and a question without its own evidence cannot be accepted.
+export function normalizeExamContent(raw: string) {
+  const text = quoteExamFractions(raw);
+  if (
+    text.length > 256000 ||
+    !/^\s*\{\s*"questions"\s*:\s*\[/u.test(text) ||
+    !text.includes('"chapter"')
+  )
+    return text;
+  let stack = "",
+    previous = "",
+    parts = false;
+  const edits: [number, string][] = [];
+  for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],]/gu)) {
+    const token = m[0];
+    if (token === "{" || token === "[") {
+      if (stack === "{[{" && token === "[") parts = previous === '"parts"';
+      stack += token;
+      if (stack.length > 8) return text;
+    } else if (token === "}" || token === "]") {
+      if (!stack.endsWith(token === "}" ? "{" : "[")) return text;
+      stack = stack.slice(0, -1);
+    } else if (token === "," && parts) {
+      const next = text.slice(m.index + 1, m.index + 100);
+      if (
+        stack === "{[{[" &&
+        previous === "}" &&
+        /^\s*\{\s*"topic"\s*:/u.test(next)
+      ) {
+        if (edits.length >= 3) return text;
+        edits.push([m.index, "]}"]);
+        stack = "{[";
+        parts = false;
+      } else if (
+        stack === "{[{" &&
+        previous === "]" &&
+        /^\s*"chapter"\s*:\s*\{/u.test(next)
+      ) {
+        edits.push([m.index, "}]"]);
+        return edits
+          .reverse()
+          .reduce(
+            (s, [i, insert]) => s.slice(0, i) + insert + s.slice(i),
+            text,
+          );
+      }
+    }
+    previous = token;
+  }
+  return text;
+}

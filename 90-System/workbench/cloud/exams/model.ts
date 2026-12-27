@@ -28,7 +28,7 @@ import { account, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { Batch } from "../../lib/exams/contract";
-import { quoteExamFractions } from "./fractions";
+import { normalizeExamContent } from "./fractions";
 import { templates, languageTemplates, type generation } from "./generate";
 
 export type ExamEnvironment = {
@@ -164,7 +164,7 @@ export async function executeExam(
       : createProductionDeepSeekTransport(env),
     revalidate: authorize,
     beforeNewSend: beforeSend,
-    normalizeIntakeContent: quoteExamFractions,
+    normalizeIntakeContent: normalizeExamContent,
     cachePurpose: () =>
       translating
         ? "exam_language"
