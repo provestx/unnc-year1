@@ -130,7 +130,7 @@ try {
         r.request().method() === "POST" &&
         r.request().postDataJSON().action === "create",
     ),
-    page.getByRole("button", { name: "分析范围与蓝图" }).click(),
+    page.getByRole("button", { name: "分析所选资料" }).click(),
   ]);
   const { batch } = await r.json();
   assert.deepEqual(batch.input.sources, selected);

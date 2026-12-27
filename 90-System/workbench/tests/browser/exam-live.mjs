@@ -327,7 +327,7 @@ async function run(subject) {
       return batch;
     };
     const analysis = advance();
-    await button("分析范围与蓝图").click();
+    await button("分析所选资料").click();
     const proposed = await analysis;
     result.proposal = proposed;
     save();
@@ -343,7 +343,7 @@ async function run(subject) {
     citations(proposed.evidence, files);
     const plan = proposed.plan;
     await page
-      .getByText(/确认范围 ·/)
+      .getByText(/确认(考点和题型|章节) ·/)
       .first()
       .waitFor();
     await shot("proposal");
@@ -419,11 +419,7 @@ async function run(subject) {
     save();
     assert.equal(batch.done, 2);
     assert.equal(batch.state, "complete");
-    if (!apiOnly)
-      await page
-        .locator(".exam-progress")
-        .getByText("已完成", { exact: true })
-        .waitFor();
+    if (!apiOnly) await page.locator(".exam-progress[data-complete]").waitFor();
     const view = page.locator(".exam-document");
     for (let book = 1; book <= 2; book++) {
       const parts = {};
@@ -439,8 +435,11 @@ async function run(subject) {
         save();
         if (apiOnly || (part === "formula" && !parts[part].formulae?.length))
           continue;
-        if (part === "key")
-          await page.locator(".exam-file-grid details summary").click();
+        if (
+          ["key", "review"].includes(part) &&
+          (await button("展开答案与复盘").isVisible())
+        )
+          await button("展开答案与复盘").click();
         await button("预览" + label).click();
         await view.waitFor();
         await page.evaluate(() => document.fonts.ready);

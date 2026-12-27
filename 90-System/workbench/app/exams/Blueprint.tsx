@@ -1,5 +1,6 @@
 import { examLanguage } from "../../lib/exams/language";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { startPlan, suggestedPlan, type EditedPlan, type Goal } from "./drafts";
 import { Button } from "@/components/ui/button";
 import { FieldGroup, Field } from "@/components/ui/field";
 import { Plus, RotateCcw, X } from "lucide-react";
@@ -112,7 +113,8 @@ const positive = (value: number, max: number) =>
   Number.isInteger(value) && value >= 1 && value <= max;
 
 function sectionIssue(s: Section) {
-  if (!positive(s.count, 60)) return "题数需为 1 至 60 的整数。";
+  if (!s.type.trim()) return "请填写题型名称。";
+  if (!positive(s.count, 60)) return "每种题型需填 1 至 60 题，限整数。";
   const parts = s.choice ? undefined : sectionParts(s);
   if (parts?.some((n) => !positive(n, 300)))
     return "每问请填写 1 至 300 的整数分值。";
@@ -256,19 +258,45 @@ function PartsEditor({
   );
 }
 
+function describe(plan: Plan, mock: boolean) {
+  const topics = plan.topics.length + " 个主题";
+  return mock
+    ? topics +
+        "、" +
+        plan.sections.reduce((n, s) => n + s.count, 0) +
+        " 题、" +
+        score(plan) +
+        " 分、" +
+        (plan.minutes || "未定") +
+        " 分钟"
+    : topics;
+}
+
 export function Blueprint({
   batch,
   busy,
   confirm,
+  goal,
+  previous,
+  onEdit,
 }: {
   batch: Batch;
+  goal: Goal;
+  previous?: EditedPlan;
+  onEdit: (value: EditedPlan) => void;
   busy: boolean;
   confirm: (p: Plan, count: number) => void;
 }) {
-  const [plan, set] = useState(batch.plan!);
-  const [count, setCount] = useState(1);
-  const [topic, changeTopic] = useState("");
-  const [topics, allTopics] = useState(plan.topics);
+  const [initial] = useState(() => startPlan(batch, goal, previous));
+  const [last] = useState(previous?.id !== batch.id ? previous : undefined);
+  const [plan, set] = useState(initial.plan);
+  const [count, setCount] = useState(initial.count);
+  const [topic, changeTopic] = useState(initial.topic);
+  const [topics, allTopics] = useState(initial.topics);
+  useEffect(() => {
+    onEdit({ ...initial, plan, count, topic, topics });
+  }, [onEdit, initial, plan, count, topic, topics]);
+  const suggestion = batch.plan!;
   const mock = batch.input.mode === "mock";
   const selected = batch.sources.reduce((n, s) => n + s.total, 0);
   const used = batch.sources.reduce((n, s) => n + s.used, 0);
@@ -279,7 +307,34 @@ export function Blueprint({
   const canAdd = !!draft && !duplicate && !full && !busy;
   const issues = mock ? plan.sections.map(sectionIssue) : [];
   const invalidSection = issues.findIndex(Boolean);
+  const countError =
+    mock && !positive(count, 12) ? "套数请填 1 至 12 的整数。" : "";
+  const minutesError =
+    mock && !positive(plan.minutes, 600) ? "时长请填 1 至 600 的整数。" : "";
+  const total = plan.sections.reduce((n, s) => n + s.count, 0);
+  const totalError =
+    mock && !plan.sections.length
+      ? "请添加至少一种题型。"
+      : total > 80
+        ? "单卷共 " + total + " 题，最多 80 题，请减少题量。"
+        : "";
+  const topicError =
+    plan.topics.length > 24
+      ? "最多选择 24 个主题。"
+      : !plan.topics.length
+        ? "请至少选择一个主题。"
+        : "";
+  const languageError = !plan.language.trim() ? "请填写语言。" : "";
+  const difficultyError = !plan.difficulty.trim() ? "请填写难度。" : "";
+  const formError =
+    topicError ||
+    countError ||
+    minutesError ||
+    languageError ||
+    difficultyError ||
+    totalError;
   const valid =
+    !formError &&
     invalidSection === -1 &&
     !draft &&
     blueprint.safeParse(plan).success &&
@@ -310,14 +365,120 @@ export function Blueprint({
     <form onSubmit={(e) => e.preventDefault()}>
       <p role="status" className={missing ? "exam-warning" : undefined}>
         <strong>
-          蓝图取用 {used} / {selected} 页
+          已读取 {used} / {selected} 页
         </strong>
         {missing > 0 && ` · ${missing} 页没有可用文字，已跳过`}
         {batch.sources.some((s) => s.partial) && " · 含原文节选"}
       </p>
+      {last && (
+        <div className="exam-comparison">
+          <h3>重新分析的建议</h3>
+          <p>
+            上次 {describe(last.original, mock)}，本次{" "}
+            {describe(suggestion, mock)}。已保留原设置。
+          </p>
+          <details>
+            <summary>逐项查看或采用新建议</summary>
+            {(
+              [
+                "topics",
+                "sections",
+                "minutes",
+                "excluded",
+                "difficulty",
+                "language",
+              ] as const
+            ).map((key) => {
+              if (!mock && (key === "sections" || key === "minutes"))
+                return null;
+              const value = (p: Plan) =>
+                JSON.stringify(
+                  key === "sections" ? [p.sections, p.rules] : p[key],
+                );
+              if (value(initial.plan) === value(suggestion)) return null;
+              const name = {
+                topics: "主题",
+                sections: "题型",
+                minutes: "时长",
+                excluded: "不考范围",
+                difficulty: "难度",
+                language: "语言",
+              }[key];
+              const describeValue = (p: Plan) =>
+                key === "topics"
+                  ? p.topics.join("、")
+                  : key === "sections"
+                    ? p.sections
+                        .map(
+                          (s) =>
+                            s.type +
+                            " × " +
+                            s.count +
+                            " 题，每题 " +
+                            s.marks +
+                            " 分 · " +
+                            levels[s.level] +
+                            (s.optionCount
+                              ? " · " + s.optionCount + " 个选项"
+                              : "") +
+                            (s.partMarks?.length
+                              ? " · 分问 " + s.partMarks.join(" + ")
+                              : "") +
+                            (s.instructions ? " · " + s.instructions : ""),
+                        )
+                        .concat(p.rules ?? [])
+                        .join("、")
+                    : key === "minutes"
+                      ? p.minutes + " 分钟"
+                      : p[key] || "无";
+              return (
+                <div className="exam-item" key={key}>
+                  <strong>{name}</strong>
+                  <p>现在 · {describeValue(plan)}</p>
+                  <p>建议 · {describeValue(suggestion)}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={value(plan) === value(suggestion)}
+                    onClick={() => {
+                      if (key === "sections")
+                        patch({
+                          sections: suggestion.sections,
+                          rules: suggestion.rules,
+                        });
+                      else patch({ [key]: suggestion[key] });
+                    }}
+                  >
+                    采用建议的{name}
+                  </Button>
+                </div>
+              );
+            })}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                set(initial.plan);
+                setCount(initial.count);
+                changeTopic(initial.topic);
+                allTopics(initial.topics);
+              }}
+            >
+              撤销更改，沿用上次设置
+            </Button>
+          </details>
+        </div>
+      )}
       <div className="exam-grid">
         <aside>
-          <h2 aria-live="polite">确认范围 · {plan.topics.length} 个主题</h2>
+          <h2 aria-live="polite">
+            {mock ? "确认考点和题型" : "确认章节"} · {plan.topics.length} 个主题
+          </h2>
+          {topicError && (
+            <p role="alert" className="exam-field-error">
+              {topicError}
+            </p>
+          )}
           <p>
             已勾选的主题决定{mock ? "命题范围" : "讲义章节"}
             。展开来源可核对原文。
@@ -329,6 +490,7 @@ export function Blueprint({
                   <input
                     type="checkbox"
                     checked={plan.topics.includes(t)}
+                    disabled={full && !plan.topics.includes(t)}
                     onChange={(e) =>
                       patch({
                         topics: topics.filter((x) =>
@@ -347,7 +509,7 @@ export function Blueprint({
                     batch={batch}
                   />
                 ) : (
-                  <small>手动添加 · 未定位原文</small>
+                  <small>本次未定位原文，请核对范围</small>
                 )}
               </div>
             ))}
@@ -402,21 +564,47 @@ export function Blueprint({
         </aside>
         <section>
           <div className="exam-row">
-            <h2>{mock ? "试卷蓝图" : "讲义安排"}</h2>
+            <h2>
+              {mock
+                ? goal === "quick"
+                  ? "快练设置"
+                  : "题型与分值"
+                : "讲义安排"}
+            </h2>
             <Button
               type="button"
               variant="ghost"
               onClick={() => {
                 changeTopic("");
-                set(batch.plan!);
-                allTopics(batch.plan!.topics);
+                set(suggestedPlan(batch.plan!, goal));
+                allTopics([...new Set([...topics, ...batch.plan!.topics])]);
               }}
             >
               <RotateCcw />
               还原建议
             </Button>
           </div>
-          {mock && <Distribution plan={plan} />}
+          {mock ? (
+            <>
+              <small>
+                题量、分值和时长为练习建议，未注明的权重按估算处理。
+              </small>
+              <Distribution plan={plan} />
+              {totalError && (
+                <p
+                  id="exam-total-error"
+                  role="alert"
+                  className="exam-field-error"
+                >
+                  {totalError}
+                </p>
+              )}
+            </>
+          ) : (
+            <p role="status">
+              已选 {plan.topics.length} 个主题，将生成 {plan.topics.length} 章。
+            </p>
+          )}
           <FieldGroup className="exam-fields">
             {mock && (
               <>
@@ -428,10 +616,23 @@ export function Blueprint({
                       required
                       min={1}
                       max={12}
+                      aria-invalid={!!countError}
+                      aria-describedby={
+                        countError ? "exam-count-error" : undefined
+                      }
                       value={count || ""}
                       onChange={(e) => setCount(+e.target.value)}
                     />
                   </label>
+                  {countError && (
+                    <small
+                      className="exam-field-error"
+                      role="alert"
+                      id="exam-count-error"
+                    >
+                      {countError}
+                    </small>
+                  )}
                   <div
                     className="exam-presets"
                     role="group"
@@ -457,10 +658,23 @@ export function Blueprint({
                       required
                       min={1}
                       max={600}
+                      aria-invalid={!!minutesError}
+                      aria-describedby={
+                        minutesError ? "exam-minutes-error" : undefined
+                      }
                       value={plan.minutes || ""}
                       onChange={(e) => patch({ minutes: +e.target.value })}
                     />
                   </label>
+                  {minutesError && (
+                    <small
+                      className="exam-field-error"
+                      role="alert"
+                      id="exam-minutes-error"
+                    >
+                      {minutesError}
+                    </small>
+                  )}
                 </Field>
               </>
             )}
@@ -470,11 +684,24 @@ export function Blueprint({
                 <input
                   required
                   list="exam-languages"
+                  aria-invalid={!!languageError}
+                  aria-describedby={
+                    languageError ? "exam-language-error" : undefined
+                  }
                   value={plan.language}
                   maxLength={140}
                   onChange={(e) => patch({ language: e.target.value })}
                 />
               </label>
+              {languageError && (
+                <small
+                  className="exam-field-error"
+                  role="alert"
+                  id="exam-language-error"
+                >
+                  {languageError}
+                </small>
+              )}
               <datalist id="exam-languages">
                 <option value="英文题目，中英双语解析与讲义" />
                 <option value="全英文" />
@@ -488,10 +715,23 @@ export function Blueprint({
                   required
                   list="exam-levels"
                   maxLength={400}
+                  aria-invalid={!!difficultyError}
+                  aria-describedby={
+                    difficultyError ? "exam-difficulty-error" : undefined
+                  }
                   value={plan.difficulty}
                   onChange={(e) => patch({ difficulty: e.target.value })}
                 />
               </label>
+              {difficultyError && (
+                <small
+                  className="exam-field-error"
+                  role="alert"
+                  id="exam-difficulty-error"
+                >
+                  {difficultyError}
+                </small>
+              )}
               <datalist id="exam-levels">
                 <option value="基础巩固" />
                 <option value="与参考材料相近" />
@@ -504,7 +744,11 @@ export function Blueprint({
               {plan.sections.map((s, i) => {
                 const parts = s.choice ? [] : (sectionParts(s) ?? []);
                 return (
-                  <details className="exam-item" key={i}>
+                  <details
+                    className="exam-item"
+                    key={i}
+                    open={goal === "custom" && i === 0}
+                  >
                     <summary>
                       {i + 1}　{s.type} · {s.count} 题 × {s.marks} 分 ·{" "}
                       {levels[s.level]}
@@ -519,15 +763,28 @@ export function Blueprint({
                         </small>
                       )}
                       {issues[i] && (
-                        <span className="exam-parts-issue" role="status">
+                        <span
+                          className="exam-parts-issue"
+                          role="status"
+                          id={"exam-section-error-" + i}
+                        >
                           {issues[i]}
                         </span>
                       )}
                     </summary>
+                    {issues[i] && (
+                      <p className="exam-field-error">{issues[i]}</p>
+                    )}
                     <div className="exam-fields">
                       <label>
                         题型名称
                         <input
+                          aria-invalid={!s.type.trim()}
+                          aria-describedby={
+                            !s.type.trim()
+                              ? "exam-section-error-" + i
+                              : undefined
+                          }
                           value={s.type}
                           maxLength={140}
                           onChange={(e) => edit(i, { type: e.target.value })}
@@ -556,6 +813,14 @@ export function Blueprint({
                           type="number"
                           min={1}
                           max={60}
+                          aria-invalid={!positive(s.count, 60) || !!totalError}
+                          aria-describedby={
+                            !positive(s.count, 60)
+                              ? "exam-section-error-" + i
+                              : totalError
+                                ? "exam-total-error"
+                                : undefined
+                          }
                           value={s.count || ""}
                           onChange={(e) => edit(i, { count: +e.target.value })}
                         />
@@ -566,6 +831,12 @@ export function Blueprint({
                           type="number"
                           min={1}
                           max={300}
+                          aria-invalid={!positive(s.marks, 300)}
+                          aria-describedby={
+                            !positive(s.marks, 300)
+                              ? "exam-section-error-" + i
+                              : undefined
+                          }
                           value={s.marks || ""}
                           aria-label="每题分值"
                           readOnly={!!parts.length}
@@ -682,9 +953,7 @@ export function Blueprint({
                 " 个题型。" +
                 issues[invalidSection]
               : !valid
-                ? mock
-                  ? "请核对范围与蓝图，单卷最多 80 题"
-                  : "请至少选择一个主题，填写语言与难度"
+                ? formError || "请检查各项设置。"
                 : examLanguage(plan.language) === "bilingual"
                   ? "缺少中文解析时，会另请 AI 补译，计入用量。不会添加待办或排期。"
                   : "自主练习，不会添加待办或排期。"}

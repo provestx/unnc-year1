@@ -104,7 +104,7 @@ try {
   await button("考试").click();
   await page.waitForURL(/\/exams/);
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
-  await button("分析范围与蓝图").click();
+  await button("分析所选资料").click();
   const confirm = button("确认生成 1 套");
   await confirm.waitFor();
   await page.getByLabel("难度", { exact: true }).first().fill("混合断点");
@@ -135,7 +135,7 @@ try {
   assert.equal(JSON.parse(initial.output).questions.length, 2);
   assert.equal(JSON.parse(initial.output).checkpoint, undefined);
   const details = page.locator(".exam-progress");
-  const resume = button("只重试第 2 步");
+  const resume = button("从第 2 步继续");
   const query = "?id=" + id;
   for (const [i, reason] of [
     "exam_math",
@@ -204,7 +204,7 @@ try {
     questions[2].parts.map((p) => p.answer),
     ["$9$", "$22$", "$6$"],
   );
-  const pack = button("打包下载 ZIP · 2 份");
+  const pack = button("下载空白练习 ZIP · 2 份");
   await pack.waitFor();
   assert.equal(await button("预览分步答案").count(), 0);
   const sheet = (url) =>
@@ -287,10 +287,10 @@ try {
   };
   const names = ["01 试卷", "02 答题卡"];
   await zip("继续打包", "practice.zip", names);
-  await page.getByLabel("包含答案与复盘").check();
+  await button("展开答案与复盘").click();
   const four = [...names, "03 分步答案", "04 中文复盘"];
-  await zip("打包下载 ZIP · 4 份", "full.zip", four);
-  await zip("打包下载 ZIP · 4 份", "repeat.zip", four);
+  await zip("下载含答案完整版 ZIP · 4 份", "full.zip", four);
+  await zip("下载含答案完整版 ZIP · 4 份", "repeat.zip", four);
   const unpack = (file) => unzipSync(fs.readFileSync(path.join(out, file)));
   assert.deepEqual(unpack("full.zip"), unpack("repeat.zip"));
   await shot("exported");
@@ -298,9 +298,9 @@ try {
   // must be self-contained. It may legitimately have fresh PDF metadata.
   await page.reload();
   await page.locator(".exam-history").first().click();
-  await page.getByLabel("包含答案与复盘").check();
+  await button("展开答案与复盘").click();
   const coldStart = performance.now();
-  const cold = await save("打包下载 ZIP · 4 份", "cold.zip");
+  const cold = await save("下载含答案完整版 ZIP · 4 份", "cold.zip");
   const coldStatus = await page.locator(".exam-file-notice").allInnerTexts();
   console.log(
     "cold.zip",
@@ -356,7 +356,7 @@ try {
     },
   );
   assert.equal(revoked.status(), 200);
-  await button("打包下载 ZIP · 4 份").click();
+  await button("下载含答案完整版 ZIP · 4 份").click();
   await page
     .getByText(/已变更或撤回/)
     .first()

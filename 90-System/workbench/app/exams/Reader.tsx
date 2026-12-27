@@ -8,7 +8,6 @@ import {
   sourceQuote,
   valueNote,
 } from "./paper-plan";
-import { chapterSources, scopeNotes } from "./notes";
 import { withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
@@ -24,6 +23,7 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
+import { chapterDisplay } from "./notes-display";
 
 function Figure({ chart }: { chart: Chart }) {
   const points = chart.lines.flatMap((l) => l.points);
@@ -332,6 +332,7 @@ export function DocumentPage({
     : mock
       ? course
       : plan.topics[book - 1];
+  const notes = chapterDisplay(batch, chapter);
   const contents =
     chapter?.concepts.map((c) => c.heading) ??
     overview?.map((_, i) => plan.topics[i]);
@@ -389,22 +390,39 @@ export function DocumentPage({
               <p>
                 <Text>{withChinese(c.check, c.checkZh)}</Text>
               </p>
-              <Sources items={c.refs} batch={batch} concise />
+              {!!c.refs.length && (
+                <div className="exam-refs">
+                  {notes.references?.[i].map((r, j) => (
+                    <p key={j}>
+                      <b>
+                        {r.first ? (
+                          <span id={r.id} tabIndex={-1}>
+                            {r.label}
+                          </span>
+                        ) : (
+                          <a href={"#" + r.id}>{r.label}</a>
+                        )}{" "}
+                        · {r.location}
+                      </b>
+                      　“{r.excerpt}”
+                    </p>
+                  ))}
+                </div>
+              )}
             </section>
           ))}
-          <div className="exam-refs">
-            {chapterSources(chapter).map((i) => (
-              <p key={i}>
-                资料 {i} · {batch.sources[i - 1].title}
-              </p>
-            ))}
-          </div>
-          {scopeNotes(plan, chapter.gaps).map(([label, text]) => (
+          {notes.warnings.map(([label, text]) => (
             <p key={label}>
               <b>{label}　</b>
               <Text>{text}</Text>
             </p>
           ))}
+          {plan.excluded && (
+            <p>
+              <b>不在范围内　</b>
+              <Text>{plan.excluded}</Text>
+            </p>
+          )}
         </>
       )}
       {part === "formula" &&

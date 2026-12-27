@@ -8,7 +8,6 @@ import {
   sourceQuote,
   valueNote,
 } from "./paper-plan";
-import { chapterSources, scopeNotes } from "./notes";
 import { withChinese } from "../../lib/exams/language";
 import {
   score,
@@ -22,6 +21,7 @@ import {
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
+import { chapterDisplay } from "./notes-display";
 
 export type Edition = {
   batch: Batch;
@@ -312,7 +312,8 @@ export async function makePdf(
     );
   }
   if (part === "notes" && reading.chapter) {
-    const { concepts, gaps } = reading.chapter;
+    const { concepts } = reading.chapter;
+    const notes = chapterDisplay(batch, reading.chapter);
     if (concepts.length > 1)
       p.para(
         "章节导航   /   " +
@@ -334,16 +335,16 @@ export async function makePdf(
         p.para(label, { bold: true, keep: height < 186 ? height : 64 });
         p.para(body, opts);
       }
-      references(c.refs);
+      for (const ref of notes.references?.[i] ?? [])
+        p.para(
+          ref.label + "  /  " + ref.location + "   “" + ref.excerpt + "”",
+          { indent: 12, size: 9, color: "#424242", gap: 3 },
+        );
     }
-    for (const i of chapterSources(reading.chapter))
-      p.para("资料 " + i + " · " + batch.sources[i - 1].title, {
-        size: 9,
-        gap: 3,
-        color: "#424242",
-      });
-    for (const [label, value] of scopeNotes(plan, gaps))
-      p.para(label + "    " + value, { size: 9.5, gap: 3 });
+    const scopeStyle = { size: 10, gap: 4 };
+    for (const [label, text] of notes.warnings)
+      p.para(label + "    " + text, scopeStyle);
+    if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {

@@ -39,8 +39,8 @@ try {
   const seed = await f.seedLearning(page.context());
   await page.goto(f.url + "/exams");
   await button("考前讲义").tap();
-  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).tap();
-  await button("分析范围与蓝图").tap();
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
+  await button("分析所选资料").tap();
   await page.getByLabel("难度", { exact: true }).first().fill("双语补译");
   const notice = page.getByText(/缺少中文解析时/u);
   await notice.waitFor();
@@ -78,10 +78,7 @@ try {
   assert.equal(advances.at(-1).state, "failed");
   assert.equal((await f.api(page.context(), api)).status(), 404);
   await button("继续补译").tap();
-  await page
-    .locator(".exam-progress")
-    .getByText("已完成", { exact: true })
-    .waitFor();
+  await page.locator(".exam-progress[data-complete]").waitFor();
   assert.deepEqual(
     advances.slice(-2).map((b) => [b.state, b.progress, !!b.translating]),
     [
@@ -105,6 +102,7 @@ try {
       .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1,
     6,
   );
+  await button("展开答案与复盘").tap();
   const download = page.waitForEvent("download");
   await page.locator(".exam-file-grid details summary").tap();
   await button("下载分步答案 PDF").tap();
@@ -115,17 +113,14 @@ try {
   const before = advances.length;
   await page.goto(f.url + "/exams");
   await button("考前讲义").tap();
-  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).tap();
-  await button("分析范围与蓝图").tap();
+  await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
+  await button("分析所选资料").tap();
   await page.getByLabel("难度", { exact: true }).first().fill("英文偏好");
   await page.getByLabel("语言", { exact: true }).fill("只用英文，不要双语");
   assert.equal(await notice.count(), 0);
   await capture("english-only.png");
   await button("确认生成 2 章").tap();
-  await page
-    .locator(".exam-progress")
-    .getByText("已完成", { exact: true })
-    .waitFor();
+  await page.locator(".exam-progress[data-complete]").waitFor();
   assert.deepEqual(
     advances.slice(before).map((b) => [b.state, b.progress, !!b.translating]),
     [
@@ -140,6 +135,7 @@ try {
       .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1,
     9,
   );
+  await button("展开答案与复盘").tap();
   const english = page.waitForEvent("download");
   await page.locator(".exam-file-grid details summary").tap();
   await button("下载分步答案 PDF").tap();

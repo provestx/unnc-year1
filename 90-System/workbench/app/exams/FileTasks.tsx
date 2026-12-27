@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Batch, Reading } from "../../lib/exams/contract";
+import { EditionChanged, checkReading } from "./quality";
 import { ExamError, type Client } from "./client";
 import { readFile, type FileEntry } from "./files";
 import type { LayoutCache, Phase } from "./archive";
@@ -26,6 +27,7 @@ type Job = {
 };
 
 function describe(e: unknown, batch: Batch, action: Action) {
+  if (e instanceof EditionChanged) return { error: e.message };
   if (e instanceof ExamError && e.code === "SOURCE_UNAVAILABLE") {
     const match = e.reason.match(/^file-\w+-(\d+)$/);
     const name = match && batch.sources[+match[1]]?.title;
@@ -96,7 +98,9 @@ function Notice({
           {title} ·{" "}
           {job.error ??
             (job.cancelled
-              ? "已取消，已排版的文件会保留。"
+              ? zip
+                ? "已取消打包，已排版的文件会保留。"
+                : "已取消。"
               : done
                 ? "文件已交给浏览器，请在下载列表查看。"
                 : label)}
@@ -106,6 +110,11 @@ function Notice({
             已等待 {seconds(now - job.start)} 秒 · 上次进展在{" "}
             {seconds(now - updated)} 秒前
           </div>
+        )}
+        {!done && zip && (
+          <small>
+            请保持本页打开，可先预览或单独下载。取消后会保留本页已排版文件。
+          </small>
         )}
         {done && action.kind !== "preview" && (
           <div>
@@ -182,6 +191,10 @@ export function useFileTasks(
   async function run(action: Action) {
     const id = key(action);
     if (active.current.has(id)) return;
+    if (action.kind === "preview") {
+      for (const other of active.current.keys())
+        if (other.startsWith("preview")) cancel(other);
+    }
     const request = new AbortController();
     active.current.set(id, request);
     const { signal } = request;
@@ -222,6 +235,7 @@ export function useFileTasks(
       if (action.kind === "preview") {
         const reading = await readFile(client, batch, action.entry, signal);
         signal.throwIfAborted();
+        checkReading(batch, action.entry.book, reading);
         preview(action.entry, reading);
         set((old) =>
           Object.fromEntries(Object.entries(old).filter(([k]) => k !== id)),

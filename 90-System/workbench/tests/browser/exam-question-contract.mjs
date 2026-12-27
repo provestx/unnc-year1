@@ -66,7 +66,12 @@ async function blocked(id) {
 }
 async function archive(count) {
   const wait = page.waitForEvent("download", { timeout: 150000 });
-  await button("打包下载 ZIP · " + count + " 份").click();
+  await button(
+    (count === 2 ? "下载空白练习" : "下载含答案完整版") +
+      " ZIP · " +
+      count +
+      " 份",
+  ).click();
   const dest = path.join(out, count + ".zip");
   await (await wait).saveAs(dest);
   const files = unzipSync(fs.readFileSync(dest));
@@ -117,7 +122,7 @@ try {
   await button("考试").click();
   await page.waitForURL(/\/exams/u);
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
-  await button("分析范围与蓝图").click();
+  await button("分析所选资料").click();
   await page.getByLabel("难度", { exact: true }).first().fill("单选复算");
   await page.getByLabel("语言", { exact: true }).fill("English");
   await page.getByLabel("时长（分钟）").fill("15");
@@ -145,7 +150,7 @@ try {
   await other.close();
   await page.reload();
   await page.locator(".exam-history").first().click();
-  const resume = button("补全题目");
+  const resume = button("修正第 2 题");
   await resume.waitFor();
   assert.equal(sent(), 3);
   const complete = getBatch("complete");
@@ -175,6 +180,7 @@ try {
         /"(?:correct|answer|review|refs|steps)"/u,
       );
   }
+  await button("展开答案与复盘").click();
   await button("预览分步答案").click();
   const view = page.locator(".exam-document");
   await view.waitFor();
@@ -182,7 +188,10 @@ try {
   assert.match(await view.innerText(), /A shortage of 20 units/u);
   await button("返回文件").click();
   const practice = await archive(2);
-  await page.getByRole("checkbox", { name: "包含答案与复盘" }).check();
+  assert.equal(
+    await button("收起答案与复盘").getAttribute("aria-expanded"),
+    "true",
+  );
   const full = await archive(4);
   assert.deepEqual(full.slice(0, 2), practice);
   for (const text of full) {

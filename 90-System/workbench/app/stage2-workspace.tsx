@@ -201,6 +201,7 @@ type WorkspaceProps = {
   learningMode?: "disabled" | "synthetic" | "approved_live";
   practiceMode?: RecallMode;
   pentry?: string;
+  onExams?: (courseId?: string) => void;
   onPracticeHistory?: () => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
@@ -287,6 +288,7 @@ function WorkspaceSession({
   practiceMode = "recall",
   pentry = "",
   onPracticeHistory,
+  onExams,
   practiceSessionId,
   practiceRequestId = 0,
   reviewStartBasis,
@@ -1641,6 +1643,16 @@ function WorkspaceSession({
                 },
               ]}
             />
+            {onExams && (
+              <Button
+                type="button"
+                variant="outline"
+                className="practice-exam-link"
+                onClick={() => onExams(resolvedPracticeCourse ?? undefined)}
+              >
+                <FileText aria-hidden /> 模拟试卷与考前讲义
+              </Button>
+            )}
             <p className="practice-mode-guide">
               {practiceMode === "drill"
                 ? "选一个问题，按反馈逐步补答。"

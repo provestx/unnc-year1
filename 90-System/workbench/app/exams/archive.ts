@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough } from "fflate";
 import type { Batch } from "../../lib/exams/contract";
 import { ExamError, type Client } from "./client";
 import { readFile, type FileEntry } from "./files";
+import { checkDelivery, checkReading } from "./quality";
 import { makePdf, saveFile, type Edition } from "./pdf";
 
 type Pdf = Awaited<ReturnType<typeof makePdf>>;
@@ -94,6 +95,7 @@ export async function deliver(
       signal.throwIfAborted();
       progress("读取", index);
       const reading = await readFile(client, batch, entry, signal);
+      checkReading(batch, entry.book, reading);
       if (
         versions.has(entry.book) &&
         versions.get(entry.book) !== reading.questionVersion
@@ -133,6 +135,7 @@ export async function deliver(
     signal.throwIfAborted();
     const { batch: latest } = await client.get({ id: batch.id }, signal);
     signal.throwIfAborted();
+    for (const book of versions.keys()) checkDelivery(batch, latest, book);
     // A new step changes the batch revision but cannot replace a completed
     // book. Only allow forward progress on that same confirmed blueprint.
     const advanced =

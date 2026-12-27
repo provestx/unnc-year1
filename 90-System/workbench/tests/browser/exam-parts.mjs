@@ -43,7 +43,7 @@ try {
   const seed = await f.seedLearning(page.context());
   await page.goto(f.url + "/exams");
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
-  await button("分析范围与蓝图").click();
+  await button("分析所选资料").click();
   const confirm = button("确认生成 1 套");
   await confirm.waitFor();
   const sections = page.locator("form section details.exam-item");
@@ -100,7 +100,7 @@ try {
   for (const progress of [0, 1]) {
     await page.reload();
     await page.locator(".exam-history").first().click();
-    const resume = button(progress ? "只重试第 2 步" : "补全第 2、3 题");
+    const resume = button(progress ? "从第 2 步继续" : "补全第 2、3 题");
     await page
       .locator(".exam-progress")
       .getByText(/本套已保留/)
@@ -192,7 +192,7 @@ try {
     .first()
     .waitFor();
   await button("返回文件").click();
-  await page.locator(".exam-file-grid details summary").click();
+  await button("展开答案与复盘").click();
   await button("预览分步答案").click();
   const notice = page
     .locator(".exam-document")
