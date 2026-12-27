@@ -1621,6 +1621,7 @@ function BoundPrivateLearningPanel({
         )
       : searchedHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
+  const available = initial?.questions.length ?? 0;
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
   if (
@@ -1833,31 +1834,43 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>选择本轮题目（最多 20 题）</legend>
-          <div className="learning-round-options" aria-label="练习长度">
+          <legend>
+            选择本轮题目 · 可用 {available} 题
+            {available > 20 ? "（每轮最多 20 题）" : ""}
+          </legend>
+          <div
+            className="learning-round-options"
+            role="group"
+            aria-label="练习长度"
+          >
             {[
               { label: "快速 3 题", count: 3, icon: Zap },
               { label: "标准 5 题", count: 5, icon: ListOrdered },
               { label: "长练习（最多 20 题）", count: 20, icon: Layers },
-            ].map(({ label, count, icon }) => (
-              <button
-                key={count}
-                type="button"
-                onClick={() => {
-                  quickRound.current += 1;
-                  setSelected(
-                    quickQuestionSelection(
-                      initial.questions.map((q) => q.questionId),
-                      count,
-                      quickRound.current,
-                    ),
-                  );
-                }}
-              >
-                <ControlIcon icon={icon} />
-                {label}
-              </button>
-            ))}
+            ]
+              .filter(
+                (_, index, rounds) =>
+                  available > (rounds[index - 1]?.count ?? 0),
+              )
+              .map(({ label, count, icon }) => (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => {
+                    quickRound.current += 1;
+                    setSelected(
+                      quickQuestionSelection(
+                        initial.questions.map((q) => q.questionId),
+                        count,
+                        quickRound.current,
+                      ),
+                    );
+                  }}
+                >
+                  <ControlIcon icon={icon} />
+                  {available < count ? `全部 ${available} 题` : label}
+                </button>
+              ))}
             <button
               type="button"
               onClick={() => {

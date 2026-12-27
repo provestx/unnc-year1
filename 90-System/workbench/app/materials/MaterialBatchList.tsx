@@ -343,6 +343,7 @@ function BoundMaterialBatchList(props: Props) {
         ref={resultElement}
         tabIndex={-1}
         className="material-batch-results"
+        role="group"
         aria-label="批量操作结果"
         aria-busy={busy}
       >

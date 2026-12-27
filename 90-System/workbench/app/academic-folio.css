@@ -755,7 +755,7 @@
   padding: 0 6px;
 }
 #workbench-main .first-use-guide.first-practice-focus {
-  background: var(--atelier-paper);
+  background: var(--academic-paper, var(--background));
   border-left-color: var(--rubric);
 }
 #workbench-main
@@ -1197,7 +1197,7 @@
     gap: 8px 12px;
   }
   .folio-editor .task-editor-date input[type="datetime-local"] {
-    font-size: 14px;
+    font-size: 16px;
   }
 }
 @media (max-width: 360px) {
@@ -1227,17 +1227,20 @@
   background: none;
   font: 17px Georgia;
 }
-.task-filter-disclosure {
+#workbench-main .task-card-actions .task-filter-disclosure {
   display: none;
 }
+.folio-editor .deadline-shortcuts button {
+  min-width: 44px;
+  min-height: 44px;
+}
 @media (max-width: 768px) {
-  #workbench-main .task-filter-disclosure {
-    display: flex;
-    justify-content: space-between;
-    padding: 10px 0;
-    width: 100%;
+  #workbench-main .task-card-actions .task-filter-disclosure {
+    display: inline-flex;
+    justify-content: flex-start;
+    padding: 0;
+    margin-right: auto;
     background: transparent;
-    border-bottom: 1px solid var(--atelier-rule);
     min-height: 44px;
     font-size: 14px;
   }
@@ -1348,10 +1351,10 @@
   margin: 0 0 6px;
   gap: 2px 10px;
 }
-#workbench-main .task-board .task-group-heading h3 {
+#workbench-main .task-board .task-group-heading :is(h2, h3) {
   font-size: 18px;
 }
-#workbench-main .task-board .task-group-heading h3 span {
+#workbench-main .task-board .task-group-heading :is(h2, h3) span {
   background: none;
   padding: 0;
   min-width: 0;

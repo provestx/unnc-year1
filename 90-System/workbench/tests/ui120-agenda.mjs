@@ -64,7 +64,13 @@ try {
       .map((x) => x.trim()),
     ["今天", "课程", "任务", "练习", "自习", "记录"],
   );
-  for (const label of ["处理队列", "掌握情况", "精细追问", "状态与额度"])
+  for (const label of [
+    "处理队列",
+    "掌握情况",
+    "精细追问",
+    "工具箱",
+    "状态与额度",
+  ])
     await drawer.getByText(label, { exact: true }).first().waitFor();
   await page.keyboard.press("Escape");
   await drawer.waitFor({ state: "hidden" });
@@ -92,7 +98,15 @@ try {
     1,
   );
   await page.goto(fixture.url + "/tasks");
-  await button("新增任务").click();
+  const create = button("新增任务");
+  await create.press("Enter");
+  await page.getByLabel("任务名称", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.activeElement?.innerText?.trim() === "新增任务",
+  );
+  assert.ok(await create.evaluate((el) => document.activeElement === el));
+  await create.click();
   await page.getByLabel("任务名称", { exact: true }).fill("复习 · 带教材");
   await page
     .locator(".deadline-shortcuts")
@@ -100,8 +114,28 @@ try {
     .click();
   await button("保存任务").click();
   await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(
+    await page.getByText("复习 · 带教材", { exact: true }).count(),
+    1,
+  );
+  const next = page.locator(".task-center-card[data-next]");
+  await next.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  assert.ok(
+    await next
+      .locator(".task-tick")
+      .evaluate(
+        (button) =>
+          button.getBoundingClientRect().bottom <=
+          document.querySelector(".studio-topbar").getBoundingClientRect().top,
+      ),
+  );
   await contrast(".task-next-label");
   await contrast(".task-next-actions > button:nth-child(2)");
+  const filters = page.locator(".task-filter-disclosure");
+  assert.equal(await filters.getAttribute("aria-expanded"), "false");
+  await filters.click();
   await page.getByText("练习复习", { exact: true }).first().click();
   assert.equal(
     await page.getByText("复习 · 带教材", { exact: true }).count(),

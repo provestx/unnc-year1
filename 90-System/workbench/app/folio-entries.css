@@ -740,8 +740,7 @@
   margin-left: auto;
 }
 .practice-upload-card .home-upload-options button strong {
-  font:
-    600 18px/1.5 var(--font-study-serif);
+  font: 600 18px/1.5 var(--font-study-serif);
 }
 .practice-upload-card .home-upload-options button svg {
   color: var(--academic-rubric, #9b4426);
@@ -858,7 +857,9 @@
   gap: 6px 12px;
 }
 #workbench-main .course-dossier-badges {
+  display: flex;
   flex-wrap: wrap;
+  gap: 2px 12px;
 }
 #workbench-main .course-history-actions {
   display: flex;

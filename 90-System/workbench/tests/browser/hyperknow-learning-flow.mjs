@@ -124,7 +124,7 @@ try {
   await page.getByRole("button", { name: "标准 5 题", exact: true }).click();
   assert.equal(await picker.locator("input:checked").count(), 5);
   await page
-    .getByRole("button", { name: "长练习（最多 20 题）", exact: true })
+    .getByRole("button", { name: "全部 6 题", exact: true })
     .click();
   assert.equal(await picker.locator("input:checked").count(), 6);
   await page.getByRole("button", { name: "自选题目", exact: true }).click();

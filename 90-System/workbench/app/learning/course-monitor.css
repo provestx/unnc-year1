@@ -290,7 +290,7 @@
 }
 
 .mastery-cell-status {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   padding: 1px 6px;
@@ -322,7 +322,7 @@
 }
 
 .mastery-cell-numbers {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
@@ -390,12 +390,9 @@
 
 .mastery-table td[data-status="today"] .mastery-cell:hover {
   border-color: var(--status-amber, #85571e);
-  background: color-mix(
-    in srgb,
-    var(--status-amber, #85571e) 10%,
-    var(--card)
-  );
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--status-amber, #85571e) 15%, transparent);
+  background: color-mix(in srgb, var(--status-amber, #85571e) 10%, var(--card));
+  box-shadow: 0 3px 8px
+    color-mix(in srgb, var(--status-amber, #85571e) 15%, transparent);
 }
 
 .mastery-table td[data-status="done"] .mastery-cell {
@@ -416,11 +413,10 @@
 .mastery-table td[data-status="idle"] .mastery-cell {
   border-color: color-mix(in srgb, var(--border) 70%, transparent);
   background: color-mix(in srgb, var(--card) 95%, var(--background));
-  opacity: 0.88;
+  box-shadow: none;
 }
 
 .mastery-table td[data-status="idle"] .mastery-cell:hover {
-  opacity: 1;
   border-color: color-mix(in srgb, var(--muted-foreground) 40%, var(--border));
   background: color-mix(in srgb, var(--muted) 40%, var(--card));
 }
@@ -447,7 +443,30 @@
   cursor: pointer;
 }
 
+.mastery-toggle,
+.mastery-mobile-label {
+  display: none;
+}
+
 @media (max-width: 720px) {
+  .monitor-toolbar {
+    gap: 8px;
+  }
+  .monitor-breadcrumb {
+    flex-basis: 100%;
+  }
+  .monitor-scope {
+    flex: 1 1 160px;
+    width: auto;
+  }
+  .monitor-scope select {
+    height: 44px;
+    font-size: 16px;
+  }
+  .mastery-overview .mastery-stat-item {
+    padding: 6px;
+    gap: 4px;
+  }
   .mastery-dashboard,
   .mastery-table-wrap {
     overflow-x: hidden;
@@ -480,14 +499,62 @@
     padding: 12px;
     border-bottom: 1px solid var(--border);
   }
-  .mastery-table td {
-    padding: 4px 0;
+  .mastery-table .mastery-material-th {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 0 0 4px !important;
+    border-bottom: 0;
   }
-  .mastery-table td::before {
-    content: attr(data-label);
-    display: block;
-    margin-bottom: 2px;
-    color: var(--muted-foreground);
-    font-weight: 650;
+  .mastery-title {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+  .mastery-course-tag {
+    justify-self: start;
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .mastery-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: 44px;
+    color: var(--primary);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .mastery-table td {
+    padding: 3px 0;
+    border-bottom: 0;
+  }
+  .mastery-table tr[data-expanded="false"] td:not([data-preview]) {
+    display: none;
+  }
+  .mastery-cell {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 44px;
+    column-gap: 8px;
+  }
+  .mastery-cell-top {
+    flex: 1 1 auto;
+    width: auto;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .mastery-mobile-label {
+    display: inline;
+    font-size: 13px;
+  }
+  .mastery-cell-status {
+    margin-left: auto;
+  }
+  .mastery-cell-numbers.is-empty,
+  .mastery-bar.is-placeholder {
+    display: none;
   }
 }
