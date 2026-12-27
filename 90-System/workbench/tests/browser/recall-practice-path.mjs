@@ -95,7 +95,7 @@ const principal = {
   dataOwner: ${JSON.stringify(accountId)},
   username: "synthetic",
   role: "user",
-  capabilities: ["own:uploads:write", "own:learning:write"],
+  capabilities: ["own:uploads:write", "own:learning:write","own:learning:read"],
   grantRevision: "one",
 };
 const openedId = ${JSON.stringify(searchId)};
@@ -106,7 +106,8 @@ function App() {
     window.__leavePractice = () =>
       navigate({ view: "practice", mode: "recall", psid: "", mid: "" });
   }, [navigate]);
-  const openPractice = (sessionId, mode, materialVersionId) => {
+  const openPractice = (sessionId, mode, materialVersionId, _replace, _course, intent) => {
+    if(intent==='understanding'){window.__askMaterial=materialVersionId;return;}
     navigate({
       view: "practice",
       mode: mode || "recall",
@@ -126,15 +127,15 @@ function App() {
         </div>
       </nav>
       {location.view === "practice" ? (
-        <main className="workspace practice-page">
+        <main className="workspace"><section className="practice-page">
           <Stage2Workspace
             presentation="practice"
             principal={principal}
             csrfToken="synthetic"
             mode="synthetic"
-            learningEnabled={false}
-            learningMode="disabled"
-            practiceMode="recall"
+            learningEnabled={location.mode==="drill"}
+            learningMode={location.mode==="drill"?"synthetic":"disabled"}
+            practiceMode={location.mode==="drill"?"drill":"recall"}
             practiceMaterialVersionId={location.mid || undefined}
             practiceSessionId={location.psid || undefined}
             practiceCourseId={location.pcourse}
@@ -152,7 +153,7 @@ function App() {
             onChanged={() => {}}
             onProtectionChange={() => {}}
           />
-        </main>
+        </section></main>
       ) : location.view === "courses" ? (
         <main className="workspace course-workspace">
           <h1>课程与资料</h1>
@@ -222,6 +223,39 @@ const server = http.createServer((request, response) => {
     );
     return;
   }
+  if (url.pathname === "/api/local/v2/learning/followups") {
+    response.setHeader("Content-Type", "application/json");
+    const after = url.searchParams.has("cursor");
+    const basis = { sessionId, answerId: courseB };
+    const candidate = {
+      source: {
+        materialVersionId: searchId,
+        setId: longId,
+        setRevision: "1",
+        questionIds: ["q"],
+      },
+      basis,
+      questionId: "q",
+      prompt: "Synthetic prompt?",
+      feedback: "Synthetic feedback",
+    };
+    const empty = request.headers.cookie?.includes("drill=empty");
+    response.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        candidates: after && !empty ? [candidate] : [],
+        nextCursor: after
+          ? null
+          : {
+              ...basis,
+              updatedAt: "2026-11-26T08:04:16.000Z",
+              ownerId: accountId,
+              materialVersionId: null,
+            },
+      }),
+    );
+    return;
+  }
   if (url.pathname === "/api/local/v2/courses") {
     response.setHeader("Content-Type", "application/json");
     response.setHeader("X-Workbench-Read-Owner", accountId);
@@ -274,15 +308,23 @@ async function openRecall(page, search = "") {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin + "/practice/recall" + search);
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
   return errors;
 }
 
+async function revealSource(page) {
+  const summary = page.locator(".practice-source-summary");
+  await summary.waitFor();
+  if (!(await summary.evaluate((element) => element.open))) {
+    await summary.locator("summary").click();
+  }
+}
 async function selectLong(page) {
   await page
     .locator(".practice-root-entry select[aria-label='练习课件']")
     .selectOption(longId);
+  await revealSource(page);
   await page
     .getByRole("button", { name: "退出当前课件", exact: true })
     .waitFor();
@@ -336,7 +378,7 @@ test("exit, search, course changes, and a second click return to the unselected 
       const style = getComputedStyle(el);
       return { padding: style.padding, marginBottom: style.marginBottom };
     });
-  assert.equal(density.padding, "10px 16px");
+  assert.equal(density.padding, "24px");
   assert.equal(density.marginBottom, "12px");
   assert.equal(await noOverflow(page), true);
   await page.evaluate(() => {
@@ -347,7 +389,7 @@ test("exit, search, course changes, and a second click return to the unselected 
     button.click();
   });
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
   assert.equal(dialogs.length, 0);
   await selectLong(page);
@@ -381,7 +423,7 @@ test("exit, search, course changes, and a second click return to the unselected 
   await search.fill("");
   await menu.selectOption({ label: "不选择课件" });
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
 
   await selectLong(page);
@@ -403,7 +445,7 @@ test("exit, search, course changes, and a second click return to the unselected 
   });
   await course.selectOption(courseB);
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
   assert.equal(new URL(page.url()).searchParams.get("mid"), null);
   assert.deepEqual(errors, []);
@@ -433,6 +475,7 @@ test("a selected material survives view changes and does not open a materials de
   await page.getByRole("dialog", { name: "资料操作" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("mid"), searchId);
   await page.getByRole("button", { name: "回忆练习", exact: true }).click();
+  await revealSource(page);
   await page
     .getByRole("button", { name: "退出当前课件", exact: true })
     .waitFor();
@@ -442,6 +485,7 @@ test("a selected material survives view changes and does not open a materials de
   assert.equal(new URL(page.url()).pathname, "/");
   assert.equal(new URL(page.url()).searchParams.get("mid"), null);
   await page.getByRole("button", { name: "回忆练习", exact: true }).click();
+  await revealSource(page);
   await page
     .getByRole("button", { name: "退出当前课件", exact: true })
     .waitFor();
@@ -478,7 +522,7 @@ test("an in-progress practice session asks before the selection is cleared", asy
   page.once("dialog", (dialog) => dialog.accept());
   await page.evaluate(() => window.__leavePractice());
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
   assert.equal(new URL(page.url()).searchParams.get("mid"), null);
   assert.equal(new URL(page.url()).searchParams.get("psid"), null);
@@ -494,13 +538,16 @@ test("a narrow selected recall row stays inside the viewport", async () => {
   const padding = await page
     .locator(".practice-material-picker")
     .evaluate((el) => getComputedStyle(el).padding);
-  assert.equal(padding, "10px 16px");
+  assert.equal(padding, "18px 16px");
   await page.screenshot({
-    path: "/opt/cursor/artifacts/recall-material-narrow.png",
+    path: path.join(
+      process.env.FOLLOWUP_EVIDENCE_DIR ?? temp,
+      "recall-material-narrow.png",
+    ),
   });
   await page.getByRole("button", { name: "退出当前课件", exact: true }).click();
   await page
-    .getByRole("heading", { name: "开始回忆练习", exact: true })
+    .getByRole("region", { name: "回忆练习首页", exact: true })
     .waitFor();
   assert.deepEqual(errors, []);
   await page.close();
@@ -530,4 +577,46 @@ test("an empty material library stays on the unselected start", async () => {
   );
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test("drill home distinguishes asking AI, counts actual candidates across empty pages and offers a useful zero state", async () => {
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.goto(origin + "/practice/drill");
+    const recommendation = page.locator("[data-preferred-practice-source]");
+    await recommendation.waitFor();
+    assert.equal(
+      await recommendation.getAttribute("data-preferred-practice-source"),
+      searchId,
+    );
+    await page
+      .locator(".practice-resume-eyebrow")
+      .filter({ hasText: "1 道错题可练" })
+      .waitFor();
+    const picker = page.getByRole("combobox", { name: "帮我理解，选择资料" });
+    await picker.selectOption(longId);
+    assert.equal(await page.evaluate(() => window.__askMaterial), longId);
+    assert.ok(await noOverflow(page));
+    await page
+      .context()
+      .addCookies([{ url: origin, name: "drill", value: "empty" }]);
+    await page.reload();
+    const fallback = page
+      .locator(".practice-shelf-item")
+      .filter({ hasText: "暂无可补练的错题 · 先练一道题" })
+      .first();
+    await fallback.waitFor();
+    assert.equal(await recommendation.count(), 0);
+    assert.ok(await noOverflow(page));
+    await fallback.click();
+    await page.waitForURL(
+      (url) =>
+        url.pathname === "/practice/recall" && !!url.searchParams.get("mid"),
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
 });

@@ -573,3 +573,39 @@ body:has(> [data-followup-focus="true"])
   color: var(--primary);
   text-underline-offset: 3px;
 }
+
+.native-followup .followup-basis {
+  border-inline-start: 3px solid var(--border);
+  padding-inline-start: 12px;
+  max-height: 28dvh;
+  overflow: auto;
+}
+.native-followup .followup-evidence code,
+.followup-record-prompt {
+  overflow-wrap: anywhere;
+}
+.native-followup .followup-evidence details {
+  max-height: 30dvh;
+  overflow: auto;
+}
+.native-followup :is(.followup-secondary, .followup-preparation) > ul {
+  max-height: 44dvh;
+  overflow-y: auto;
+}
+@media (max-width: 600px) {
+  .native-followup .followup-actions > button.followup-auxiliary-action {
+    flex: 1 1 8rem;
+    min-width: 0;
+    white-space: normal;
+  }
+  .native-followup.followup-focus-page .followup-actions {
+    gap: 6px;
+    margin-block: 10px;
+  }
+  .native-followup.followup-focus-page .followup-basis {
+    margin-top: 8px;
+  }
+  .native-followup .followup-save-status {
+    overflow-wrap: anywhere;
+  }
+}

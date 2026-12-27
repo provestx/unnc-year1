@@ -115,7 +115,7 @@ test("deep links retain only both valid basis UUIDs and never raw answers or fee
   assert.equal(readLocation(query, "/practice/recall").pbsid, "");
 });
 
-test("followup first paint shows originals expanded and does not wait on list refresh", () => {
+test("followup shows the original question inline and the saved answer on demand without waiting on list refresh", () => {
   const panel = fs.readFileSync(
     path.join(app, "app/learning/NativeFollowupPanel.tsx"),
     "utf8",
@@ -126,9 +126,17 @@ test("followup first paint shows originals expanded and does not wait on list re
   );
   assert.match(panel, /正在读取原题…/);
   assert.doesNotMatch(panel, /正在只读读取原题、原答和反馈/);
-  assert.match(panel, /<details open>/);
+  assert.match(panel, /showBasisInline && source/);
+  assert.match(panel, /展开原答与批改依据/);
+  assert.match(panel, /context\.value\.question/);
+  assert.match(panel, /context\.value\.feedback/);
   assert.doesNotMatch(panel, /<details open=\{!session\}>/);
-  assert.match(panel, /waitingOnOriginals/);
+  const contextReadEffect = panel.slice(
+    panel.indexOf("const value = await readFollowupContext"),
+    panel.indexOf("const rememberSession"),
+  );
+  assert.match(contextReadEffect, /await readFollowupContext/);
+  assert.doesNotMatch(contextReadEffect, /await refresh\(/);
   assert.match(panel, /selectedHistoryBasis/);
   assert.match(panel, /pendingOpenSession/);
   assert.match(service, /Followup history is a saved-session index/);

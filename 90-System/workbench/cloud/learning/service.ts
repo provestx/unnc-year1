@@ -43,6 +43,7 @@ import {
   type Receipt,
   type VerifiedSource,
   type FollowupCandidate,
+  type FollowupCheck,
   type FollowupCursor,
   type FollowupHistoryCursor,
   type GuidedContext,
@@ -1073,6 +1074,95 @@ export class PrivateLearningService {
       result ?? { delivery: "unknown", accounting: "unknown", questions: null }
     );
   }
+  async readFollowupCheck(
+    principal: TrustedPrincipal,
+    input: { sessionId: string; answerId: string; operationId?: string },
+  ): Promise<FollowupCheck | null> {
+    account(principal, "own:learning:read");
+    const current = await this.owned(principal, input.sessionId);
+    const answerId = parse(uuid, input.answerId);
+    const answer = current.answers.find((a) => a.answerId === answerId);
+    if (
+      !current.guided ||
+      !answer?.text.trim() ||
+      answer.questionId !== current.guided.questionId
+    )
+      throw new LearningError("NOT_FOUND", 404);
+    const repository = this.deps.repository;
+    const operationId = input.operationId
+      ? parse(uuid, input.operationId)
+      : await repository.followupOperation?.(
+          current.ownerId,
+          current.sessionId,
+          answerId,
+        );
+    if (!operationId || !repository.operationSnapshot) {
+      await this.actor(principal);
+      return null;
+    }
+    const submitted = await repository.operationSnapshot(
+      current.ownerId,
+      "grade",
+      operationId,
+    );
+    const job = submitted?.job;
+    const original = submitted?.answers.find((a) => a.answerId === answerId);
+    if (
+      !submitted?.guided ||
+      !job ||
+      job.operationId !== operationId ||
+      job.state !== "queued" ||
+      submitted.ownerId !== current.ownerId ||
+      submitted.sessionId !== current.sessionId ||
+      submitted.source.fingerprint !== current.source.fingerprint ||
+      canonical(submitted.guided.basis) !== canonical(current.guided.basis) ||
+      submitted.guided.questionId !== answer.questionId ||
+      job.answerIds.length !== 1 ||
+      job.answerIds[0] !== answerId ||
+      !original ||
+      original.questionId !== answer.questionId ||
+      original.text !== answer.text ||
+      original.savedAt !== answer.savedAt ||
+      (await learningModelHash({
+        actor: principal,
+        sessionId: submitted.sessionId,
+        operationId,
+        attemptId: job.attemptId,
+        requestHash: job.requestHash,
+        source: submitted.source,
+        answers: [original],
+        guided: submitted.guided,
+      })) !== job.requestHash
+    ) {
+      await this.actor(principal);
+      return null;
+    }
+    const usage = await repository.gradeDelivery?.(
+      current.ownerId,
+      current.sessionId,
+      operationId,
+      {
+        attemptId: job.attemptId,
+        requestHash: job.requestHash,
+        fingerprint: submitted.source.fingerprint,
+      },
+    );
+    await this.actor(principal);
+    return {
+      sessionId: current.sessionId,
+      operationId,
+      answerId,
+      questionId: original.questionId,
+      text: original.text,
+      submittedAt: submitted.updatedAt,
+      usage: usage ?? {
+        delivery: "unknown",
+        accounting: "unknown",
+        questions: null,
+      },
+    };
+  }
+
   async readOperationReceipt(
     principal: TrustedPrincipal,
     route: "open" | "answer" | "grade",
@@ -2702,12 +2792,35 @@ export class PrivateLearningService {
           metadata.get(row.source.selection.materialVersionId) ?? null;
         const summary: LearningHistorySummary = {
           ...(row.status ? { status: row.status } : {}),
-          ...(page && row.followupPrompt
+          ...(row.followupState ? { followupState: row.followupState } : {}),
+          ...(row.incorrectQuestions
+            ? { incorrectQuestions: row.incorrectQuestions }
+            : {}),
+          ...((page || includeContinuation) && row.followupPrompt
             ? { followupPrompt: row.followupPrompt }
             : {}),
           ...(page && row.basis ? { basis: row.basis } : {}),
           ...(understanding && row.understandingQuestion
-            ? { understandingQuestion: row.understandingQuestion }
+            ? {
+                understandingQuestion: row.understandingQuestion,
+                ...(row.understandingPage
+                  ? { understandingPage: row.understandingPage }
+                  : {}),
+                ...(row.understandingTopic
+                  ? { understandingTopic: row.understandingTopic }
+                  : {}),
+                ...(row.understandingCheck
+                  ? {
+                      understandingCheck: row.understandingCheck,
+                      ...(row.understandingAssistance
+                        ? {
+                            understandingAssistance:
+                              row.understandingAssistance,
+                          }
+                        : {}),
+                    }
+                  : {}),
+              }
             : {}),
           materialVersionId: row.source.selection.materialVersionId,
           materialTitle: null,
@@ -2832,6 +2945,35 @@ export class PrivateLearningService {
       throw new LearningError("REVISION_CONFLICT", 409);
     return { old, receipt: null };
   }
+  async setFollowupState(
+    principal: TrustedPrincipal,
+    input: unknown,
+    route: "pause" | "end" | "resume",
+  ): Promise<Receipt> {
+    const request = parse(mutationSchema, input);
+    const hash = await requestHash(request);
+    const { old, receipt } = await this.mutation(
+      principal,
+      route,
+      request,
+      hash,
+    );
+    if (receipt) return receipt;
+    if (
+      old.state !== "active" ||
+      !old.guided ||
+      old.guided.state === "passed" ||
+      (old.job && ["queued", "running", "validated"].includes(old.job.state)) ||
+      (route === "resume" ? !old.followupState : !!old.followupState)
+    )
+      throw new LearningError("REVISION_CONFLICT", 409);
+    const next = this.next(old);
+    if (route === "resume") delete next.followupState;
+    else next.followupState = route === "pause" ? "paused" : "ended";
+    return (
+      await this.commit(principal, route, request.operationId, hash, old, next)
+    ).receipt;
+  }
   async saveAnswer(
     principal: TrustedPrincipal,
     input: unknown,
@@ -2845,7 +2987,7 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
-    if (old.state !== "active")
+    if (old.state !== "active" || old.followupState)
       throw new LearningError("REVISION_CONFLICT", 409);
     const guidedUnknown =
       old.mode === "drill" && request.answerKind === "dont_know";
@@ -2860,7 +3002,18 @@ export class PrivateLearningService {
     // claimed answers/result and uncertain delivery intact until resolved.
     if (
       ((request.draft === true || guidedUnknown) &&
-        archiveBlockedByGrade(old.job)) ||
+        archiveBlockedByGrade(old.job) &&
+        // A new guided version never clears the old job or replaces its answer.
+        !(
+          old.guided &&
+          request.answer.trim() &&
+          !guidedUnknown &&
+          old.job?.answerIds.every(
+            (id) =>
+              old.answers.find((a) => a.answerId === id)?.text.trim() !==
+              request.answer.trim(),
+          )
+        )) ||
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
@@ -2883,9 +3036,10 @@ export class PrivateLearningService {
     // Repeated autosaves across pages can have new operation IDs. Keep
     // one learning event and one completion, but receipt each accepted save.
     if (
-      !guidedUnknown &&
       request.answerKind === "dont_know" &&
-      old.answers[draftIndex]?.kind === "dont_know"
+      (guidedUnknown
+        ? isGuidedUnknownAnswer(old.answers[draftIndex])
+        : old.answers[draftIndex]?.kind === "dont_know")
     ) {
       return (
         await this.commit(
@@ -2984,18 +3138,62 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     if (!(this.deps.model ?? disabledLearningModel).enabled)
       throw new LearningError("MODEL_DISABLED", 503);
-    if (old.job?.state === "unknown")
+    if (!old.guided && old.job?.state === "unknown")
       throw new LearningError("GRADE_UNCERTAIN", 409);
     if (
       old.state !== "active" ||
+      old.followupState ||
+      old.guided?.state === "passed" ||
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
     const latest = gradableAnswers(old);
     if (!latest.length) throw new LearningError("INVALID_INPUT");
-    if (old.job?.delivery === "possibly_sent")
-      throw new LearningError("GRADE_UNCERTAIN", 409);
-    if (sameAnswersAsUncertainJob(old.job, latest, old.answers))
+    if (old.guided) {
+      // Saving the same words under a fresh row ID does not make an
+      // unresolved send safe. Also check past versions after session.job moves on.
+      const target = latest[0];
+      for (const answer of old.answers) {
+        if (
+          answer.questionId !== target.questionId ||
+          answer.text.trim() !== target.text.trim()
+        )
+          continue;
+        if (answer.grade) {
+          if (answer.grade.verdict === "correct" && hasConfirmedGrade(answer))
+            throw new LearningError("REVISION_CONFLICT", 409);
+          continue;
+        }
+        const previous = old.job?.answerIds.includes(answer.answerId)
+          ? old.job.operationId
+          : answer.answerId === target.answerId
+            ? null
+            : await this.deps.repository.followupOperation?.(
+                old.ownerId,
+                old.sessionId,
+                answer.answerId,
+              );
+        if (!previous) continue;
+        const check = await this.readFollowupCheck(principal, {
+          sessionId: old.sessionId,
+          operationId: previous,
+          answerId: answer.answerId,
+        }).catch((error) => {
+          if (error instanceof LearningError && error.code === "FORBIDDEN")
+            throw error;
+          return null;
+        });
+        if (
+          check?.usage.delivery !== "not_sent" ||
+          check.usage.accounting !== "none" ||
+          check.usage.questions !== 0
+        )
+          throw new LearningError("GRADE_UNCERTAIN", 409);
+      }
+    } else if (
+      old.job?.delivery === "possibly_sent" ||
+      sameAnswersAsUncertainJob(old.job, latest, old.answers)
+    )
       throw new LearningError("GRADE_UNCERTAIN", 409);
     const next = this.next(old),
       attemptId = crypto.randomUUID();
@@ -3356,15 +3554,14 @@ export class PrivateLearningService {
       this.controllers.get(old.job.attemptId)?.abort();
       return saved;
     }
-    // unknown is not running. Ending the wait does not refund: send was
-    // uncertain, so the reservation stays. delivery becomes not_sent only to
-    // unlock a later *different* 作答; the same answer ids still cannot grade.
+    // Ending the wait does not change the dispatch evidence for a guided
+    // answer. Only a bound, read-only ledger lookup may prove non-delivery.
     if (old.job.state !== "unknown")
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
     next.job!.state = "failed";
     next.job!.failureCode = "GRADE_UNCERTAIN";
-    next.job!.delivery = "not_sent";
+    next.job!.delivery = old.guided ? "possibly_sent" : "not_sent";
     return (
       await this.commit(
         principal,

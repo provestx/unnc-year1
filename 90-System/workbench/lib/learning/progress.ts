@@ -95,6 +95,7 @@ export function learningProgress(
   }
   if (
     job.state === "unknown" ||
+    job.failureCode === "GRADE_UNCERTAIN" ||
     (job.state === "queued" && job.delivery === "possibly_sent") ||
     (job.state === "validated" &&
       (job.delivery !== "returned" || !job.validatedGrade))
@@ -103,8 +104,9 @@ export function learningProgress(
       phase: "uncertain",
       title: job.failureCode ? "本次批改未获得结果" : "批改结果待确认",
       detail:
-        job.state === "unknown"
-          ? "发送结果无法确认。作答已保留。可以结束等待；结束等待不会退回额度（当时无法确认是否已计费），也不会重新发送。之后若改写并再次检查，会作为新的一轮计费。"
+        job.state === "unknown" || job.failureCode === "GRADE_UNCERTAIN"
+          ? (job.failureCode ? "检查已中断。" : "") +
+            "发送结果无法确认。原答已保存，可稍后从练习记录回来。是否占用额度待核对，查询不重发、不占新额度。"
           : job.failureCode
             ? "本次处理已中断，作答已保留。请打开批改状态，凭练习编号核对原调用；继续等待不会重新批改。"
             : "请查看上次批改状态。发送结果尚未确认时，不会自动重新发送。",

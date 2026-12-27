@@ -31,10 +31,32 @@ await build({
   format: "iife",
   jsx: "automatic",
   alias: { "@": app },
-  loader: { ".css": "css" },
+  loader: {
+    ".css": "css",
+    ".svg": "dataurl",
+    ".woff": "dataurl",
+    ".woff2": "dataurl",
+  },
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
+    {
+      name: "stub-pdfjs-cmaps",
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, () => ({
+          path: "pdfjs-cmaps-stub",
+          namespace: "pdfjs-cmaps-stub",
+        }));
+        buildApi.onLoad(
+          { filter: /.*/, namespace: "pdfjs-cmaps-stub" },
+          () => ({
+            contents:
+              'export const adobeCmapLicense="Adobe Systems Incorporated\\nRedistributions in binary form";export async function readPackedCMap(){throw new Error("parser_engine");}',
+            loader: "js",
+          }),
+        );
+      },
+    },
     {
       name: "synthetic-public-metadata",
       setup(api) {
@@ -50,6 +72,12 @@ await build({
     },
   ],
 });
+const compiledCss = (
+  await require("postcss")([require("@tailwindcss/postcss")()]).process(
+    fs.readFileSync(path.join(app, "app/globals.css"), "utf8"),
+    { from: path.join(app, "app/globals.css") },
+  )
+).css;
 const server = http.createServer((_request, response) => {
   const url = new URL(_request.url, "http://local");
   if (url.pathname === "/harness.js") {
@@ -59,6 +87,7 @@ const server = http.createServer((_request, response) => {
   }
   if (url.pathname === "/harness.css") {
     response.writeHead(200, { "Content-Type": "text/css" });
+    response.write(compiledCss + "\n");
     response.end(
       fs.existsSync(path.join(temp, "harness.css"))
         ? fs.readFileSync(path.join(temp, "harness.css"))
@@ -209,7 +238,9 @@ async function shot(page, name) {
 test("a signed-in account without private learning sees the drill lock and cannot start a followup", async () => {
   const { context, page, posts, errors } = await open(false);
   try {
+    await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(origin + "/today");
+    await page.getByRole("button", { name: "打开导航" }).click();
     const drillLink = page.getByRole("link", { name: "精细追问", exact: true });
     await drillLink.waitFor();
     assert.equal(
@@ -233,7 +264,7 @@ test("a signed-in account without private learning sees the drill lock and canno
     );
     assert.equal(
       await page
-        .getByRole("heading", { name: "开始精细追问", exact: true })
+        .getByRole("region", { name: "精细追问首页", exact: true })
         .count(),
       0,
     );
@@ -270,7 +301,7 @@ test("an account with private learning still opens the drill picker without the 
   try {
     await page.goto(origin + "/practice/drill");
     await page
-      .getByRole("heading", { name: "开始精细追问", exact: true })
+      .getByRole("region", { name: "精细追问首页", exact: true })
       .waitFor();
     assert.equal(await page.getByText(lockReason, { exact: true }).count(), 0);
     assert.equal(
@@ -279,10 +310,12 @@ test("an account with private learning still opens the drill picker without the 
         .count(),
       0,
     );
-    assert.equal(
-      await page.getByRole("link", { name: "精细追问", exact: true }).count(),
-      1,
-    );
+    await page
+      .locator(".practice-root-entry button")
+      .filter({ hasText: "练错题" })
+      .filter({ hasText: "系统提问，你来回答" })
+      .waitFor();
+    await page.getByRole("combobox", { name: "帮我理解，选择资料" }).waitFor();
     await shot(page, "followup-permitted-entry-desktop");
     assert.deepEqual(posts, []);
     assert.deepEqual(errors, []);

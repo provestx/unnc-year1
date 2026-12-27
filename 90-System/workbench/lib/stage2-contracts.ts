@@ -440,6 +440,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     "review-attempt",
     "operation-receipt",
     "grade-report",
+    "followup-check",
     "review-target",
     "review-result",
     "review-results",
@@ -485,7 +486,16 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:tasks:write",
     scope: "self",
   },
-  ...["open", "answer", "cancel", "archive", "restore"].map((name) => ({
+  ...[
+    "open",
+    "answer",
+    "cancel",
+    "archive",
+    "restore",
+    "pause",
+    "end",
+    "resume",
+  ].map((name) => ({
     method: "POST" as const,
     path: "/api/local/v2/learning/" + name,
     module: "B" as const,
@@ -1360,7 +1370,11 @@ export interface DraftProviderPort {
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
     textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
-    visualBatch?: { parentOperationId: string; index: number; ocrPagesPerBatch?: 4 }; // Server-owned visual plan, never client authority.
+    visualBatch?: {
+      parentOperationId: string;
+      index: number;
+      ocrPagesPerBatch?: 4;
+    }; // Server-owned visual plan, never client authority.
     archivedOcrRevisionId?: string; // Server-resolved archived OCR revision, never client authority.
   }): Promise<unknown>;
   // Server-owned recovery may return only an already captured, settled result.

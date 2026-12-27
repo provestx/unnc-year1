@@ -73,7 +73,7 @@
 .understanding-records li > :is(strong, p) {
   grid-column: 1;
 }
-.understanding-records li > a {
+.understanding-records li > .understanding-record-links {
   grid-column: 2;
   grid-row: 1 / span 3;
   align-self: center;
@@ -94,7 +94,7 @@
   max-width: 100%;
   white-space: normal;
 }
-.understanding-records li > a {
+.understanding-record-links a {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -110,7 +110,7 @@
   .understanding-records li {
     grid-template-columns: minmax(0, 1fr);
   }
-  .understanding-records li > a {
+  .understanding-records li > .understanding-record-links {
     grid-column: 1;
     grid-row: auto;
     justify-self: start;
@@ -156,9 +156,48 @@
   font-size: 12px;
   font-weight: 650;
 }
-.understanding-records li > a {
+.understanding-record-links a {
   border-color: var(--atelier-rule, var(--border));
   border-radius: 10px;
   color: var(--academic-primary, var(--primary));
   font-size: 14px;
+}
+
+.understanding-search {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px;
+}
+.understanding-search input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 1rem;
+}
+.understanding-conversations {
+  max-height: 66dvh;
+  overflow-y: auto;
+}
+.understanding-conversations details {
+  grid-column: 1 / -1;
+}
+.understanding-conversations :is(summary, details a) {
+  cursor: pointer;
+  line-height: 1.6;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
+.understanding-record-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+.understanding-record-links button {
+  min-height: 40px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

@@ -1,3 +1,7 @@
+.grading-report-page,
+.grading-report-page .report-prompt {
+  box-sizing: border-box;
+}
 .grading-report-page {
   width: 100%;
   max-width: 1240px;

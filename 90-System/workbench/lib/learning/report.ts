@@ -1,3 +1,5 @@
+import { recordedDontKnow } from "./history-status";
+import { followupStateSchema } from "./domain";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
@@ -19,6 +21,7 @@ export type GradingReport = {
   state: LearningSession["state"];
   readOnly: boolean;
   mode: "recall" | "drill" | "understanding";
+  followupState?: LearningSession["followupState"];
   jobOperationId?: string;
   jobDelivery?: NonNullable<LearningSession["job"]>["delivery"];
   jobAnswerIds?: readonly string[];
@@ -45,6 +48,7 @@ const reportSchema = z
     state: z.enum(["active", "archived"]),
     readOnly: z.boolean(),
     mode: z.union([storedRecallModeSchema, z.literal("understanding")]),
+    followupState: followupStateSchema.optional(),
     jobOperationId: uuid.optional(),
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
@@ -168,7 +172,12 @@ export function gradingReport(session: LearningSession): GradingReport {
   const answersByQuestion = new Map<string, LearningSession["answers"]>();
   for (const answer of session.answers) {
     const answers = answersByQuestion.get(answer.questionId) ?? [];
-    answers.push(answer);
+    // Normalize the legacy guided sentinel for display only. Never rewrite evidence.
+    answers.push(
+      session.guided && recordedDontKnow(answer, true)
+        ? { ...answer, kind: "dont_know" }
+        : answer,
+    );
     answersByQuestion.set(answer.questionId, answers);
   }
   return {
@@ -183,6 +192,7 @@ export function gradingReport(session: LearningSession): GradingReport {
     state: session.state,
     readOnly: Boolean(session.readOnly),
     mode: session.mode || "recall",
+    ...(session.followupState ? { followupState: session.followupState } : {}),
     jobState: session.job?.state ?? null,
     ...(session.job
       ? {
@@ -245,6 +255,7 @@ export function reportAnswer(
     answerId && question.answers.find((a) => a.answerId === answerId);
   if (selected) return selected;
   const latest = question.answers.at(-1);
+  if (report.mode === "drill" && !operationId) return latest;
   if (operationId && report.jobOperationId !== operationId)
     return latest && { ...latest, grade: null };
   if (report.jobAnswerIds?.length) {

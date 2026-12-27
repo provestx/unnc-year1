@@ -71,6 +71,7 @@ import {
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
 import { hasConfirmedGrade } from "../../lib/learning/completion";
+import { followupStateLabel } from "../../lib/learning/history-status";
 import { reportProgress } from "../../lib/learning/report-progress";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
@@ -607,7 +608,7 @@ export function GradingReportPage({
   const [followupRetry, setFollowupRetry] = useState(0);
   const reportRevision = report?.revision;
   const reportMaterialVersionId = report?.materialVersionId;
-  const followupAvailable = Boolean(onFollowup);
+  const followupAvailable = Boolean(onFollowup && report?.mode === "recall");
   useEffect(() => {
     if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
       return;
@@ -746,6 +747,10 @@ export function GradingReportPage({
     unanswered: overview.rows.filter(
       ({ answer }) => answer?.kind !== "dont_know" && !answer?.text.trim(),
     ).length,
+    incorrect: overview.rows.filter(
+      ({ answer }) =>
+        hasConfirmedGrade(answer) && answer?.grade?.verdict === "incorrect",
+    ).length,
     failed: overview.rows.filter(({ answer }) => failedFor(answer)).length,
     pending: overview.rows.filter(
       ({ answer }) =>
@@ -758,7 +763,7 @@ export function GradingReportPage({
   const choiceOnly = Boolean(
     state === "ready" &&
     report &&
-    !report.jobState &&
+    (!report.jobState || (report.mode === "drill" && !operationId)) &&
     responseCounts?.dontKnow &&
     !overview?.graded &&
     !responseCounts.pending &&
@@ -810,7 +815,8 @@ export function GradingReportPage({
     !report.readOnly &&
     !processing &&
     ((report.mode === "recall" && !currentAnswersGraded) ||
-      guidedNeedsCorrection),
+      guidedNeedsCorrection ||
+      (report.mode === "drill" && !currentAnswersGraded)),
   );
   const canStartNextRound = Boolean(
     onPractice &&
@@ -1000,6 +1006,12 @@ export function GradingReportPage({
                     {choiceOnly
                       ? "本轮没有提交 AI 批改"
                       : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
+                    {report?.followupState &&
+                      report.state === "active" &&
+                      " · " + followupStateLabel(report.followupState)}
+                    {responseCounts?.incorrect
+                      ? " · 答错 " + responseCounts.incorrect + " 题"
+                      : ""}
                     {responseCounts?.failed
                       ? ` · 批改未完成 ${responseCounts.failed} 题`
                       : ""}
@@ -1015,6 +1027,23 @@ export function GradingReportPage({
                     {report!.state === "archived" ? " · 已归档" : ""}
                   </p>
                 )}
+                {state === "ready" &&
+                  report?.mode === "drill" &&
+                  onResume &&
+                  report.state === "active" &&
+                  !report.readOnly &&
+                  (progress.phase === "uncertain" ||
+                    progress.phase === "failed" ||
+                    progress.phase === "cancelled") && (
+                    <button
+                      type="button"
+                      className="report-action-primary"
+                      onClick={() => onResume("drill")}
+                    >
+                      <ControlIcon icon={ScanSearch} />
+                      查看这道错题的检查进度
+                    </button>
+                  )}
                 {!choiceOnly &&
                   (state === "failed" || progress.phase !== "complete") && (
                     <p className="report-status-detail">
@@ -1124,7 +1153,11 @@ export function GradingReportPage({
                                 )
                               }
                             >
-                              {guidedNeedsCorrection ? (
+                              {report.followupState === "ended" ? (
+                                "查看已结束的练习"
+                              ) : report.followupState === "paused" ? (
+                                "继续练错题"
+                              ) : guidedNeedsCorrection ? (
                                 <>
                                   <ControlIcon icon={MessageCircleQuestion} />
                                   继续补答当前追问
@@ -1149,7 +1182,7 @@ export function GradingReportPage({
                               }
                             >
                               <ControlIcon icon={BookOpen} />
-                              从第 {followup.index + 1} 题开始补练
+                              练这道错题 · 第 {followup.index + 1} 题
                             </button>
                           )}
                           {canStartNextRound && (
@@ -1660,7 +1693,7 @@ export function GradingReportPage({
                               )}
                             />
                           </details>
-                          {onFollowup && answer && (
+                          {followupAvailable && onFollowup && answer && (
                             <div className="report-followup-slot">
                               {canStartFollowup(question, answer) ? (
                                 <button
@@ -1674,7 +1707,7 @@ export function GradingReportPage({
                                   }
                                 >
                                   <ControlIcon icon={MessageCircleQuestion} />
-                                  针对这题精细追问
+                                  练这道错题
                                 </button>
                               ) : report.mode === "recall" &&
                                 !failedFor(answer) &&
@@ -1794,7 +1827,7 @@ export function GradingReportPage({
                   {report.mode === "understanding"
                     ? "帮我理解（有讲解辅助）"
                     : report.mode === "drill"
-                      ? "精细追问"
+                      ? "练错题"
                       : "回忆练习"}{" "}
                   ·{" "}
                   {new Date(report.updatedAt).toLocaleString("zh-CN", {

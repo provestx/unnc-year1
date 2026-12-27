@@ -2,6 +2,7 @@
 import { PdfReader } from "../pdf-reader";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 
+import { useFollowupAvailability } from "../../hooks/use-followup-availability";
 import { createLearningClient } from "../../lib/learning/client";
 import {
   useCallback,
@@ -296,7 +297,14 @@ export function MaterialActionsCard({
   );
   const practiceReady = launch.ready;
   const practiceReason = launch.reason;
-  const drillReady = practiceReady;
+  const availability = useFollowupAvailability(
+    owner,
+    csrfToken,
+    practiceReady && !withdrawn,
+    material.materialVersionId,
+  );
+  const drillCount = availability.count(material.materialVersionId);
+  const drillReady = practiceReady && drillCount !== 0;
   const canRegenerate =
     !withdrawn &&
     principal.kind === "account" &&
@@ -477,14 +485,26 @@ export function MaterialActionsCard({
             <Button
               variant="outline"
               disabled={!drillReady}
-              title={drillReady ? undefined : practiceReason}
+              title={
+                drillReady
+                  ? undefined
+                  : drillCount === 0
+                    ? "暂无可补练的错题"
+                    : practiceReason
+              }
               onClick={() => practice("drill")}
             >
               {!drillReady && <Lock aria-hidden="true" size={14} />}
-              去精细追问
+              练错题
             </Button>
             <small>
-              {practiceReady ? "查看此资料可用的追问" : practiceReason}
+              {practiceReady
+                ? drillCount === undefined
+                  ? "查看可练错题"
+                  : drillCount === 0
+                    ? "暂无可补练的错题"
+                    : drillCount + " 道错题可练"
+                : practiceReason}
             </small>
           </div>
           <div>

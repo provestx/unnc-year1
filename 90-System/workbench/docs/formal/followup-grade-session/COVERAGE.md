@@ -47,7 +47,7 @@
 | `ServerValidate` / `ServerComplete` | `grade.validated` / `completeValidatedGrade` |
 | `ServerUnknown` | `LearningModelFailure("unknown")` |
 | `ServerCrashAfterClaim` | claim 后进程丢失；`executeGrade(..., recoveryOnly)` 需要 `model.recover` |
-| `ClientAcknowledgeUnknown` | `cancelGrade` 对 `unknown`：failed + GRADE_UNCERTAIN + not_sent，不退额 |
+| `ClientAcknowledgeUnknown` | `cancelGrade` 对 `unknown`：failed + GRADE_UNCERTAIN + possibly_sent，不退额 |
 | `ClientCancel` | `LearningService.cancelGrade`（queued/running） |
 | `OtherAccountRead` | `owned`：`ownerId` 不符 → `NOT_FOUND` |
 | `Done` | 终态 stutter，避免 TLC 把完成当成死锁 |
