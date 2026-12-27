@@ -169,7 +169,7 @@ test("bad optional questions are isolated while reliable questions and material 
     assert.deepEqual(result.classification, raw.classification);
     assert.deepEqual(result.tasks, raw.tasks);
     assert.deepEqual(result.recallQuestions, [question()]);
-    assert.match(result.warnings.at(-1), /练习.*未保留/);
+    assert.match(result.warnings.at(-1), /1 道题.*未保留/);
     assert.deepEqual(raw, before);
     await assert.rejects(
       api.validateRecallQuestionsDraft(

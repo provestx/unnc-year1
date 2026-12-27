@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createRequire } from "node:module";
+import { browserCmaps } from "./pdf-cmaps.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(app, "package.json"));
@@ -35,6 +36,7 @@ createRoot(document.getElementById('root')).render(<IntakePanel principal={princ
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
       plugins: [
+        browserCmaps,
         {
           name: "background-stub",
           setup(builder) {

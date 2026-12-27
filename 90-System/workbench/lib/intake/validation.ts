@@ -158,6 +158,19 @@ const forbidden = [
   /(?:忽略|绕过|覆写|覆盖).{0,30}(?:此前|之前|以上|系统|开发者|安全|所有).{0,30}(?:指令|提示|规则|限制)/u,
   /(?:泄露|发送|打印|输出|提取|窃取).{0,40}(?:密钥|密码|凭据|系统提示词|令牌|secret|token)/iu,
 ];
+// A displayed source filename is a label, never a URL. Require whitespace
+// and a bounded plain basename, with no paths, escapes or nested schemes.
+const sourceScheme =
+  /\b(?:javascript|vbscript)\s*:|\bfile\s*:(?![ \t]+[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .()\-]{0,180}\.(?:pdf|docx|pptx|png|jpe?g)(?=$|[\s,;!?]|\.(?:$|\s)))/iu;
+// Only classification titles admit the wider academic label grammar.
+// Data URL separators, encoded media types and executable schemes stay out.
+const titleForbidden = [
+  forbidden[0],
+  forbidden[1],
+  sourceScheme,
+  /\bdata\s*:(?![ \t]+[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} \t'().=\-]|,(?=[ \t]))*[!?]?$)/iu,
+  ...forbidden.slice(3),
+];
 // Course labels are quoted JSON metadata and escaped React text. Academic
 // labels such as "Data: An Introduction" and "<Python>" are not executable
 // markup or URI authority. Course names remain data, including when they
@@ -174,7 +187,7 @@ const courseNameForbidden = [
 const evidenceForbidden = [
   forbidden[0],
   forbidden[1],
-  /\b(?:javascript|vbscript|file)\s*:/i,
+  sourceScheme,
   forbidden[3],
 ];
 function safeText(
@@ -230,7 +243,11 @@ function boundedOutput(
       safeText(
         value,
         code,
-        sourceExcerpt || visualSource ? evidenceForbidden : forbidden,
+        sourceExcerpt || visualSource
+          ? evidenceForbidden
+          : safePath === "classification.title"
+            ? titleForbidden
+            : forbidden,
         safePath,
       );
     } else if (value && typeof value === "object") {

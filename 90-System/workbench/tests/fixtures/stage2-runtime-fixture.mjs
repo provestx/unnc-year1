@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createTestSchema } from "./test-schema.mjs";
 import { Miniflare, NoOpLog } from "miniflare";
@@ -91,6 +92,7 @@ export async function runtimeFixture(
     runtimeOptions,
     r2Buckets = [],
     personalSchema = true,
+    largeUploadSchema = false,
   } = {},
 ) {
   api ??= await stage2Api(t);
@@ -147,6 +149,16 @@ export async function runtimeFixture(
           .results,
         { requireAll: true },
       );
+  }
+  if (largeUploadSchema) {
+    const migration = fs.readFileSync(
+      new URL(
+        "../../cloud/migrations/stage2-drafts/0024-large-upload.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    await run(migration.replace(/^--.*$/gm, "").trim());
   }
   const tokens = new Map();
   for (const [id, username, display, digit] of [

@@ -242,8 +242,18 @@ for (const runtime of ["SQLite", "D1"]) {
       });
       assert.equal(fired, 1, "the concurrent ownership hook ran exactly once");
       assert.equal(toggle, false);
-      assert.equal(result.status, 503, await result.clone().text());
-      assert.equal((await result.json()).error.code, "UNAVAILABLE");
+      const lostScope = ["transfer", "empty", "create-scope"].includes(
+        mutation,
+      );
+      assert.equal(
+        result.status,
+        lostScope ? 403 : 503,
+        await result.clone().text(),
+      );
+      assert.equal(
+        (await result.json()).error.code,
+        lostScope ? "FORBIDDEN" : "UNAVAILABLE",
+      );
       assert.deepEqual(
         await counts(),
         {

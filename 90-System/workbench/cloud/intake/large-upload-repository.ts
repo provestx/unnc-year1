@@ -1,4 +1,4 @@
-import { IntakeError } from "../../lib/intake/errors";
+import { IntakeError, UploadResourceError } from "../../lib/intake/errors";
 import { uuid } from "../../lib/stage2-contracts";
 import {
   claimLargeUploadCompletion,
@@ -38,6 +38,13 @@ export class D1LargeUploadRepository {
     ) => Promise<readonly Statement[]>,
     private readonly now: () => Date = () => new Date(),
     private readonly beforeDispatch?: () => void,
+    // Only the intake assembly owns queue capacity. Offline restore stores
+    // have no intake schema and never accept HTTP uploads.
+    private readonly admission?: (
+      ownerId: string,
+      operationId: string,
+      now: string,
+    ) => Statement,
   ) {}
   tracksDispatch(callback: () => void): boolean {
     return this.beforeDispatch === callback;
@@ -150,12 +157,19 @@ export class D1LargeUploadRepository {
       ...input,
       createdAt: this.now().toISOString(),
     });
+    const slot = this.admission?.(
+      created.ownerId,
+      created.operationId,
+      created.createdAt,
+    );
     const result = await this.guardedWrite(
       created.ownerId,
       created.courseId,
       this.db
         .prepare(
-          "INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)",
+          `INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload)
+           SELECT ?,?,?,?,?,? WHERE (${slot?.sql ?? "SELECT 1"})
+           ON CONFLICT(owner_id,operation_id) DO NOTHING`,
         )
         .bind(
           created.ownerId,
@@ -164,11 +178,18 @@ export class D1LargeUploadRepository {
           created.revision,
           created.state,
           JSON.stringify(created),
+          ...(slot?.bindings ?? []),
         ),
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes === 1) return { state: created, created: true };
     const current = await this.read(created.ownerId, created.operationId);
+    // An existing operation must still replay (or conflict) at capacity.
+    if (!current && slot && result.meta.changes === 0)
+      throw new UploadResourceError({
+        reason: "ACTIVE_INTAKES",
+        stage: "preflight",
+      });
     if (
       !current ||
       current.requestHash !== created.requestHash ||
