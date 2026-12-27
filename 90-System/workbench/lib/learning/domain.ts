@@ -3,6 +3,7 @@ import {
   understandingRequestSchema,
   understandingExplanationSchema,
   type UnderstandingContext,
+  type UnderstandingHistory,
 } from "./understanding";
 import { reviewPlanSchema } from "./review";
 import type { LearningHistoryStatus } from "./history-status";
@@ -131,11 +132,14 @@ export const initialSetSchema = z
       "private_ocr",
       "private_pages",
     ]),
-    questions: z.array(learningQuestionSchema).min(1).max(100),
+    // Private page fragments can cover all 2,000 parsed pages plus up to
+    // 1,000,000 / 4,000 additional chunks. Recall question sets stay capped.
+    questions: z.array(learningQuestionSchema).min(1).max(2250),
   })
   .strict()
   .refine(
     (v) =>
+      (v.provenance === "private_pages" || v.questions.length <= 100) &&
       new Set(v.questions.map((q) => q.questionId)).size === v.questions.length,
   );
 export type VerifiedSource = {
@@ -174,6 +178,21 @@ export const openSchema = z
       !v.reviewBasis ||
       (v.mode === "recall" && v.source.questionIds.length === 1),
   );
+// One editable draft per single-question drill. Only a grade admission
+// promotes it to an immutable answer. No client-supplied prior text.
+export const guidedSubmissionSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("full") }).strict(),
+  z.object({ mode: z.literal("supplement"), baseAnswerId: uuid }).strict(),
+]);
+export type GuidedSubmission = z.infer<typeof guidedSubmissionSchema>;
+export const guidedDraftSchema = z
+  .object({
+    text: z.string().min(1).max(8000),
+    target: guidedSubmissionSchema,
+    updatedAt: z.string().datetime({ offset: true }),
+    paused: z.literal(true).optional(),
+  })
+  .strict();
 export const saveSchema = z
   .object({
     ...mutation,
@@ -182,10 +201,14 @@ export const saveSchema = z
     answerKind: z.enum(["text", "dont_know"]).optional(),
     condition: z.enum(["unknown", "independent", "hinted"]).optional(),
     draft: z.boolean().optional(),
+    guidedSubmission: guidedSubmissionSchema.optional(),
   })
   .strict()
   .refine((value) => value.answerKind !== "dont_know" || value.answer === "");
 export const mutationSchema = z.object(mutation).strict();
+export const gradeRequestSchema = mutationSchema.extend({
+  confirmedBaseAnswerId: uuid.optional(),
+});
 export const gradeFailureSchema = z
   .object({
     answerId: uuid,
@@ -208,12 +231,22 @@ export const gradeSchema = z
             errorKind: z.enum(["none", "minor", "core"]),
             feedback: z.string().min(1).max(2000),
             understanding: understandingExplanationSchema.optional(),
+            // A versioned guided response may include a fourth or fifth
+            // string. Keep these for inspection, never promote them to a
+            // required point. Other flows still enforce three at validation.
             keyPoints: z
               .array(z.string().min(1).max(300))
               .min(1)
-              .max(3)
+              .max(5)
               .optional(),
             keyPointsIncomplete: z.boolean().optional(),
+            guidedPoints: z
+              .object({
+                passed: z.array(z.string().trim().min(1).max(300)).max(5),
+                missing: z.array(z.string().trim().min(1).max(300)).max(5),
+              })
+              .strict()
+              .optional(),
             formatIssues: z
               .array(
                 z
@@ -288,6 +321,7 @@ export type Answer = {
   questionId: string;
   text: string;
   kind?: "text" | "dont_know";
+  guidedSubmission?: GuidedSubmission;
   // Independent is a learner report; absent legacy conditions are unknown.
   condition?: "unknown" | "independent" | "hinted";
   savedAt: string;
@@ -304,6 +338,28 @@ export function isGuidedUnknownAnswer(answer: Answer | undefined): boolean {
     answer.grade === null
   );
 }
+// Kept outside guided: the prompt and grading context are immutable model evidence.
+export const followupStateSchema = z.enum(["paused", "ended"]);
+export type FollowupState = z.infer<typeof followupStateSchema>;
+export const followupCheckSchema = z
+  .object({
+    sessionId: uuid,
+    operationId: uuid,
+    answerId: uuid,
+    questionId,
+    text: z.string().min(1).max(8000),
+    submittedAt: z.string().datetime({ offset: true }),
+    usage: z
+      .object({
+        delivery: z.enum(["not_sent", "answered", "unknown"]),
+        accounting: z.enum(["external", "historical", "none", "unknown"]),
+        questions: z.number().int().min(0).max(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type FollowupCheck = z.infer<typeof followupCheckSchema>;
+
 export type GradeJob = {
   operationId: string;
   attemptId: string;
@@ -378,6 +434,8 @@ export type LearningSession = {
   mode?: "recall" | "drill" | "understanding";
   understanding?: UnderstandingContext;
   guided?: GuidedContext;
+  guidedDraft?: z.infer<typeof guidedDraftSchema>;
+  followupState?: FollowupState;
   reviewBasis?: z.infer<typeof guidedBasisSchema>;
   reviewLegacyTask?: z.infer<typeof reviewLegacyProofSchema>;
   answers: Answer[];
@@ -434,7 +492,14 @@ export type LearningHistoryEntry = Pick<
 export type LearningHistorySummary = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
+  followupState?: FollowupState;
+  incorrectQuestions?: number;
+  understandingPage?: number;
+  understandingTopic?: string;
+  understandingAssistance?: Answer["condition"];
+  understandingCheck?: "correct" | "partial" | "incorrect" | "pending";
   basis?: z.infer<typeof guidedBasisSchema>;
   materialVersionId: string;
   materialTitle: string | null;
@@ -455,7 +520,14 @@ export type LearningHistorySummary = {
 export type LearningHistorySnapshot = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  understandingHistory?: UnderstandingHistory;
   followupPrompt?: string;
+  followupState?: FollowupState;
+  incorrectQuestions?: number;
+  understandingPage?: number;
+  understandingTopic?: string;
+  understandingAssistance?: Answer["condition"];
+  understandingCheck?: "correct" | "partial" | "incorrect" | "pending";
   basis?: z.infer<typeof guidedBasisSchema>;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
@@ -475,10 +547,16 @@ export type GradeDelivery = {
   questions: number | null;
 };
 export interface LearningRepository {
+  followupOperation?(
+    ownerId: string,
+    sessionId: string,
+    answerId: string,
+  ): Promise<string | null>;
   gradeDelivery?(
     ownerId: string,
     sessionId: string,
     operationId: string,
+    attempt?: { attemptId: string; requestHash: string; fingerprint: string },
   ): Promise<GradeDelivery>;
   tutorialComplete?(ownerId: string): Promise<boolean>;
   completeTutorial?(
@@ -602,6 +680,10 @@ export interface LearningRepository {
     operationId: string,
   ): Promise<LearningSession | null>;
   commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
+  passedFollowupAnswerIds?(
+    ownerId: string,
+    sessionId: string,
+  ): Promise<string[]>;
   hasPassedFollowup?(
     ownerId: string,
     basis: z.infer<typeof guidedBasisSchema>,

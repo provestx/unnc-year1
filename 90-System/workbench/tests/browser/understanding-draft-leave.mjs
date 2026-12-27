@@ -52,7 +52,7 @@ test(
       .getByLabel("针对当前资料的问题")
       .fill("A synthetic explanation request");
     await page
-      .getByRole("button", { name: /^(解释这段资料|生成合成讲解)$/ })
+      .getByRole("button", { name: /^(解释这段资料 · 1 次|生成合成讲解)$/ })
       .click();
     await page
       .getByLabel("AI解释", { exact: true })
@@ -66,13 +66,14 @@ test(
     });
     await region.getByLabel("AI解释", { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
+    await region.getByRole("button", { name: "测一下", exact: true }).click();
     await region
       .getByLabel("理解检查答案")
       .fill("UNSAVED_LOCAL_SYNTHETIC_CHECK");
     const postsBefore = writes.length;
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "切换导航", exact: true }).click();
-    await page.getByRole("link", { name: "任务中心", exact: true }).click();
+    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await page.getByRole("link", { name: /^任务(?:中心)?$/ }).click();
     await page.waitForURL(/\/tasks/);
     const guarded = await page.evaluate(() => {
       const event = new Event("beforeunload", { cancelable: true });

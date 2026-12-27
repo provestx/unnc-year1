@@ -2,6 +2,9 @@ import type { LearningSession } from "./domain";
 import { latestAnswers, hasSavedResponse, gradableAnswers } from "./completion";
 import {
   learningHistoryStatus,
+  learningAnswerCounts,
+  recordedDontKnow,
+  followupStateLabel,
   learningHistoryStatusLabels,
 } from "./history-status";
 
@@ -9,7 +12,9 @@ import {
 export function nextSavedQuestion(session: LearningSession) {
   const answers = latestAnswers(session);
   return session.source.questions.findIndex(
-    (question) => !hasSavedResponse(answers.get(question.questionId)),
+    (question) =>
+      !hasSavedResponse(answers.get(question.questionId)) &&
+      !recordedDontKnow(answers.get(question.questionId), !!session.guided),
   );
 }
 
@@ -17,10 +22,9 @@ export function learningContinuation(session: LearningSession) {
   const status = learningHistoryStatus(session);
   const next = nextSavedQuestion(session);
   const total = session.source.questions.length;
-  const answers = latestAnswers(session);
-  const answered = session.source.questions.filter((question) =>
-    hasSavedResponse(answers.get(question.questionId)),
-  ).length;
+  const { answeredQuestions, dontKnowQuestions } =
+    learningAnswerCounts(session);
+  const answered = answeredQuestions + dontKnowQuestions;
   const report =
     ["queued", "grading", "unknown", "graded", "needs_correction"].includes(
       status,
@@ -34,27 +38,39 @@ export function learningContinuation(session: LearningSession) {
     status === "needs_correction";
   return {
     status,
-    label: learningHistoryStatusLabels[status],
-    detail: `已确认保存 ${answered}/${total} 题${session.source.questions.some((q) => answers.get(q.questionId)?.kind === "dont_know") ? ` · 不会 ${session.source.questions.filter((q) => answers.get(q.questionId)?.kind === "dont_know").length} 题` : ""}`,
+    label:
+      followupStateLabel(session.followupState) ||
+      learningHistoryStatusLabels[status],
+    detail: `已确认保存 ${answered}/${total} 题${dontKnowQuestions ? ` · 不会 ${dontKnowQuestions} 题` : ""}`,
     position: !report && next >= 0 ? `第 ${next + 1}/${total} 题` : null,
     action:
       session.readOnly || session.state !== "active"
         ? "history"
-        : guidedCorrection
+        : session.followupState ||
+            guidedCorrection ||
+            (session.guided && (status === "not_known" || status === "unknown"))
           ? "resume"
           : report
             ? "report"
             : "resume",
-    actionLabel: guidedCorrection
-      ? "继续补答"
-      : status === "not_known" && report
-        ? "查看本轮结果"
-        : report
-          ? ["graded", "needs_correction"].includes(status)
-            ? "查看批改报告"
-            : "查看本轮批改状态"
-          : next >= 0
-            ? "继续作答"
-            : "返回本轮核对并批改",
+    actionLabel:
+      session.followupState === "ended"
+        ? "查看已结束的练习"
+        : session.followupState === "paused" ||
+            (session.guided && status === "not_known")
+          ? "继续练错题"
+          : session.guided && status === "unknown"
+            ? "查看检查进度"
+            : guidedCorrection
+              ? "继续补答"
+              : status === "not_known" && report
+                ? "查看本轮结果"
+                : report
+                  ? ["graded", "needs_correction"].includes(status)
+                    ? "查看批改报告"
+                    : "查看本轮批改状态"
+                  : next >= 0
+                    ? "继续作答"
+                    : "返回本轮核对并批改",
   } as const;
 }

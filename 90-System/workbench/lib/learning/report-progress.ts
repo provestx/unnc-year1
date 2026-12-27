@@ -95,14 +95,34 @@ export function reportProgress(
       "已收到反馈，正在核对并保存逐题报告。",
       true,
     );
-  if (state === "unknown" || report.jobDelivery === "possibly_sent")
+  if (
+    state === "unknown" ||
+    report.failureCode === "GRADE_UNCERTAIN" ||
+    report.jobDelivery === "possibly_sent"
+  )
+    return report.mode === "drill"
+      ? status(
+          "uncertain",
+          "检查结果待确认",
+          "原答已保存，可以稍后回来。发送与额度待核对，查询不重发、不占新额度。",
+        )
+      : status(
+          "uncertain",
+          report.failureCode ? "本次批改未获得结果" : "批改结果待确认",
+          report.failureCode
+            ? (failures[report.failureCode] ?? "本次处理已中断。") +
+                " 暂无可用报告，作答已保留。发送及费用待核对，请凭下方练习编号联系管理员；可先练习其他资料，勿重复提交。"
+            : "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
+        );
+  if (
+    state === "failed" &&
+    report.mode === "drill" &&
+    report.jobDelivery !== "returned"
+  )
     return status(
       "uncertain",
-      report.failureCode ? "本次批改未获得结果" : "批改结果待确认",
-      report.failureCode
-        ? (failures[report.failureCode] ?? "本次处理已中断。") +
-            " 暂无可用报告，作答已保留。发送及费用待核对，请凭下方练习编号联系管理员；可先练习其他资料，勿重复提交。"
-        : "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
+      "请核对这次检查",
+      "已保留原答，请在练错题中查询原请求和用量。",
     );
   if (state === "failed")
     return status(

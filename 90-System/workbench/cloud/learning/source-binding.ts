@@ -86,7 +86,36 @@ export function bindGradeSources(
           Object.hasOwn(item, "sources")
         )
           return item;
-        return { ...item, sources: structuredClone(questions[0].sources) };
+        const sources = structuredClone(questions[0].sources);
+        // An EXPLAIN response may put the optional example next to the
+        // explanation object. Preserve its text for the same strict length
+        // and safety checks. Never overwrite nested data or drop extra keys.
+        const explanation = item.understanding;
+        const bound: Record<string, unknown> = { ...item, sources };
+        if (
+          request.understanding &&
+          !request.understanding.checkPrompt &&
+          !request.guided &&
+          explanation &&
+          typeof explanation === "object" &&
+          !Array.isArray(explanation)
+        ) {
+          if (
+            !Object.hasOwn(explanation, "example") &&
+            typeof item.example === "string"
+          ) {
+            bound.understanding = { ...explanation, example: item.example };
+            delete bound.example;
+          }
+          // A repeated check is redundant only on exact string equality.
+          // A differing second question remains an unsupported field.
+          if (
+            typeof item.nextPrompt === "string" &&
+            item.nextPrompt2 === item.nextPrompt
+          )
+            delete bound.nextPrompt2;
+        }
+        return bound;
       }
       // Only ordinary, uniquely matched feedback is projected. Claimed model
       // sources are ignored; the original authorized references always win.

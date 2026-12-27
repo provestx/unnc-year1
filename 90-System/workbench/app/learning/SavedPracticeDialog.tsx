@@ -38,6 +38,8 @@ import {
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import {
+  recordedDontKnow,
+  followupStateLabel,
   learningAnswerCounts,
   learningHistoryStatus,
   pendingGradeLabel,
@@ -160,7 +162,7 @@ export function SavedPracticeDialog({
         </DialogTitle>
         <DialogDescription>
           {entry.mode === "drill"
-            ? "针对性补练"
+            ? "练错题"
             : entry.mode === "recall"
               ? "回忆作答"
               : "作答记录"}{" "}
@@ -168,8 +170,16 @@ export function SavedPracticeDialog({
           {archived
             ? readOnly
               ? "已删除，当前资料不可用，暂不能恢复"
-              : "已删除，可在保留期内恢复"
-            : "已保存"}
+              : session?.retentionUntil
+                ? "已删除，可在 " +
+                  new Date(session.retentionUntil).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  }) +
+                  " 前恢复"
+                : "已删除，可在保留期内恢复"
+            : followupStateLabel(
+                session?.followupState ?? entry.summary?.followupState,
+              ) || "已保存"}
         </DialogDescription>
         {entry.summary && !session && (
           <p>
@@ -198,12 +208,17 @@ export function SavedPracticeDialog({
                 counts.answeredQuestions -
                 counts.dontKnowQuestions}{" "}
               题{` · 已批改 ${counts.gradedQuestions} 题`}
+              {counts.incorrectQuestions > 0 &&
+                " · 答错 " + counts.incorrectQuestions + " 题"}
               {counts.answeredQuestions > counts.gradedQuestions &&
                 ` · ${pendingGradeLabel(learningHistoryStatus(session))} ${counts.answeredQuestions - counts.gradedQuestions} 题`}
             </p>
             {(session.job?.state === "unknown" ||
+              session.job?.failureCode === "GRADE_UNCERTAIN" ||
               session.job?.delivery === "possibly_sent") && (
-              <p role="status">批改结果正在排队确认中，请勿重复提交。</p>
+              <p role="status">
+                已保存原答。发送状态和额度待核对，请勿重复提交。
+              </p>
             )}
             {!archived && archiveBlocked && (
               <>
@@ -269,7 +284,9 @@ export function SavedPracticeDialog({
                   onClick={onContinue}
                 >
                   <ControlIcon icon={Pencil} />
-                  继续答题
+                  {session.followupState === "ended"
+                    ? "查看已结束的练习"
+                    : "继续答题"}
                 </button>
               )}
               <button
@@ -327,7 +344,7 @@ export function SavedPracticeDialog({
                     </p>
                     <p className="saved-practice-answer">
                       <StudyText>
-                        {saved.kind === "dont_know"
+                        {recordedDontKnow(saved, !!session.guided)
                           ? "不会（已保存选择）"
                           : saved.text.trim()
                             ? saved.text
@@ -379,14 +396,14 @@ export function SavedPracticeDialog({
                               }
                             >
                               <ControlIcon icon={BookOpen} />
-                              针对这题补练
+                              练这道错题
                             </button>
                           )}
                       </>
                     ) : (
                       <p>
-                        {saved.kind === "dont_know"
-                          ? "记不清了（未得分）"
+                        {recordedDontKnow(saved, !!session.guided)
+                          ? "已记录暂时不会，没有提交批改。"
                           : !saved.text.trim()
                             ? "未作答"
                             : session.job?.validatedGrade?.failures?.some(

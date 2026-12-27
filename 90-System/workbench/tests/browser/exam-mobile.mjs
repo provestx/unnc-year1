@@ -82,7 +82,9 @@ try {
   });
   const preview = button("预览");
   const dialog = page.getByRole("dialog", { name: "原文预览" });
-  const analyze = button("分析范围与蓝图");
+  const analyze = page.getByRole("button", {
+    name: /^(分析所选资料|重新分析资料)$/,
+  });
   const confirm = button("确认生成 1 套");
   for (const [width, height] of [
     [390, 844],
@@ -91,7 +93,7 @@ try {
   ]) {
     await page.setViewportSize({ width, height });
     await page.goto(f.url + "/exams");
-    await source.tap();
+    if (!(await source.isChecked())) await source.tap();
     await preview.tap();
     await dialog.getByText(/Opportunity cost is the value/).waitFor();
     await dialog.evaluate((el) =>
@@ -187,16 +189,13 @@ try {
   // An independent run also exercises the completed pack if selection failed.
   if (!(await confirm.isVisible())) {
     await page.goto(f.url + "/exams");
-    await source.tap();
+    if (!(await source.isChecked())) await source.tap();
     await analyze.tap();
     await confirm.waitFor();
   }
   await confirm.tap();
-  await page
-    .locator(".exam-progress")
-    .getByText("已完成", { exact: true })
-    .waitFor();
-  const pack = button("打包下载 ZIP · 3 份");
+  await page.locator(".exam-progress[data-complete]").waitFor();
+  const pack = button("下载空白练习 ZIP · 2 份");
   await pack.waitFor();
   await settle();
   // Measure before Playwright has a chance to scroll the target into view.

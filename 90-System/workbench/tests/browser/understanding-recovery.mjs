@@ -342,7 +342,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         ),
       );
     };
-    const waitModel = async (text) => {
+    const waitModel = async () => {
       await page.getByLabel("AI解释", { exact: true }).waitFor();
       assert.match(
         await page.getByLabel("AI解释", { exact: true }).innerText(),
@@ -350,9 +350,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       );
     };
     const newQuestion = async () => {
-      await page
-        .getByRole("button", { name: "新建空白问题", exact: true })
-        .click();
+      await page.getByRole("button", { name: "问新问题", exact: true }).click();
       await page.getByLabel("针对当前资料的问题").waitFor();
     };
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -382,6 +380,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await waitModel();
     assert.equal(f.counters.sends, 1);
     await shot("03-explanation-complete");
+    await page.getByRole("button", { name: "测一下", exact: true }).click();
     await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
     const checkPrevious = gradeOperations.length;
     await page
@@ -444,23 +443,28 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await shot("06-unsaved-draft-remount");
     await page.reload();
     await open();
-    await waitModel();
-    assert.match(
-      await page.locator("body").innerText(),
-      /Normal async explanation/,
+    // A confirmed session remains available in history, but must never
+    // replace a newer question draft from the same owner and tab.
+    assert.equal(
+      await page.getByLabel("针对当前资料的问题").inputValue(),
+      "Unsaved draft must not be called cloud saved",
     );
-    assert.doesNotMatch(
-      await page.locator("body").innerText(),
-      /Unsaved draft must/,
+    assert.equal(await page.getByLabel("AI解释", { exact: true }).count(), 0);
+    const previous = await f.service.readSession(
+      f.alice,
+      lastReceipt.sessionId,
     );
-    await shot("07-unsaved-draft-reload-lost");
+    assert.equal(previous.understanding.question, "Normal async explanation");
+    assert.equal(previous.answers.at(-1).grade.verdict, "correct");
+    assert.equal(f.counters.sends, 2);
+    assert.equal(gradeOperations.length, 2);
+    await shot("07-unsaved-draft-reload");
     evidence.scenarios.push({
       id: "unsaved-draft",
       result:
-        "unsaved question survives same document remount, disappears on full refresh; old confirmed latest session is restored instead",
+        "unsent local question survives remount and refresh without overwriting the completed server session or sending again",
       modelSends: 2,
     });
-    await newQuestion();
     await fill("One failed polling GET");
     const interrupted = await start(true);
     failSessionReads = 1;

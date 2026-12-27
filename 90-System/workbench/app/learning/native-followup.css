@@ -573,3 +573,73 @@ body:has(> [data-followup-focus="true"])
   color: var(--primary);
   text-underline-offset: 3px;
 }
+
+.native-followup .followup-revision,
+.native-followup .followup-recommendation {
+  border-block: 1px solid var(--border);
+  padding-block: 16px;
+  margin-block: 16px;
+}
+.native-followup .followup-revision blockquote {
+  white-space: pre-wrap;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  background: var(--secondary);
+}
+.native-followup .followup-revision ul {
+  margin-block: 6px 12px;
+  padding-inline-start: 1.2em;
+  list-style: disc;
+}
+.native-followup .followup-conflict button {
+  margin: 4px 8px 4px 0;
+}
+.native-followup .followup-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.native-followup .followup-confirm input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.native-followup .followup-basis {
+  border-inline-start: 3px solid var(--border);
+  padding-inline-start: 12px;
+  max-height: 28dvh;
+  overflow: auto;
+}
+.native-followup .followup-evidence code,
+.followup-record-prompt {
+  overflow-wrap: anywhere;
+}
+.native-followup .followup-evidence details {
+  max-height: 30dvh;
+  overflow: auto;
+}
+.native-followup :is(.followup-secondary, .followup-preparation) > ul {
+  max-height: 44dvh;
+  overflow-y: auto;
+}
+@media (max-width: 600px) {
+  .native-followup .followup-actions > button.followup-auxiliary-action {
+    flex: 1 1 8rem;
+    min-width: 0;
+    white-space: normal;
+  }
+  .native-followup.followup-focus-page .followup-actions {
+    gap: 6px;
+    margin-block: 10px;
+  }
+  .native-followup.followup-focus-page .followup-basis {
+    margin-top: 8px;
+  }
+  .native-followup .followup-save-status {
+    overflow-wrap: anywhere;
+  }
+}

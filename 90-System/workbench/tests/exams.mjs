@@ -1928,6 +1928,30 @@ test("compact numerical questions produce paper, chart, choices and awards from 
       2,
     );
   }
+  // A line equation contains its slope. Both real planning variants
+  // have a single verifiable answer without discarding either constraint.
+  for (const targets of [
+    ["slope", "equation"],
+    ["equation", "slope"],
+  ]) {
+    const item = compact("line", [0, 14, 4, 30], targets);
+    const q = request().validate(one(item)).questions[0];
+    assert.equal(q.parts.length, 1);
+    assert.equal(q.parts[0].marks, 2);
+    assert.equal(q.options[q.correct - 1], "$y=(4)x+(14)$");
+    assert.match(q.parts[0].ask, /slope/i);
+    assert.match(q.parts[0].steps[0].text, /m=.*=4/);
+    assert.equal(new Set(q.options).size, 4);
+  }
+  for (const targets of [
+    ["slope", "slope"],
+    ["slope", "price"],
+    ["equation", "vertex"],
+  ])
+    assert.throws(
+      () => request().validate(one(compact("line", [0, 14, 4, 30], targets))),
+      unsafe,
+    );
   const capped = compact("market", [42, 1, 0, 1], ["shortage"], { cap: 13 });
   const priceControl = request(0, [], {
     ...plan,
@@ -1949,6 +1973,10 @@ test("compact numerical questions produce paper, chart, choices and awards from 
     sections: [{ ...written, marks: 8, partMarks: [4, 4] }],
   };
   for (const [item, expected] of [
+    [
+      compact("line", [0, 14, 4, 30], ["slope", "equation"]),
+      ["$4$", "$y=(4)x+(14)$"],
+    ],
     [
       compact(market.type, market.values, ["equilibrium", "shortage"], {
         cap: 6,
@@ -2313,6 +2341,48 @@ test("ordinary market choices must identify a unique clearing value and the same
     );
   }
   const imbalance = "Demand $Q_d=100-2P$ and supply $Q_s=20+2P$.";
+  // A nonbinding control is not an instruction to evaluate the curves
+  // at the published limit. Separate an explicit evaluation from a cap.
+  for (const [ask, answer, wrong] of [
+    ["At a price ceiling of 25, find the surplus.", "0", "20"],
+    ["At a price floor of 15, find the shortage.", "0", "20"],
+    ["With a ceiling at P=25, find the surplus.", "0", "20"],
+    ["With a ceiling at P=25, find the surplus at P=25.", "20", "0"],
+    ["At the market price of 25, find the surplus.", "20", "0"],
+    ["At a price of 10, what price clears the shortage?", "20", "40"],
+    [
+      "At a price of 10, what percentage of demand is the shortage?",
+      "50%",
+      "40%",
+    ],
+    [
+      "At a price of 10, what percentage of supply is the shortage?",
+      "100%",
+      "50%",
+    ],
+    ["At a price of 30, what is the ratio of surplus to supply?", "1/2", "40"],
+  ]) {
+    assert.equal(check(imbalance, ask, answer), true, ask);
+    assert.equal(check(imbalance, ask, wrong), false, ask);
+  }
+  assert.equal(
+    check(
+      imbalance,
+      "At a price of 10, what price clears the shortage?",
+      "20",
+      ["20", "P=20", "40"],
+    ),
+    false,
+  );
+  assert.equal(
+    check(
+      imbalance,
+      "At a price of 10, what percentage of demand is the shortage?",
+      "50%",
+      ["50%", "50", "40%"],
+    ),
+    false,
+  );
   const options = [
     "A shortage of 20 units.",
     "A surplus of 20 units.",
@@ -3514,6 +3584,26 @@ test("translation permits moving anchored intervals and locations, preserving ne
     translationTask({
       questions: [{ options: [], parts: [{ answer }] }],
     }).apply({ translations: [zh] }, () => {}).questions[0].parts[0].answerZh;
+  const maximum = "The maximum depth is 10 metres at $x=3$ metres.";
+  const depth = "最大深度是在[[2]]米处的[[1]]米。";
+  assert.equal(apply(maximum, depth), "最大深度是在$x=3$米处的10米。");
+  assert.throws(() => apply(maximum, depth.replace("米处", "秒处")), unsafe);
+  assert.throws(() => apply(maximum, "最大深度是[[2]]米，即[[1]]米。"), unsafe);
+  const bound =
+    "The depth is at least 2 metres exactly when $x>3$. The range is $x>3$, i.e. beyond 3 metres.";
+  const movedCondition =
+    "当且仅当[[2]]时，深度至少为[[1]]米。范围是[[3]]，即超过[[4]]米。";
+  assert.equal(
+    apply(bound, movedCondition),
+    "当且仅当$x>3$时,深度至少为2米。范围是$x>3$,即超过3米。",
+  );
+  for (const wrong of [
+    movedCondition.replace("至少", "至多"),
+    movedCondition.replace("当且仅当", "在"),
+    movedCondition.replace("[[3]]", "[[1]]"),
+    movedCondition.replace("[[3]]，即超过[[4]]", "[[4]]，即超过[[3]]"),
+  ])
+    assert.throws(() => apply(bound, wrong), unsafe);
   const bill = "A bill is 48 credits for 6 hours.";
   assert.equal(apply(bill, "[[2]]小时为[[1]]信用点。"), "6小时为48信用点。");
   assert.throws(() => apply(bill, "[[2]]信用点为[[1]]小时。"), unsafe);

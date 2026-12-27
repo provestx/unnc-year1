@@ -278,15 +278,35 @@ for (const runtime of ["SQLite", "D1"])
       assert.deepEqual(execution.failureDiagnostic, {
         validationStage: "envelope",
         reason: "envelope_content",
+        finishReason: "stop",
       });
       assert.equal(execution.result.billing, "reported");
       assert.equal(execution.receipt, undefined);
       assert.equal(beforeReplay.usage.state, reported ? "settled" : "sent");
-      assert.equal(beforeReplay.usage.reserved_cost_micros, 1_000_000);
-      assert.equal(
-        beforeReplay.usage.charged_cost_micros,
-        reported ? 2080 : null,
+      // The configured runtime records external accounting. Inspect the bound
+      // attempt and question units independently of local monetary charges.
+      const binding = JSON.parse(beforeReplay.usage.budget_binding);
+      assert.equal(binding.accounting, "external");
+      assert.equal(binding.request.operationId, f.queued.operationId);
+      assert.equal(beforeReplay.usage.questions, 1);
+      assert.equal(beforeReplay.usage.reserved_cost_micros, 0);
+      const usage = await new f.api.D1LearningRepository(f.h.DB).gradeDelivery(
+        ALICE,
+        f.queued.sessionId,
+        f.queued.operationId,
+        {
+          attemptId: session.job.attemptId,
+          requestHash: session.job.requestHash,
+          fingerprint: session.source.fingerprint,
+        },
       );
+      assert.deepEqual(
+        usage,
+        reported
+          ? { delivery: "answered", accounting: "external", questions: 1 }
+          : { delivery: "unknown", accounting: "unknown", questions: null },
+      );
+      assert.equal(beforeReplay.usage.charged_cost_micros, reported ? 0 : null);
       assert.equal(
         beforeReplay.model.state,
         fault === "persist_ack" ? "pending" : "complete",
@@ -348,13 +368,19 @@ for (const runtime of ["SQLite", "D1"])
     );
     const usage = await f
       .nativePrepare(
-        "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
+        "SELECT state,charged_cost_micros,questions,budget_binding FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
       )
       .bind(...f.oldUnknown)
       .first();
+    assert.equal(JSON.parse(usage.budget_binding).accounting, "external");
+    assert.equal(
+      JSON.parse(usage.budget_binding).request.operationId,
+      f.queued.operationId,
+    );
+    assert.equal(usage.questions, 1);
     assert.deepEqual(
       { state: usage.state, charged: usage.charged_cost_micros },
-      { state: "settled", charged: 2080 },
+      { state: "settled", charged: 0 },
     );
     const replay = await f.service.executeGrade(
       f.actor,
@@ -366,7 +392,7 @@ for (const runtime of ["SQLite", "D1"])
     assert.deepEqual(
       await f
         .nativePrepare(
-          "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
+          "SELECT state,charged_cost_micros,questions,budget_binding FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
         )
         .bind(...f.oldUnknown)
         .first(),

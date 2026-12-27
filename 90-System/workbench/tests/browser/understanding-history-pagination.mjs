@@ -40,7 +40,13 @@ const first = Array.from({ length: 50 }, (_, i) => item(`RECENT_${i}`)),
     first[0],
   ],
   older = item("OLDER_SYNTHETIC_RECORD");
-const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{UnderstandingRecords}from'./app/learning/UnderstandingRecords';import{ViewReadCacheProvider}from'./hooks/use-retained-state';const principal=${JSON.stringify(principal)};createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}' sessionToken='synthetic'><UnderstandingRecords principal={principal} csrfToken='synthetic' mode='approved_live' sessionId='' onSelect={()=>{}} onMaterial={()=>{}} onProtectionChange={()=>{}}/></ViewReadCacheProvider>);`;
+first[1].summary.understandingQuestion =
+  "针对上次讲解继续追问（长度3）：那它们\n对话记录（共1轮，仅供上下文）：\n【第1轮】问（长度3）：ATP\n答（长度2）：利用";
+first[1].summary.understandingPage = 7;
+first[1].summary.understandingCheck = "partial";
+first[2].summary.understandingQuestion = "ATP";
+first[2].createdAt = first[2].updatedAt = "2026-10-28T09:00:00.000Z";
+const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{UnderstandingRecords}from'./app/learning/UnderstandingRecords';import{ViewReadCacheProvider}from'./hooks/use-retained-state';const principal=${JSON.stringify(principal)};createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}' sessionToken='synthetic'><UnderstandingRecords principal={principal} csrfToken='synthetic' mode='approved_live' sessionId='' onSelect={id=>window.__selected=id} onMaterial={()=>{}} onProtectionChange={()=>{}}/></ViewReadCacheProvider>);`;
 const compiled = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,
@@ -56,7 +62,7 @@ let hangNextHistory = false;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/app.js") {
-    res.writeHead(200, { "Content-Type": "text/javascript" });
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
     return res.end(compiled.outputFiles[0].contents);
   }
   if (url.pathname === "/api/local/v2/learning/history") {
@@ -76,7 +82,7 @@ const server = http.createServer((req, res) => {
       }),
     );
   }
-  res.writeHead(200, { "Content-Type": "text/html" });
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   res.end('<div id="root"></div><script src="/app.js"></script>');
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -89,6 +95,29 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByText("RECENT_0").waitFor();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const search = page.getByRole("searchbox", { name: "搜索会话" });
+  await search.fill("ATP 那它们");
+  await page.getByText("2 轮问答 · 第 7 页", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("listitem").count(), 1);
+  await page.getByText("辅助检查部分正确", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "继续阅读", exact: true }).click();
+  assert.equal(
+    await page.evaluate(() => window.__selected),
+    first[1].sessionId,
+  );
+  await page.getByText("逐轮查看提问与检查").click();
+  await page.getByRole("link", { name: "第 1 轮 · ATP", exact: true }).click();
+  assert.equal(
+    await page.evaluate(() => window.__selected),
+    first[2].sessionId,
+  );
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await search.fill("");
   await page.getByRole("button", { name: "加载更早理解记录" }).click();
   await page.getByText("OLDER_0").waitFor();
   await page.getByRole("button", { name: "加载更早理解记录" }).click();
@@ -113,21 +142,32 @@ try {
   const retryPage = await browser.newPage();
   await retryPage.addInitScript(() => {
     const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
-    AbortSignal.timeout = (ms) => originalTimeout(ms === 30000 ? 100 : ms);
+    window.simulateTimeout = true;
+    AbortSignal.timeout = (ms) =>
+      originalTimeout(ms === 30000 && window.simulateTimeout ? 100 : ms);
   });
   hangNextHistory = true;
   await retryPage.goto(`http://127.0.0.1:${server.address().port}`);
   await retryPage
     .getByText("理解记录读取未完成。请重试读取，不会重新生成讲解。")
     .waitFor();
+  await retryPage.evaluate(() => {
+    window.simulateTimeout = false;
+  });
   await retryPage.getByRole("button", { name: "重试读取理解记录" }).click();
   await retryPage.getByText("RECENT_0").waitFor();
   hangNextHistory = true;
+  await retryPage.evaluate(() => {
+    window.simulateTimeout = true;
+  });
   await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
   await retryPage
     .getByText("较早理解记录读取失败，请重试。已显示的记录仍保留。")
     .waitFor();
   assert.ok(await retryPage.getByText("RECENT_0").isVisible());
+  await retryPage.evaluate(() => {
+    window.simulateTimeout = false;
+  });
   await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
   await retryPage.getByText("OLDER_SYNTHETIC_RECORD").waitFor();
 } finally {

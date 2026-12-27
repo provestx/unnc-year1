@@ -325,6 +325,8 @@ function WorkbenchContent() {
     materialVersionId?: string;
     pentry?: string;
     reviewBasis?: { sessionId: string; answerId: string };
+    followupIntent?: { sessionId: string; answerId: string };
+    understandingIntent?: string;
   } | null>(null);
   const uploadDialogId = useId();
   const [uploadChooserScope, setUploadChooserScope] = useState<string | null>(
@@ -1236,9 +1238,10 @@ function WorkbenchContent() {
     materialVersionId?: string,
     reviewStart = false,
     courseId?: string,
-    entry?: "initial" | "review" | "recall",
+    entry?: "initial" | "review" | "recall" | "understanding",
   ) {
-    const pentry = entry || (reviewStart ? "review" : "");
+    const pentry =
+      entry === "understanding" ? "" : entry || (reviewStart ? "review" : "");
     if (
       !navigate(
         {
@@ -1269,6 +1272,9 @@ function WorkbenchContent() {
       sessionId,
       materialVersionId,
       pentry,
+      ...(entry === "understanding"
+        ? { understandingIntent: materialVersionId }
+        : {}),
     }));
   }
   function openNativeReview(basis: { sessionId: string; answerId: string }) {
@@ -1327,16 +1333,17 @@ function WorkbenchContent() {
       scope: stage2ScopeKey,
       sequence: (previous?.sequence ?? 0) + 1,
       mode: "drill",
+      followupIntent: basis,
     }));
   }
-  function openHistory(course = "", status = "") {
+  function openHistory(course = "", status = "", mode: "" | "drill" = "") {
     navigate({
       view: "history",
       hroute: course,
       hcourse: course,
       hstatus: status,
       hweek: "",
-      hmode: "",
+      hmode: mode,
       hq: "",
       hfrom: "",
       hto: "",
@@ -3261,6 +3268,7 @@ function WorkbenchContent() {
                         view !== "today" &&
                         view !== "history" &&
                         view !== "practice" &&
+                        view !== "exams" &&
                         view !== "monitor"
                       }
                     />
@@ -3275,6 +3283,9 @@ function WorkbenchContent() {
                           accountSession.modelProvider ?? "站内 AI",
                         )}
                         initialCourse={location.course}
+                        onCourseChange={(course) =>
+                          navigate({ view: "exams", course }, true, false)
+                        }
                         onCourses={(course) =>
                           navigate({
                             view: "courses",
@@ -3712,7 +3723,16 @@ function WorkbenchContent() {
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
                         pentry={location.pentry}
-                        onPracticeHistory={() => openHistory()}
+                        onExams={
+                          learningOpen
+                            ? (course) =>
+                                navigate({
+                                  view: "exams",
+                                  course: course ?? "",
+                                })
+                            : undefined
+                        }
+                        onPracticeHistory={(mode) => openHistory("", "", mode)}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.sequence
@@ -3728,6 +3748,20 @@ function WorkbenchContent() {
                             ? nativeLearningTarget.reviewBasis
                             : undefined
                         }
+                        startUnderstanding={Boolean(
+                          nativeLearningTarget?.scope === stage2ScopeKey &&
+                          nativeLearningTarget?.understandingIntent &&
+                          nativeLearningTarget.understandingIntent ===
+                            location.mid,
+                        )}
+                        startFromReport={Boolean(
+                          nativeLearningTarget?.scope === stage2ScopeKey &&
+                          nativeLearningTarget?.followupIntent &&
+                          nativeLearningTarget.followupIntent.sessionId ===
+                            location.pbsid &&
+                          nativeLearningTarget.followupIntent.answerId ===
+                            location.pbaid,
+                        )}
                         invalidFollowupTarget={location.pbinvalid}
                         followupBasis={
                           location.pbsid && location.pbaid
@@ -3913,14 +3947,20 @@ function WorkbenchContent() {
                           className="workbench-record-modes"
                           label="学习记录类型"
                           value={
-                            location.hmode === "understanding"
-                              ? "understanding"
+                            location.hmode === "understanding" ||
+                            location.hmode === "drill"
+                              ? location.hmode
                               : "practice"
                           }
                           options={[
                             {
                               value: "practice",
-                              label: "回忆与追问记录",
+                              label: "全部练习",
+                              icon: History,
+                            },
+                            {
+                              value: "drill",
+                              label: "练错题记录",
                               icon: History,
                             },
                             {
@@ -3932,7 +3972,11 @@ function WorkbenchContent() {
                           onChange={(mode) =>
                             mode === "understanding"
                               ? openUnderstandingRecord()
-                              : openHistory()
+                              : openHistory(
+                                  "",
+                                  "",
+                                  mode === "drill" ? "drill" : "",
+                                )
                           }
                         />
                         {location.hmode === "understanding" ? (
@@ -3951,6 +3995,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
                             presentation="history"
+                            drillHistory={location.hmode === "drill"}
                             onStartPractice={() =>
                               openNativePractice(undefined, "recall")
                             }

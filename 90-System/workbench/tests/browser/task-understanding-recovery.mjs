@@ -106,7 +106,10 @@ test(
       .getByRole("button", { name: "完成", exact: true })
       .click();
     await page.getByLabel("任务完成状态", { exact: true }).selectOption("all");
-    await page.locator("details.task-completed > summary").click();
+    const completed = page.locator("details.task-completed");
+    await completed.waitFor();
+    if (!(await completed.evaluate((section) => section.open)))
+      await completed.locator("summary").click();
     await updatedTaskCard
       .getByRole("button", { name: "重新打开", exact: true })
       .waitFor();
@@ -141,6 +144,10 @@ test(
         .filter({ hasText: "Native synthetic Economics" })
         .first()
         .click();
+      const filters = page.locator("details.material-directory-filters");
+      await filters.waitFor();
+      if (!(await filters.evaluate((section) => section.open)))
+        await filters.locator("summary").click();
       await page.locator(".material-library-scope select").selectOption("all");
       await page
         .getByRole("button")
@@ -153,7 +160,7 @@ test(
     async function explain(question) {
       await page.getByLabel("针对当前资料的问题").fill(question);
       await page
-        .getByRole("button", { name: /^(解释这段资料|生成合成讲解)$/ })
+        .getByRole("button", { name: /^(解释这段资料 · 1 次|生成合成讲解)$/ })
         .click();
       await page
         .getByLabel("AI解释", { exact: true })
@@ -165,14 +172,12 @@ test(
     await openUnderstanding();
     const first = await explain("FIRST_SYNTHETIC_UNDERSTANDING_QUESTION");
     const sendsBefore = modelSends();
-    await page
-      .getByRole("button", { name: "新建空白问题", exact: true })
-      .click();
+    await page.getByRole("button", { name: "问新问题", exact: true }).click();
     await page
       .getByLabel("针对当前资料的问题")
       .fill("SECOND_SYNTHETIC_UNDERSTANDING_QUESTION");
     await page
-      .getByRole("button", { name: /^(解释这段资料|生成合成讲解)$/ })
+      .getByRole("button", { name: /^(解释这段资料 · 1 次|生成合成讲解)$/ })
       .click();
     await page.getByLabel("讲解处理状态", { exact: true }).waitFor();
     let failures = 0;
@@ -234,6 +239,9 @@ test(
       exact: true,
     });
     await recordRegion
+      .getByRole("button", { name: "测一下", exact: true })
+      .click();
+    await recordRegion
       .getByLabel("理解检查答案", { exact: true })
       .fill("UNSAVED_UNDERSTANDING_CHECK");
     await recordRegion
@@ -268,7 +276,7 @@ test(
     const row = page
       .locator(".understanding-records li")
       .filter({ hasText: "FIRST_SYNTHETIC_UNDERSTANDING_QUESTION" });
-    await row.getByRole("link", { name: "查看这次理解", exact: true }).click();
+    await row.getByRole("link", { name: "继续阅读", exact: true }).click();
     await page
       .getByText("你的问题：FIRST_SYNTHETIC_UNDERSTANDING_QUESTION", {
         exact: true,

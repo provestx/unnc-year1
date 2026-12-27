@@ -811,6 +811,22 @@ async function dispatch(
           .then((history) => ({ history })),
       );
     }
+    if (path.endsWith("/followup-check")) {
+      const input = query(
+        url,
+        z
+          .object({
+            sessionId: uuid,
+            answerId: uuid,
+            operationId: uuid.optional(),
+          })
+          .strict(),
+      );
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        check: await learning.readFollowupCheck(principal, input),
+      });
+    }
     if (path.endsWith("/grade-report")) {
       const input = query(
         url,
@@ -994,6 +1010,7 @@ async function dispatch(
           .object({
             materialVersionId: uuid.optional(),
             sourceSessionId: uuid.optional(),
+            round: z.literal("1").optional(),
             page: z.literal("1").optional(),
             cursor: z.string().max(1024).optional(),
           })
@@ -1001,6 +1018,17 @@ async function dispatch(
       );
       if (input.cursor && !input.page)
         throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.round) {
+        if (input.page || !input.sourceSessionId)
+          throw new Stage2BoundaryError("INVALID_INPUT");
+        return learningJson(
+          await learning.readFollowupRound(
+            principal,
+            input.sourceSessionId,
+            input.materialVersionId,
+          ),
+        );
+      }
       if (input.page && input.sourceSessionId)
         throw new Stage2BoundaryError("INVALID_INPUT");
       if (input.page) {
@@ -1072,6 +1100,12 @@ async function dispatch(
       receipt = await learning.saveAnswer(principal, input);
     else if (path.endsWith("/cancel"))
       receipt = await learning.cancelGrade(principal, input);
+    else if (path.endsWith("/pause"))
+      receipt = await learning.setFollowupState(principal, input, "pause");
+    else if (path.endsWith("/end"))
+      receipt = await learning.setFollowupState(principal, input, "end");
+    else if (path.endsWith("/resume"))
+      receipt = await learning.setFollowupState(principal, input, "resume");
     else if (path.endsWith("/archive"))
       receipt = await learning.archive(principal, input);
     else if (path.endsWith("/restore"))
@@ -1747,7 +1781,8 @@ async function dispatch(
           asked.materialVersionId,
         );
         return json(
-          snapshot?.understandingQuestions ??
+          (await snapshot?.loadUnderstandingPages?.()) ??
+            snapshot?.understandingQuestions ??
             snapshot?.initialQuestions ??
             null,
         );

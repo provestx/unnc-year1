@@ -5,6 +5,8 @@ import {
   schedule,
   sectionParts,
   type Question,
+  type QuestionIssue,
+  type ExamProblem,
   type Batch,
   type Reading,
   type Plan,
@@ -24,6 +26,8 @@ import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
 import { consistentDirection } from "./direction";
+import { choiceProof } from "./choice-proof";
+import { canonical } from "../../lib/intake/primitives";
 import {
   checkLinearChoice,
   checkLinearAnswer,
@@ -46,6 +50,7 @@ import {
   correction,
   examIssue,
   normalizeExamUnit,
+  normalizeExamPlan,
   rejectOutput,
 } from "./output";
 import type { ModelTemplate } from "../model-request-proof";
@@ -327,10 +332,15 @@ function checkReply(value: unknown) {
       checkReply(item);
     }
 }
-function validateText(value: unknown) {
+function validateText(
+  value: unknown,
+  locate?: (path: string[], formula: number) => void,
+  path: string[] = [],
+) {
   if (typeof value === "object" && value)
     Object.entries(value).forEach(([key, v]) => {
-      if (key !== "excerpt") validateText(v);
+      if (key !== "excerpt")
+        validateText(v, locate, locate ? [...path, key] : []);
     });
   if (typeof value !== "string") return;
   checkSyntax(value);
@@ -349,6 +359,7 @@ function validateText(value: unknown) {
     )
   )
     unsafeModelOutput("forbidden_text");
+  let formula = 0;
   for (const part of splitStudyMath(value)) {
     // Currency outside math is text. Do not accept an unterminated formula
     // such as "$2+x", an unknown TeX command or an unrenderable expression.
@@ -361,8 +372,11 @@ function validateText(value: unknown) {
               "",
             ),
           )
-    )
+    ) {
+      locate?.(path, formula);
       unsafe("exam_math");
+    }
+    if (part.expression) formula++;
   }
 }
 export function validatePlan(
@@ -390,16 +404,60 @@ export function validatePlan(
 // batch response or include them in the next provider prompt.
 export type PendingChoices = {
   slots: (Question | null)[];
+  corrections?: ChoiceCorrection[];
   language?: Reading;
   chapter?: Reading["chapter"];
   issue?: ExamIssue;
   formulae?: Reading["formulae"];
+  attachment?: boolean;
 };
+export type ChoiceCorrection = {
+  index: number;
+  issue: QuestionIssue;
+  draft: Question;
+};
+export function questionIssue(
+  book: number,
+  number: number,
+  q: Question,
+  reason: QuestionIssue["reason"],
+): QuestionIssue {
+  const first = q.refs?.[0];
+  return { book, number, reason, source: first?.source, page: first?.page };
+}
+function givens(q: Omit<Question, "refs">) {
+  return {
+    stem: q.stem,
+    chart: q.chart,
+    parts: q.parts.map(({ ask, marks }) => ({ ask, marks })),
+  };
+}
+export function correctionFor(
+  plan: Plan,
+  unit: ReturnType<typeof schedule>[number],
+  index: number,
+  q: Question,
+  reason: QuestionIssue["reason"],
+): ChoiceCorrection {
+  const number =
+    plan.sections.slice(0, unit.section).reduce((n, s) => n + s.count, 0) +
+    unit.start +
+    index +
+    1;
+  return {
+    index,
+    issue: questionIssue(unit.book, number, q, reason),
+    // Keep the exact question for an opt-in draft view. Never retain the
+    // incorrect key, explanation or answer-bearing review as trusted data.
+    draft: { ...givens(q), options: q.options, topic: q.topic, refs: q.refs },
+  };
+}
 export function generation(
   batch: Batch,
   pages: Page[],
   previous: string[],
   pending?: PendingChoices,
+  report?: (problem: ExamProblem) => void,
 ) {
   const mode = batch.input.mode;
   const target = batch.plan
@@ -426,6 +484,8 @@ export function generation(
           checkReply(raw);
           const next = translationTask(draft)!.apply(raw, validateText);
           validateText(next);
+          if (next.questions.some((q) => choiceProof(q)?.state === "conflict"))
+            unsafe("exam_language");
           return next;
         } catch (error) {
           return rejectOutput(error, "exam_language");
@@ -441,7 +501,8 @@ export function generation(
         ? pending.chapter
           ? pending.slots.length !== 0
           : !pending.slots.length || pending.slots.some((q) => !q)
-        : !batch.plan?.sections[target.section]?.choice ||
+        : (!batch.plan?.sections[target.section]?.choice &&
+            !pending.attachment) ||
           pending.slots.length !== target.size))
   )
     unsafe("exam_layout");
@@ -490,25 +551,92 @@ export function generation(
     // Correction details come last so they do not invalidate the shared
     // system, ordered source pages, confirmed plan or assigned unit prefix.
     repair:
-      batch.repair || (notes && pending)
+      batch.repair || (notes && pending) || pending?.corrections?.length
         ? {
             check: correction[batch.repair ?? pending?.issue ?? "exam_schema"],
+            ...(pending?.corrections?.length && target
+              ? {
+                  locked: pending.corrections.map(
+                    ({ index, draft, issue }) => ({
+                      index: target.start + index,
+                      ...givens(draft),
+                      topic: draft.topic,
+                      optionCount: draft.options.length,
+                      reason: issue.reason,
+                    }),
+                  ),
+                }
+              : {}),
             only:
-              notes && pending
-                ? pending.chapter
-                  ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
-                  : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
-                : undefined,
+              pending?.attachment && !unit?.size
+                ? "Return only {formulae:[I]}. The questions are complete. Use [] without supporting evidence. Omit questions."
+                : notes && pending
+                  ? pending.chapter
+                    ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
+                    : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
+                  : pending?.corrections?.length
+                    ? "Return only unit.indices in order. For each locked position copy stem, asks, marks and chart exactly. Keep the original quantities and units. Recompute from those givens, fixing the options, key, scoring steps and review together."
+                    : undefined,
           }
         : undefined,
   });
   const material = pages.map((p) => normal(p.text));
   const examples = pages.map((p) => scenario(p.text));
+  // These breadcrumbs are local to one validation. The executor replaces
+  // exceptions on settlement, so record only approved locators, never data
+  // from an exception, question, answer or model-supplied quotation.
+  let location: Omit<ExamProblem, "issue"> = {};
+  const locateMath = (path: string[], formula: number) => {
+    const field = (
+      ["stem", "ask", "options", "answer", "steps", "review"] as const
+    ).find((name) => path.includes(name));
+    const part = path[0] === "parts" ? Number(path[1]) : NaN;
+    const item =
+      field === "steps" || field === "options"
+        ? Number(path[path.indexOf(field) + 1])
+        : NaN;
+    location = {
+      ...location,
+      formula,
+      ...(field ? { field } : {}),
+      ...(Number.isInteger(item) && item >= 0 && item < 300 ? { item } : {}),
+      ...(Number.isInteger(part) && part >= 0 && part < 15 ? { part } : {}),
+    };
+  };
+  function locateRef(r: z.infer<typeof ref>) {
+    const page = pages.find((p) => p.source === r.source && p.page === r.page);
+    delete location.source;
+    delete location.page;
+    delete location.line;
+    delete location.span;
+    if (!page) return;
+    location.source = r.source;
+    location.page = r.page;
+    location.line =
+      "line" in r && Number.isSafeInteger(r.line) ? r.line : undefined;
+    if ("line" in r) {
+      const parts = numbered.find(
+        (p) => p.source === r.source && p.page === r.page,
+      )!.lines;
+      if (parts[r.line]) {
+        const start = Object.values(parts)
+          .slice(0, r.line - 1)
+          .join("").length;
+        location.span = [start, start + parts[r.line].length];
+      }
+    } else {
+      const start = page.text.indexOf(r.excerpt);
+      if (start >= 0) location.span = [start, start + r.excerpt.length];
+    }
+  }
   const cite = <T extends { refs: z.infer<typeof refs> }>({
     refs,
     ...value
   }: T) => {
-    const references = refs.map(bind);
+    const references = refs.map((r) => {
+      locateRef(r);
+      return bind(r);
+    });
     if (
       mode === "notes" &&
       !references.some(
@@ -533,6 +661,7 @@ export function generation(
         questions?: undefined;
         pending?: undefined;
       } {
+    location = {};
     const seen = new Set(previous.map(scenario));
     try {
       checkReply(raw);
@@ -553,7 +682,7 @@ export function generation(
               .max(24 * 8),
           })
           .strict()
-          .parse(raw);
+          .parse(normalizeExamPlan(raw));
         validatePlan(result.plan, mode);
         const grouped = new Map(
           result.plan.topics.map((title) => [
@@ -568,6 +697,7 @@ export function generation(
               : item.topic;
           const group = grouped.get(title);
           if (!group) return unsafe("exam_scope");
+          locateRef(item.ref);
           const reference = bind(item.ref);
           group.set(JSON.stringify(reference), reference);
           if (group.size > 8) unsafe("exam_reference");
@@ -589,7 +719,7 @@ export function generation(
         .object({
           questions: z.array(z.unknown()).max(6).default([]),
           chapter: z.unknown().optional(),
-          formulae: z.array(entry).max(8).optional(),
+          formulae: z.array(z.unknown()).max(8).optional(),
         })
         .strict()
         .parse(normalizeExamUnit(raw, notes));
@@ -597,7 +727,8 @@ export function generation(
       if (
         section
           ? data.chapter !== undefined ||
-            !data.questions.length ||
+            (!data.questions.length && !pending?.attachment) ||
+            (pending?.attachment && !data.formulae) ||
             (pending && data.questions.length > unit.size) ||
             (!partial && data.questions.length !== unit.size)
           : data.formulae || data.questions.length > 4
@@ -621,7 +752,6 @@ export function generation(
           .map((p) => p.raw)
           .join(" ");
       const paired = (s: string) => chinese(s) && english(prose(s));
-      validateText(data.formulae);
       const prepareEntry = (item: z.infer<typeof entry>) => {
         const bound = cite(item);
         if (notes && bound.kind === "term")
@@ -648,7 +778,7 @@ export function generation(
       };
       const prepareChapter = () => {
         const content = chapter.parse(data.chapter);
-        validateText(content);
+        validateText(content, locateMath);
         for (const concept of content.concepts) {
           concept.example = teachingMarket(concept.example);
           concept.check = teachingMarket(
@@ -689,8 +819,14 @@ export function generation(
         };
       };
       const original = originality(pages, previous);
+      const corrections = new Map(
+        pending?.corrections?.map((r) => [r.index, r]),
+      );
       const validateQuestion = (item: unknown, position: number) => {
-        validateText(item);
+        const first = (item as { refs?: unknown[] } | null)?.refs?.[0];
+        const locator = ref.safeParse(first);
+        if (locator.success) locateRef(locator.data);
+        validateText(item, locateMath);
         const compiled = compileQuestion(item, batch.plan!, section);
         const derived = compiled !== item;
         const q = question.parse(compiled);
@@ -708,28 +844,14 @@ export function generation(
         )
           unsafe("exam_scope");
         const choice = section ? section.choice : q.options.length > 0;
-        if (choice) {
-          if (
-            q.parts.length !== 1 ||
-            !q.correct ||
-            q.options.length < 3 ||
-            q.correct > q.options.length ||
-            q.options.some((s) => optionLabel.test(s.normalize("NFKC"))) ||
-            new Set(q.options.map(optionKey)).size !== q.options.length ||
-            (q.parts[0].answer !== q.options[q.correct - 1] &&
-              !sameNumericOption(q.parts[0].answer, q.options[q.correct - 1]))
-          )
-            unsafe();
-          q.parts[0].answer = q.options[q.correct! - 1];
-          validateEliminations(q);
-          if (section && !matchesObjective(section, position, q))
-            unsafe("exam_scope");
-        } else if (
-          q.options.length ||
-          q.correct !== undefined ||
-          q.eliminations
+        const index = position - unit.start;
+        const lock = corrections.get(index)?.draft;
+        if (
+          lock &&
+          (canonical(givens(q)) !== canonical(givens(lock)) ||
+            q.options.length !== lock.options.length)
         )
-          unsafe("exam_layout");
+          unsafe("exam_answer");
         if (
           section &&
           !matchesLayout(
@@ -758,9 +880,59 @@ export function generation(
           ...(q.chart?.lines.map((l) => l.name) ?? []),
         ];
         exposed.forEach(checkVisible);
+        const proof = choice ? choiceProof(q) : undefined;
+        const rejectAnswer = (
+          reason: QuestionIssue["reason"] = "wrong_answer",
+        ): never => {
+          // A failed candidate must not enter the originality index of
+          // accepted siblings or prevent a matching spare from fixing it.
+          if (
+            section &&
+            choice &&
+            keepValid &&
+            (proof || data.questions.length >= unit.size || pending) &&
+            q.parts.length === 1 &&
+            !seen.has(scenario(q.stem + " " + q.parts[0].ask)) &&
+            matchesObjective(section, position, q) &&
+            originality(pages, previous)(q)
+          ) {
+            corrections.set(
+              index,
+              correctionFor(batch.plan!, unit, index, cite(q), reason),
+            );
+          }
+          return unsafe();
+        };
+        if (proof?.state === "conflict") rejectAnswer(proof.reason);
+        if (choice) {
+          if (
+            q.parts.length !== 1 ||
+            !q.correct ||
+            q.options.length < 3 ||
+            q.correct > q.options.length ||
+            q.options.some((s) => optionLabel.test(s.normalize("NFKC")))
+          )
+            return unsafe();
+          if (
+            new Set(q.options.map(optionKey)).size !== q.options.length ||
+            (q.parts[0].answer !== q.options[q.correct - 1] &&
+              !sameNumericOption(q.parts[0].answer, q.options[q.correct - 1]))
+          )
+            rejectAnswer();
+          q.parts[0].answer = q.options[q.correct! - 1];
+          validateEliminations(q);
+          if (section && !matchesObjective(section, position, q))
+            unsafe("exam_scope");
+        } else if (
+          q.options.length ||
+          q.correct !== undefined ||
+          q.eliminations
+        )
+          unsafe("exam_layout");
         const current = new Set<string>();
         const unverifiedParts: number[] = [];
         for (const [index, p] of q.parts.entries()) {
+          location.part = index;
           if (bilingual) {
             const answer = prose(p.answer);
             const steps = p.steps.map((s) => prose(s.text)).join(" ");
@@ -780,7 +952,7 @@ export function generation(
           // A positive proof is distinct from the absence of a contradiction.
           // Every verifier can veto an inconsistent result, including a later
           // award step which contradicts an otherwise valid answer.
-          let verified = derived;
+          let verified = derived || proof?.state === "verified";
           const confirm = () => {
             verified = true;
           };
@@ -806,8 +978,11 @@ export function generation(
               confirm,
             )
           )
-            unsafe();
-          if (!verified && quantitativeAnswer(p.answer, q.options))
+            rejectAnswer();
+          if (
+            proof?.state === "unverified" ||
+            (!verified && quantitativeAnswer(p.answer, q.options))
+          )
             unverifiedParts.push(index);
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks)
             unsafe("exam_layout");
@@ -835,6 +1010,7 @@ export function generation(
             unsafe("exam_leak");
           current.add(pattern);
         }
+        delete location.part;
         const checked = cite(q);
         if (!original(q)) unsafe("exam_originality");
         for (const pattern of current) seen.add(pattern);
@@ -849,7 +1025,17 @@ export function generation(
       let issue: ExamIssue | undefined;
       function rejected(error: unknown) {
         const reason = examIssue(error);
-        if (reason === "blocked" || !keepValid || (!notes && !partial))
+        if (reason && reason !== "blocked")
+          report?.({
+            ...location,
+            issue: reason,
+            ...(reason === "exam_reference" ? { field: "refs" } : {}),
+          });
+        if (
+          reason === "blocked" ||
+          !keepValid ||
+          (!notes && !partial && !corrections.size)
+        )
           throw error;
         issue ??= reason ?? "exam_answer";
       }
@@ -873,8 +1059,10 @@ export function generation(
         const index =
           section && i >= unit.size ? slots.indexOf(null) : (holes?.[i] ?? i);
         if (index < 0) break;
+        location = { slot: index };
         try {
           slots[index] = validateQuestion(item, unit.start + index);
+          corrections.delete(index);
         } catch (e) {
           rejected(e);
           slots[index] = null;
@@ -904,7 +1092,26 @@ export function generation(
           },
         };
       }
-      let added = data.formulae?.flatMap(prepareEntry);
+      // A malformed supplement must not discard validated questions. It
+      // remains private and blocks publication until a valid response.
+      let added: Reading["formulae"];
+      let attachment = false;
+      location = { field: "formulae" };
+      try {
+        added = data.formulae?.flatMap((item) => {
+          const parsed = entry.parse(item);
+          locateRef(parsed.refs[0]);
+          validateText(parsed, locateMath);
+          return prepareEntry(parsed);
+        });
+      } catch (error) {
+        const reason = examIssue(error);
+        if (!keepValid || !reason || reason === "blocked" || !questions.length)
+          throw error;
+        report?.({ ...location, issue: reason });
+        attachment = true;
+        issue ??= reason;
+      }
       // An empty model attachment is not a reason to lose a sourced
       // identity. Only emit a fixed, solution-free relation supported
       // by an already bound course reference on this very paper.
@@ -967,16 +1174,21 @@ export function generation(
             { questions: [], formulae: added },
           ]).slice(0, 8)
         : added;
-      if (questions.length !== slots.length) {
+      if (attachment || questions.length !== slots.length) {
         if (
+          !corrections.size &&
           questions.length <=
-          (pending ? pending.slots.filter(Boolean).length : 0)
+            (pending ? pending.slots.filter(Boolean).length : 0)
         )
           unsafe(issue ?? "exam_layout");
         return {
           questions: [],
           pending: {
             slots,
+            ...(corrections.size
+              ? { corrections: [...corrections.values()] }
+              : {}),
+            ...(attachment ? { attachment: true } : {}),
             issue: issue ?? "exam_layout",
             ...(formulae ? { formulae } : {}),
           },
@@ -984,6 +1196,40 @@ export function generation(
       }
       return finish({ questions, ...(formulae ? { formulae } : {}) });
     } catch (error) {
+      if (!unit && report) {
+        const issue = examIssue(error);
+        const path =
+          error instanceof z.ZodError ? (error.issues[0]?.path ?? []) : [];
+        const field = (
+          [
+            "partMarks",
+            "optionCount",
+            "instructions",
+            "marks",
+            "count",
+            "topics",
+            "rules",
+            "language",
+            "difficulty",
+            "minutes",
+            "sections",
+            "evidence",
+          ] as const
+        ).find((name) => path.includes(name));
+        const section = path[path.indexOf("sections") + 1];
+        if (issue && issue !== "blocked")
+          report({
+            issue,
+            field: issue === "exam_reference" ? "refs" : (field ?? "plan"),
+            ...(path.includes("sections") &&
+            typeof section === "number" &&
+            section >= 0 &&
+            section < 20
+              ? { section }
+              : {}),
+            ...(issue === "exam_reference" ? location : {}),
+          });
+      }
       return rejectOutput(error, "exam_answer");
     }
   }
@@ -1098,10 +1344,48 @@ function formulaSheet(steps: Reading[]) {
   }
   return [...index.values()];
 }
+// Re-evaluate historical questions as well as fresh ones, before throwing
+// away the answer fields on the paper/sheet path. Never promote a previously
+// unverified claim solely because the provider repeated it.
+export function inspectChoice(q: Question) {
+  if (!q.options.length) return { question: q };
+  const proof = choiceProof(q);
+  if (proof?.state === "conflict") return { reason: proof.reason };
+  const p = q.parts[0];
+  if (
+    !q.correct ||
+    q.options.length < 3 ||
+    q.options.length > 6 ||
+    q.parts.length !== 1 ||
+    !p.answer ||
+    !p.steps?.length ||
+    q.options[q.correct - 1] !== p.answer ||
+    new Set(q.options.map(optionKey)).size !== q.options.length ||
+    !checkLinearChoice(q.stem, p.ask, q.options, q.correct, p.steps) ||
+    !checkRelations(
+      q.stem,
+      { ...p, answer: p.answer, steps: p.steps },
+      q.options,
+    ) ||
+    !consistentDirection(p.answer, p.steps) ||
+    !checkWorkedAnswer(p.answer, p.steps, p.ask, q.stem, q.options)
+  )
+    return { reason: "wrong_answer" as const };
+  if (proof?.state === "verified" && q.unverifiedParts?.length) {
+    const checked = { ...q };
+    delete checked.unverifiedParts;
+    return { question: checked };
+  }
+  if (proof?.state === "unverified")
+    return { question: { ...q, unverifiedParts: [0] } };
+  return { question: q };
+}
 export function project(steps: Reading[], part: string): Reading {
+  const questions = steps.flatMap((s) =>
+    s.questions.map((q) => inspectChoice(q).question ?? unsafe()),
+  );
   if (part === "formula")
     return { questions: [], formulae: formulaSheet(steps) };
-  const questions = steps.flatMap((s) => s.questions);
   if (part === "key" || part === "review") return { questions };
   if (part === "notes") return { chapter: steps[0].chapter, questions: [] };
   if (part === "index")

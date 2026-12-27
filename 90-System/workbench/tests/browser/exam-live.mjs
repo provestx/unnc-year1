@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import { unzipSync } from "fflate";
 import { startNativeFixture } from "./native-fixture.mjs";
 import { examMaterials } from "./exam-live-materials.mjs";
 
@@ -327,7 +328,7 @@ async function run(subject) {
       return batch;
     };
     const analysis = advance();
-    await button("分析范围与蓝图").click();
+    await button("分析所选资料").click();
     const proposed = await analysis;
     result.proposal = proposed;
     save();
@@ -343,7 +344,7 @@ async function run(subject) {
     citations(proposed.evidence, files);
     const plan = proposed.plan;
     await page
-      .getByText(/确认范围 ·/)
+      .getByText(/确认(考点和题型|章节) ·/)
       .first()
       .waitFor();
     await shot("proposal");
@@ -419,11 +420,7 @@ async function run(subject) {
     save();
     assert.equal(batch.done, 2);
     assert.equal(batch.state, "complete");
-    if (!apiOnly)
-      await page
-        .locator(".exam-progress")
-        .getByText("已完成", { exact: true })
-        .waitFor();
+    if (!apiOnly) await page.locator(".exam-progress[data-complete]").waitFor();
     const view = page.locator(".exam-document");
     for (let book = 1; book <= 2; book++) {
       const parts = {};
@@ -435,10 +432,33 @@ async function run(subject) {
           .click();
       for (const [part, label] of Object.entries(names)) {
         if (part === "index" && book !== 2) continue;
-        parts[part] = (await get({ id: batch.id, book, part })).reading;
+        if (
+          part === "formula" &&
+          batch.formulaBooks &&
+          !batch.formulaBooks.includes(book)
+        )
+          continue;
+        parts[part] = (
+          await get({
+            id: batch.id,
+            book,
+            part,
+            revision: batch.revision,
+          })
+        ).reading;
+        if (mock && parts[part]) {
+          const version = batch.questionVersions[book - 1];
+          assert.match(version, /^[a-f0-9]{64}$/);
+          assert.equal(parts[part].questionVersion, version);
+        }
         save();
         if (apiOnly || (part === "formula" && !parts[part].formulae?.length))
           continue;
+        if (
+          ["key", "review"].includes(part) &&
+          (await button("展开答案与复盘").isVisible())
+        )
+          await button("展开答案与复盘").click();
         await button("预览" + label).click();
         await view.waitFor();
         await page.evaluate(() => document.fonts.ready);
@@ -467,6 +487,32 @@ async function run(subject) {
         await button("返回文件").click();
         save();
       }
+    }
+    if (mock && !apiOnly) {
+      if (await button("展开答案与复盘").isVisible())
+        await button("展开答案与复盘").click();
+      const packs = {};
+      for (const [name, label, count] of [
+        ["practice", "下载空白练习", 4],
+        ["full", "下载含答案完整版", 8],
+      ]) {
+        const [download] = await Promise.all([
+          page.waitForEvent("download", { timeout: 120000 }),
+          button(label + " ZIP · " + count + " 份").click(),
+        ]);
+        const file = path.join(dir, name + ".zip");
+        await download.saveAs(file);
+        packs[name] = unzipSync(fs.readFileSync(file));
+        assert.equal(Object.keys(packs[name]).length, count);
+      }
+      for (const [file, bytes] of Object.entries(packs.practice)) {
+        assert.match(file, /^模拟卷 0[12]\/0[12] (?:试卷|答题卡)\.pdf$/);
+        assert.deepEqual(bytes, packs.full[file]);
+      }
+      assert.equal(
+        (await get({ id: batch.id })).batch.revision,
+        batch.revision,
+      );
     }
     for (const book of result.books) {
       citations(book, files);

@@ -2,7 +2,9 @@
 export const lesson =
   "Opportunity cost is the value of the next best alternative forgone. A linear production frontier has a constant slope. Slope is the change in vertical output divided by the corresponding change in horizontal output. Show all calculations. For a chart of kites against lamps, use the absolute slope to calculate the cost of one more lamp. Sample test: 30 minutes, 1 two-mark multiple choice question and 1 six-mark analysis. Exclude trade policy.";
 let invalidChoices = 0;
+let marketCorrections = 0;
 let merged = 0;
+let mixedAttempts = 0;
 let partialRepairs = 0;
 let chapterRepairs = 0;
 let translations = 0;
@@ -81,20 +83,19 @@ export async function examResponse({
       ],
     };
   }
-  const topics = [
-    "Opportunity cost · 机会成本",
-    "Production frontier · 生产边界",
-  ];
-  const ref = {
-    source: 1,
-    page: 1,
-    line: 1,
-  };
-  const slope = {
-    source: 1,
-    page: 1,
-    line: 2,
-  };
+  const market =
+    mode === "mock" &&
+    pages.length === 3 &&
+    pages[1].text.includes("Market demand is Qd=36-P");
+  const topics = market
+    ? ["Market equilibrium", "Price ceilings"]
+    : ["Opportunity cost · 机会成本", "Production frontier · 生产边界"];
+  const ref = market
+    ? { source: 1, page: 2, line: 2 }
+    : { source: 1, page: 1, line: 1 };
+  const slope = market
+    ? { source: 1, page: 3, line: 3 }
+    : { source: 1, page: 1, line: 2 };
   if (!unit)
     return {
       plan: {
@@ -129,8 +130,51 @@ export async function examResponse({
       },
       evidence: topics.map((topic, i) => ({ topic, ref: i ? slope : ref })),
     };
-  if (pages[0].text !== lesson) throw Error("Unexpected synthetic lecture");
+  if (!market && pages[0].text !== lesson)
+    throw Error("Unexpected synthetic lecture");
   if (unit.book === 2) await new Promise((r) => setTimeout(r, 900));
+  if (mode === "mock" && /^同一市场 [123]$/u.test(plan.difficulty)) {
+    const { marketPair, shortageAsks } =
+      await import("../fixtures/market-choices.mjs");
+    const index = Number(plan.difficulty.at(-1)) - 1;
+    const ask = shortageAsks[index];
+    const { price, shortage, missing } = marketPair(ask);
+    // One missing option is corrected once. The two clean variants should
+    // complete without any correction call.
+    if (!repair)
+      return { questions: [price, index === 1 ? missing : shortage] };
+    if (
+      index !== 1 ||
+      JSON.stringify(unit.indices) !== "[1]" ||
+      repair.locked?.[0]?.stem !== shortage.stem ||
+      repair.locked[0].parts[0].ask !== ask
+    )
+      throw Error("Unexpected market correction");
+    return { questions: [shortage] };
+  }
+  if (mode === "mock" && plan.difficulty === "单选复算") {
+    const { first, second, old, stem } =
+      await import("../fixtures/market-choices.mjs");
+    if (!repair) return { questions: [first, old] };
+    if (
+      JSON.stringify(unit.indices) !== "[1]" ||
+      repair.locked?.[0]?.stem !== stem ||
+      repair.locked[0].parts[0].ask !== old.parts[0].ask ||
+      JSON.stringify(repair).includes(first.parts[0].answer)
+    )
+      throw Error("Expected only the original Q2 givens");
+    // One failed automatic repair. Only an explicit retry may proceed.
+    return {
+      questions: [
+        marketCorrections++
+          ? {
+              ...second,
+              strategy: "熟练时约 1 至 2 分钟。先看限价，再检查方向。",
+            }
+          : old,
+      ],
+    };
+  }
   const rate = unit.book + 1;
   const chart = {
     title: "Production possibilities",
@@ -227,6 +271,102 @@ export async function examResponse({
   if (mode === "mock") {
     choice.topic = topics[0];
     written.topic = topics[1];
+    if (market && plan.difficulty === "混合断点") {
+      if (unit.section === 0) {
+        if (mixedAttempts || unit.size !== 2)
+          throw Error("Do not regenerate the retained section");
+        return {
+          questions: [
+            {
+              topic: topics[0],
+              refs: [ref],
+              model: {
+                type: "market",
+                values: [42, 3, 6, 3],
+                targets: ["equilibrium"],
+              },
+            },
+            {
+              topic: topics[1],
+              refs: [{ source: 1, page: 2, line: 3 }],
+              model: {
+                type: "market",
+                values: [30, 2, 6, 2],
+                targets: ["shortage"],
+                cap: 10,
+              },
+            },
+          ],
+        };
+      }
+      const attempt = ++mixedAttempts;
+      if (attempt === 3) return '{"questions":[';
+      if (attempt <= 2) {
+        const parts = [
+          {
+            ask: "Find the equilibrium quantity.",
+            answer: "$9$",
+            marks: 2,
+            steps: [
+              { text: "Equate demand and supply. 令需求等于供给。", marks: 1 },
+              { text: "$Q=\\frac{36}$", marks: 1 },
+            ],
+            review: "Check the denominator. 核对分母。",
+          },
+          {
+            ask: "Find the equilibrium price.",
+            answer: "$22$",
+            marks: 2,
+            steps: [
+              {
+                text: "Substitute $Q=9$ into supply. 将均衡量代回供给函数。",
+                marks: 2,
+              },
+            ],
+            review: "Use the same quantity. 保持数量不变。",
+          },
+          {
+            ask: "At a ceiling of 16, determine the shortage.",
+            answer: "$6$",
+            marks: 4,
+            steps: [
+              {
+                text: "Subtract supply from demand. 需求量减供给量。$12-6=6$",
+                marks: 4,
+              },
+            ],
+            review: "Keep the order. 注意相减顺序。",
+          },
+        ];
+        return {
+          questions: [
+            {
+              topic: topics[1],
+              refs: [slope],
+              stem: "Demand $P=40-2Q$, supply $P=4+2Q$.",
+              options: [],
+              parts,
+              strategy: "先求均衡，再核对限价下供需数量之差。",
+            },
+          ],
+        };
+      }
+      // A completed sample must not depend on authorising unverified answers.
+      return {
+        questions: [
+          {
+            topic: topics[1],
+            refs: [attempt === 4 ? { ...slope, line: 999 } : slope],
+            model: {
+              type: "market",
+              values: [40, 2, 4, 2],
+              targets: ["quantity", "price", "shortage"],
+              cap: 16,
+            },
+          },
+        ],
+      };
+    }
     if (plan.sections[0].count === 3 && plan.sections[1]?.marks === 10) {
       // Keep position 0, contradict the key at 1 and omit position 2.
       // Then try to replace the agreed 4 + 6 split with a single 10-mark answer.

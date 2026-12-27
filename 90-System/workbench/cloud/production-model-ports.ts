@@ -12,6 +12,7 @@ import {
   intakeCourseCandidates,
   type DraftInput,
 } from "../lib/intake/validation";
+import { guidedForModel } from "../lib/learning/guided-answers";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
@@ -19,6 +20,7 @@ import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import { resolveArchivedOcrModelSource } from "./learning/ocr-model-source";
 import type { IntakeRecord, StoredOriginal } from "./intake/ports";
+import { UNDERSTANDING_TEMPLATE } from "./learning/understanding-template";
 import { resolveTextBatch } from "./intake/batch-state";
 import { resolveVisualBatch } from "./intake/visual-batch-state";
 import {
@@ -247,6 +249,7 @@ export function createConfiguredProductionModelDomainPorts(
       ? managedProductionModelTemplates()
       : [
           ...managedProductionModelTemplates(),
+          UNDERSTANDING_TEMPLATE,
           { id: SCAN_PLAIN_ID, purpose: "intake_draft", text: SCAN_PLAIN_PROMPT },
           { id: SCAN_TEXT_LEGACY_ID, purpose: "intake_draft", text: SCAN_TEXT_LEGACY_PROMPT },
           { id: SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: SCAN_TEXT_PROMPT },
@@ -1204,7 +1207,7 @@ export async function createProductionModelDomainPorts(
         (await requestHash(input.source)) ||
       (await requestHash(session.understanding ?? null)) !==
         (await requestHash(input.understanding ?? null)) ||
-      (await requestHash(session.guided ?? null)) !==
+      (await requestHash(guidedForModel(session) ?? null)) !==
         (await requestHash(input.guided ?? null)) ||
       (await requestHash(job.answerIds)) !==
         (await requestHash(input.answers.map((a) => a.answerId))) ||
@@ -1480,6 +1483,7 @@ export async function createProductionModelDomainPorts(
       (t) =>
         t.purpose === purpose &&
         ![
+          UNDERSTANDING_TEMPLATE.id,
           INTAKE_NO_EXERCISES_TEMPLATE_ID,
           INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
           SCAN_PLAIN_ID,
@@ -1695,6 +1699,9 @@ export async function createProductionModelDomainPorts(
           }
         : {}),
       learning: template("private_learning_grade"),
+      ...(options.templates.some((t) => t.id === UNDERSTANDING_TEMPLATE.id)
+        ? { understanding: UNDERSTANDING_TEMPLATE.id }
+        : {}),
       ...(options.templates.some((t) => t.id === "learning-v2") &&
       options.templates.some((t) => t.id === "learning-v1")
         ? { learningLegacy: "learning-v1" }

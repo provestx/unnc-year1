@@ -32,6 +32,7 @@ import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { guidedPriorAnswers } from "../../lib/learning/guided-answers";
 import { useActionPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
@@ -65,12 +66,14 @@ import {
 } from "../../lib/learning/report";
 import {
   usableGuidedPrompt,
+  isGuidedUnknownAnswer,
   type Answer,
   type FollowupCandidate,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
 import { hasConfirmedGrade } from "../../lib/learning/completion";
+import { followupStateLabel } from "../../lib/learning/history-status";
 import { reportProgress } from "../../lib/learning/report-progress";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
@@ -98,16 +101,19 @@ export const displayOverview = reportOverview;
 
 export function GradingAnswerFeedback({
   answer,
+  answers,
   gradingIncomplete = false,
   failureRaw,
   guided = false,
 }: {
   answer?: Answer;
+  answers?: readonly Answer[];
   gradingIncomplete?: boolean;
   failureRaw?: { formatRaw?: string; formatTruncated?: boolean };
   guided?: boolean;
 }) {
-  const dontKnow = answer?.kind === "dont_know";
+  const dontKnow =
+    answer?.kind === "dont_know" || (guided && isGuidedUnknownAnswer(answer));
   const unanswered = !dontKnow && !answer?.text.trim();
   const issues = answer?.grade?.formatIssues;
   const malformed = Boolean(failureRaw?.formatRaw || issues?.length);
@@ -118,7 +124,14 @@ export function GradingAnswerFeedback({
   return (
     <>
       <section className="report-section report-answer">
-        <h4>本人的回答</h4>
+        <h4>
+          本人的回答
+          {answer?.guidedSubmission?.mode === "supplement"
+            ? " · 补充原答（与前文一起检查）"
+            : answer?.guidedSubmission
+              ? " · 完整作答"
+              : ""}
+        </h4>
         {answer && (
           <p className="report-meta">
             {guided || answer.condition === "hinted"
@@ -129,6 +142,18 @@ export function GradingAnswerFeedback({
                 ? "独立练习"
                 : "作答方式未记录"}
           </p>
+        )}
+        {answers && answer?.guidedSubmission?.mode === "supplement" && (
+          <>
+            {guidedPriorAnswers(answers, answer.guidedSubmission).map(
+              (prior, index) => (
+                <p key={prior.answerId} style={{ whiteSpace: "pre-wrap" }}>
+                  <strong>{index ? "此前补充" : "原答"}</strong>　{prior.text}
+                </p>
+              ),
+            )}
+            <strong>本次补充</strong>
+          </>
         )}
         <p>
           <StudyText>
@@ -267,12 +292,22 @@ export function GradingAnswerFeedback({
                   : "以下为旧反馈保存的部分要点，完整性未确认："}
               </p>
               <ul>
-                {grade.keyPoints.map((point, i) => (
+                {grade.keyPoints.slice(0, 3).map((point, i) => (
                   <li key={i}>
                     <StudyText>{point}</StudyText>
                   </li>
                 ))}
               </ul>
+              {grade.keyPoints.length > 3 && (
+                <details>
+                  <DisclosureSummary>
+                    其他模型原文（超出要点数量，供核对）
+                  </DisclosureSummary>
+                  {grade.keyPoints.slice(3).map((text, i) => (
+                    <p key={i}>{text}</p>
+                  ))}
+                </details>
+              )}
             </>
           ) : (
             <p className="report-unavailable">
@@ -603,11 +638,12 @@ export function GradingReportPage({
     revision: string;
     state: "ready" | "failed";
     candidates: FollowupCandidate[];
+    passedAnswerIds: string[];
   } | null>(null);
   const [followupRetry, setFollowupRetry] = useState(0);
   const reportRevision = report?.revision;
   const reportMaterialVersionId = report?.materialVersionId;
-  const followupAvailable = Boolean(onFollowup);
+  const followupAvailable = Boolean(onFollowup && report?.mode === "recall");
   useEffect(() => {
     if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
       return;
@@ -617,14 +653,15 @@ export function GradingReportPage({
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
-      .followups(reportMaterialVersionId, sessionId)
+      .followupRound(sessionId, reportMaterialVersionId)
       .then(
-        (candidates) => {
+        ({ candidates, passedAnswerIds }) => {
           if (!controller.signal.aborted)
             setFollowupRead({
               revision: reportRevision,
               state: "ready",
               candidates,
+              passedAnswerIds,
             });
         },
         () => {
@@ -633,6 +670,7 @@ export function GradingReportPage({
               revision: reportRevision,
               state: "failed",
               candidates: [],
+              passedAnswerIds: [],
             });
         },
       );
@@ -746,6 +784,10 @@ export function GradingReportPage({
     unanswered: overview.rows.filter(
       ({ answer }) => answer?.kind !== "dont_know" && !answer?.text.trim(),
     ).length,
+    incorrect: overview.rows.filter(
+      ({ answer }) =>
+        hasConfirmedGrade(answer) && answer?.grade?.verdict === "incorrect",
+    ).length,
     failed: overview.rows.filter(({ answer }) => failedFor(answer)).length,
     pending: overview.rows.filter(
       ({ answer }) =>
@@ -758,7 +800,7 @@ export function GradingReportPage({
   const choiceOnly = Boolean(
     state === "ready" &&
     report &&
-    !report.jobState &&
+    (!report.jobState || (report.mode === "drill" && !operationId)) &&
     responseCounts?.dontKnow &&
     !overview?.graded &&
     !responseCounts.pending &&
@@ -810,7 +852,8 @@ export function GradingReportPage({
     !report.readOnly &&
     !processing &&
     ((report.mode === "recall" && !currentAnswersGraded) ||
-      guidedNeedsCorrection),
+      guidedNeedsCorrection ||
+      (report.mode === "drill" && !currentAnswersGraded)),
   );
   const canStartNextRound = Boolean(
     onPractice &&
@@ -1000,6 +1043,12 @@ export function GradingReportPage({
                     {choiceOnly
                       ? "本轮没有提交 AI 批改"
                       : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
+                    {report?.followupState &&
+                      report.state === "active" &&
+                      " · " + followupStateLabel(report.followupState)}
+                    {responseCounts?.incorrect
+                      ? " · 答错 " + responseCounts.incorrect + " 题"
+                      : ""}
                     {responseCounts?.failed
                       ? ` · 批改未完成 ${responseCounts.failed} 题`
                       : ""}
@@ -1015,6 +1064,23 @@ export function GradingReportPage({
                     {report!.state === "archived" ? " · 已归档" : ""}
                   </p>
                 )}
+                {state === "ready" &&
+                  report?.mode === "drill" &&
+                  onResume &&
+                  report.state === "active" &&
+                  !report.readOnly &&
+                  (progress.phase === "uncertain" ||
+                    progress.phase === "failed" ||
+                    progress.phase === "cancelled") && (
+                    <button
+                      type="button"
+                      className="report-action-primary"
+                      onClick={() => onResume("drill")}
+                    >
+                      <ControlIcon icon={ScanSearch} />
+                      查看这道错题的检查进度
+                    </button>
+                  )}
                 {!choiceOnly &&
                   (state === "failed" || progress.phase !== "complete") && (
                     <p className="report-status-detail">
@@ -1124,7 +1190,11 @@ export function GradingReportPage({
                                 )
                               }
                             >
-                              {guidedNeedsCorrection ? (
+                              {report.followupState === "ended" ? (
+                                "查看已结束的练习"
+                              ) : report.followupState === "paused" ? (
+                                "继续练错题"
+                              ) : guidedNeedsCorrection ? (
                                 <>
                                   <ControlIcon icon={MessageCircleQuestion} />
                                   继续补答当前追问
@@ -1149,7 +1219,7 @@ export function GradingReportPage({
                               }
                             >
                               <ControlIcon icon={BookOpen} />
-                              从第 {followup.index + 1} 题开始补练
+                              练这道错题 · 第 {followup.index + 1} 题
                             </button>
                           )}
                           {canStartNextRound && (
@@ -1549,11 +1619,19 @@ export function GradingReportPage({
                                   key={item.answerId}
                                 >
                                   <h4>
-                                    {i === 0
-                                      ? "首次作答"
-                                      : item.grade
-                                        ? "再次作答与复批"
-                                        : "再次作答"}{" "}
+                                    {report.mode === "drill" &&
+                                    isGuidedUnknownAnswer(item)
+                                      ? "暂时不会 · 作答标记"
+                                      : item.guidedSubmission?.mode ===
+                                          "supplement"
+                                        ? "补充原答"
+                                        : item.guidedSubmission && i > 0
+                                          ? "完整重答"
+                                          : i === 0
+                                            ? "首次作答"
+                                            : item.grade
+                                              ? "再次作答与复批"
+                                              : "再次作答"}{" "}
                                     ·{" "}
                                     {new Date(item.savedAt).toLocaleString(
                                       "zh-CN",
@@ -1568,6 +1646,7 @@ export function GradingReportPage({
                                   ) : (
                                     <GradingAnswerFeedback
                                       answer={item}
+                                      answers={question.answers}
                                       guided={report.mode === "drill"}
                                     />
                                   )}
@@ -1651,6 +1730,7 @@ export function GradingReportPage({
                             </DisclosureSummary>
                             <GradingAnswerFeedback
                               answer={answer}
+                              answers={question.answers}
                               guided={report.mode === "drill"}
                               gradingIncomplete={failedFor(answer)}
                               failureRaw={report.failures?.find(
@@ -1660,9 +1740,21 @@ export function GradingReportPage({
                               )}
                             />
                           </details>
-                          {onFollowup && answer && (
+                          {followupAvailable && onFollowup && answer && (
                             <div className="report-followup-slot">
-                              {canStartFollowup(question, answer) ? (
+                              {report.mode === "recall" &&
+                              followupRead?.revision === report.revision &&
+                              followupRead.passedAnswerIds.includes(
+                                answer.answerId,
+                              ) ? (
+                                <strong>
+                                  {attempts.find((item) => item.grade)
+                                    ?.answerId === answer.answerId
+                                    ? "首次未答对"
+                                    : "原答未答对"}{" "}
+                                  · 补练已通过（有提示）
+                                </strong>
+                              ) : canStartFollowup(question, answer) ? (
                                 <button
                                   className="report-action-primary report-question-followup"
                                   type="button"
@@ -1674,7 +1766,7 @@ export function GradingReportPage({
                                   }
                                 >
                                   <ControlIcon icon={MessageCircleQuestion} />
-                                  针对这题精细追问
+                                  练这道错题
                                 </button>
                               ) : report.mode === "recall" &&
                                 !failedFor(answer) &&
@@ -1794,7 +1886,7 @@ export function GradingReportPage({
                   {report.mode === "understanding"
                     ? "帮我理解（有讲解辅助）"
                     : report.mode === "drill"
-                      ? "精细追问"
+                      ? "练错题"
                       : "回忆练习"}{" "}
                   ·{" "}
                   {new Date(report.updatedAt).toLocaleString("zh-CN", {

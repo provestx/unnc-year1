@@ -97,6 +97,15 @@ export function compileQuestion(
       ? 1
       : invalid());
   let targets = requested;
+  // A slope-intercept equation determines both requested values. Only
+  // fold this exact pair for a single choice. Written parts stay separate.
+  const slopeAndEquation =
+    choice &&
+    type === "line" &&
+    requested.length === 2 &&
+    requested.includes("slope") &&
+    requested.includes("equation");
+  if (slopeAndEquation) targets = ["equation"];
   // In a single-choice market task the pair already contains its price
   // and quantity. Equilibrium can also be a prerequisite for testing a cap,
   // but the latter needs explicit support from the confirmed topic.
@@ -405,7 +414,12 @@ export function compileQuestion(
         " $y=" +
         d +
         "$.",
-      ask: local("Determine the equation of the line.", "写出直线方程。"),
+      ask: slopeAndEquation
+        ? local(
+            "Find the slope and select the equation that passes through both points.",
+            "求斜率，并选出经过这两点的直线方程。",
+          )
+        : local("Determine the equation of the line.", "写出直线方程。"),
       answers: (i) =>
         "$y=(" + m + ")x+(" + fraction(k + i * (c - a), c - a) + ")$",
       steps: [

@@ -582,3 +582,206 @@ test("multiple assisted answers remain available in order with their feedback", 
   );
   assert.ok(final.answers.slice(1).every((a) => a.grade?.feedback));
 });
+
+test("understanding binds the selected page and excerpt before any reservation, and a replay is one open", async (t) => {
+  const f = await fixture(t);
+  const initial = source();
+  const texts = [
+    "A first page about one topic.",
+    "A fourth page about another topic.",
+  ];
+  const q = initial.questions[0];
+  q.sources = texts.map((text, i) => ({
+    page: i ? 4 : 1,
+    unit: "page",
+    excerptHash: createHash("sha256").update(text).digest("hex"),
+  }));
+  q.sourceText = q.sources.map((s, i) => ({ ...s, text: texts[i] }));
+  f.source(initial, aliceId);
+  const request = {
+    operationId: op(),
+    mode: "understanding",
+    source: one,
+    understanding: {
+      question: "What is on page 4?",
+      citationPage: 4,
+      excerpt: texts[1],
+    },
+  };
+  for (const patch of [
+    { citationPage: 3 },
+    { excerpt: texts[0] },
+    { citationPage: 1 },
+  ]) {
+    await rejects(
+      f.service.open(f.alice, {
+        ...request,
+        understanding: { ...request.understanding, ...patch },
+      }),
+      "SOURCE_UNAVAILABLE",
+    );
+  }
+  const first = await f.service.open(f.alice, request);
+  assert.equal(
+    (await f.service.open(f.alice, request)).sessionId,
+    first.sessionId,
+  );
+  const record = await f.service.readSession(f.alice, first.sessionId);
+  assert.equal(record.understanding.citationPage, 4);
+  assert.equal(f.counters.reserves, 0);
+  assert.equal(f.counters.sends, 0);
+  assert.deepEqual(await f.service.readHistory(f.bob, 50, true, true), []);
+});
+
+test("missing evidence saves the explanation, never creates a different check or accepts an answer", async (t) => {
+  const f = await fixture(t, {
+    send: async (request) => {
+      const result = output(request);
+      result.items[0].understanding.support = "missing";
+      result.items[0].understanding.limitation =
+        "The requested diagram is absent.";
+      result.items[0].nextPrompt = "What is an unrelated fact?";
+      return { output: result, usage: { inputTokens: 15, outputTokens: 12 } };
+    },
+  });
+  const record = await grade(f, await prepare(f));
+  assert.equal(record.job.state, "complete");
+  assert.equal(record.understanding.checkPrompt, undefined);
+  assert.equal(record.answers[0].grade.nextPrompt, "NEEDS_SOURCE");
+  for (const answer of ["a product", help.question]) {
+    await rejects(
+      f.service.saveAnswer(f.alice, {
+        ...mutation(record),
+        questionId,
+        answer,
+      }),
+      "REVISION_CONFLICT",
+    );
+  }
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.reserves, 1);
+});
+
+test("the quantitative inference check follows the current question, not the product or wrapper language", async (t) => {
+  const f = await fixture(t, {
+    send: async (request) => {
+      const result = output(request);
+      result.items[0].understanding = {
+        explanation: "原文只说使用这两种输入，不能确定数量。",
+        limitation: "缺少数量关系。",
+        support: "boundary",
+      };
+      result.items[0].nextPrompt = "最终产物是什么？";
+      return { output: result, usage: { inputTokens: 15, outputTokens: 12 } };
+    },
+  });
+  const original = await grade(f, await prepare(f));
+  const follow = "那它们分别用了多少？";
+  const prior = original.answers[0].grade.understanding.explanation;
+  const question =
+    "针对上次讲解继续追问（长度" +
+    follow.length +
+    "）：" +
+    follow +
+    "\n对话记录（共1轮，仅供上下文）：\n【第1轮】问（长度" +
+    help.question.length +
+    "）：" +
+    help.question +
+    "\n答（长度" +
+    prior.length +
+    "）：" +
+    prior;
+  const request = {
+    operationId: op(),
+    mode: "understanding",
+    source: one,
+    understanding: { ...help, question, parentSessionId: original.sessionId },
+  };
+  await rejects(
+    f.service.open(f.alice, {
+      ...request,
+      understanding: {
+        ...request.understanding,
+        question: question.replace("两种", "六种"),
+      },
+    }),
+    "SOURCE_UNAVAILABLE",
+  );
+  const opened = await f.service.open(f.alice, request);
+  const record = await grade(
+    f,
+    await f.service.saveAnswer(f.alice, {
+      ...mutation(opened),
+      questionId,
+      answer: question,
+    }),
+  );
+  assert.equal(record.understanding.threadId, original.sessionId);
+  assert.match(record.understanding.checkPrompt, /数量.*依据/);
+  assert.doesNotMatch(record.understanding.checkPrompt, /产物/);
+  const history = await f.service.readHistory(f.alice, 50, true, true);
+  assert.equal(history.length, 2);
+  assert.ok(
+    history.every(
+      (row) => row.summary.understandingHistory.threadId === original.sessionId,
+    ),
+  );
+  assert.equal(f.counters.sends, 2);
+});
+
+test("checks keep the current contrast, language and missing relationship even if the proposed prompt drifts", async (t) => {
+  const f = await fixture(t);
+  const original = await grade(f, await prepare(f));
+  const request = f.requests[0];
+  for (const [question, explanation, prompt, expected] of [
+    [
+      "是使用还是制造两种输入？",
+      "原文写的是使用。",
+      "最终产物是什么？",
+      /两种理解.*哪个词/,
+    ],
+    [
+      "Does the process use or make these inputs?",
+      "It uses these inputs.",
+      "What is made?",
+      /two interpretations.*wording/,
+    ],
+    [
+      "How many of each are used?",
+      "The passage does not say how many. We cannot infer the amounts.",
+      "What is produced? What is missing?",
+      /amounts.*evidence/,
+    ],
+    [
+      "那它们分别用了多少？",
+      "没有给出数量，无法推算。",
+      "最终产物是什么？用了多少？",
+      /数量.*依据/,
+    ],
+    [
+      "How many items are listed?",
+      "Two items are listed.",
+      "How many items are listed?",
+      /^How many items are listed\?$/,
+    ],
+  ]) {
+    const input = { ...request, understanding: { ...help, question } };
+    const result = output(input);
+    result.items[0].understanding = {
+      explanation,
+      limitation: "Only this excerpt is confirmed.",
+      support: "direct",
+    };
+    result.items[0].nextPrompt = prompt;
+    const checked = await code.strictGradeValidator.validate(result, input);
+    assert.match(checked.items[0].nextPrompt, expected);
+    assert.equal(checked.items[0].nextPrompt.match(/[？?]/gu).length, 1);
+  }
+  const withdrawn = source();
+  withdrawn.revision = "withdrawn-version";
+  f.source(withdrawn, aliceId);
+  const history = await f.service.readHistory(f.alice, 50, true, true);
+  assert.equal(history[0].sessionId, original.sessionId);
+  assert.equal(history[0].summary.sourceAvailable, false);
+  assert.equal(history[0].summary.understandingHistory.topic, "");
+});

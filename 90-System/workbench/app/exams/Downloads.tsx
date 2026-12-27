@@ -1,16 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Download, FileArchive, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileTypeEmblem } from "@/components/ui/studio";
 import type { Batch, Reading } from "../../lib/exams/contract";
-import { type Client, ExamError } from "./client";
+import { type Client } from "./client";
 import { DocumentPage } from "./Reader";
-import { editions, number, readFile, type FileEntry } from "./files";
+import { editions, number, packFiles, type FileEntry } from "./files";
 
-type Action =
-  | { kind: "preview" | "pdf"; entry: FileEntry }
-  | { kind: "zip"; files: FileEntry[] };
-type Failure = { message: string; action?: Action; source?: boolean };
+import { version as questionVersion } from "./quality";
+import { useFileTasks } from "./FileTasks";
 
 export function Downloads({
   client,
@@ -27,127 +25,91 @@ export function Downloads({
   const [book, choose] = useState(1);
   const [answers, include] = useState(false);
   const [currentOnly, limit] = useState(false);
-  const [preview, show] = useState<{ entry: FileEntry; reading: Reading }>();
-  const [status, report] = useState("");
-  const [error, fail] = useState<Failure>();
-  const active = useRef<AbortController | null>(null);
+  const [opened, show] = useState<{
+    entry: FileEntry;
+    reading: Reading;
+    version: string;
+    finalRevision?: string;
+  }>();
+  // Completed books are immutable as the same confirmed plan advances.
+  // The overview is the only projection whose coverage can grow.
+  const version = batch.blueprintVersion ?? batch.revision;
+  const preview =
+    opened?.version === version &&
+    opened.entry.book <= batch.done &&
+    (!opened.finalRevision || opened.finalRevision === batch.revision) &&
+    !batch.questionIssues?.some((i) => i.book === opened.entry.book) &&
+    (!batch.questionVersions ||
+      batch.questionVersions[opened.entry.book - 1] ===
+        opened.reading.questionVersion) &&
+    (opened.entry.part !== "index" || opened.entry.book === batch.done)
+      ? opened
+      : undefined;
   const top = useRef<HTMLDivElement>(null);
   const files = editions(batch);
   const index = files.find((f) => f.part === "index");
   const visible = files.filter((f) => f.book === book && f.part !== "index");
-  const selected = (currentOnly ? visible : files).filter(
-    (f) => answers || !f.solution,
-  );
-  const busy = !!status;
-
-  useEffect(
-    () => () => {
-      active.current?.abort();
-      active.current = null;
-    },
-    [client],
-  );
-
-  function focusTop() {
+  const selected = currentOnly ? visible : files;
+  const full = packFiles(selected, true);
+  const practice = packFiles(selected, false);
+  const unit = mock ? "套" : "章";
+  const groupName = (i: number) =>
+    mock
+      ? "模拟卷 " + number(i)
+      : "第 " + number(i) + " 章 · " + batch.plan!.topics[i - 1];
+  const label = (entries: FileEntry[]) =>
+    [...new Set(entries.map((f) => f.label))].join("、");
+  function changeBook(i: number) {
+    choose(i);
+    include(false);
+  }
+  function restoreFocus() {
+    if (!preview) return;
+    const id = "exam-preview-" + preview.entry.part;
+    show(undefined);
     requestAnimationFrame(() => {
-      top.current?.focus({ preventScroll: true });
-      top.current?.scrollIntoView({ block: "start" });
+      const target = document.getElementById(id) ?? top.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
     });
   }
+  const { run, busy, notice, isReady } = useFileTasks(
+    client,
+    batch,
+    course,
+    onCourses,
+    (entry, reading) => {
+      show({
+        entry,
+        reading,
+        version,
+        finalRevision: batch.state === "complete" ? batch.revision : undefined,
+      });
+      requestAnimationFrame(() => {
+        top.current?.focus({ preventScroll: true });
+        top.current?.scrollIntoView({ block: "start" });
+      });
+    },
+  );
 
-  async function run(action: Action) {
-    if (active.current) return;
-    const request = new AbortController();
-    const { signal } = request;
-    active.current = request;
-    fail(undefined);
-    report(
-      action.kind === "zip"
-        ? "正在准备文件…"
-        : "正在读取" + action.entry.label + "…",
-    );
-    try {
-      if (action.kind === "zip") {
-        const { downloadArchive } = await import("./archive");
-        await downloadArchive(
-          client,
-          batch,
-          course,
-          action.files,
-          signal,
-          (i) => {
-            report(
-              "正在打包 " +
-                (i + 1) +
-                " / " +
-                action.files.length +
-                " · " +
-                action.files[i].label,
-            );
-          },
-        );
-      } else {
-        const { entry } = action;
-        const reading = await readFile(client, batch.id, entry, signal);
-        if (action.kind === "preview") {
-          show({ entry, reading });
-          focusTop();
-        } else {
-          report("正在排版" + entry.label + "…");
-          const { downloadPdf } = await import("./pdf");
-          signal.throwIfAborted();
-          await downloadPdf(
-            { batch, course, book: entry.book, part: entry.part, reading },
-            signal,
-          );
-        }
-      }
-    } catch (e) {
-      if (signal.aborted) return;
-      if (e instanceof ExamError && e.code === "SOURCE_UNAVAILABLE") {
-        const match = e.reason.match(/^file-\w+-(\d+)$/);
-        const name = match && batch.sources[+match[1]]?.title;
-        fail({
-          message:
-            (name ? "《" + name + "》" : "所选资料") +
-            "已变更或撤回，请先查看原文件。",
-          source: true,
-        });
-      } else if (
-        e instanceof ExamError &&
-        ["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(e.code)
-      ) {
-        fail({ message: e.message });
-      } else {
-        fail({
-          message:
-            action.kind === "zip"
-              ? "文件没有打包完成。可以重试，也可以逐份下载。"
-              : action.kind === "preview"
-                ? "暂时无法打开预览。"
-                : "下载未完成。也可以从预览中打印或另存为 PDF。",
-          action,
-        });
-      }
-    } finally {
-      if (active.current === request) {
-        active.current = null;
-        report("");
-      }
-    }
-  }
-
+  const packing = busy({ kind: "zip", files: practice });
+  const previewing = visible.some((entry) => busy({ kind: "preview", entry }));
   function row(entry: FileEntry) {
     return (
       <div className="exam-file" key={entry.part}>
         <div className="exam-file-name">
           <FileTypeEmblem filename="document.pdf" size="sm" />
-          <span>{entry.label}</span>
+          <span>
+            {entry.label}
+            {isReady(entry) && <small> · 已就绪</small>}
+          </span>
         </div>
         <Button
           type="button"
-          disabled={busy}
+          disabled={busy({ kind: "preview", entry })}
           variant="ghost"
+          id={"exam-preview-" + entry.part}
+          data-preview={entry.part}
           aria-label={"预览" + entry.label}
           onClick={() => run({ kind: "preview", entry })}
         >
@@ -155,7 +117,7 @@ export function Downloads({
         </Button>
         <Button
           type="button"
-          disabled={busy}
+          disabled={busy({ kind: "pdf", entry })}
           variant="outline"
           aria-label={"下载" + entry.label + " PDF"}
           onClick={() => run({ kind: "pdf", entry })}
@@ -167,63 +129,22 @@ export function Downloads({
     );
   }
 
-  const unit = mock ? "套" : "章";
-  const groupName = (i: number) =>
-    mock
-      ? "模拟卷 " + number(i)
-      : "第 " + number(i) + " 章 · " + batch.plan!.topics[i - 1];
-  const changeBook = (i: number) => {
-    choose(i);
-    fail(undefined);
-  };
-  const notice = status ? (
-    <div className="exam-row exam-file-notice">
-      <span role="status">{status}</span>
-      <Button
-        type="button"
-        variant="ghost"
-        onClick={() => {
-          active.current?.abort();
-          active.current = null;
-          report("");
-        }}
-      >
-        取消
-      </Button>
-    </div>
-  ) : error ? (
-    <div className="exam-row exam-file-notice" role="alert">
-      {error.message}
-      {error.source ? (
-        <Button type="button" variant="outline" onClick={onCourses}>
-          查看课程资料
-        </Button>
-      ) : error.action ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => run(error.action!)}
-        >
-          重试下载
-        </Button>
-      ) : null}
-    </div>
-  ) : null;
   return (
-    <div className="exam-downloads" ref={top} tabIndex={-1}>
+    <div
+      className="exam-downloads"
+      ref={top}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && preview) {
+          e.stopPropagation();
+          restoreFocus();
+        }
+      }}
+    >
       {preview ? (
         <>
           <div className="exam-row exam-file-tools">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                show(undefined);
-                fail(undefined);
-                focusTop();
-              }}
-              disabled={busy}
-            >
+            <Button type="button" variant="ghost" onClick={restoreFocus}>
               <ArrowLeft />
               返回文件
             </Button>
@@ -231,7 +152,6 @@ export function Downloads({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy}
                 onClick={() => window.print()}
               >
                 <Printer />
@@ -239,7 +159,8 @@ export function Downloads({
               </Button>
               <Button
                 type="button"
-                disabled={busy}
+                disabled={busy({ kind: "pdf", entry: preview.entry })}
+                variant={batch.state === "complete" ? "default" : "outline"}
                 onClick={() => run({ kind: "pdf", entry: preview.entry })}
               >
                 <Download />
@@ -262,20 +183,17 @@ export function Downloads({
         <>
           <div className="exam-row exam-pack">
             <div>
-              <h2>文件下载</h2>
-              <small>
-                已生成 {batch.done} {unit} · 共 {files.length} 份 PDF
-              </small>
+              <h2>{mock ? "先做题" : "先看讲义"}</h2>
+              <small>{label(practice)} · 不含分步答案</small>
             </div>
             <div className="exam-row exam-pack-actions">
               {batch.done > 1 && (
                 <select
                   aria-label="打包范围"
                   value={currentOnly ? "one" : "all"}
-                  disabled={busy}
+                  disabled={packing}
                   onChange={(e) => {
                     limit(e.target.value === "one");
-                    fail(undefined);
                   }}
                 >
                   <option value="all">
@@ -286,26 +204,15 @@ export function Downloads({
                   </option>
                 </select>
               )}
-              <label className="exam-check">
-                <input
-                  type="checkbox"
-                  checked={answers}
-                  disabled={busy}
-                  onChange={(e) => {
-                    include(e.target.checked);
-                    fail(undefined);
-                  }}
-                />
-                包含答案与复盘
-              </label>
               <Button
                 type="button"
                 variant={batch.state === "complete" ? "default" : "outline"}
-                disabled={busy}
-                onClick={() => run({ kind: "zip", files: selected })}
+                disabled={packing}
+                onClick={() => run({ kind: "zip", files: practice })}
               >
                 <FileArchive />
-                打包下载 ZIP · {selected.length} 份
+                {mock ? "下载空白练习" : "下载讲义与练习"} ZIP ·{" "}
+                {practice.length} 份
               </Button>
             </div>
           </div>
@@ -316,7 +223,7 @@ export function Downloads({
                 aria-label="文件目录"
                 value={book}
                 onChange={(e) => changeBook(+e.target.value)}
-                disabled={busy}
+                disabled={previewing}
               >
                 {Array.from({ length: batch.done }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -330,27 +237,58 @@ export function Downloads({
                   type="button"
                   aria-current={book === i + 1 ? "true" : undefined}
                   onClick={() => changeBook(i + 1)}
-                  disabled={busy}
+                  disabled={previewing}
                 >
                   {groupName(i + 1)}
                 </button>
               ))}
             </nav>
             <div>
+              {mock && questionVersion(batch, book) && (
+                <small>
+                  第 {book} 套 · 版本{" "}
+                  {questionVersion(batch, book)?.slice(0, 10)}
+                  　练习和答案请使用同一版本。
+                </small>
+              )}
               {visible.filter((f) => !f.solution).map(row)}
               {mock &&
                 batch.formulaBooks &&
                 !batch.formulaBooks.includes(book) && (
                   <small>本卷未附独立公式表。</small>
                 )}
-              <h3>答案与复盘</h3>
-              {visible.filter((f) => f.solution).map(row)}
               {index && (
                 <>
                   <h3>全章总览</h3>
                   {row(index)}
                 </>
               )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="exam-reveal"
+                aria-expanded={answers}
+                aria-controls="exam-solutions"
+                onClick={() => include(!answers)}
+              >
+                {answers ? "收起" : "展开"}答案与复盘
+              </Button>
+              <div id="exam-solutions" hidden={!answers}>
+                {visible.filter((f) => f.solution).map(row)}
+                <p>
+                  完整版包含{label(practice)}和
+                  {label(full.filter((f) => f.solution))}。
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={packing}
+                  onClick={() => run({ kind: "zip", files: full })}
+                >
+                  <FileArchive />
+                  下载含答案完整版 ZIP · {full.length} 份
+                </Button>
+              </div>
             </div>
           </div>
         </>

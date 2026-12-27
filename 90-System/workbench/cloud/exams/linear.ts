@@ -481,7 +481,10 @@ export function market(nearbyText: string, y: "p" | "q") {
       (_, name, x) => (x === "p" ? "q" : "p") + name[0] + "=",
     )
     .replace(/\.(?=\s|$)/gu, ";")
-    .replace(/\b(and|with|where|supply|demand|price|quantity)\b/gu, ";$1");
+    .replace(
+      /\b(and|with|where|supply|demand|price|quantity|at|when)\b/gu,
+      ";$1",
+    );
   const equations = new Map<string, Pair[]>();
   for (const m of text.matchAll(
     /(?:^|[^a-z0-9])([qp])([ds])?(?:\([pq]\))?\s*=\s*([-+*/()\d.\sqpds]+)(?=$|[,;:。；，：\n]|[\p{Script=Han}])/gu,
@@ -526,11 +529,10 @@ function meeting(a: Pair, b: Pair): Pair | undefined {
   const y = a[0] * x + a[1];
   if (Number.isFinite(x) && Number.isFinite(y)) return [x, y];
 }
+const priceControl =
+  /(?:\b(?:price )?(?:ceiling|cap|maximum price|floor|minimum price)\b|价格上限|价格下限|限价|最高价|最低价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u;
 function controlledPrice(text: string) {
-  const m =
-    /(?:\b(?:price )?(?:ceiling|cap|maximum price|floor|minimum price)\b|价格上限|价格下限|限价)\s*(?:(?:is|of|at|set|equal to|为|是|定为)\s*)*(?:p(?:_?\(?c\)?)?\s*)?[:=]?\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?!\d)/u.exec(
-      plain(text),
-    );
+  const m = priceControl.exec(plain(text));
   return m ? scalar(m[1]) : undefined;
 }
 function report(text: string) {
@@ -614,7 +616,7 @@ type AnswerPart = { ask: string; answer: string; steps: { text: string }[] };
 
 // A rounded display has a tolerance of half a unit in the last printed
 // place, only when the question or response calls it approximate.
-function agrees(raw: string, expected: number, context: string) {
+export function agrees(raw: string, expected: number, context: string) {
   const n = scalar(raw);
   if (n === undefined) return;
   if (close(n, expected)) return true;
@@ -715,10 +717,14 @@ function quantities(
   )
     return;
   const limit = controlledPrice(input);
+  // Strip the whole control first. Neither "at a price ceiling of 20"
+  // nor "a ceiling at P=20" independently sets the transaction price.
   const prices = [
-    ...text.matchAll(
-      /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\bat p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)/gu,
-    ),
+    ...text
+      .replace(priceControl, "")
+      .matchAll(
+        /(?:\bat (?:(?:a|the) )?(?:market )?price (?:of |= *)?|\b(?:at |when )?p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z]|\s*[+*/-])/gu,
+      ),
   ].map((m) => scalar(m[1]));
   if (new Set([...prices, limit].filter((n) => n !== undefined)).size > 1)
     return;
@@ -726,10 +732,14 @@ function quantities(
   let qd: number | undefined, qs: number | undefined;
   if (d && s && point && price !== undefined && d[0] < 0 && s[0] > 0) {
     // A non-binding price control leaves the clearing price in effect.
+    // A control stated as "a ceiling of P=8" is still a ceiling. An
+    // explicit request to evaluate at that price is a separate case.
     if (limit !== undefined && !prices.length) {
-      if (/ceiling|maximum price|price cap|价格上限|最高限价/u.test(text))
+      if (
+        /ceiling|maximum price|price cap|价格上限|最高限价|最高价/u.test(text)
+      )
         price = Math.min(price, point[1]);
-      if (/floor|minimum price|价格下限|最低限价/u.test(text))
+      if (/floor|minimum price|价格下限|最低限价|最低价/u.test(text))
         price = Math.max(price, point[1]);
     }
     qd = (price - d[1]) / d[0];
@@ -747,6 +757,119 @@ function quantities(
   }
   if (qd !== undefined && qs !== undefined && qd >= 0 && qs >= 0)
     return { qd, qs, qt: Math.min(qd, qs) };
+}
+// Independent of the solution and key. Only compare labelled functions of
+// one unchanged market, never a shift, a second regime or a trial value.
+export function marketAtPrice(input: string) {
+  const curves = market(input, "p");
+  const demand = curves.get("d"),
+    supply = curves.get("s");
+  if (demand?.length !== 1 || supply?.length !== 1) return;
+  const d = demand[0],
+    s = supply[0];
+  const point = meeting(d, s);
+  const values = quantities(input, d, s, point);
+  if (!values) return;
+  const control = controlledPrice(input);
+  return {
+    ...values,
+    clearingPrice: point?.[1],
+    changed(work: string) {
+      const other = market(work, "p");
+      const limit = controlledPrice(work);
+      return (
+        other.get("d")?.some((v) => !same(d, v)) ||
+        other.get("s")?.some((v) => !same(s, v)) ||
+        (limit !== undefined && control !== undefined && !close(limit, control))
+      );
+    },
+  };
+}
+
+// A shortage can be the context for a clearing price or a share, rather
+// than the quantity requested. Use the same units in both answer checks.
+type MarketMeasure = { kind: "price" | "percent" | "ratio"; value: number };
+// Only an explicit request identifies a distinct operation for duplicate
+// detection. A worked answer or a list of options cannot establish intent.
+export function gapTarget(ask: string) {
+  const text = quantityText(ask);
+  if (/\b(?:percent(?:age)?|per cent)\b|%|百分/u.test(text)) return "percent";
+  if (/\b(?:ratio|fraction|proportion|share)\b|比例|比率|占比/u.test(text))
+    return "ratio";
+  if (
+    /\b(?:what|which|find|determine|calculate) (?:is )?(?:the )?(?:(?:equilibrium|(?:market[ -])?clearing) price\b|price (?:would |will |that |must |(?:is (?:needed|required) )?to )?(?:clear|remove|eliminate|resolve)s?\b)|(?:求|计算)(?:均衡|出清)价|(?:什么|哪个|何种)价格(?:可以|能)?消除/u.test(
+      text,
+    )
+  )
+    return "price";
+  if (
+    /\b(?:traded|sold|qt|(?:what|which|find|calculate|determine) (?:is )?(?:the )?price|price (?:increase|decrease|change)|how much (?:must|should) (?:the )?price)\b|成交|价格变动|价格变化/u.test(
+      text,
+    )
+  )
+    return "unknown";
+  if (
+    /(?:\b(?:what is|how (?:large|big) is|calculate|find|determine) (?:the )?(?:(?:size|magnitude|amount) of (?:the )?)?(?:shortage|excess demand)\b|(?:求|计算)(?:短缺量|超额需求)|(?:短缺量|超额需求)(?:是|为)?多少)[?？.。]?\s*$/u.test(
+      text,
+    )
+  )
+    return "gap";
+}
+export function gapMeasure(
+  ask: string,
+  shortage: boolean,
+  surplus: boolean,
+  amounts?: Quantities,
+  clearingPrice?: number,
+): MarketMeasure | "gap" | "unknown" {
+  const target = gapTarget(ask);
+  if (target === "unknown") return "unknown";
+  if (target === "price")
+    return clearingPrice === undefined
+      ? "unknown"
+      : { kind: "price", value: clearingPrice };
+  if (target === "percent" || target === "ratio") {
+    const text = quantityText(ask);
+    // A percentage without its base is ambiguous. Never silently use the
+    // number of units, or assume that demand is always the denominator.
+    const bases = [
+      ...text.matchAll(
+        /(?:(?:\b(?:percent(?:age)?|per cent|fraction|proportion|share)|%) of |\b(?:shortage|surplus|excess demand|excess supply) to |占\s*)(?:the )?(\b(?:demand|supply|qd|qs)\b|需求|供给|供应)/gu,
+      ),
+    ];
+    if (!amounts || bases.length !== 1 || shortage === surplus)
+      return "unknown";
+    const base = /^(?:demand|qd|需求)$/u.test(bases[0][1])
+      ? amounts.qd
+      : amounts.qs;
+    if (!base) return "unknown";
+    const gap = shortage ? amounts.qd - amounts.qs : amounts.qs - amounts.qd;
+    return {
+      kind: target,
+      value: Math.max(0, gap) / base,
+    };
+  }
+  // Directional options may still be checked against the computed gap
+  // when the prompt alone doesn't identify a distinct operation.
+  return "gap";
+}
+export function matchesMeasure(
+  measure: MarketMeasure,
+  raw: string,
+  context: string,
+) {
+  const text = report(raw).trim().replace(/。$/u, "");
+  if (measure.kind === "price") {
+    const amount =
+      claims(text).get("p") ??
+      text
+        .replace(/^[£€¥]\s*/u, "")
+        .replace(/\s*(?:credits?(?: per unit)?|dollars?|元)$/u, "");
+    return agrees(amount, measure.value, context);
+  }
+  const amount = text.replace(/\s*(?:\\?%|per ?cent)$/u, "");
+  const scale = amount !== text || measure.kind === "percent" ? 100 : 1;
+  return agrees(amount, measure.value * scale, context);
 }
 export function checkRelations(
   stem: string,
@@ -827,7 +950,17 @@ export function checkRelations(
     original &&
     measures &&
     close(measures.qd, measures.qs);
-  const gap = shortage || surplus;
+  const measure =
+    shortage || surplus
+      ? gapMeasure(
+          question,
+          shortage,
+          surplus,
+          measures,
+          known ? original?.[1] : undefined,
+        )
+      : undefined;
+  const gap = measure === "gap";
   let value: number | undefined, target: string | undefined;
   let difference: number | undefined;
   if (gap) {
@@ -847,6 +980,7 @@ export function checkRelations(
         return false;
     }
   } else if (
+    !measure &&
     measures &&
     quantityTarget &&
     !equilibrium &&
@@ -854,7 +988,7 @@ export function checkRelations(
   ) {
     target = quantityTarget;
     value = measures[quantityTarget];
-  } else if (expected && (equilibrium || crosses)) {
+  } else if (!measure && expected && (equilibrium || crosses)) {
     const first = known
       ? quantityTarget === "qt" ||
         /quantity|volume|数量|均衡量|\bq\b/u.test(focus)
@@ -879,6 +1013,9 @@ export function checkRelations(
       if (exact !== undefined && agrees(m[2], exact, context) === false)
         return false;
     }
+    if (typeof measure === "object")
+      return matchesMeasure(measure, raw, context);
+    if (measure === "unknown") return;
     if (measures) {
       const labelled = readings(quantityText(raw)).filter(
         ([key]) => !hypothetical || key === "qt",
@@ -996,7 +1133,7 @@ export function checkRelations(
         return false;
     }
   }
-  if (measures) {
+  if (measures || typeof measure === "object") {
     for (const step of p.steps) {
       const text = quantityText(step.text);
       if (
@@ -1005,6 +1142,35 @@ export function checkRelations(
         )
       )
         continue;
+      if (typeof measure === "object" && measure.kind === "price") {
+        // Worked steps can contain the posted price and quantities at both
+        // prices. Only a labelled clearing price makes an equilibrium claim.
+        for (const m of text.matchAll(
+          /\b(?:(?:equilibrium|(?:market[ -])?clearing) price\b|p(?:\^\(?\*\)?|\*))|(?:出清|均衡)价格/gu,
+        )) {
+          const stated = claims(text.slice(m.index)).get("p");
+          if (
+            stated &&
+            agrees(stated, measure.value, text + " " + focus) === false
+          )
+            return false;
+        }
+        continue;
+      }
+      if (!measures) continue;
+      if (typeof measure === "object") {
+        for (const m of text.matchAll(
+          /\b(shortage|surplus|excess demand|excess supply) (?:is |of |equals |[=:] *)?(\d+(?:\.\d+)?)\s*\\?% of (?:the )?(?:demand|supply|qd|qs)\b/gu,
+        )) {
+          const less = m[1] === "shortage" || m[1] === "excess demand";
+          const stated = gapMeasure(m[0], less, !less, measures);
+          if (
+            typeof stated === "object" &&
+            matchesMeasure(stated, m[2], text + " " + focus) === false
+          )
+            return false;
+        }
+      }
       for (const [key, v] of readings(text)) {
         if (hypothetical && key !== "qt") continue;
         if (agrees(v, measures[key], text + " " + focus) === false)

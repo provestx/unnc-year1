@@ -1,7 +1,15 @@
+import { validGuidedVersions } from "./guided-answers";
+import { recordedDontKnow } from "./history-status";
+import { followupStateSchema } from "./domain";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
-import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
+import {
+  guidedSubmissionSchema,
+  gradeSchema,
+  gradeFailureSchema,
+  type ValidatedGrade,
+} from "./domain";
 import { recoverEncodedGradeDisplay } from "./decode-grade-json";
 import { z } from "zod";
 import { uuid, sourceUnitSchema } from "../stage2-contracts";
@@ -19,6 +27,7 @@ export type GradingReport = {
   state: LearningSession["state"];
   readOnly: boolean;
   mode: "recall" | "drill" | "understanding";
+  followupState?: LearningSession["followupState"];
   jobOperationId?: string;
   jobDelivery?: NonNullable<LearningSession["job"]>["delivery"];
   jobAnswerIds?: readonly string[];
@@ -45,6 +54,7 @@ const reportSchema = z
     state: z.enum(["active", "archived"]),
     readOnly: z.boolean(),
     mode: z.union([storedRecallModeSchema, z.literal("understanding")]),
+    followupState: followupStateSchema.optional(),
     jobOperationId: uuid.optional(),
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
@@ -99,6 +109,7 @@ const reportSchema = z
                       .optional(),
                     savedAt: z.string().datetime({ offset: true }),
                     grade: gradeSchema.shape.items.element.nullable(),
+                    guidedSubmission: guidedSubmissionSchema.optional(),
                   })
                   .strict(),
               )
@@ -130,16 +141,22 @@ export function cachedGradingReport(
     new Set(value.questions.map((q) => q.questionId)).size !==
       value.questions.length ||
     value.questions.reduce((n, q) => n + q.answers.length, 0) > 100 ||
-    value.questions.some((q) =>
-      q.answers.some(
-        (a) =>
-          a.questionId !== q.questionId ||
-          (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
-          (a.grade &&
-            (!a.text.trim() ||
-              a.grade.answerId !== a.answerId ||
-              a.grade.questionId !== q.questionId)),
-      ),
+    value.questions.some(
+      (q) =>
+        !validGuidedVersions({
+          answers: q.answers,
+          guided:
+            value.mode === "drill" ? { questionId: q.questionId } : undefined,
+        }) ||
+        q.answers.some(
+          (a) =>
+            a.questionId !== q.questionId ||
+            (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
+            (a.grade &&
+              (!a.text.trim() ||
+                a.grade.answerId !== a.answerId ||
+                a.grade.questionId !== q.questionId)),
+        ),
     ) ||
     (value.failures &&
       (new Set(value.failures.map((item) => item.answerId)).size !==
@@ -168,7 +185,12 @@ export function gradingReport(session: LearningSession): GradingReport {
   const answersByQuestion = new Map<string, LearningSession["answers"]>();
   for (const answer of session.answers) {
     const answers = answersByQuestion.get(answer.questionId) ?? [];
-    answers.push(answer);
+    // Normalize the legacy guided sentinel for display only. Never rewrite evidence.
+    answers.push(
+      session.guided && recordedDontKnow(answer, true)
+        ? { ...answer, kind: "dont_know" }
+        : answer,
+    );
     answersByQuestion.set(answer.questionId, answers);
   }
   return {
@@ -183,6 +205,7 @@ export function gradingReport(session: LearningSession): GradingReport {
     state: session.state,
     readOnly: Boolean(session.readOnly),
     mode: session.mode || "recall",
+    ...(session.followupState ? { followupState: session.followupState } : {}),
     jobState: session.job?.state ?? null,
     ...(session.job
       ? {
@@ -245,6 +268,7 @@ export function reportAnswer(
     answerId && question.answers.find((a) => a.answerId === answerId);
   if (selected) return selected;
   const latest = question.answers.at(-1);
+  if (report.mode === "drill" && !operationId) return latest;
   if (operationId && report.jobOperationId !== operationId)
     return latest && { ...latest, grade: null };
   if (report.jobAnswerIds?.length) {

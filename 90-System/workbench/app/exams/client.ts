@@ -7,6 +7,8 @@ import type {
   Inputs,
   Batch,
   Reading,
+  Question,
+  QuestionIssue,
   BatchSummary,
   ScanExam,
   ScanProgress,
@@ -24,7 +26,13 @@ export type Preview = {
   page: number;
   total: number;
 };
+export type CorrectionDraft = {
+  issue: QuestionIssue;
+  question: Pick<Question, "stem" | "options" | "parts" | "refs">;
+  calculation?: { qd: number; qs: number; excessDemand: number };
+};
 type Result = {
+  draft?: CorrectionDraft;
   batch: Batch;
   scan: ScanProgress;
   coverage: Omit<ScanProgress, "busy">;
@@ -43,6 +51,7 @@ export const unitName = (unit: string, page: number) =>
 const errors: Record<string, string> = {
   SOURCE_UNAVAILABLE: "资料已变更、撤回或不属于所选课程。请重新选择。",
   NO_PAGE_TEXT: "所选范围缺少可读正文。请先完成识别或更换页码。",
+  REVISION_CONFLICT: "文件版本已更新，请从考试库重新打开。",
   NOT_FOUND: "没有找到已保存的内容，请返回选材。",
   INVALID_INPUT: "请检查题型、分值、页码和所选范围。",
   AUTH_REQUIRED: "请重新登录。",

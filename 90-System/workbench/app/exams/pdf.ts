@@ -1,4 +1,13 @@
-import { documentPlan } from "./paper-plan";
+import {
+  documentPlan,
+  answerLetter,
+  currentEdition,
+  timeBudget,
+  reviewAdvice,
+  sourceNote,
+  sourceQuote,
+  valueNote,
+} from "./paper-plan";
 import { withChinese } from "../../lib/exams/language";
 import {
   score,
@@ -12,6 +21,7 @@ import {
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
+import { chapterDisplay } from "./notes-display";
 
 export type Edition = {
   batch: Batch;
@@ -144,28 +154,45 @@ function plot(p: Paper, c: Chart) {
   p.gap(8);
 }
 
-export async function makePdf({ batch, book, part, course, reading }: Edition) {
-  const plan = documentPlan(batch, part),
+export async function makePdf(
+  { batch, book, part, course, reading }: Edition,
+  signal?: AbortSignal,
+) {
+  if (!currentEdition(batch, book, reading))
+    throw new Error("本卷已更新或仍有题目需修正，请重新打开考试记录。");
+  const plan = documentPlan(batch, part, reading),
     mock = batch.input.mode === "mock",
     title = part === "paper" && !mock ? "独立练习" : titles[part];
   const ref = (mock ? "Mock paper " : "Topic ") + String(book).padStart(2, "0");
+  const version = reading.questionVersion
+    ? "    /    " + reading.questionVersion.slice(0, 10)
+    : "";
   const name = course + " · " + (part === "index" ? "" : ref + " · ") + title;
-  const p = await createPaper([reading, plan], name, name);
+  const p = await createPaper([reading, plan], name, name, signal);
   const paper = part === "paper",
     sheet = part === "sheet",
     key = part === "key";
   const sum = score(plan);
-  function references(rs?: Reference[]) {
+  function references(rs?: Reference[], question?: Question) {
     for (const r of rs ?? [])
       p.para(
-        batch.sources[r.source - 1].title +
+        (question ? sourceNote(batch, r) + " · " : "") +
+          (part === "notes"
+            ? "资料 " + r.source
+            : batch.sources[r.source - 1].title) +
           "  /  " +
           unitName(r.unit, r.page) +
-          "   “" +
-          r.excerpt +
-          "”",
+          "   " +
+          (question ? sourceQuote(batch, r) : "“" + r.excerpt + "”"),
         { indent: 12, size: 9, color: "#424242", gap: 3 },
       );
+    if (question && valueNote(question))
+      p.para(valueNote(question), {
+        indent: 12,
+        size: 9,
+        color: "#424242",
+        gap: 3,
+      });
   }
   function glossary(rows: Chapter["index"]) {
     if (!rows.length) return;
@@ -202,7 +229,9 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   if (paper && mock) {
     p.gap(50);
     p.para(
-      "PRACTICE EXAMINATION      /      " + String(book).padStart(2, "0"),
+      "PRACTICE EXAMINATION      /      " +
+        String(book).padStart(2, "0") +
+        version,
       { size: 11, bold: true, gap: 18 },
     );
     p.rule(p.y, 483, 56, 1.2);
@@ -215,7 +244,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     let time = 0,
       used = 0;
     p.table(
-      ["Section", "Question type", "Items", "Marks", "Suggested time"],
+      ["Section", "Question type", "Items", "Marks", "Budgeted time"],
       plan.sections.map((s, i) => {
         used += s.marks * s.count;
         const until = Math.round((plan.minutes * used) / sum),
@@ -249,7 +278,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     );
     p.newPage();
   } else {
-    p.para(part === "index" ? "STUDY INDEX" : ref.toUpperCase(), {
+    p.para(part === "index" ? "STUDY INDEX" : ref.toUpperCase() + version, {
       bold: true,
       size: 10,
       gap: 7,
@@ -257,7 +286,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     p.para(title, { size: 21, bold: true, gap: 8 });
     p.para(
       mock
-        ? course + "   /   " + sum + " marks"
+        ? course + "   /   " + plan.minutes + " minutes   /   " + sum + " marks"
         : part === "index"
           ? course
           : plan.topics[book - 1],
@@ -283,12 +312,14 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     );
   }
   if (part === "notes" && reading.chapter) {
-    const { concepts, gaps } = reading.chapter;
-    p.para(
-      "章节导航   /   " +
-        concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
-      { size: 10 },
-    );
+    const { concepts } = reading.chapter;
+    const notes = chapterDisplay(batch, reading.chapter);
+    if (concepts.length > 1)
+      p.para(
+        "章节导航   /   " +
+          concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
+        { size: 10 },
+      );
     for (const [i, c] of concepts.entries()) {
       p.heading(i + 1 + "   " + c.heading);
       p.para(withChinese(c.body, c.bodyZh));
@@ -304,12 +335,16 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         p.para(label, { bold: true, keep: height < 186 ? height : 64 });
         p.para(body, opts);
       }
-      references(c.refs);
+      for (const ref of notes.references?.[i] ?? [])
+        p.para(
+          ref.label + "  /  " + ref.location + "   “" + ref.excerpt + "”",
+          { indent: 12, size: 9, color: "#424242", gap: 3 },
+        );
     }
     const scopeStyle = { size: 10, gap: 4 };
-    if (gaps) p.para("缺少依据    " + gaps, scopeStyle);
+    for (const [label, text] of notes.warnings)
+      p.para(label + "    " + text, scopeStyle);
     if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
-    if (plan.unknown) p.para("尚待核实    " + plan.unknown, scopeStyle);
   }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {
@@ -331,15 +366,7 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   }
   if (key) {
     const choices = reading.questions.flatMap((q, i) =>
-      q.correct
-        ? [
-            [
-              "Q" + (i + 1),
-              q.unverifiedParts?.includes(0) ? "待核对" : letter(q.correct - 1),
-              String(total(q)),
-            ],
-          ]
-        : [],
+      q.correct ? [["Q" + (i + 1), answerLetter(q), String(total(q))]] : [],
     );
     if (choices.length)
       p.table(["Question", "Answer", "Marks"], choices, [0.4, 0.3, 0.3]);
@@ -354,20 +381,19 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
         levels[section.level] +
           "   /   " +
           marks +
-          " 分   /   建议 " +
-          (Math.round((plan.minutes * marks * 10) / sum) / 10 || "不足 0.1") +
-          " 分钟",
+          " 分   /   " +
+          timeBudget(plan, marks) +
+          (q.correct ? "   /   参考答案 " + answerLetter(q) : ""),
         { size: 10 },
       );
-      if (q.strategy) p.para("解题策略    " + q.strategy);
+      if (q.strategy) p.para(reviewAdvice(q.strategy));
       for (const [j, r] of q.parts.entries())
         p.para(
           (q.parts.length > 1 ? sub(j) + "   " : "") +
-            "易错点与改进    " +
-            withChinese(r.review, r.reviewZh),
+            reviewAdvice(withChinese(r.review, r.reviewZh), "易错点与改进"),
           { indent: 14 },
         );
-      references(q.refs);
+      references(q.refs, q);
       continue;
     }
     const header = mock
@@ -511,16 +537,18 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
           q.eliminations.map((reason, i) => [letter(i), reason]),
           [0.13, 0.87],
         );
-      references(q.refs);
+      references(q.refs, mock ? q : undefined);
     }
     p.gap(16);
   }
-  if (key || part === "notes" || part === "review" || part === "formula")
-    p.para("AI 生成的练习材料，请结合原文核对推导、图表与评分建议。", {
-      size: 9,
-      color: "#555555",
-    });
-  return { file: await p.finish(), name };
+  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
+  // Never spill a stand-alone disclaimer onto an otherwise empty page.
+  const remind =
+    key || part === "notes" || part === "review" || part === "formula";
+  return {
+    file: await p.finish(remind ? reminder : undefined),
+    name,
+  };
 }
 
 export function saveFile(file: Blob, name: string, extension: "pdf" | "zip") {
@@ -536,7 +564,7 @@ export function saveFile(file: Blob, name: string, extension: "pdf" | "zip") {
 }
 
 export async function downloadPdf(edition: Edition, signal?: AbortSignal) {
-  const { file, name } = await makePdf(edition);
+  const { file, name } = await makePdf(edition, signal);
   signal?.throwIfAborted();
   saveFile(file, name, "pdf");
 }

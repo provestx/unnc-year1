@@ -65,11 +65,86 @@ async function authenticationExpired(
   }
   return false;
 }
+export type PdfEvidence = {
+  passages: { page: number; text: string; id: string }[];
+  onPick: (page: number, passageId?: string, excerpt?: string) => void;
+  onQuery: (query: string) => void;
+  onTotal: (pages: number) => void;
+};
+
+function EvidenceResults({
+  evidence,
+  query,
+  hits,
+  total,
+  clear,
+}: {
+  evidence: PdfEvidence;
+  query: string;
+  hits: Map<number, string>;
+  total: number;
+  clear: () => void;
+}) {
+  const needle = query.toLocaleLowerCase();
+  const byNumber =
+    /^[1-9]\d{0,3}$/.test(query) && Number(query) <= total
+      ? Number(query)
+      : null;
+  const results = new Map<number, { id?: string; preview: string }[]>();
+  for (const [page, preview] of hits) results.set(page, [{ preview }]);
+  if (byNumber) results.set(byNumber, [{ preview: "" }]);
+  for (const passage of evidence.passages) {
+    if (passage.page > total) continue;
+    const normalized = passage.text.replace(/\s+/gu, " ");
+    const index = normalized.toLocaleLowerCase().indexOf(needle);
+    if (index < 0 && passage.page !== byNumber) continue;
+    const current = results.get(passage.page);
+    const preview = normalized.slice(
+      Math.max(0, index - 38),
+      Math.max(0, index) + needle.length + 52,
+    );
+    const item = { id: passage.id, preview };
+    if (current?.[0]?.id) current.push(item);
+    else results.set(passage.page, [item]);
+  }
+  return (
+    <div className="understanding-search-results" aria-label="原文与讲解依据">
+      <p>
+        {results.size
+          ? "找到 " + results.size + " 页，点选后核对原文。"
+          : "未找到匹配文字，请换个词或页码。"}
+      </p>
+      {[...results]
+        .sort(([a], [b]) => a - b)
+        .map(([page, items]) =>
+          items.map(({ id, preview }, index) => (
+            <Button
+              type="button"
+              key={page + ":" + index}
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                clear();
+                evidence.onPick(page, id);
+              }}
+            >
+              <strong>
+                第 {page} 页 · {id ? "可讲解" : "需补原文"}
+              </strong>
+              <span>{preview}</span>
+            </Button>
+          )),
+        )}
+    </div>
+  );
+}
+
 export function PdfReader({
   url,
   name,
   page,
   onPageChange,
+  evidence,
   expectedOwner,
 }: {
   url: string;
@@ -77,6 +152,7 @@ export function PdfReader({
   page: number;
   onPageChange: (page: number, replace?: boolean) => void;
   expectedOwner?: string;
+  evidence?: PdfEvidence;
 }) {
   const textLayer = useRef<HTMLDivElement>(null);
   const pageText = useRef<{
@@ -109,6 +185,7 @@ export function PdfReader({
       query: string;
       attempt: number;
       pages: number[];
+      previews: Map<number, string>;
       scanned: number;
       done: boolean;
       limited: boolean;
@@ -126,6 +203,7 @@ export function PdfReader({
     let active = true;
     const controller = new AbortController();
     const pages: number[] = [];
+    const previews = new Map<number, string>();
     if (searchPages.current?.doc !== doc)
       searchPages.current = { doc, characters: 0, pages: new Map() };
     const cachedPages = searchPages.current;
@@ -150,7 +228,7 @@ export function PdfReader({
             normalized = content.items
               .map((item) => ("str" in item ? item.str : ""))
               .join(" ")
-              .toLocaleLowerCase();
+              .replace(/\s+/gu, " ");
             // Bound private search text to this document and a small budget.
             if (
               cachedPages.pages.size < 100 &&
@@ -160,8 +238,19 @@ export function PdfReader({
               cachedPages.characters += normalized.length;
             }
           }
-          if (normalized.includes(searchQuery.toLocaleLowerCase()))
+          const hit = normalized
+            .toLocaleLowerCase()
+            .indexOf(searchQuery.toLocaleLowerCase());
+          if (hit >= 0) {
             pages.push(n);
+            previews.set(
+              n,
+              normalized.slice(
+                Math.max(0, hit - 38),
+                hit + searchQuery.length + 52,
+              ),
+            );
+          }
           scanned = n;
           if (n % 10 === 0)
             setSearchResult({
@@ -169,6 +258,7 @@ export function PdfReader({
               query: searchQuery,
               attempt: searchAttempt,
               pages: [...pages],
+              previews: new Map(previews),
               scanned,
               done: false,
               limited: false,
@@ -180,6 +270,7 @@ export function PdfReader({
             query: searchQuery,
             attempt: searchAttempt,
             pages,
+            previews,
             scanned,
             done: true,
             limited: scanned < doc.numPages,
@@ -201,6 +292,7 @@ export function PdfReader({
             query: searchQuery,
             attempt: searchAttempt,
             pages,
+            previews,
             scanned,
             done: true,
             limited: false,
@@ -213,7 +305,36 @@ export function PdfReader({
       controller.abort();
     };
   }, [doc, searchQuery, searchAttempt, expectedOwner]);
+  const reportTotal = useEffectEvent((pages: number) =>
+    evidence?.onTotal(pages),
+  );
+  useEffect(() => {
+    if (doc) reportTotal(doc.numPages);
+  }, [doc]);
+  const clearSearch = () => {
+    setSearchQuery("");
+    setSearchInput("");
+    setSearchResult(null);
+    evidence?.onQuery("");
+  };
   const shownPage = clampPage(page, doc?.numPages || page);
+  const pickSelection = () => {
+    if (!evidence) return;
+    const selected = window.getSelection();
+    if (
+      !loading &&
+      !error &&
+      selected &&
+      !selected.isCollapsed &&
+      textLayer.current?.contains(selected.anchorNode) &&
+      textLayer.current.contains(selected.focusNode)
+    ) {
+      const excerpt = selected.toString().replace(/\s+/gu, " ").trim();
+      if (!excerpt) return;
+      clearSearch();
+      evidence.onPick(shownPage, undefined, excerpt);
+    }
+  };
   const replacePage = useEffectEvent((value: number) =>
     onPageChange(value, true),
   );
@@ -519,15 +640,22 @@ export function PdfReader({
         onSubmit={(event) => {
           event.preventDefault();
           setSearchQuery(searchInput.trim().slice(0, 200));
+          evidence?.onQuery(searchInput.trim());
           setSearchAttempt((value) => value + 1);
         }}
       >
         <label>
-          搜索课件文字{" "}
+          {evidence ? "搜索课件文字或页码" : "搜索课件文字"}{" "}
           <Input
             value={searchInput}
             maxLength={200}
-            onChange={(event) => setSearchInput(event.target.value)}
+            onChange={(event) => {
+              setSearchInput(event.target.value);
+              if (evidence) {
+                setSearchQuery("");
+                evidence.onQuery(event.target.value.trim());
+              }
+            }}
             disabled={!doc}
           />
         </label>
@@ -541,17 +669,8 @@ export function PdfReader({
           <Search className="size-4" aria-hidden="true" />
           <span className="pdf-toolbar-text">搜索</span>
         </Button>
-        {searchQuery && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setSearchQuery("");
-              setSearchInput("");
-              setSearchResult(null);
-            }}
-          >
+        {(searchQuery || (evidence && searchInput)) && (
+          <Button type="button" size="sm" variant="ghost" onClick={clearSearch}>
             <ControlIcon icon={FilterX} />
             取消搜索
           </Button>
@@ -569,21 +688,35 @@ export function PdfReader({
               {searchResult.failed
                 ? "搜索未完成，请重试。"
                 : searchResult.done
-                  ? `搜索完成，找到 ${searchResult.pages.length} 个页面。${searchResult.limited ? `已检查前 ${searchResult.scanned} 页，后续页面未搜索。` : ""}`
+                  ? evidence
+                    ? searchResult.limited
+                      ? "已检查前 " + searchResult.scanned + " 页文字层。"
+                      : "已搜索课件和讲解片段。"
+                    : `搜索完成，找到 ${searchResult.pages.length} 个页面。${searchResult.limited ? `已检查前 ${searchResult.scanned} 页，后续页面未搜索。` : ""}`
                   : `正在搜索，已检查 ${searchResult.scanned} 页。`}{" "}
               扫描图片中没有文字层时无法搜索。
             </p>
-            {searchResult.pages.map((resultPage) => (
-              <Button
-                key={resultPage}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onPageChange(resultPage)}
-              >
-                <ControlIcon icon={FileText} />第 {resultPage} 页
-              </Button>
-            ))}
+            {evidence ? (
+              <EvidenceResults
+                evidence={evidence}
+                query={searchQuery}
+                hits={searchResult.previews}
+                total={doc.numPages}
+                clear={clearSearch}
+              />
+            ) : (
+              searchResult.pages.map((resultPage) => (
+                <Button
+                  key={resultPage}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onPageChange(resultPage)}
+                >
+                  <ControlIcon icon={FileText} />第 {resultPage} 页
+                </Button>
+              ))
+            )}
           </div>
         ))}
       {jumpError && (
@@ -621,7 +754,12 @@ export function PdfReader({
             role="img"
             aria-label={`${name} 第 ${shownPage} 页`}
           />
-          <div ref={textLayer} aria-hidden="true" />
+          <div
+            ref={textLayer}
+            aria-hidden="true"
+            onMouseUp={evidence ? pickSelection : undefined}
+            onTouchEnd={evidence ? pickSelection : undefined}
+          />
         </div>
         <p className="sr-only">{text}</p>
       </div>

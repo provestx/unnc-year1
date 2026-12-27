@@ -82,18 +82,22 @@ export const readExam = z
     page: z.coerce.number().int().min(1).max(2000).optional(),
     courseId: uuid.optional(),
     id: uuid.optional(),
+    draft: z.coerce.number().int().min(1).max(80).optional(),
     book: z.coerce.number().int().min(1).max(24).optional(),
     part: z.enum(printParts).optional(),
+    revision: uuid.optional(),
   })
   .strict()
   .refine(
     (i) =>
       Boolean(i.id) !== Boolean(i.courseId) &&
+      (!i.draft || (Boolean(i.id) && !i.part && !i.book)) &&
       (!i.preview || Boolean(i.courseId)) &&
       (Boolean(i.coverage) || (i.from === undefined && i.to === undefined)) &&
       (i.from ?? 1) <= (i.to ?? 2000) &&
       (!i.coverage || (Boolean(i.courseId) && !i.preview && !i.page)) &&
       Boolean(i.part) === Boolean(i.book) &&
+      (!i.revision || !!i.id) &&
       (!i.part || Boolean(i.id)),
   );
 // Only a bounded source selection crosses the wire. Page text and storage
@@ -138,6 +142,52 @@ export const writeExam = z.discriminatedUnion("action", [
 ]);
 export type Plan = z.infer<typeof blueprint>;
 export type Inputs = z.infer<typeof inputs>;
+// A position is relative to the original scheduled unit, even during a
+// sparse repair. Only numeric locators and known field names leave the server.
+export type ExamProblem = {
+  issue: ExamIssue;
+  slot?: number;
+  part?: number;
+  field?:
+    | "stem"
+    | "ask"
+    | "options"
+    | "answer"
+    | "steps"
+    | "review"
+    | "formulae"
+    | "refs"
+    | "topics"
+    | "rules"
+    | "language"
+    | "difficulty"
+    | "minutes"
+    | "sections"
+    | "partMarks"
+    | "optionCount"
+    | "instructions"
+    | "marks"
+    | "count"
+    | "evidence"
+    | "plan";
+  section?: number;
+  item?: number;
+  formula?: number;
+  source?: number;
+  page?: number;
+  line?: number;
+  span?: [number, number];
+};
+// Public diagnostics contain no answer, provider text or worked values.
+// Book and question numbers are one-based, including across sections.
+export type QuestionIssue = {
+  book: number;
+  number: number;
+  reason:
+    "no_match" | "multiple_matches" | "changed_conditions" | "wrong_answer";
+  source?: number;
+  page?: number;
+};
 export type Batch = {
   id: string;
   revision: string;
@@ -159,8 +209,20 @@ export type Batch = {
     | "service"
     | "blocked"
     | ExamIssue;
+  blueprintVersion?: string;
+  checkpoint?: {
+    attempts: number;
+    block?: "content" | "conflict" | "finish" | "tool";
+    lastTokens?: number;
+    remaining?: number[];
+    problems?: ExamProblem[];
+  };
   // Server-only decisions on the current ordinal. No provider text or answers.
   repair?: ExamIssue;
+  questionIssues?: QuestionIssue[];
+  questionVersions?: string[];
+  // Repair an already stored paper without overwriting its original rows.
+  revising?: true;
   missing?: "chapter" | "questions";
   sources: {
     title: string;
@@ -239,6 +301,8 @@ export type Chapter = {
   gaps: string;
 };
 export type Reading = {
+  // Identical on all projections of one immutable mock paper.
+  questionVersion?: string;
   formulae?: Chapter["index"];
   chapter?: Chapter;
   overview?: {
@@ -250,7 +314,7 @@ export type Reading = {
 export type Part = (typeof printParts)[number];
 export type BatchSummary = Pick<
   Batch,
-  "id" | "state" | "created" | "count" | "done"
+  "id" | "state" | "created" | "count" | "done" | "questionIssues"
 > & { mode: Inputs["mode"]; titles: string[] };
 export function schedule(mode: Inputs["mode"], plan: Plan, count: number) {
   if (mode === "notes")

@@ -84,6 +84,29 @@ function lines(text: string) {
   return { result, excerpts };
 }
 
+// A typography change is safe only when we can map both ends back to
+// whole tokens in the *same* selected page. NFKC would change exponents,
+// subscripts and fractions, so fold only the explicitly listed glyphs.
+function typography(text: string) {
+  const offsets = new Map<number, number>([[0, 0]]);
+  let folded = "";
+  for (const m of text.matchAll(/[−﹣－-]\s*(?=\d)|\s+(?=[%％])|./gu)) {
+    const c = m[0];
+    folded += /^[−﹣－-]/u.test(c)
+      ? "-"
+      : /^\s+$/u.test(c) && /[%％]/u.test(text[m.index + c.length])
+        ? ""
+        : /[０-９％ﬀﬁﬂﬃﬄ]/u.test(c)
+          ? c.normalize("NFKC")
+          : c
+              .replace(/[‘’]/gu, "'")
+              .replace(/[“”]/gu, '"')
+              .replace(/[‐‑]/gu, "-");
+    offsets.set(folded.length, m.index + c.length);
+  }
+  return { folded, offsets };
+}
+
 function quoteFrom(text: string, quote: string) {
   const blocked = blockedCuts(text);
   const options = [quote];
@@ -95,6 +118,24 @@ function quoteFrom(text: string, quote: string) {
       const end = at + literal.length;
       if (!blocked[at] && !blocked[end]) return text.slice(at, end);
       at = text.indexOf(literal, at + 1);
+    }
+  }
+  const { folded, offsets } = typography(text);
+  for (const option of options) {
+    const needle = typography(option).folded;
+    if (!needle) continue;
+    let at = folded.indexOf(needle);
+    while (at >= 0) {
+      const start = offsets.get(at),
+        end = offsets.get(at + needle.length);
+      if (
+        start !== undefined &&
+        end !== undefined &&
+        !blocked[start] &&
+        !blocked[end]
+      )
+        return text.slice(start, end);
+      at = folded.indexOf(needle, at + 1);
     }
   }
   return reject();

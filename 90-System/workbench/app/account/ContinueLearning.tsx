@@ -16,7 +16,7 @@ import {
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
 import { readSharedLearningHistory } from "@/lib/learning/shared-history";
-import { hasSavedResponse, latestAnswers } from "@/lib/learning/completion";
+import { learningAnswerCounts } from "@/lib/learning/history-status";
 import type { OwnedMaterial } from "@/lib/materials/display";
 import type { CourseIdentity, TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
@@ -103,10 +103,12 @@ export function ContinueLearning({
           const incomplete = (entry: LearningHistory[number]) =>
             entry.summary &&
             !entry.summary.readOnly &&
+            entry.summary.followupState !== "ended" &&
             entry.summary.sourceAvailable &&
-            (entry.summary.answeredQuestions +
-              (entry.summary.dontKnowQuestions ?? 0) <
-              entry.summary.totalQuestions ||
+            (entry.summary.followupState === "paused" ||
+              entry.summary.answeredQuestions +
+                (entry.summary.dontKnowQuestions ?? 0) <
+                entry.summary.totalQuestions ||
               (entry.mode === "drill" &&
                 entry.summary.status === "needs_correction"))
               ? 1
@@ -156,7 +158,7 @@ export function ContinueLearning({
           latest.summary.materialVersionId
         )
           throw new LearningClientError("SOURCE_UNAVAILABLE");
-        const answers = latestAnswers(full);
+        const counts = learningAnswerCounts(full);
         session = {
           sessionId: full.sessionId,
           revision: full.revision,
@@ -166,9 +168,10 @@ export function ContinueLearning({
           updatedAt: full.updatedAt,
           job: full.job ? { operationId: full.job.operationId } : null,
           continuation: learningContinuation(full),
-          remaining: full.source.questions.filter(
-            (q) => !hasSavedResponse(answers.get(q.questionId)),
-          ).length,
+          remaining:
+            counts.totalQuestions -
+            counts.answeredQuestions -
+            counts.dontKnowQuestions,
         };
       }
       if (signal.aborted) throw new Error("Read superseded");
@@ -246,7 +249,7 @@ export function ContinueLearning({
           <div className="today-continuation-meta">
             <span className="today-learning-mode">
               <BookOpen size={16} aria-hidden="true" />
-              {result.session.mode === "drill" ? "精细追问" : "回忆练习"}
+              {result.session.mode === "drill" ? "练错题" : "回忆练习"}
             </span>
             <span className="today-learning-status">{continuation.label}</span>
           </div>

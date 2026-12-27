@@ -22,6 +22,7 @@ await build({
   stdin: {
     contents: [
       'export * from "./cloud/model-domain-bridges.ts";',
+      'export {UNDERSTANDING_TEMPLATE} from "./cloud/learning/understanding-template.ts";',
       'export * from "./cloud/model-request-proof.ts";',
       'export * from "./cloud/model-execution.ts";',
       'export * from "./cloud/intake/budget.ts";',
@@ -31,6 +32,7 @@ await build({
       'export {createProductionOpenAITransport} from "./cloud/production-openai.ts";',
       'export {learningSourceFingerprint} from "./cloud/learning/source.ts";',
       'export {strictGradeValidator} from "./lib/learning/validation.ts";',
+      'export {bindGradeSources} from "./cloud/learning/source-binding.ts";',
       'export {LearningError} from "./lib/learning/domain.ts";',
       'export {PrivateLearningService} from "./cloud/learning/service.ts";',
       'export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";',
@@ -1872,79 +1874,101 @@ test("unavailable Luna operation lookup cannot be declared not sent", async (t) 
   assert.equal(sends, 0);
 });
 
-test("Luna synthetic guided follow-up uses the saved question and answer", async (t) => {
-  const f = await fixture(t);
-  const e = clone(evidence);
-  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
-  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
-  const authority = api.createSyntheticModelProofAuthority(
-    { ...e, provider: "openai" },
-    templates,
-  );
-  const learning = clone(f.learning);
-  learning.guided = {
-    basis: { sessionId: crypto.randomUUID(), answerId: crypto.randomUUID() },
-    questionId: learning.answers[0].questionId,
-    prompt: "Which synthetic concept?",
-    state: "answering",
-  };
-  learning.requestHash = await api.learningModelHash(learning);
-  const opts = f.options();
-  let calls = 0;
-  const pair = f.bridge({
-    authority,
-    execution: {
-      ...opts.execution,
-      guard: f.guard(f.store, {
-        priceRevision: e.priceVersion,
-        syntheticCnyMicrosPerUsd: 7_000_000,
-      }),
-      transport: async (body) => {
-        calls++;
-        const sent = JSON.parse(
-          JSON.parse(JSON.parse(body).messages[1].content).source,
-        );
-        assert.equal(sent.guided.prompt, "Which synthetic concept?");
-        assert.equal(sent.guided.questionId, learning.guided.questionId);
-        assert.equal(sent.guided.basis, undefined);
-        const output = grade(sent);
-        output.items[0].keyPoints = ["Synthetic concept"];
-        output.items[0].nextPrompt = "Which condition applies?";
-        return Response.json({
-          model: "gpt-6-luna",
-          choices: [
-            {
-              index: 0,
-              finish_reason: "stop",
-              message: {
-                role: "assistant",
-                content: JSON.stringify(output),
-                refusal: null,
+for (const supplement of [false, true])
+  test(`Luna synthetic guided follow-up uses the saved question and answer${supplement ? " and confirmed prior text" : ""}`, async (t) => {
+    const f = await fixture(t);
+    const e = clone(evidence);
+    e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+    e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+    const authority = api.createSyntheticModelProofAuthority(
+      { ...e, provider: "openai" },
+      templates,
+    );
+    const learning = clone(f.learning);
+    learning.guided = {
+      basis: { sessionId: crypto.randomUUID(), answerId: crypto.randomUUID() },
+      questionId: learning.answers[0].questionId,
+      prompt: "Which synthetic concept?",
+      state: "answering",
+    };
+    if (supplement) {
+      learning.guided.priorAnswers = ["Synthetic original, verbatim."];
+      learning.answers[0].guidedSubmission = {
+        mode: "supplement",
+        baseAnswerId: crypto.randomUUID(),
+      };
+    }
+    learning.requestHash = await api.learningModelHash(learning);
+    const opts = f.options();
+    let calls = 0;
+    const pair = f.bridge({
+      authority,
+      execution: {
+        ...opts.execution,
+        guard: f.guard(f.store, {
+          priceRevision: e.priceVersion,
+          syntheticCnyMicrosPerUsd: 7_000_000,
+        }),
+        transport: async (body) => {
+          calls++;
+          const sent = JSON.parse(
+            JSON.parse(JSON.parse(body).messages[1].content).source,
+          );
+          assert.equal(sent.guided.prompt, "Which synthetic concept?");
+          assert.equal(sent.guided.questionId, learning.guided.questionId);
+          assert.equal(sent.guided.basis, undefined);
+          assert.equal(sent.answers[0].guidedSubmission, undefined);
+          assert.deepEqual(
+            sent.guided.priorAnswers,
+            learning.guided.priorAnswers,
+          );
+          assert.equal(Boolean(sent.guided.gradingRule), supplement);
+          if (supplement)
+            assert.ok(
+              !body.includes(learning.answers[0].guidedSubmission.baseAnswerId),
+            );
+          const output = grade(sent);
+          output.items[0].keyPoints = supplement
+            ? ["A", "B", "C", "Additional text"]
+            : ["Synthetic concept"];
+          output.items[0].nextPrompt = "Which condition applies?";
+          return Response.json({
+            model: "gpt-6-luna",
+            choices: [
+              {
+                index: 0,
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify(output),
+                  refusal: null,
+                },
               },
+            ],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 10,
+              total_tokens: 1010,
             },
-          ],
-          usage: {
-            prompt_tokens: 1000,
-            completion_tokens: 10,
-            total_tokens: 1010,
-          },
-        });
+          });
+        },
+        verifySettlement: async () => ({
+          currency: "CNY",
+          chargedCostMicros: 3553,
+          settlementRef: "synthetic-luna",
+        }),
       },
-      verifySettlement: async () => ({
-        currency: "CNY",
-        chargedCostMicros: 3553,
-        settlementRef: "synthetic-luna",
-      }),
-    },
+    });
+    const output = await pair.learningModel.grade(
+      learning,
+      undefined,
+      async () => {},
+    );
+    assert.equal(output.items[0].questionId, learning.guided.questionId);
+    if (supplement)
+      assert.equal(output.items[0].keyPoints[3], "Additional text");
+    assert.equal(calls, 1);
   });
-  const output = await pair.learningModel.grade(
-    learning,
-    undefined,
-    async () => {},
-  );
-  assert.equal(output.items[0].questionId, learning.guided.questionId);
-  assert.equal(calls, 1);
-});
 
 test("authenticated pair/executor binding rejects production synthetic, mixed or cloned ports and caller mode", async (t) => {
   const f = await fixture(t),
@@ -3561,6 +3585,76 @@ test("previous source-first grading format replays the original complete receipt
   assert.equal(f.sends(), 1);
 });
 
+test("only a matched explanation may move a sibling example inside understanding", async (t) => {
+  const { learning } = await fixture(t);
+  const { answerId, questionId } = learning.answers[0];
+  const q = learning.source.questions[0];
+  q.sourceText = [{ ...q.sources[0], text: "Slope gives the unit cost." }];
+  const context = {
+    ...learning,
+    understanding: { question: "How does slope work?" },
+  };
+  const sample = "For example, the cost is two kites per lamp.";
+  const item = {
+    answerId,
+    questionId,
+    verdict: "incorrect",
+    errorKind: "core",
+    feedback: "Explanation",
+    nextPrompt: "What is the opportunity cost?",
+    understanding: {
+      explanation: "Use the absolute slope.",
+      limitation: "Only for this frontier.",
+    },
+    example: sample,
+  };
+  const bind = (row, request = context) =>
+    api.bindGradeSources(
+      { schemaVersion: "unnc-private-grade-v1", items: [row] },
+      request,
+    );
+  const duplicate = { ...item, nextPrompt2: item.nextPrompt };
+  const same = await api.strictGradeValidator.validate(
+    bind(duplicate),
+    context,
+  );
+  assert.equal(same.items[0].nextPrompt, item.nextPrompt);
+  assert.equal(same.items[0].understanding.example, sample);
+  const normalized = bind(item).items[0];
+  const accepted = await api.strictGradeValidator.validate(bind(item), context);
+  assert.equal(accepted.items[0].understanding.example, sample);
+  assert.equal(normalized.understanding.example, sample);
+  assert.equal(Object.hasOwn(normalized, "example"), false);
+  assert.deepEqual(normalized.sources, learning.source.questions[0].sources);
+  assert.deepEqual(bind({ ...item, answerId: id() }).items[0].example, sample);
+  assert.equal(
+    bind(item, {
+      ...context,
+      understanding: { ...context.understanding, checkPrompt: "Check?" },
+    }).items[0].example,
+    sample,
+  );
+  assert.equal(
+    bind(item, { ...learning, guided: {} }).items[0].example,
+    sample,
+  );
+  for (const extra of [
+    { nextPrompt2: "A different question?" },
+    { nextPrompt2: ["Bad"] },
+    { example: ["not text"] },
+    { example: "x".repeat(801) },
+    { example: "Bad\u202eexample" },
+    {
+      understanding: { ...item.understanding, example: "Conflicting example." },
+    },
+    { authority: "owner" },
+    { sourceOrigin: "foreign" },
+  ])
+    await assert.rejects(() =>
+      api.strictGradeValidator.validate(bind({ ...item, ...extra }), context),
+    );
+});
+
 test("understanding sends an identical help thread only once, preserving excerpt and the full subsequent check context", async (t) => {
   for (const checking of [false, true]) {
     const f = await fixture(t);
@@ -3589,7 +3683,19 @@ test("understanding sends an identical help thread only once, preserving excerpt
     f.learning.answers[0].text = checking ? "A fixed rate." : question;
     f.learning.requestHash = await api.learningModelHash(f.learning);
     let sends = 0;
-    const pair = f.bridge({
+    // Exercise both a new tutoring call and recovery of a previously
+    // delivered check under the original template after the upgrade.
+    const options = f.options();
+    const authority = api.createSyntheticModelProofAuthority(evidence, [
+      ...templates,
+      api.UNDERSTANDING_TEMPLATE,
+    ]);
+    const upgraded = {
+      ...options.templates,
+      understanding: api.UNDERSTANDING_TEMPLATE.id,
+    };
+    const wiring = {
+      authority,
       learningEgress: {
         authorize: async (request) =>
           assert.deepEqual(request.understanding, f.learning.understanding),
@@ -3598,7 +3704,12 @@ test("understanding sends an identical help thread only once, preserving excerpt
         ...f.options().execution,
         transport: async (body) => {
           sends++;
-          const text = JSON.parse(JSON.parse(body).messages[1].content).source;
+          const wire = JSON.parse(body);
+          assert.equal(
+            wire.messages[0].content,
+            checking ? templates[1].text : api.UNDERSTANDING_TEMPLATE.text,
+          );
+          const text = JSON.parse(wire.messages[1].content).source;
           const sent = JSON.parse(text);
           assert.equal(text.split(question).length, 2);
           assert.equal(sent.understanding.excerpt, excerpt);
@@ -3613,6 +3724,7 @@ test("understanding sends an identical help thread only once, preserving excerpt
             Object.assign(item, {
               verdict: "incorrect",
               errorKind: "core",
+              example: "For example, hold speed constant.",
               understanding: {
                 explanation: "A fixed factor matters.",
                 limitation: "Only this excerpt is confirmed.",
@@ -3621,6 +3733,10 @@ test("understanding sends an identical help thread only once, preserving excerpt
           return envelope(output);
         },
       },
+    };
+    const pair = f.bridge({
+      ...wiring,
+      templates: checking ? options.templates : upgraded,
     });
     const first = await pair.learningModel.grade(
       f.learning,
@@ -3628,8 +3744,15 @@ test("understanding sends an identical help thread only once, preserving excerpt
       async () => {},
     );
     assert.equal(first.items[0].nextPrompt, checkPrompt);
+    if (!checking)
+      assert.equal(
+        first.items[0].understanding.example,
+        "For example, hold speed constant.",
+      );
     assert.deepEqual(
-      await pair.learningModel.grade(f.learning, undefined, async () => {}),
+      await f
+        .bridge({ ...wiring, templates: upgraded })
+        .learningModel.grade(f.learning, undefined, async () => {}),
       first,
     );
     assert.equal(sends, 1);

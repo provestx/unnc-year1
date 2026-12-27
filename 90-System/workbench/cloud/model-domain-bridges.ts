@@ -36,10 +36,12 @@ import {
   selectionSchema,
   initialSetSchema,
   gradeSchema,
-  guidedSchema,
+  guidedSubmissionSchema,
   LearningError,
   type ValidatedGrade,
 } from "../lib/learning/domain";
+import { guidedPrompt } from "./learning/guided-prompt";
+import { guidedModelSchema } from "../lib/learning/guided-answers";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { bindGradeSources } from "./learning/source-binding";
 import { gradeOutputTokens } from "./learning/grading-plan";
@@ -134,6 +136,7 @@ export type ModelDomainBridgeOptions = {
     intakeRecallLegacy?: string;
     learning: string;
     learningLegacy?: string;
+    understanding?: string;
   };
   // Synthetic fixtures can seed a pre-upgrade execution record.
   syntheticLegacyLearning?: boolean;
@@ -273,7 +276,7 @@ const learningSchema = z
     attemptId: uuid,
     requestHash: sha256,
     source: sourceSchema,
-    guided: guidedSchema.optional(),
+    guided: guidedModelSchema.optional(),
     understanding: understandingContextSchema.optional(),
     answers: z
       .array(
@@ -286,6 +289,7 @@ const learningSchema = z
             condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: z.string().datetime({ offset: true }),
             grade: gradeSchema.shape.items.element.nullable(),
+            guidedSubmission: guidedSubmissionSchema.optional(),
           })
           .strict(),
       )
@@ -1124,11 +1128,7 @@ function bridge(
           domain: "unnc-learning-model-v1",
           source: { questions, ...sourceMetadata },
           actorHash,
-          guided: guided && {
-            prompt: guided.prompt,
-            questionId: guided.questionId,
-            state: guided.state,
-          },
+          guided: guidedPrompt(guided, Boolean(answers[0]?.guidedSubmission)),
           understanding: understanding && {
             excerpt: understanding.excerpt,
             question: repeatedHelp ? undefined : understanding.question,
@@ -1218,10 +1218,19 @@ function bridge(
           previous === null
             ? [options.syntheticLegacyLearning ? legacyText : currentText]
             : [currentText, sourceFirstText, legacyText];
+        // Never change the body of an ordinary grade. A stored tutoring job
+        // may predate the dedicated system prompt: recover by its exact hash.
+        const tutoring = input.understanding && options.templates.understanding;
         const templates =
-          previous === null || !options.templates.learningLegacy
-            ? [options.templates.learning]
-            : [options.templates.learning, options.templates.learningLegacy];
+          previous === null
+            ? [tutoring ?? options.templates.learning]
+            : [
+                ...(tutoring ? [tutoring] : []),
+                options.templates.learning,
+                ...(options.templates.learningLegacy
+                  ? [options.templates.learningLegacy]
+                  : []),
+              ];
         let prepared: PreparedModelRequest | undefined;
         for (const serialize of texts) {
           const candidateText = serialize();
