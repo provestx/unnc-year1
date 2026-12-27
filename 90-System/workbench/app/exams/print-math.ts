@@ -37,6 +37,28 @@ async function mathCss() {
   }
   return rules.concat(await Promise.all(fonts)).join("\n");
 }
+// Chromium can defer each toBlob to a separate idle period. Hundreds of
+// small equations then take minutes in an otherwise responsive page. Encode
+// one small, bounded glyph image immediately. Keep the async path for large
+// displays so their full pixel buffers never become large base64 strings.
+async function equationPng(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
+  if (canvas.width * canvas.height <= 512 * 512) {
+    const prefix = "data:image/png;base64,";
+    const url = canvas.toDataURL("image/png");
+    if (url.startsWith(prefix)) {
+      const binary = atob(url.slice(prefix.length));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+  }
+  const png = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/png"),
+  );
+  if (!png) throw Error("Equation encoding failed");
+  return png.arrayBuffer();
+}
+
 // Only individual equations need KaTeX's browser layout. Body text, diagrams,
 // rules, tables and running heads are drawn as native PDF objects.
 export type Equation = { bytes: ArrayBuffer; width: number; height: number };
@@ -103,16 +125,13 @@ export async function typesetMath(input: unknown, signal?: AbortSignal) {
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
-      const png = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (!png) throw Error("Equation encoding failed");
-      result.set(raw, {
-        bytes: await png.arrayBuffer(),
-        width: w / 20,
-        height: h / 20,
-      });
-      canvas.width = 0;
+      try {
+        const bytes = await equationPng(canvas);
+        signal?.throwIfAborted();
+        result.set(raw, { bytes, width: w / 20, height: h / 20 });
+      } finally {
+        canvas.width = 0;
+      }
     }
   } finally {
     host.remove();

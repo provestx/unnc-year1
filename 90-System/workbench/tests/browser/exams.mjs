@@ -607,7 +607,17 @@ try {
     { times: 1 },
   );
   await preview("讲义");
-  await view.getByText(/直线边界/).waitFor();
+  await view.getByText(/直线边界的斜率不随产量变化/).waitFor();
+  const checks = view.locator(".notes-questions > li");
+  assert.ok(await checks.count());
+  const answers = view.locator(
+    ".notes-reader > section:last-child .notes-answer",
+  );
+  assert.equal(await answers.count(), await checks.count());
+  const details = answers.first().locator(".notes-detail");
+  assert.equal(await details.isVisible(), false);
+  await answers.first().getByRole("button").click();
+  assert.equal(await details.isVisible(), true);
   assert.equal((await view.innerText()).split("样题未指定难度").length - 1, 1);
   await view.getByText(/资料未说明，请先核实/).waitFor();
   await pdf("notes2");

@@ -20,8 +20,10 @@ import {
 } from "./calculation";
 import { translationTask, translationPrompt } from "./language";
 import { completeMarketWork } from "./worked-market";
+import { marketGuide } from "./teaching-market-guide";
+import { teachingPractice } from "./teaching-practice";
 import { teachingMarket } from "./teaching-market";
-import { sampleCurve } from "./curve";
+import { intervalExample, intervalQuiz, sampleCurve } from "./curve";
 import { alignWorkedPrice, slopeCheck } from "./teaching";
 import { groundedFormula } from "./formula";
 import { compileQuestion } from "./numerical";
@@ -100,9 +102,36 @@ Use G where needed for reasoning or teaching. Supply neutral caption (≤300 cha
 Mock: use plan.sections[unit.section] (zero-based). Produce exactly unit.size questions starting at zero-based unit.start within that section. EACH totals the section's marks, matches its level, type, choice flag, required subparts, diagrams and length. When partMarks is specified, parts must have exactly those marks in that order, one distinct ask and its own answer and rubric per award. When optionCount is specified, use exactly that many options. If unit.indices exists, generate only those zero-based positions in the listed order. Omit completed items. Spread topics across the paper, aligning to reference structure and varying applications with unit.book. When course material gives a relevant general identity, include it in formulae even for COMPACT. Include up to 8 independently useful formulae, terms or tools grounded in the pages. Include supported general formulae for calculation questions with variable definitions, units and conditions. No substitutions from the exam, worked answers or question-specific advice here. Use [] without support.
 Notes: teach only unit.topic, in syllabus order. Draft 1–6 substantive concepts. Follow plan.language throughout, including headings. For bilingual plans explain meaning, mechanism, conditions, common confusions and connections in paired English and Chinese paragraphs. Give a worked hypothetical example and a quick self-check followed by a short explanation. Each concept, exercise and index entry must cite relevant course material. Include up to 20 useful index entries for terms, formulae with assumptions, and evidenced tools. In gaps (≤1200 characters) distinguish missing sources, unresolved scope and confirmed exclusions, or use an empty string. Provide 1–2 fresh independent practice questions on unit.topic, progressing from recall to transfer if supported. Their solutions belong only to the question fields, never the teaching examples. Do not include formulae outside chapter.index.`;
 
+// Keep the planning, paper and in-flight v1 prompts byte-for-byte stable.
+// The chapter prompt shares the numerical exercise protocol with mock papers.
+const notesWriting =
+  common.slice(0, common.indexOf("Where bilingual,")) +
+  `
+Write a revision chapter for unit.topic ONLY, not other topics in plan. Return this exact envelope under 5500 tokens. Omit a side only if repair.only says to.
+{"questions":[Q],"chapter":{"concepts":[C,C,C,C],"index":[I],"gaps":""}}
+1. Issue ONE separate original exercise Q for this topic, with its own course refs. Match unit.topic exactly. No other questions in this array. For any supported topic use the following COMPACT form. The app supplies the full stem, data, solution and marks. In this form never add stem, answer, parts, steps, options, solution, correct, chart or commentary.
+Q={"topic":"exact unit.topic","refs":[R],"model":{"type":"line","values":[1,9,5,21],"targets":["slope","equation"]}}
+Choose NEW small integers, no repeated context, numbers or question from sources, previous or chapter. Use exactly four integers and only these targets:
+- line through (a,b),(c,d), a<c, b differs from d. Use ["slope","equation"].
+- lines y=ax+b, y=cx+d, a differs from c. Use ["intersection"].
+- quadratic y=a(x-b)^2+c, a nonzero, d positive, abs values <=100. Use ["vertex"] or ["vertex","span"] for vertex and length within |a|d^2 of the extremum.
+- market P=a-bQ, P=c+dQ (a>c>=0, b,d>0). For equilibrium use ["equilibrium"]. For a price ceiling use ["shortage"] and include "cap" as an integer key INSIDE model, strictly above c and below equilibrium price.
+Only for a topic not supported above, use standard Q instead. Do not add refs inside parts or extra solution fields. Write an English task, each answer and step in both English and Chinese for bilingual plans. Include marks that sum exactly.
+Q={"topic":"exact unit.topic","stem":"context and givens","options":[],"parts":[{"ask":"task","marks":2,"answer":"conclusion","steps":[{"text":"one calculation","marks":2}],"review":"specific misconception and correction"}],"refs":[R]}
+2. Teach through four distinct concepts if the source supports them. Follow plan.language. For bilingual reading use the following Chinese format. Only technical terms and names are bilingual. Never translate whole paragraphs twice. For a monolingual plan use its chosen language.
+中英双语讲义以中文为正文，英文术语放在标题及首次出现处。不要输出成段英文。形成有递进关系的四节（例如概念、判别条件、计算方法、图示或边界情况），勿把目录、范围和学习建议当成小节。每节一个完整例题，一个新的数值或应用自测和一个易混辨析小测。资料不足可合并。重要性依据课程材料，不预测考试、不虚构权重。
+C={"heading":"中文标题 · English term","focus":"一句可验证的复习结论","condition":"成立条件和失效边界","body":"解释原理、因果和联系，避免复述前两项","formula":"独列关键通式，解释变量与单位。无公式则省略","example":"给出新设例题的已知条件、单位及目标\\n列式说明为什么\\n代入数值计算\\n写结论并验算","pitfall":"具体误区及纠正理由","check":{"prompt":"独立新题干，给全数据、单位、方程、约束和明确求解目标","answer":"简明结论和单位","reason":"列式、代入并解释"},"recall":{"prompt":"给出一个明确命题，问是否成立及理由","answer":"判断结果","reason":"依据或反例"},"refs":[R]}
+每个问答必须独立，题干不得带答案、泛泛提示或依赖例题。练习、例题、自测更换情境和数值。逐题复算，数据简洁精确。斜率注意坐标相减次序，极值区分位置和值，闭区间须比较可行顶点和两端。最高限价低于均衡价才起约束作用。短缺可大于成交量，成交量还取决于能否充分交易。
+3. When relevant include ONE visible diagram by adding chart to the corresponding C. For graph topics this is essential. Use the same givens and coordinates as its worked example and explain the reading. In a price ceiling graph label price vertically and quantity horizontally, show inverse demand, supply and the horizontal cap. Verify each point. G={"title":"图名","x":"横轴与单位","y":"纵轴与单位","caption":"从图中如何读出结论","lines":[{"name":"曲线名","xs":[0,1],"ys":[0,1]}]}. 1–4 named series, 2–16 paired numbers each, xs strictly increasing. Never generate SVG.
+I={"kind":"term"|"formula"|"tool","name":"名称","detail":"定义或公式及使用条件","refs":[R]}. Include key formulas and terms up to 8 entries. For every C, Q and I use the strongest exact supporting page/line reference, not generic page headers. Gaps only for actual missing evidence. Return only the JSON. No commentary.`;
+
 export const templates: ModelTemplate[] = [
   { id: "exam-plan-v1", purpose: "intake_draft", text: common + planning },
   { id: "exam-unit-v1", purpose: "intake_draft", text: common + writing },
+];
+export const guideTemplates: ModelTemplate[] = [
+  templates[0],
+  { id: "exam-notes-v2", purpose: "intake_draft", text: notesWriting },
 ];
 // Translation has its own immutable operation template and never
 // receives the student's pages. Keep the two exam catalogues separate.
@@ -195,6 +224,9 @@ const entry = z
     refs,
   })
   .strict();
+const selfTest = z
+  .object({ prompt: text, answer: text, reason: text })
+  .strict();
 const chapter = z
   .object({
     concepts: z
@@ -205,6 +237,12 @@ const chapter = z
             body: text,
             example: text,
             check: text,
+            focus: text.optional(),
+            condition: text.optional(),
+            pitfall: text.optional(),
+            formula: text.optional(),
+            quiz: selfTest.optional(),
+            recall: selfTest.optional(),
             refs,
             chart,
           })
@@ -216,6 +254,23 @@ const chapter = z
     gaps: z.string().max(1200),
   })
   .strict();
+// Keep old attempt receipts verifiable, including an original partial result
+// when a field that is now supported was rejected by the old strict schema.
+const legacyChapter = chapter.extend({
+  concepts: z
+    .array(
+      chapter.shape.concepts.element.pick({
+        heading: true,
+        body: true,
+        example: true,
+        check: true,
+        refs: true,
+        chart: true,
+      }),
+    )
+    .min(1)
+    .max(6),
+});
 const normal = (s: string) =>
   s
     .normalize("NFKC")
@@ -494,6 +549,7 @@ export function generation(
     };
   }
   const notes = mode === "notes";
+  const guide = notes && !!target && batch.attempt?.guide === 2;
   if (
     pending &&
     (!target ||
@@ -548,6 +604,12 @@ export function generation(
     plan: batch.plan,
     unit: scope,
     previous: previous.slice(-60).map((s) => s.slice(0, 120)),
+    ...(guide && examLanguage(batch.plan!.language) === "bilingual"
+      ? {
+          languageGuide:
+            "本章以中文讲解，保留关键英文术语。example、check、recall、focus、condition、body、pitfall 和图注用中文。每节须有独立可解题与辨析题。只写本章，独立练习优先使用 COMPACT。",
+        }
+      : {}),
     // Correction details come last so they do not invalidate the shared
     // system, ordered source pages, confirmed plan or assigned unit prefix.
     repair:
@@ -573,7 +635,9 @@ export function generation(
                 : notes && pending
                   ? pending.chapter
                     ? "Return only {questions:[one independent exercise with its solution and refs]}. Omit chapter."
-                    : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
+                    : guide
+                      ? 'Return only {chapter:{concepts:[C],index:[I],gaps:""}}. The independent exercises are complete. Omit questions.'
+                      : "Return only {chapter:C}. The independent exercises are complete. Omit questions."
                   : pending?.corrections?.length
                     ? "Return only unit.indices in order. For each locked position copy stem, asks, marks and chart exactly. Keep the original quantities and units. Recompute from those givens, fixing the options, key, scoring steps and review together."
                     : undefined,
@@ -722,7 +786,7 @@ export function generation(
           formulae: z.array(z.unknown()).max(8).optional(),
         })
         .strict()
-        .parse(normalizeExamUnit(raw, notes));
+        .parse(normalizeExamUnit(raw, notes, guide));
       const partial = keepValid && section?.choice && (target?.size ?? 0) > 1;
       if (
         section
@@ -761,7 +825,7 @@ export function generation(
           checkVisible(item.detail);
           bound.refs.forEach((r) => checkVisible(r.excerpt));
         }
-        const accepted = groundedFormula(bound, batch.plan!.language);
+        const accepted = groundedFormula(bound, batch.plan!.language, guide);
         if (!accepted) return [];
         // A source excerpt shown as body text must meet the very same
         // rendering and answer-leak requirements as generated content.
@@ -777,13 +841,86 @@ export function generation(
         return [accepted];
       };
       const prepareChapter = () => {
-        const content = chapter.parse(data.chapter);
+        const content: z.infer<typeof chapter> = (
+          guide ? chapter : legacyChapter
+        ).parse(data.chapter);
         validateText(content, locateMath);
         for (const concept of content.concepts) {
-          concept.example = teachingMarket(concept.example);
-          concept.check = teachingMarket(
-            slopeCheck(concept.example, concept.check),
-          );
+          if (guide) {
+            const updates = marketGuide(
+              concept,
+              examLanguage(batch.plan!.language) === "en",
+            );
+            validateText(updates, locateMath);
+            Object.assign(concept, updates);
+            concept.example = explainParallelLines(concept.example);
+            // In the slope ratio both differences must use the same order.
+            // Reversing both preserves the original sign, even a wrong one.
+            if (
+              concept.formula?.includes("y_2-y_1") &&
+              concept.formula.includes("x_2-x_1")
+            )
+              concept.body = concept.body.replace(
+                /次序必须一致，否则只需把两个次序同时调换，结果不变/u,
+                "次序必须一致。两个差同时反向，斜率不变",
+              );
+            if (
+              concept.recall &&
+              /斜率相同.*可能有无穷多个交点.*无法判断/u.test(
+                concept.recall.prompt,
+              ) &&
+              /截距不同.*平行/u.test(concept.recall.reason) &&
+              /^不成立/u.test(concept.recall.answer)
+            )
+              concept.recall.prompt =
+                "判断并说明理由。两条成本直线只要斜率相同就一定重合。";
+            if (
+              concept.pitfall?.includes("抛物线") &&
+              concept.pitfall.includes("$a>0$")
+            )
+              concept.pitfall = concept.pitfall.replace(
+                /["“]最大值["”]只对\s*\$a<0\$\s*成立，且在闭区间上还要与端点比较/u,
+                "$$a<0$$ 时顶点给出全局最大值。在闭区间上，两种开口方向都要比较端点和区间内的顶点",
+              );
+            if (concept.quiz) {
+              const exact = intervalQuiz(
+                concept.quiz.prompt,
+                examLanguage(batch.plan!.language) === "en",
+              );
+              if (exact) {
+                concept.quiz.answer = exact.answer;
+                concept.quiz.reason = exact.reason;
+              }
+              concept.quiz.reason = explainParallelLines(concept.quiz.reason);
+            }
+            if (concept.recall)
+              concept.recall.reason = explainParallelLines(
+                concept.recall.reason.replace(
+                  /全局最小值而非常最大值/u,
+                  "全局最小值而非最大值",
+                ),
+              );
+          } else concept.example = teachingMarket(concept.example);
+          if (!concept.quiz)
+            concept.check = teachingMarket(
+              slopeCheck(concept.example, concept.check),
+            );
+          for (const field of [
+            "focus",
+            "condition",
+            "formula",
+            "pitfall",
+          ] as const) {
+            if (concept[field] && !checkCalculations(concept[field]))
+              delete concept[field];
+          }
+          if (concept.quiz && !soundQuiz(concept.quiz)) {
+            if (concept.check === concept.quiz.prompt)
+              concept.check = concept.heading;
+            delete concept.quiz;
+          }
+          if (concept.recall && !soundQuiz(concept.recall))
+            delete concept.recall;
           if (concept.chart)
             sampleCurve(
               [concept.body, concept.example].join("\n"),
@@ -791,7 +928,15 @@ export function generation(
             );
           if (
             bilingual &&
-            !paired([concept.body, concept.example, concept.check].join(" ")) &&
+            !paired(
+              [
+                concept.body,
+                concept.example,
+                concept.check,
+                ...(guide ? [concept.heading] : []),
+              ].join(" "),
+            ) &&
+            !(guide && chinese(concept.body) && chinese(concept.example)) &&
             (!keepValid || !english(prose(concept.body)))
           )
             unsafe("exam_language");
@@ -1235,7 +1380,11 @@ export function generation(
   }
   return {
     source,
-    templateId: unit ? "exam-unit-v1" : "exam-plan-v1",
+    templateId: !unit
+      ? "exam-plan-v1"
+      : guide
+        ? "exam-notes-v2"
+        : "exam-unit-v1",
     unit,
     validate,
   };
@@ -1380,20 +1529,171 @@ export function inspectChoice(q: Question) {
     return { question: { ...q, unverifiedParts: [0] } };
   return { question: q };
 }
-export function project(steps: Reading[], part: string): Reading {
+type Concept = NonNullable<Reading["chapter"]>["concepts"][number];
+
+// A proof by contradiction deliberately writes an impossible equality.
+// Only rewrite a cancellation we can prove (same slope and exact unequal
+// constants in BOTH equations, immediately followed by a contradiction).
+// Ordinary erroneous equalities still go through the arithmetic checker.
+function explainParallelLines(text: string) {
+  return text.replace(
+    /\$(-?\d{1,5})x\+(\d{1,5})=\1x\+(\d{1,5})\$\s*[，,]?\s*(?:化为|得到?|推出|implies|gives)\s*\$\2=\3\$\s*[，,]?\s*(?=矛盾|(?:a )?contradiction)/giu,
+    (all, a, b, c) =>
+      Number(b) === Number(c)
+        ? all
+        : /\p{Script=Han}/u.test(all)
+          ? "$" +
+            a +
+            "x+" +
+            b +
+            "=" +
+            a +
+            "x+" +
+            c +
+            "$ 要求两截距相等，但 $" +
+            b +
+            "\\ne " +
+            c +
+            "$，"
+          : "$" +
+            a +
+            "x+" +
+            b +
+            "=" +
+            a +
+            "x+" +
+            c +
+            "$ requires equal intercepts, but $" +
+            b +
+            "\\ne " +
+            c +
+            "$, ",
+  );
+}
+
+// Reject a bad add-on locally. A partial self-check never invalidates the
+// independently graded practice questions or an otherwise usable chapter.
+function soundQuiz({ prompt, answer, reason }: NonNullable<Concept["quiz"]>) {
+  const steps = [{ text: reason }];
+  return (
+    !/上述|上例|上题|前文|如图|图中|参照例|以上数据|\b(?:as above|previous example|the (?:figure|diagram|graph) (?:above|below))\b/iu.test(
+      prompt,
+    ) &&
+    /[?？]|求|计算|写出|说明|解释|判断|画出|比较|找出|给出|指出|填空|推导|证明|\b(?:state|draw|find|calculate|derive|explain|compare|prove|determine|identify|evaluate|sketch|show|compute)\b/iu.test(
+      prompt,
+    ) &&
+    prompt !== answer &&
+    !leak.test(prompt.normalize("NFKC")) &&
+    checkLinearAnswer("", { ask: prompt, answer, steps }) &&
+    [prompt, answer, reason].every(checkCalculations) &&
+    checkRelations("", { ask: prompt, answer, steps }, []) &&
+    checkWorkedAnswer(answer, steps, prompt)
+  );
+}
+
+// With exactly two explicit tariff equations, compute both costs at a
+// stated test input. Never infer a third equation, a domain or a unit.
+function compareLineValues(text: string) {
+  const equations = [...text.matchAll(/\$y=(-?\d{1,5})x([+-]\d{1,5})\$/gu)];
+  if (
+    equations.length !== 2 ||
+    !/方案\s*A\s*为\s*\$y=[^$]+\$[，,]\s*方案\s*B\s*为\s*\$y=[^$]+\$/u.test(
+      text,
+    ) ||
+    /预算|限额|上限|下限|限价|阈值|门槛|补贴|折扣|封顶|税|budget|threshold|limit|cap|discount|tax/iu.test(
+      text,
+    )
+  )
+    return text;
+  return text.replace(
+    /(\$x=(\d{1,5})\$\s*时\s*)\$(-?\d{1,10})([<>])(-?\d{1,10})\$/gu,
+    (all, lead, input, a, sign, b, offset) => {
+      const before = text.slice(0, offset).trimEnd();
+      const after = text.slice(offset + all.length);
+      const direct =
+        /^方案\s*A\s*为\s*\$y=[^$]+\$[，,]\s*方案\s*B\s*为\s*\$y=[^$]+\$。$/u.test(
+          before,
+        ) && /^。?$/u.test(after);
+      if (
+        !direct &&
+        !/^[，,]\s*(?:故|因此|所以)?[^。；\n$]{0,6}(?:\$x[<>]\d+\$\s*时)?方案\s*[AB]\s*更(?:低|便宜|省)/u.test(
+          after,
+        )
+      )
+        return all;
+      const [low, high] = equations
+        .map((m) => Number(m[1]) * Number(input) + Number(m[2]))
+        .sort((a, b) => a - b);
+      if (
+        low === high ||
+        !(+a === low || +a === high || +b === low || +b === high)
+      )
+        return all;
+      return (
+        lead + "$" + (sign === "<" ? low + "<" + high : high + ">" + low) + "$"
+      );
+    },
+  );
+}
+
+function teachingChapter(
+  chapter: NonNullable<Reading["chapter"]>,
+  english: boolean,
+) {
+  const seen = new Set<string>();
+  const concepts = chapter.concepts.map((c) => {
+    if (!c.example) return c;
+    const extra = teachingPractice(c, english);
+    const unit = { ...c, example: compareLineValues(c.example) };
+    if (!unit.chart && /图|graph|plot|sketch/iu.test(c.heading)) {
+      const illustration = intervalExample(c.example, english);
+      if (illustration) unit.chart = illustration.chart;
+    }
+    if (extra.chart && !unit.chart) unit.chart = extra.chart;
+    if (extra.condition) unit.condition ??= extra.condition;
+    if (extra.formula) unit.formula ??= extra.formula;
+    if (extra.pitfall) unit.pitfall ??= extra.pitfall;
+    if (unit.quiz && seen.has(unit.quiz.prompt)) delete unit.quiz;
+    if (unit.quiz) seen.add(unit.quiz.prompt);
+    if (extra.quiz && !seen.has(extra.quiz.prompt)) {
+      if (unit.quiz) unit.transfer = extra.quiz;
+      else unit.quiz = extra.quiz;
+      seen.add(extra.quiz.prompt);
+    }
+    // Older records put a hint (sometimes a false rule about sales) and
+    // the solution together in check. Neither is a standalone question.
+    if (unit.quiz) {
+      if (unit.quiz.prompt !== unit.check) delete unit.checkZh;
+      unit.check = unit.quiz.prompt;
+    }
+    return unit;
+  });
+  return { ...chapter, concepts };
+}
+
+export function project(
+  steps: Reading[],
+  part: string,
+  language = "",
+): Reading {
   const questions = steps.flatMap((s) =>
     s.questions.map((q) => inspectChoice(q).question ?? unsafe()),
   );
   if (part === "formula")
     return { questions: [], formulae: formulaSheet(steps) };
   if (part === "key" || part === "review") return { questions };
-  if (part === "notes") return { chapter: steps[0].chapter, questions: [] };
+  const english = examLanguage(language) === "en";
+  if (part === "notes")
+    return {
+      chapter: teachingChapter(steps[0].chapter!, english),
+      questions: [],
+    };
   if (part === "index")
     return {
       questions: [],
       overview: steps.map(({ chapter }) => ({
         index: chapter!.index,
-        figures: chapter!.concepts.flatMap((c) =>
+        figures: teachingChapter(chapter!, english).concepts.flatMap((c) =>
           c.chart ? [{ chart: c.chart, refs: c.refs }] : [],
         ),
       })),

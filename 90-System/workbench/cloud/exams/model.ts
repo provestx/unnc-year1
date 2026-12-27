@@ -32,7 +32,12 @@ import { IntakeError } from "../../lib/intake/errors";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { Batch } from "../../lib/exams/contract";
 import { normalizeExamContent } from "./fractions";
-import { templates, languageTemplates, type generation } from "./generate";
+import {
+  templates,
+  guideTemplates,
+  languageTemplates,
+  type generation,
+} from "./generate";
 
 export type ExamEnvironment = {
   DB: D1Database;
@@ -66,7 +71,11 @@ export async function executeExam(
   const translating = work.templateId === "exam-language-v1";
   const authority = createReviewedModelProofAuthority(
     await createConfiguredModelEvidenceRoot(
-      translating ? languageTemplates : templates,
+      translating
+        ? languageTemplates
+        : work.templateId === "exam-notes-v2"
+          ? guideTemplates
+          : templates,
       provider,
     ),
   );

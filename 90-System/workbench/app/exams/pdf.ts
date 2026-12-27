@@ -21,7 +21,14 @@ import {
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
 import { createPaper, type Paper } from "./typeset";
-import { chapterDisplay } from "./notes-display";
+import { chapterDisplay, studyGuide } from "./notes-display";
+import {
+  guideMarks,
+  intervalEndpoints,
+  legend,
+  coordinate,
+} from "./notes-figure";
+import { writeGuide } from "./notes-pdf";
 
 export type Edition = {
   batch: Batch;
@@ -68,7 +75,10 @@ function ticks(min: number, max: number) {
   return [...values, max];
 }
 
-function plot(p: Paper, c: Chart) {
+function plot(p: Paper, c: Chart, guide = false, compact = false) {
+  const marks = guide ? guideMarks(c) : [];
+  const endpoints = guide ? intervalEndpoints(c) : undefined;
+  const axis = guide ? coordinate : String;
   const doc = p.doc,
     points = c.lines.flatMap((l) => l.points);
   const xs = points.map((a) => a[0]),
@@ -79,22 +89,47 @@ function plot(p: Paper, c: Chart) {
     hi = Math.max(...ys);
   const minY = lo === hi ? lo - 1 : lo,
     maxY = lo === hi ? hi + 1 : hi;
-  p.need(275 + 18 * c.lines.length);
-  p.para(c.title, { bold: true, center: true, size: 11, gap: 4, keep: 235 });
+  const span = compact ? 102 : guide ? 127 : 146;
+  const capStyle = { size: 9.5, indent: 39, right: 39, color: "#383838" };
+  const captions = c.lines.map(
+    (l) =>
+      l.name +
+      "   " +
+      (guide
+        ? legend(l, marks, endpoints)
+        : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join("   ")),
+  );
+  const seriesStyle = { size: 9, indent: 68, gap: 3 };
+  p.need(
+    guide
+      ? span +
+          85 +
+          p.height(c.title, { size: 11, bold: true }) +
+          p.height(c.caption || "", capStyle) +
+          captions.reduce((h, v) => h + p.height(v, seriesStyle), 0)
+      : 129 + span + 18 * c.lines.length,
+  );
+  p.para(c.title, {
+    bold: true,
+    center: true,
+    size: 11,
+    gap: 4,
+    keep: 89 + span,
+  });
   p.para(c.y, { size: 9, indent: 48, gap: 4 });
   const xt = ticks(minX, maxX),
     yt = ticks(minY, maxY);
   const width = (v: number) =>
-    doc.font("SC").fontSize(8.5).widthOfString(String(v));
+    doc.font("SC").fontSize(8.5).widthOfString(axis(v));
   const left = Math.max(128, 64 + Math.max(...yt.map(width))),
     right = 468;
-  const base = p.y + 152,
+  const base = p.y + span + 6,
     x = (v: number) => left + ((v - minX) / (maxX - minX)) * (right - left),
-    y = (v: number) => base - ((v - minY) / (maxY - minY)) * 146;
+    y = (v: number) => base - ((v - minY) / (maxY - minY)) * span;
   doc.save();
   for (const yy of yt) {
     p.rule(y(yy), right - left, left, 0.25, "#c8c8c8");
-    p.label(String(yy), 56, y(yy) - 6, left - 64, 8.5, false, "right");
+    p.label(axis(yy), 56, y(yy) - 6, left - 64, 8.5, false, "right");
   }
   // Reserve the last label before placing interior labels so even the
   // narrowest axis retains both ends at a readable size.
@@ -107,7 +142,7 @@ function plot(p: Paper, c: Chart) {
       (x(xx) - half < occupied || x(xx) + half + 7 > finalStart)
     )
       continue;
-    p.label(String(xx), x(xx) - half, base + 4, 2 * half, 8.5, false, "center");
+    p.label(axis(xx), x(xx) - half, base + 4, 2 * half, 8.5, false, "center");
     occupied = x(xx) + half + 7;
     doc
       .lineWidth(0.45)
@@ -131,26 +166,44 @@ function plot(p: Paper, c: Chart) {
       else doc.moveTo(x(a), y(b));
     }
     doc.stroke(colors[i]).restore();
-    for (const [a, b] of l.points)
-      doc.circle(x(a), y(b), 1.9).fillAndStroke("white", colors[i]);
+    for (const [a, b] of endpoints ?? l.points) {
+      if (endpoints) doc.circle(x(a), y(b), 2.7).fill("#173E5C");
+      else doc.circle(x(a), y(b), 1.9).fillAndStroke("white", colors[i]);
+    }
+  }
+  if (marks.length === 3) {
+    const [, s, d] = marks;
+    p.rule(y(s.y), x(d.x) - x(s.x), x(s.x), 2.4, "#9b4426");
+  }
+  for (const m of marks) {
+    const px = x(m.x),
+      py = y(m.y);
+    if (m.name !== "E")
+      doc
+        .save()
+        .dash(2, { space: 2 })
+        .lineWidth(0.65)
+        .moveTo(px, m.name === "V" ? p.y : py)
+        .lineTo(px, base)
+        .stroke("#47637C")
+        .restore();
+    doc.circle(px, py, 2.7).fill("#173E5C");
+    const left = m.name === "Qs" ? px - 19 : px + 3;
+    doc.rect(left, py - 12, 15, 11).fill("white");
+    p.label(m.name, left, py - 13, 15, 8.5, true, "center");
   }
   doc.restore();
   p.y = base + 20;
   p.para(c.x, { center: true, size: 9, gap: 7 });
-  for (const [i, l] of c.lines.entries()) {
+  for (const [i, line] of captions.entries()) {
+    p.need(Math.min(185, p.height(line, seriesStyle)));
     doc.save();
     if (i) doc.dash(pattern[i], { space: 3 });
     p.rule(p.y + 7, 21, 95, 1.4, colors[i]);
     doc.restore();
-    p.para(
-      l.name +
-        "   " +
-        l.points.map(([a, b]) => "(" + a + ", " + b + ")").join("   "),
-      { size: 9, indent: 68, gap: 3 },
-    );
+    p.para(line, seriesStyle);
   }
-  if (c.caption)
-    p.para(c.caption, { size: 9.5, indent: 39, right: 39, color: "#383838" });
+  if (c.caption) p.para(c.caption, capStyle);
   p.gap(8);
 }
 
@@ -168,6 +221,22 @@ export async function makePdf(
     ? "    /    " + reading.questionVersion.slice(0, 10)
     : "";
   const name = course + " · " + (part === "index" ? "" : ref + " · ") + title;
+  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
+  if (part === "notes" && reading.chapter) {
+    const guide = studyGuide(batch, reading.chapter);
+    const display = chapterDisplay(batch, reading.chapter);
+    const topic = plan.topics[book - 1];
+    const p = await createPaper(
+      [guide, display, topic, plan.excluded],
+      name,
+      ref.toUpperCase() + "   /   " + title,
+      signal,
+    );
+    writeGuide(p, guide, display, topic, plan.excluded || "", (page, c) =>
+      plot(page, c, true, guide.units.length === 1 && c.lines.length === 1),
+    );
+    return { file: await p.finish(reminder), name };
+  }
   const p = await createPaper([reading, plan], name, name, signal);
   const paper = part === "paper",
     sheet = part === "sheet",
@@ -311,48 +380,13 @@ export async function makePdf(
       [0.45, 0.14, 0.2, 0.21],
     );
   }
-  if (part === "notes" && reading.chapter) {
-    const { concepts } = reading.chapter;
-    const notes = chapterDisplay(batch, reading.chapter);
-    if (concepts.length > 1)
-      p.para(
-        "章节导航   /   " +
-          concepts.map((c, i) => i + 1 + ". " + c.heading).join("    "),
-        { size: 10 },
-      );
-    for (const [i, c] of concepts.entries()) {
-      p.heading(i + 1 + "   " + c.heading);
-      p.para(withChinese(c.body, c.bodyZh));
-      if (c.chart) plot(p, c.chart);
-      for (const [label, body] of [
-        ["Worked example  /  例题", withChinese(c.example, c.exampleZh)],
-        ["Quick check  /  即时自测与解析", withChinese(c.check, c.checkZh)],
-      ]) {
-        // Keep the heading with the same short paragraph that para()
-        // would otherwise move intact to the next page.
-        const opts = { indent: 12 };
-        const height = p.height(body, opts);
-        p.para(label, { bold: true, keep: height < 186 ? height : 64 });
-        p.para(body, opts);
-      }
-      for (const ref of notes.references?.[i] ?? [])
-        p.para(
-          ref.label + "  /  " + ref.location + "   “" + ref.excerpt + "”",
-          { indent: 12, size: 9, color: "#424242", gap: 3 },
-        );
-    }
-    const scopeStyle = { size: 10, gap: 4 };
-    for (const [label, text] of notes.warnings)
-      p.para(label + "    " + text, scopeStyle);
-    if (plan.excluded) p.para("排除范围    " + plan.excluded, scopeStyle);
-  }
   if (part === "index") {
     for (const [i, entry] of (reading.overview ?? []).entries()) {
       if (i) p.newPage();
       p.heading("第 " + (i + 1) + " 章     " + plan.topics[i]);
       glossary(entry.index);
       for (const f of entry.figures) {
-        plot(p, f.chart);
+        plot(p, f.chart, true);
         references(f.refs);
       }
       if (!entry.index.length && !entry.figures.length)
@@ -541,7 +575,6 @@ export async function makePdf(
     }
     p.gap(16);
   }
-  const reminder = "AI 生成的练习材料，请结合原文核对推导、图表与评分建议。";
   // Never spill a stand-alone disclaimer onto an otherwise empty page.
   const remind =
     key || part === "notes" || part === "review" || part === "formula";

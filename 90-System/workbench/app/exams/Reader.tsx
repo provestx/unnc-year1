@@ -23,9 +23,13 @@ import {
   type Reading,
 } from "../../lib/exams/contract";
 import { unitName } from "./client";
-import { chapterDisplay } from "./notes-display";
+import { guideMarks, intervalEndpoints, legend } from "./notes-figure";
+import { NotesReader } from "./notes-reader";
+import "./notes-reader.css";
 
-function Figure({ chart }: { chart: Chart }) {
+function Figure({ chart, guide = false }: { chart: Chart; guide?: boolean }) {
+  const marks = guide ? guideMarks(chart) : [];
+  const endpoints = guide ? intervalEndpoints(chart) : undefined;
   const points = chart.lines.flatMap((l) => l.points);
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
@@ -79,16 +83,53 @@ function Figure({ chart }: { chart: Chart }) {
               strokeDasharray={["none", "8 4", "3 3", "8 3 2 3"][i]}
               points={l.points.map(([a, b]) => x(a) + "," + y(b)).join(" ")}
             />
-            {l.points.map(([a, b]) => (
+            {(endpoints ?? l.points).map(([a, b]) => (
               <circle
                 key={a}
-                r={3}
-                fill="white"
-                strokeWidth={2}
+                r={endpoints ? 3.5 : 3}
+                fill={endpoints ? "#173e5c" : "white"}
+                strokeWidth={endpoints ? 0 : 2}
                 cx={x(a)}
                 cy={y(b)}
               />
             ))}
+          </g>
+        ))}
+        {marks.length === 3 && (
+          <line
+            x1={x(marks[1].x)}
+            x2={x(marks[2].x)}
+            y1={y(marks[1].y)}
+            y2={y(marks[1].y)}
+            stroke="#9b4426"
+            strokeWidth={4}
+          />
+        )}
+        {marks.map((m) => (
+          <g key={m.name} fill="#173e5c">
+            {m.name !== "E" && (
+              <line
+                x1={x(m.x)}
+                x2={x(m.x)}
+                y1={m.name === "V" ? 26 : y(m.y)}
+                y2={182}
+                stroke="currentColor"
+                strokeDasharray="3 3"
+              />
+            )}
+            <circle cx={x(m.x)} cy={y(m.y)} r={3.5} />
+            <text
+              x={x(m.x) + (m.name === "Qs" ? -6 : 6)}
+              textAnchor={m.name === "Qs" ? "end" : "start"}
+              y={y(m.y) - 6}
+              stroke="white"
+              strokeWidth={3}
+              paintOrder="stroke"
+              fontSize={14}
+              fontWeight={700}
+            >
+              {m.name}
+            </text>
           </g>
         ))}
       </svg>
@@ -101,11 +142,16 @@ function Figure({ chart }: { chart: Chart }) {
             {["━━", "┅┅", "···", "┅·"][i]} <Text>{l.name}</Text>
           </b>
           {" · "}
-          {l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
+          {guide
+            ? legend(l, marks, endpoints)
+            : l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
         </p>
       ))}
     </figure>
   );
+}
+function StudyFigure({ chart }: { chart: Chart }) {
+  return <Figure chart={chart} guide />;
 }
 const letter = (i: number) => String.fromCharCode(65 + i);
 const levels = { foundation: "基础", standard: "进阶", stretch: "挑战" };
@@ -332,10 +378,11 @@ export function DocumentPage({
     : mock
       ? course
       : plan.topics[book - 1];
-  const notes = chapterDisplay(batch, chapter);
   const contents =
-    chapter?.concepts.map((c) => c.heading) ??
-    overview?.map((_, i) => plan.topics[i]);
+    part === "notes" && chapter
+      ? undefined
+      : (chapter?.concepts.map((c) => c.heading) ??
+        overview?.map((_, i) => plan.topics[i]));
   return (
     <>
       <div className={cover ? "exam-cover" : undefined}>
@@ -372,58 +419,13 @@ export function DocumentPage({
         </nav>
       )}
       {chapter && part === "notes" && (
-        <>
-          {chapter.concepts.map((c, i) => (
-            <section key={i}>
-              <h3 tabIndex={-1} id={"exam-heading-" + i}>
-                {i + 1}　<Text>{c.heading}</Text>
-              </h3>
-              <p>
-                <Text>{withChinese(c.body, c.bodyZh)}</Text>
-              </p>
-              {c.chart && <Figure chart={c.chart} />}
-              <h4>例题</h4>
-              <p>
-                <Text>{withChinese(c.example, c.exampleZh)}</Text>
-              </p>
-              <h4>即时自测与解析</h4>
-              <p>
-                <Text>{withChinese(c.check, c.checkZh)}</Text>
-              </p>
-              {!!c.refs.length && (
-                <div className="exam-refs">
-                  {notes.references?.[i].map((r, j) => (
-                    <p key={j}>
-                      <b>
-                        {r.first ? (
-                          <span id={r.id} tabIndex={-1}>
-                            {r.label}
-                          </span>
-                        ) : (
-                          <a href={"#" + r.id}>{r.label}</a>
-                        )}{" "}
-                        · {r.location}
-                      </b>
-                      　“{r.excerpt}”
-                    </p>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-          {notes.warnings.map(([label, text]) => (
-            <p key={label}>
-              <b>{label}　</b>
-              <Text>{text}</Text>
-            </p>
-          ))}
-          {plan.excluded && (
-            <p>
-              <b>不在范围内　</b>
-              <Text>{plan.excluded}</Text>
-            </p>
-          )}
-        </>
+        <NotesReader
+          key={batch.id + ":" + batch.revision + ":" + book}
+          batch={batch}
+          chapter={chapter}
+          excluded={plan.excluded}
+          Figure={StudyFigure}
+        />
       )}
       {part === "formula" &&
         (formulae?.length ? (
@@ -439,7 +441,7 @@ export function DocumentPage({
           <IndexTable items={entry.index} batch={batch} />
           {entry.figures.map((c, i) => (
             <section key={i}>
-              <Figure chart={c.chart} />
+              <StudyFigure chart={c.chart} />
               <Sources items={c.refs} batch={batch} />
             </section>
           ))}

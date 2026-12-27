@@ -1,0 +1,119 @@
+.exam-space .notes-reader .exam-outline {
+  grid-template-columns: minmax(0, 1fr);
+}
+.exam-space .notes-reader .exam-outline a {
+  align-items: baseline;
+  text-decoration: none;
+  padding-block: 0.55em;
+}
+.exam-space .notes-reader .exam-outline a:hover strong {
+  text-decoration: underline;
+}
+.exam-space .notes-reader .notes-focus {
+  display: block;
+  color: var(--academic-ink);
+}
+.exam-space .notes-reader :is(.notes-terms, .notes-source) {
+  font-family: var(--font-study-sans);
+  font-size: 0.88em;
+  line-height: 1.55;
+}
+.exam-space .notes-reader .notes-formula {
+  display: grid;
+  gap: 0.35em;
+  margin-block: 1em;
+  padding: 0.7em 1em;
+  color: var(--academic-primary);
+  background: var(--academic-ice);
+  text-align: center;
+}
+.exam-space .notes-reader .notes-formula > b {
+  font-size: 0.9em;
+  text-align: start;
+}
+.exam-space .notes-reader ol {
+  list-style: decimal;
+  margin: 0.4em 0 1em;
+  padding-inline-start: 1.7em;
+}
+.exam-space .notes-reader li::marker {
+  color: var(--academic-rubric);
+  font-weight: 650;
+}
+.exam-space .notes-reader li {
+  padding-inline-start: 0.3em;
+  margin-block: 0.45em;
+}
+.exam-space .notes-reader .notes-questions li {
+  margin-bottom: 1em;
+}
+.exam-space .notes-reader .notes-pitfall {
+  padding: 0.6em 0.85em;
+  background: var(--academic-rubric-soft);
+  color: var(--academic-ink);
+}
+.exam-space .notes-reader .notes-pitfall b {
+  color: var(--academic-rubric);
+}
+.exam-space .notes-reader .notes-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75em;
+  text-align: start;
+  padding-block: 0;
+}
+.exam-space .notes-reader .notes-source [id] {
+  scroll-margin-top: 78px;
+}
+.exam-space .notes-reader .notes-source .notes-detail {
+  grid-column: 1 / -1;
+  color: var(--academic-ink-soft);
+  padding-bottom: 0.6em;
+}
+.exam-space .notes-reader .notes-answer + .notes-answer {
+  border-top: 1px solid var(--academic-border);
+}
+.exam-space .notes-reader .notes-reveal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  width: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--academic-primary);
+  font-weight: 650;
+  font-size: inherit;
+}
+@media screen {
+  .exam-space
+    .notes-reader
+    .notes-reveal[aria-expanded="false"]
+    + .notes-detail {
+    display: none;
+  }
+}
+@media print {
+  .exam-space .notes-reader :is(.notes-source, .notes-formula) {
+    display: block;
+  }
+  .exam-space .notes-reader .notes-formula > b {
+    display: block;
+  }
+  .exam-space
+    .notes-reader
+    :is(.notes-formula, .notes-pitfall, .notes-answer, li) {
+    break-inside: avoid;
+  }
+  .exam-space .notes-reader .notes-reveal {
+    min-height: 0;
+    break-after: avoid;
+  }
+  .exam-space
+    .notes-reader
+    :is(.notes-reveal span, .notes-source .notes-reveal) {
+    display: none;
+  }
+}

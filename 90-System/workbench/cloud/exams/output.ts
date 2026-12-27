@@ -141,7 +141,7 @@ export function normalizeExamPlan(raw: unknown) {
 // Normalize only unambiguous representations of provider fields. Do not
 // coerce user commands or guess an answer, page, award or quotation. The
 // strict schemas and all semantic checks still see every unknown field.
-export function normalizeExamUnit(raw: unknown, notes: boolean) {
+export function normalizeExamUnit(raw: unknown, notes: boolean, guide = false) {
   if (!object(raw)) return raw;
   const unit = structuredClone(raw);
   // Some bilingual replies encode a literal backslash-n at the paragraph
@@ -152,6 +152,12 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       "body",
       "example",
       "check",
+      "focus",
+      "condition",
+      "pitfall",
+      "formula",
+      "reason",
+      "prompt",
       "detail",
       "gaps",
       "answer",
@@ -178,6 +184,62 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
   if (notes && object(unit.chapter)) {
     const c = unit.chapter;
     paragraphs(c);
+    if (guide && Array.isArray(c.concepts))
+      for (const concept of c.concepts) {
+        if (!object(concept)) continue;
+        const blank = (v: unknown) =>
+          v == null || (typeof v === "string" && !v.trim());
+        for (const k of [
+          "focus",
+          "condition",
+          "pitfall",
+          "formula",
+          "recall",
+          "quiz",
+        ])
+          if (blank(concept[k])) delete concept[k];
+        if (
+          Array.isArray(concept.example) &&
+          concept.example.every((v) => typeof v === "string")
+        )
+          concept.example = concept.example.join("\n");
+        if (blank(concept.check)) delete concept.check;
+        if (object(concept.check) && !("quiz" in concept)) {
+          concept.quiz = concept.check;
+          delete concept.check;
+        }
+        for (const key of ["quiz", "recall"]) {
+          const quiz = concept[key];
+          if (!object(quiz)) continue;
+          if (!("prompt" in quiz) && "question" in quiz) {
+            quiz.prompt = quiz.question;
+            delete quiz.question;
+          }
+          if (!("reason" in quiz) && "explanation" in quiz) {
+            quiz.reason = quiz.explanation;
+            delete quiz.explanation;
+          }
+          if (
+            typeof quiz.answer === "boolean" ||
+            (typeof quiz.answer === "number" &&
+              Number.isFinite(quiz.answer) &&
+              Math.abs(quiz.answer) <= Number.MAX_SAFE_INTEGER)
+          )
+            quiz.answer = String(quiz.answer);
+          paragraphs(quiz);
+
+          // Missing solutions fall back to local retrieval practice, never a guessed answer.
+          if (
+            Object.keys(quiz).every((k) =>
+              ["prompt", "reason", "answer"].includes(k),
+            ) &&
+            [quiz.prompt, quiz.answer, quiz.reason].some(blank)
+          ) {
+            delete concept[key];
+          } else if (key === "quiz") concept.check ??= quiz.prompt;
+        }
+        concept.check ??= concept.heading;
+      }
     if (!("questions" in unit) && "questions" in c) {
       unit.questions = c.questions;
       delete c.questions;
@@ -218,7 +280,38 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
     for (const q of unit.questions) {
       if (!object(q)) continue;
       fields(q);
-      if ("model" in q) continue;
+      if ("model" in q) {
+        // Only a market defines both the shortage target and a price cap.
+        // Some notes replies copy "line" from the example envelope. Keep
+        // every parameter and all compiler/domain/citation checks intact.
+        const m = q.model;
+        // A vertex does not depend on the display radius. As for vertex
+        // choices, use one unit on each side only for the illustrative graph.
+        if (
+          guide &&
+          object(m) &&
+          m.type === "quadratic" &&
+          Array.isArray(m.values) &&
+          m.values.length === 3 &&
+          Array.isArray(m.targets) &&
+          m.targets.length === 1 &&
+          m.targets[0] === "vertex"
+        )
+          m.values.push(1);
+        if (
+          guide &&
+          object(m) &&
+          m.type === "line" &&
+          Number.isSafeInteger(m.cap) &&
+          Array.isArray(m.targets) &&
+          m.targets.length === 1 &&
+          m.targets[0] === "shortage" &&
+          typeof q.topic === "string" &&
+          /ceiling|price cap|shortage|最高限价|价格上限|短缺/iu.test(q.topic)
+        )
+          m.type = "market";
+        continue;
+      }
       for (const key of ["strategy", "eliminations", "correct"])
         if (q[key] === null) delete q[key];
       q.options ??= [];
@@ -235,6 +328,13 @@ export function normalizeExamUnit(raw: unknown, notes: boolean) {
       if (Array.isArray(q.parts))
         for (const part of q.parts) {
           if (!object(part)) continue;
+          if (
+            guide &&
+            Array.isArray(part.refs) &&
+            Array.isArray(q.refs) &&
+            JSON.stringify(part.refs) === JSON.stringify(q.refs)
+          )
+            delete part.refs;
           paragraphs(part);
           part.marks = integer(part.marks);
           if (Number.isSafeInteger(part.answer))

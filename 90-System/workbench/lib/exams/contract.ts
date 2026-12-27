@@ -242,7 +242,7 @@ export type Batch = {
   translating?: boolean;
   progress: number;
   total: number;
-  attempt?: { id: string; operation: string; since: number };
+  attempt?: { id: string; operation: string; since: number; guide?: 2 };
 };
 export type Chart = {
   caption?: string;
@@ -289,6 +289,14 @@ export type Chapter = {
     exampleZh?: string;
     check: string;
     checkZh?: string;
+    focus?: string;
+    condition?: string;
+    formula?: string;
+    pitfall?: string;
+    quiz?: { prompt: string; answer: string; reason: string };
+    recall?: { prompt: string; answer: string; reason: string };
+    /** Derived on reading, never stored in the model receipt. */
+    transfer?: { prompt: string; answer: string; reason: string };
     refs: Reference[];
     chart?: Chart;
   }[];
