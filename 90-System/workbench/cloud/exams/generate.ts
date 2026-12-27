@@ -812,12 +812,7 @@ export function generation(
       let issue: ExamIssue | undefined;
       function rejected(error: unknown) {
         const reason = examIssue(error);
-        if (
-          reason === "blocked" ||
-          !keepValid ||
-          (notes && pending) ||
-          (!notes && !partial)
-        )
+        if (reason === "blocked" || !keepValid || (!notes && !partial))
           throw error;
         issue ??= reason ?? "exam_answer";
       }

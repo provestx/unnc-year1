@@ -50,7 +50,7 @@ try {
   };
   await capture("bilingual.png");
   await button("确认生成 2 章").tap();
-  await button("重试").waitFor();
+  await button("继续补译").waitFor();
   assert.deepEqual(
     advances.map((b) => [b.state, b.progress, !!b.translating]),
     [
@@ -67,17 +67,17 @@ try {
   assert.equal((await f.api(page.context(), api)).status(), 404);
   await page.reload();
   await page.locator(".exam-history").first().tap();
-  await button("重试").tap();
+  await button("继续补译").tap();
   await page.waitForResponse(
     (r) =>
       r.url().endsWith("/v2/exams") &&
       r.request().method() === "POST" &&
       r.request().postDataJSON().action === "advance",
   );
-  await button("重试").waitFor();
+  await button("继续补译").waitFor();
   assert.equal(advances.at(-1).state, "failed");
   assert.equal((await f.api(page.context(), api)).status(), 404);
-  await button("重试").tap();
+  await button("继续补译").tap();
   await page
     .locator(".exam-progress")
     .getByText("已完成", { exact: true })

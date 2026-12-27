@@ -38,6 +38,8 @@ export function quoteExamFractions(raw: string) {
 // A returned notes document can close a part but omit the enclosing parts
 // and question delimiters before the next exercise or the chapter. Only
 // insert those missing delimiters at the two known schema boundaries.
+// In chapter.concepts a single extra object closer can also precede
+// the next heading. Never remove a field or pick between duplicate keys.
 // The shared scanner still checks the complete document, including repeated
 // keys, and a question without its own evidence cannot be accepted.
 export function normalizeExamContent(raw: string) {
@@ -50,15 +52,28 @@ export function normalizeExamContent(raw: string) {
     return text;
   let stack = "",
     previous = "",
-    parts = false;
+    parts = false,
+    concepts = false;
   const edits: [number, string][] = [];
   for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],]/gu)) {
     const token = m[0];
     if (token === "{" || token === "[") {
       if (stack === "{[{" && token === "[") parts = previous === '"parts"';
+      if (stack === "{{" && token === "[") concepts = previous === '"concepts"';
       stack += token;
       if (stack.length > 8) return text;
     } else if (token === "}" || token === "]") {
+      if (
+        concepts &&
+        stack === "{{[" &&
+        previous === "}" &&
+        token === "}" &&
+        /^\s*,\s*\{\s*"heading"\s*:/u.test(
+          text.slice(m.index + 1, m.index + 100),
+        )
+      ) {
+        return text.slice(0, m.index) + text.slice(m.index + 1);
+      }
       if (!stack.endsWith(token === "}" ? "{" : "[")) return text;
       stack = stack.slice(0, -1);
     } else if (token === "," && parts) {

@@ -1222,6 +1222,8 @@ function executor(
           record.result.code === "UNSAFE_OUTPUT"
             ? new IntakeError("UNSAFE_OUTPUT", 422)
             : new IntakeError("UNAVAILABLE", 503, true);
+        if (error.code === "UNSAFE_OUTPUT" && record.failureDiagnostic)
+          registerModelOutputDiagnostic(error, record.failureDiagnostic.reason);
         settledIntakeFailures.set(error, { executor: port, request });
         throw error;
       }

@@ -17,6 +17,8 @@ const {
   validatePlan,
   parseIntakeModelJson,
   quoteExamFractions,
+  normalizeExamContent,
+  modelOutputDiagnostic,
   checkLinearChart,
   checkLinearChoice,
   createConfiguredModelEvidenceRoot,
@@ -31,7 +33,8 @@ const {
     export * from "./lib/exams/contract.ts";
     export { examLanguage } from "./lib/exams/language.ts";
     export { translationTask } from "./cloud/exams/language.ts";
-    export { quoteExamFractions } from "./cloud/exams/fractions.ts";
+    export { modelOutputDiagnostic } from "./lib/model-output-diagnostics.ts";
+    export { quoteExamFractions, normalizeExamContent } from "./cloud/exams/fractions.ts";
     export { checkLinearChoice, checkLinearChart } from "./cloud/exams/linear.ts";
     export { parseIntakeModelJson } from "./cloud/model-response.ts";
     export { CONTRACT_VERSION } from "./lib/stage2-contracts.ts";
@@ -2710,6 +2713,11 @@ test("translations preserve signed measures, original reviews, formulas and dire
       "需求上升，供给下降。",
       "需求下降，供给上升。",
     ],
+    [
+      "Compare the slope rather than the intercept.",
+      "比较斜率而不是截距。",
+      "不要比较斜率而不是截距。",
+    ],
     ["Do not round the price.", "不要对价格取整。", "对价格取整。"],
     [
       "Use $x<5$ to determine the range.",
@@ -3627,4 +3635,149 @@ test("teaching examples use equilibrium sales at a slack cap and reciprocal rate
   assert.deepEqual(view.rules, ["Write your answers in English."]);
   assert.equal(view.sections[0].instructions, "Show working.");
   assert.equal(batch.plan.sections[0].instructions, instructions);
+});
+
+test("equivalent notes shapes, currency and inequalities still bind to approved source lines", () => {
+  const data = structuredClone(handout);
+  const q = data.questions[0];
+  delete data.questions;
+  data.exercises = q;
+  delete q.options;
+  q.correct = null;
+  q.refs = { source: "2", page: "4", line: "1" };
+  q.parts[0].marks = "2";
+  q.parts[0].steps[0].marks = "2";
+  delete data.chapter.gaps;
+  const concept = data.chapter.concepts[0];
+  concept.chart = null;
+  concept.body = "For $x<y$ and $z>0$, compare $5 and $10.\\n比较两种价格。";
+  const reading = validateNotes(data);
+  assert.equal(reading.questions[0].parts[0].marks, 2);
+  assert.equal(reading.questions[0].refs[0].page, 4);
+  assert.equal(reading.chapter.gaps, "");
+  assert.match(reading.chapter.concepts[0].body, /\n比较/u);
+  assert.equal(q.parts[0].marks, "2");
+});
+
+test("malformed exercise boundaries never invent a reference or expose partial content", () => {
+  const exercise = { topic: notes.topics[0], ...analysis };
+  delete exercise.refs;
+  const body = JSON.stringify({ questions: [exercise, exercise], chapter })
+    .replace('}]},{"topic"', '},{"topic"')
+    .replace('}]}],"chapter"', '}],"chapter"');
+  assert.throws(() => JSON.parse(body));
+  const parsed = parseIntakeModelJson(body, normalizeExamContent);
+  assert.deepEqual(parsed, { questions: [exercise, exercise], chapter });
+  const first = request(0, [], notes, "notes").validate(parsed, true);
+  assert.equal(first.pending.issue, "exam_reference");
+  assert.deepEqual(first.questions, []);
+  assert.deepEqual(first.pending.slots, []);
+  const work = generation(
+    { input: { ...input, mode: "notes" }, progress: 0, count: 2, plan: notes },
+    pages,
+    [],
+    first.pending,
+  );
+  assert.match(JSON.parse(work.source).repair.only, /only \{questions/u);
+  assert.ok(!work.source.includes(chapter.concepts[0].body));
+  const ready = work.validate(
+    { questions: [{ ...analysis, refs: [] }, analysis] },
+    true,
+  );
+  assert.deepEqual(ready.chapter, first.pending.chapter);
+  assert.equal(ready.questions.length, 1);
+  assert.throws(
+    () =>
+      parseIntakeModelJson(
+        body.replace('"chapter":', '"chapter":null,"chapter":'),
+        normalizeExamContent,
+      ),
+    unsafe,
+  );
+});
+
+test("a complete exercise survives chapter repair and cannot be silently replaced", () => {
+  const { pending } = request(0, [], notes, "notes").validate(
+    one(analysis),
+    true,
+  );
+  assert.equal(pending.issue, "exam_schema");
+  assert.equal(pending.slots.length, 1);
+  const work = generation(
+    { input: { ...input, mode: "notes" }, progress: 0, count: 2, plan: notes },
+    pages,
+    [],
+    pending,
+  );
+  assert.match(JSON.parse(work.source).repair.only, /only \{chapter/u);
+  assert.ok(!work.source.includes(analysis.stem));
+  const result = work.validate(
+    { chapter, questions: [{ stem: "Replacement" }] },
+    true,
+  );
+  assert.deepEqual(result.questions, pending.slots);
+  assert.throws(
+    () =>
+      work.validate(
+        { chapter, questions: [{ stem: "<script>bad</script>" }] },
+        true,
+      ),
+    unsafe,
+  );
+});
+
+test("exam diagnostics separate cited, mathematical, unsafe and incomplete output without course text", () => {
+  for (const [change, reason] of [
+    [(c) => (c.refs = [{ source: 2, page: 4, line: 999 }]), "exam_reference"],
+    [(c) => (c.body = "Missing $x+1"), "exam_math"],
+    [(c) => (c.body = "<a href='x'>Read</a>"), "forbidden_text"],
+    [(c) => (c.body = "$x<y$ <img src=x onerror=alert(1)>"), "forbidden_text"],
+    [(c) => (c.body = String.raw`$\href{mine}{x}$`), "forbidden_text"],
+    [(c) => (c.unexpected = "unknown field"), "exam_schema"],
+  ]) {
+    const d = structuredClone(handout);
+    change(d.chapter.concepts[0]);
+    assert.throws(
+      () => validateNotes(d),
+      (e) => {
+        assert.deepEqual(modelOutputDiagnostic(e), { reason });
+        return true;
+      },
+    );
+    if (reason === "forbidden_text")
+      assert.throws(
+        () => request(0, [], notes, "notes").validate(d, true),
+        unsafe,
+      );
+  }
+});
+
+test("one unmatched closer between complete concepts can be repaired without losing a field", () => {
+  const data = structuredClone(handout);
+  data.chapter.concepts.push({
+    ...data.chapter.concepts[0],
+    heading: "Application",
+  });
+  const json = JSON.stringify(data);
+  const extra = json.replace(
+    '},{"heading":"Application"',
+    '}},{"heading":"Application"',
+  );
+  assert.throws(() => JSON.parse(extra));
+  assert.deepEqual(parseIntakeModelJson(extra, normalizeExamContent), data);
+  assert.throws(
+    () =>
+      parseIntakeModelJson(
+        extra.replace(
+          '"heading":"Application"',
+          '"heading":"Other","heading":"Application"',
+        ),
+        normalizeExamContent,
+      ),
+    unsafe,
+  );
+  assert.throws(
+    () => parseIntakeModelJson(extra + "}", normalizeExamContent),
+    unsafe,
+  );
 });

@@ -40,10 +40,12 @@ export function examIssue(error: unknown) {
   if (
     reason === "forbidden_text" ||
     reason === "json_duplicate_key" ||
+    reason === "envelope_finish" ||
     reason === "envelope_tools"
   )
     return "blocked";
-  if (reason?.startsWith("json_")) return "exam_format";
+  if (reason?.startsWith("json_") || reason === "output_bound")
+    return "exam_format";
   return examReasons.find((value) => value === reason);
 }
 

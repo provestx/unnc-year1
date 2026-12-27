@@ -266,7 +266,7 @@ export function examService(
         const issue = code === "UNSAFE_OUTPUT" ? examIssue(err) : undefined;
         const failure =
           code === "UNSAFE_OUTPUT"
-            ? (issue ?? "invalid")
+            ? (issue ?? "response")
             : code === "SOURCE_UNAVAILABLE" || code === "NO_PAGE_TEXT"
               ? "source"
               : code === "USAGE_LIMIT"

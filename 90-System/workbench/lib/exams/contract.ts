@@ -141,7 +141,14 @@ export type Batch = {
     | "uncertain"
     | "cancelled"
     | "complete";
-  failure?: "invalid" | "source" | "quota" | "service" | "blocked" | ExamIssue;
+  failure?:
+    | "invalid"
+    | "response"
+    | "source"
+    | "quota"
+    | "service"
+    | "blocked"
+    | ExamIssue;
   // Server-only decisions on the current ordinal. No provider text or answers.
   repair?: ExamIssue;
   missing?: "chapter" | "questions";
