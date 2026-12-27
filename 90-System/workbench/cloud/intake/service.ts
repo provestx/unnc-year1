@@ -795,6 +795,35 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("RECLAIMED", 409);
     const { authority, selectedCourse, consentChecks } =
       await this.backgroundConsent(principal, autoProcess);
+    // An interrupted transfer may outlive its queue reservation. Recheck
+    // before touching R2. A concurrent successful publication takes priority.
+    if (
+      !(await this.options.repository.canPublishLarge(
+        owner,
+        state.operationId,
+        this.timestamp(),
+      ))
+    ) {
+      const replay = await this.replay(
+        owner,
+        routes.upload,
+        state.operationId,
+        hash,
+      );
+      if (replay?.state === "complete") {
+        beforeDatabaseDispatch?.();
+        return this.recoveredUpload(
+          replay,
+          owner,
+          state.originalSha256,
+          state.byteLength,
+        );
+      }
+      throw new UploadResourceError({
+        reason: "ACTIVE_INTAKES",
+        stage: "preflight",
+      });
+    }
     const session = {
       ownerId: owner,
       operationId: state.operationId,
@@ -860,7 +889,7 @@ export class IntakeService implements IntakePort {
       pages: [],
       parsedRevision: null,
       draft: null,
-      touchedAt: stamp,
+      touchedAt: this.timestamp(),
       uploadedAt: stamp,
       parseAttempts: 0,
       workDeadline: null,
@@ -4253,7 +4282,15 @@ export class IntakeService implements IntakePort {
     this.unexpired(previous);
     if (previous.autoProcess?.extractText)
       throw new IntakeError("FORBIDDEN", 403);
-    if (incompleteVisualCollection(previous))
+    // A manual range PDF uses this very request to collect the next window.
+    // Client-supplied visuals and automatic jobs must finish on their own path.
+    const manualRangeCollection =
+      this.options.largePdfRangeRenderer &&
+      previous.largePdfPreparation?.state === "collecting" &&
+      previous.status.state === "parsing" &&
+      !previous.autoProcess &&
+      !previous.visualPreparation;
+    if (incompleteVisualCollection(previous) && !manualRangeCollection)
       throw new IntakeError("UNAVAILABLE", 503, true);
     if (
       previous.status.state === "staged" ||

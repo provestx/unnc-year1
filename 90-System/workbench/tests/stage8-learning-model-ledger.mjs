@@ -406,13 +406,20 @@ test("two CAS finish writers preserve winner, unknown is terminal, strict usage/
   await assert.rejects(g.ledger().beforeSend(g.start), code("MODEL_DISABLED"));
   assert.equal((await g.read()).state, "unknown");
 });
-test("unsupported legacy shape and other-owner result cannot be overwritten; zero/fraction reserve rejected", async (t) => {
+test("zero is a valid compatibility amount, negative and fractional values are not", async (t) => {
   const f = await fixture(t);
-  for (const reservedCostMicros of [0, 1.5])
+  for (const reservedCostMicros of [-1, 1.5])
     await assert.rejects(
       f.ledger().begin({ ...f.start, reservedCostMicros }),
       code("UNAVAILABLE"),
     );
+  const start = { ...f.start, reservedCostMicros: 0 };
+  await f.ledger().begin(start);
+  await f.ledger().begin(start);
+  assert.deepEqual(JSON.parse((await f.read()).payload).start, start);
+});
+test("unsupported legacy shape and other-owner result cannot be overwritten", async (t) => {
+  const f = await fixture(t);
   await f.db
     .prepare(
       "INSERT INTO private_learning_model_calls VALUES(?,?,?,'pending',?)",
@@ -514,6 +521,9 @@ for (const runtime of ["SQLite", "D1"])
         },
       ],
     };
+    // Source identity is bound by the server, not supplied by the model.
+    const modelOutput = clone(output);
+    delete modelOutput.items[0].sources;
     const evidence = {
       evidenceRef: "synthetic-ledger-proof",
       modelVersion: "SYNTHETIC",
@@ -588,7 +598,7 @@ for (const runtime of ["SQLite", "D1"])
                   finish_reason: "stop",
                   message: {
                     role: "assistant",
-                    content: JSON.stringify(output),
+                    content: JSON.stringify(modelOutput),
                   },
                 },
               ],

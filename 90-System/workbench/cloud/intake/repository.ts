@@ -195,6 +195,45 @@ const capacityColumnsSql = `payload,
   (${executionCapacitySql}) executing`;
 const capacityProjectionSql = `SELECT ${capacityColumnsSql}
   FROM material_intakes CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?`;
+// Reserve a queue position while the multipart transfer is in progress.
+// Abandoned transfers release only their position after 20 minutes. Keep
+// uncertain attempts counted too, as they can resume. Publication
+// replaces the position with its intake inside the same D1 transaction.
+const transferWindowMs = 20 * 60_000;
+function queueProjection(
+  ownerId: string,
+  now: string,
+  largeUploads = false,
+  exceptOperation = "",
+): Statement {
+  if (!largeUploads)
+    return { sql: capacityProjectionSql, bindings: [now, ownerId] };
+  return {
+    sql: `${capacityProjectionSql}
+      UNION ALL SELECT NULL,1,0 FROM material_large_upload_operations
+      WHERE owner_id=? AND operation_id<>? AND state NOT IN ('published','failed')
+        AND json_extract(payload,'$.createdAt')>?`,
+    bindings: [
+      now,
+      ownerId,
+      ownerId,
+      exceptOperation,
+      new Date(Date.parse(now) - transferWindowMs).toISOString(),
+    ],
+  };
+}
+
+export function largeUploadAdmission(
+  ownerId: string,
+  operationId: string,
+  now: string,
+): Statement {
+  const queue = queueProjection(ownerId, now, true, operationId);
+  return {
+    sql: `SELECT count(*) < ${MAX_PENDING_INTAKES} AS available FROM (${queue.sql}) WHERE pending`,
+    bindings: queue.bindings,
+  };
+}
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
 // Append pre-check and commit checkpoint must stay the same predicate.
@@ -447,15 +486,17 @@ function capacityProjectionRecord(record: IntakeRecord) {
 function capacityChangeCheckpoint(
   previous: IntakeRecord | null,
   next: IntakeRecord,
+  largeUploads: boolean | undefined,
   cas = false,
 ): Statement {
+  const queue = queueProjection(next.ownerId, next.touchedAt, largeUploads);
   // This SELECT must run after UPDATE so intake_capacity already includes next.
   // The live row is then the after-image. The before-image is a slim previous
   // record, not a second copy of the full pages payload.
   if (previous)
     return checkpoint(
       `${cas ? "changes()=0 OR " : ""}(WITH
-    intake_capacity AS (${capacityProjectionSql}),
+    intake_capacity AS (${queue.sql}),
     mutation_capacity AS (SELECT before,${capacityColumnsSql} FROM (
       SELECT ? AS state,? AS retention_until,? AS payload,1 AS before
       UNION ALL SELECT state,retention_until,payload,0 FROM material_intakes
@@ -469,8 +510,7 @@ function capacityChangeCheckpoint(
         <=(SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=1))
     FROM intake_capacity)`,
       [
-        next.touchedAt,
-        next.ownerId,
+        ...queue.bindings,
         previous.status.state,
         previous.status.retentionUntil,
         json(capacityProjectionRecord(previous)),
@@ -481,7 +521,7 @@ function capacityChangeCheckpoint(
     );
   return checkpoint(
     `${cas ? "changes()=0 OR " : ""}(WITH
-    intake_capacity AS (${capacityProjectionSql}),
+    intake_capacity AS (${queue.sql}),
     mutation_capacity AS (SELECT before,${capacityColumnsSql} FROM (
       SELECT ? AS state,? AS retention_until,? AS payload,1 AS before
       UNION ALL SELECT ?,?,?,0
@@ -494,8 +534,7 @@ function capacityChangeCheckpoint(
         <=(SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=1))
     FROM intake_capacity)`,
     [
-      next.touchedAt,
-      next.ownerId,
+      ...queue.bindings,
       "reclaimed",
       next.status.retentionUntil,
       json(next),
@@ -862,7 +901,14 @@ export class IntakeRepository implements MaterialReadRepository {
         json(previous.autoProcess ?? null),
       );
     const capacity = activeStates.includes(next.status.state)
-      ? this.statement(capacityChangeCheckpoint(previous, next, true))
+      ? this.statement(
+          capacityChangeCheckpoint(
+            previous,
+            next,
+            this.options.largeUploads,
+            true,
+          ),
+        )
       : null;
     try {
       const result =
@@ -1135,7 +1181,7 @@ export class IntakeRepository implements MaterialReadRepository {
           json(record),
         ],
       },
-      capacityChangeCheckpoint(null, record),
+      capacityChangeCheckpoint(null, record, this.options.largeUploads),
       this.writeOperation(op),
       checkpoint(
         "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND json_extract(receipt,'$.intakeId')=?)",
@@ -1286,7 +1332,10 @@ export class IntakeRepository implements MaterialReadRepository {
     const checksCapacity =
       activeStates.includes(next.status.state) ||
       next.status.modelJob?.intent === "recall_questions";
-    if (checksCapacity) writes.push(capacityChangeCheckpoint(previous, next));
+    if (checksCapacity)
+      writes.push(
+        capacityChangeCheckpoint(previous, next, this.options.largeUploads),
+      );
     if (next.status.receipt && !next.status.receipt.materialVersionId) {
       const r = next.status.receipt;
       writes.push({
@@ -2328,20 +2377,28 @@ export class IntakeRepository implements MaterialReadRepository {
       .first();
     return !!row;
   }
-  // `active` is the runnable queue (including execution), not retained review
-  // or UNKNOWN records. This internal counter is never a client-supplied quota.
+  async canPublishLarge(ownerId: string, operationId: string, now: string) {
+    const check = largeUploadAdmission(ownerId, operationId, now);
+    const result = await this.statement(check).first<{ available: number }>();
+    if (result?.available !== 0 && result?.available !== 1)
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.available === 1;
+  }
+
+  // Active includes recent transfer reservations and runnable work.
+  // Retained review and uncertain model deliveries remain parked.
   async usage(
     ownerId: string,
     day: string,
     now = new Date().toISOString(),
   ): Promise<{ active: number; executing: number; bytes: number }> {
+    const queue = queueProjection(ownerId, now, this.options.largeUploads);
     const row = await this.db
       .prepare(
-        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""} bytes FROM intake_capacity`,
+        `WITH intake_capacity AS (${queue.sql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""} bytes FROM intake_capacity`,
       )
       .bind(
-        now,
-        ownerId,
+        ...queue.bindings,
         day + "T00:00:00.000Z",
         day + "T00:00:00.000Z",
         ownerId,

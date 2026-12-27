@@ -34,6 +34,7 @@ async function setup(t, runtime) {
       'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState, advanceTextBatch, verifyTextBatchState} from "./cloud/intake/batch-state.ts";export {createVisualBatchState} from "./cloud/intake/visual-batch-state.ts";',
   });
   const f = await runtimeFixture(t, {
+    largeUploadSchema: true,
     api,
     runtime,
     parseTimeoutMs: 2000,

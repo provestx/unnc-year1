@@ -64,6 +64,7 @@ async function setup(t, { parseTimeoutMs = 120000 } = {}) {
     },
   };
   const f = await runtimeFixture(t, {
+    largeUploadSchema: true,
     api,
     parseTimeoutMs,
     runtimeOptions: { requestDrivenIntake: true },

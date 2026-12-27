@@ -15,7 +15,7 @@ test("range PDF visual preparation commits bounded pages against the verified or
     additionalExports:
       'export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {extractLargePdfRangeText} from "./cloud/intake/large-range-pdf.ts";',
   });
-  const f = await runtimeFixture(t, { api }),
+  const f = await runtimeFixture(t, { api, largeUploadSchema: true }),
     uploaded = await f.upload(ALICE),
     body = mixedPdfPages(3);
   const sha = createHash("sha256").update(body).digest("hex");

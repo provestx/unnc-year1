@@ -221,6 +221,31 @@ export class IntakeClientError extends Error {
   }
 }
 const invalid = () => new IntakeClientError("INVALID_RESPONSE", true);
+// The large-upload protocol has only one definite capacity rejection.
+// Require both the server's typed body and its fixed diagnostic headers.
+export function largeUploadLimitError(response: Response, body: unknown) {
+  if (response.status !== 429) return;
+  const result = errorSchema.safeParse(body);
+  const resource = parseUploadResourceDiagnostic(
+    response.headers.get("X-Workbench-Upload-Reason"),
+    response.headers.get("X-Workbench-Upload-Stage"),
+  );
+  if (
+    result.success &&
+    result.data.error.code === "USAGE_LIMIT" &&
+    !result.data.error.retryable &&
+    resource?.reason === "ACTIVE_INTAKES" &&
+    resource.stage === "preflight"
+  )
+    return new IntakeClientError(
+      "USAGE_LIMIT",
+      false,
+      429,
+      undefined,
+      result.data.error.requestId,
+      resource,
+    );
+}
 const invalidInput = (issue?: UploadInputIssue) =>
   new IntakeClientError("INVALID_INPUT", false, null, issue);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -444,6 +469,10 @@ export function createIntakeClient(
     }
     const value = await boundedJson(response);
     if (!accepted.includes(response.status)) {
+      if (path === "large-publish") {
+        const limit = largeUploadLimitError(response, value);
+        if (limit) throw limit;
+      }
       const parsed = errorSchema.safeParse(value);
       if (!parsed.success) throw invalid();
       const resource =

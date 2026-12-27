@@ -2,7 +2,7 @@ import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
 import { CONTRACT_VERSION, sha256, uuid } from "../stage2-contracts";
-import { IntakeClientError } from "./client";
+import { IntakeClientError, largeUploadLimitError } from "./client";
 import {
   MAX_EXISTING_UPLOAD_BYTES as MAX_BYTES,
   MAX_NEW_UPLOAD_BYTES,
@@ -162,7 +162,7 @@ export async function stageLargeUpload(
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
     }
-    if (!response.ok)
+    if (!response.ok && !(path === "large-start" && response.status === 429))
       throw new IntakeClientError("UNAVAILABLE", true, response.status);
     const reader = response.body?.getReader();
     if (!reader) throw new IntakeClientError("INVALID_RESPONSE", true);
@@ -194,6 +194,11 @@ export async function stageLargeUpload(
     } catch {
       throw new IntakeClientError("INVALID_RESPONSE", true);
     }
+    if (!response.ok)
+      throw (
+        largeUploadLimitError(response, raw) ??
+        new IntakeClientError("UNAVAILABLE", true, response.status)
+      );
     const result = progressSchema.safeParse(raw);
     if (
       !result.success ||
@@ -306,6 +311,8 @@ export async function stageLargeUpload(
         { "Content-Type": "application/json" },
       );
     } catch (failure) {
+      if (failure instanceof IntakeClientError && failure.uploadResource)
+        throw failure;
       try {
         current = await status();
       } catch {

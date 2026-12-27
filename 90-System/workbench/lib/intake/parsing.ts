@@ -2121,11 +2121,19 @@ function passiveTocInstruction(instruction: string): boolean {
     let length = 0;
     if (instruction[at] === '"') {
       at++;
+      const start = at;
       while (at < instruction.length && instruction[at] !== '"') {
         const code = instruction.charCodeAt(at++);
         if (code < 32 || code === 127 || code === 92 || ++length > 128)
           return false;
       }
+      // A local style specifier never needs a file or executable URI.
+      if (
+        /^\s*(?:(?:file|javascript|vbscript)\s*:|data\s*:\s*(?:[,;]|[^\s,]+(?:\/|%2f)))/i.test(
+          instruction.slice(start, at),
+        )
+      )
+        return false;
       if (!length || instruction[at++] !== '"') return false;
     } else {
       while (at < instruction.length && /[a-z0-9_-]/i.test(instruction[at])) {
@@ -2150,22 +2158,19 @@ function passiveWordInstruction(instruction: string): boolean {
       instruction,
     ) ||
       passiveTocInstruction(instruction) ||
-      /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
-        instruction,
-      ) ||
       /^[ \t\r\n]*HYPERLINK(?:[ \t\r\n]+\\l)?[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,512}"|[^\s"\\\x00-\x1f\x7f]{1,512})[ \t\r\n]*$/i.test(
         instruction,
       ) ||
       /^[ \t\r\n]*(?:TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS|FILENAME)(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*SEQ[ \t\r\n]+[A-Za-z_][A-Za-z0-9_]{0,127}(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:ARABIC|ROMAN|ALPHABETIC|MERGEFORMAT))?[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*SEQ[ \t\r\n]+[\p{L}_][\p{L}\p{M}\p{N}_]{0,127}(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:ARABIC|ROMAN|ALPHABETIC|MERGEFORMAT))?[ \t\r\n]*$/iu.test(
         instruction,
       ) ||
       /^[ \t\r\n]*(?:DATE|TIME|CREATEDATE|SAVEDATE|PRINTDATE)(?:[ \t\r\n]+\\@[ \t\r\n]+"[^"\\\p{Cc}]{1,80}")?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/iu.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*REF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*(?:PAGE)?REF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
         instruction,
       ) ||
       /^[ \t\r\n]*STYLEREF[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,128}"|[A-Za-z0-9_]{1,128})(?:[ \t\r\n]+\\[a-zA-Z])*[ \t\r\n]*$/i.test(
@@ -2177,7 +2182,7 @@ function passiveWordInstruction(instruction: string): boolean {
       /^[ \t\r\n]*NOTEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\[a-zA-Z])*[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*CITATION[ \t\r\n]+[A-Za-z0-9_]{1,128}(?:[ \t\r\n]+\\[a-zA-Z](?:[ \t\r\n]+"[^"\\\x00-\x1f\x7f]{1,128}")?)*[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*CITATION[ \t\r\n]+[A-Za-z0-9_]{1,128}(?:[ \t\r\n]+\\(?:l[ \t\r\n]+[1-9][0-9]{0,4}|[a-zA-Z](?:[ \t\r\n]+"[^"\\\x00-\x1f\x7f]{1,128}")?))*[ \t\r\n]*$/i.test(
         instruction,
       ))
   );
