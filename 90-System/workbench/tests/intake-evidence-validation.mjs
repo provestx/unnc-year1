@@ -83,6 +83,9 @@ test("ordinary exact evidence is unchanged", async () => {
 test("OCR and citations preserve spaced comparisons without allowing actual tags", async () => {
   for (const value of [
     "Source File: Week 1.pdf\nFor x < p > 1, compare prices.",
+    "Source File: Opportunity cost.docx. If 0 < input < 10 then p > 0.",
+    "Data file: 机会成本（第二讲）.pdf，见附表。",
+    "File: “Opportunity cost.docx”.",
     "x < p > 1",
     "比较 $x < p > 1$ 和 y < a > 0",
   ]) {
@@ -100,6 +103,10 @@ test("OCR and citations preserve spaced comparisons without allowing actual tags
     "x < p > 1 <p onclick='x()'>",
     "x < p > 1 javascript:alert(1)",
     "x < p > 1 </p>",
+    "0 < input < 10. <input name=evil>",
+    "Source File: cost.docx. file:///private",
+    "Data file: ../private.pdf",
+    "File: cost.pdf/secret",
   ]) {
     assert.throws(() => api.checkedOcrSource(value), unsafe);
     await assert.rejects(

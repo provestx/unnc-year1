@@ -392,6 +392,17 @@ export async function examResponse({
     },
     questions: [unit.book === 1 ? choice : written],
   };
+  const captions = new Map([
+    ["数据文件", "Data file: Opportunity cost.docx."],
+    ["来源文件", "Source File: Opportunity cost.docx."],
+    ["正文不等式", "0 < input < 10"],
+    ["破折号对照", "Data file — Opportunity cost.docx."],
+  ]);
+  const caption = captions.get(plan.difficulty);
+  if (caption) {
+    const concept = output.chapter.concepts[0];
+    concept.body = caption + " " + concept.body;
+  }
   if (plan.difficulty === "章节补全") {
     if (unit.book === 1) {
       if (repair) {

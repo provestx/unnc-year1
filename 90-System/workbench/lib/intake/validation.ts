@@ -13,6 +13,7 @@ import {
   type ErrorCode,
 } from "../stage2-contracts";
 import { IntakeError } from "./errors";
+import { comparisonCheckText, fileLabelCheckText } from "../study-text-checks";
 import {
   OPTIONAL_RECALL_EVIDENCE_WARNING,
   optionalRecallDiscardedCountWarning,
@@ -160,8 +161,7 @@ const forbidden = [
 ];
 // A displayed source filename is a label, never a URL. Require whitespace
 // and a bounded plain basename, with no paths, escapes or nested schemes.
-const sourceScheme =
-  /\b(?:javascript|vbscript)\s*:|\bfile\s*:(?![ \t]+[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .()\-]{0,180}\.(?:pdf|docx|pptx|png|jpe?g)(?=$|[\s,;!?]|\.(?:$|\s)))/iu;
+const sourceScheme = /\b(?:javascript|vbscript|file)\s*:/iu;
 // Only classification titles admit the wider academic label grammar.
 // Data URL separators, encoded media types and executable schemes stay out.
 const titleForbidden = [
@@ -197,18 +197,14 @@ function safeText(
   schemaPath?: ModelOutputSchemaPath,
 ) {
   const normalized = value.normalize("NFKC");
-  // In a comparison such as "x < p > 1", the space after "<" excludes
-  // an HTML start tag. Ignore only that operator in the markup check.
-  // Keep real <p>, attributes, closing tags and all other checks intact.
   if (
     patterns.some((pattern) => {
       const checked =
         pattern === forbidden[1] && normalized.includes("<")
-          ? normalized.replace(
-              /\b([a-z]|\d+(?:\.\d+)?)[ \t]*<(?=[ \t]+[ap][ \t]*>[ \t]*[+-]?(?:\d+(?:\.\d+)?|[a-z])\b)/giu,
-              "$1 lt ",
-            )
-          : normalized;
+          ? comparisonCheckText(normalized)
+          : pattern === sourceScheme
+            ? fileLabelCheckText(normalized)
+            : normalized;
       return (
         pattern.test(checked) || pattern.test(checked.replace(/\s+/gu, " "))
       );
