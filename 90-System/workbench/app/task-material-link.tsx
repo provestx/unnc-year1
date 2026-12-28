@@ -78,7 +78,7 @@ export function TaskMaterialLink({
         .parse(await response.json());
       setItems(data.materials);
     } catch {
-      setError("本人资料暂时无法读取，请重试。");
+      setError("资料暂时无法读取，请重试。");
     } finally {
       setBusy(false);
     }
@@ -170,12 +170,12 @@ export function TaskMaterialLink({
     return (
       <button type="button" onClick={() => void load()}>
         <ControlIcon icon={Link2} />
-        关联练习资料
+        关联资料
       </button>
     );
   return (
     <section aria-label="选择练习资料">
-      <h3>关联本人资料</h3>
+      <h3>关联资料</h3>
       <p>请选与任务对应的资料；此关联由你指定，不代表系统已核对题目或页码。</p>
       {busy && <p role="status">正在处理…</p>}
       {error && <p role="alert">{error}</p>}
@@ -186,7 +186,7 @@ export function TaskMaterialLink({
       )}
       {!busy && items.length === 0 && (
         <p>
-          没有可选择的本人资料。
+          没有可选择的资料。
           <button type="button" onClick={() => void load()}>
             <ControlIcon icon={RefreshCw} />
             重试读取
@@ -203,9 +203,8 @@ export function TaskMaterialLink({
           <option value="">请选择</option>
           {items.map((item) => (
             <option key={item.materialVersionId} value={item.materialVersionId}>
-              {item.displayName ?? item.filename} ·{" "}
-              {item.committedAt.slice(0, 10)} ·{" "}
-              {item.materialVersionId.slice(0, 8)}
+              {item.displayName ?? item.filename}（
+              {item.committedAt.slice(0, 10)}）
             </option>
           ))}
         </select>

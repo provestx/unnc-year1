@@ -170,9 +170,7 @@ export function AccountToday({
           })}
         </ul>
       ) : (
-        <p className="today-empty-line">
-          前往「课程与资料」新建你的第一门课。
-        </p>
+        <p className="today-empty-line">前往「课程与资料」新建你的第一门课。</p>
       )}
     </section>
   );
@@ -201,7 +199,12 @@ export function AccountToday({
           aside={
             <aside className="today-desk-rail" aria-label="自习书签与课程书架">
               {resumeSection}
-              {bookshelfSection}
+              {courseCount > 0 && (
+                <details className="today-shelf-disclosure">
+                  <summary>课程书架 · {courseCount} 门</summary>
+                  {bookshelfSection}
+                </details>
+              )}
             </aside>
           }
         />
@@ -210,11 +213,7 @@ export function AccountToday({
   }
 
   return (
-    <section
-      className="today-workspace"
-      aria-label="今日学习"
-      hidden={hidden}
-    >
+    <section className="today-workspace" aria-label="今日学习" hidden={hidden}>
       <div className="today-desk-summary" aria-label="书桌概览">
         <span className="today-desk-stat">
           <strong>{courseCount}</strong> 门在修课程
@@ -351,17 +350,16 @@ export function AccountToday({
                               ? group.items.slice(0, 2)
                               : group.items,
                           )}
-                          {group.label === "之后" &&
-                            group.items.length > 2 && (
-                              <details>
-                                <summary>
-                                  展开其余 {group.items.length - 2} 项
-                                  {group.label}
-                                  任务
-                                </summary>
-                                {renderItems(group.items.slice(2), 2)}
-                              </details>
-                            )}
+                          {group.label === "之后" && group.items.length > 2 && (
+                            <details>
+                              <summary>
+                                展开其余 {group.items.length - 2} 项
+                                {group.label}
+                                任务
+                              </summary>
+                              {renderItems(group.items.slice(2), 2)}
+                            </details>
+                          )}
                         </>
                       ) : (
                         <p>暂无{group.label}任务。</p>

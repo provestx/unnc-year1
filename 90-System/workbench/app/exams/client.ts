@@ -49,7 +49,7 @@ export const unitName = (unit: string, page: number) =>
         ? "图片 " + page
         : "第 " + page + " 页";
 const errors: Record<string, string> = {
-  SOURCE_UNAVAILABLE: "资料已变更、撤回或不属于所选课程。请重新选择。",
+  SOURCE_UNAVAILABLE: "资料已变更、已移入回收站或不属于所选课程。请重新选择。",
   NO_PAGE_TEXT: "所选范围缺少可读正文。请先完成识别或更换页码。",
   REVISION_CONFLICT: "文件版本已更新，请从考试库重新打开。",
   NOT_FOUND: "没有找到已保存的内容，请返回选材。",
@@ -57,7 +57,7 @@ const errors: Record<string, string> = {
   AUTH_REQUIRED: "请重新登录。",
   FORBIDDEN: "账号权限已变化，请重新登录。",
   UNSAFE_OUTPUT: "请检查范围和题型，移除不支持的公式或链接。",
-  USAGE_LIMIT: "已达站内用量限制，请稍后继续。",
+  USAGE_LIMIT: "本次生成已达使用上限，请稍后继续。",
 };
 export class ExamError extends Error {
   constructor(

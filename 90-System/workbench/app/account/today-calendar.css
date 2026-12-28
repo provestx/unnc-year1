@@ -1423,6 +1423,14 @@
 .deck-controls span {
   margin-right: auto;
 }
+#workbench-main .review-deck .deck-controls select {
+  min-height: 40px;
+  width: auto;
+  padding: 0 6px;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
 .deck-controls output {
   font:
     italic 16px Georgia,

@@ -16,10 +16,12 @@ import {
 export function ConnectedAdminBodyView({
   csrfToken,
   accessKey,
+  suggestedUsername,
   enabled,
 }: {
   csrfToken: string;
   accessKey: string;
+  suggestedUsername?: string;
   enabled: boolean;
 }) {
   const readBody = useCallback(
@@ -65,6 +67,7 @@ export function ConnectedAdminBodyView({
   );
   return (
     <AdminBodyView
+      suggestedUsername={suggestedUsername}
       readBody={readBody}
       directory={directory}
       enabled={enabled && Boolean(csrfToken)}

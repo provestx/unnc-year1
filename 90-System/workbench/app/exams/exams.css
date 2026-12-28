@@ -121,6 +121,9 @@
 .exam-space form .exam-grid {
   grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.25fr);
 }
+.exam-space form .exam-grid[data-compact] {
+  grid-template-columns: minmax(0, 1fr);
+}
 .exam-space .exam-grid aside {
   padding: 20px;
   background: var(--academic-parchment);

@@ -36,7 +36,7 @@ before(async () => {
   // other launcher; this case verifies independent pending protections.
   fs.writeFileSync(
     path.join(temp, "entry.tsx"),
-    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second" style={{marginTop:400}}><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
+    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor initialMaterial={data.initial ? {materialVersionId:id,displayName:name,filename:"Original.pdf",nameRevision:null}:undefined} materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second" style={{marginTop:400}}><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
   );
   await build({
     entryPoints: [path.join(temp, "entry.tsx")],
@@ -65,7 +65,12 @@ before(async () => {
       return;
     }
     if (url.pathname === "/fixture") {
-      json(res, { id: s.id, other: s.other, multiple: s.multiple });
+      json(res, {
+        id: s.id,
+        other: s.other,
+        multiple: s.multiple,
+        initial: s.initial,
+      });
       return;
     }
     if (url.pathname === "/api/local/v2/materials/name") {
@@ -97,6 +102,18 @@ before(async () => {
       const { contractVersion, ...input } = JSON.parse(raw);
       assert.equal(contractVersion, "unnc-stage2-v1");
       s.calls.push(input);
+      if (s.denied) {
+        const [status, code] = s.denied;
+        json(
+          res,
+          {
+            contractVersion: "unnc-stage2-v1",
+            error: { code, retryable: false, requestId: randomUUID() },
+          },
+          status,
+        );
+        return;
+      }
       if (s.reject) {
         s.reject = false;
         json(
@@ -294,6 +311,15 @@ for (const failure of ["lose", "wrongHash", "malformedReject"])
     assert.deepEqual(s.calls[1], s.calls[0]);
     assert.equal(s.receipts.size, 1);
   });
+test("current library descriptor and fresh receipt avoid both name GETs", async (t) => {
+  const { page, s } = await open(t, { initial: true });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Fresh name");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("heading", { name: "Fresh name" }).waitFor();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.reads, 0);
+});
 test("a historic operation response cannot replace the current newer server name", async (t) => {
   const { page } = await open(t, { later: true });
   await edit(page);
@@ -371,4 +397,65 @@ test("unmounting a second editor cannot clear the first editor's pending protect
     ...new Set(window.protectionEvents.map((event) => event.id)),
   ]);
   assert.equal(ids.length, 2);
+});
+
+for (const [status, code] of [
+  [403, "FORBIDDEN"],
+  [404, "NOT_FOUND"],
+]) {
+  test(
+    "verified " + status + " releases pending but keeps the user's input",
+    async (t) => {
+      const { page, s } = await open(t, { denied: [status, code] });
+      await edit(page);
+      const input = page.getByLabel("资料显示名称");
+      await input.fill("Keep this draft");
+      await page.getByRole("button", { name: "保存名称", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(await input.inputValue(), "Keep this draft");
+      assert.ok(await input.isEnabled());
+      assert.ok(
+        await page.getByRole("button", { name: "取消编辑" }).isEnabled(),
+      );
+      assert.equal(await page.locator("[data-pending-reset]").count(), 0);
+      assert.equal(s.calls.length, 1);
+      assert.equal(await page.evaluate(() => window.changed), undefined);
+    },
+  );
+}
+test("lost save can be checked and closed with a GET only", async (t) => {
+  const { page, s } = await open(t, { lose: true });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Read back");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  assert.match(
+    await page.locator("[data-pending-reset]").innerText(),
+    /核对并重试/,
+  );
+  await page.getByRole("button", { name: "查看当前名称" }).click();
+  await page.getByText(/当前名称为“Read back”/).waitFor();
+  assert.equal(await page.evaluate(() => window.protected), true);
+  await page.getByRole("button", { name: "已核对，退出编辑" }).click();
+  await page.waitForFunction(() => !window.protected);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.reads, 2);
+  await page.getByRole("heading", { name: "Read back" }).waitFor();
+});
+test("an unavailable read needs explicit acknowledgement to abandon an uncertain save", async (t) => {
+  const { page, s } = await open(t, { denied: [403, "NOT_FOUND"] });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Unconfirmed");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  s.failRead = true;
+  await page.getByRole("button", { name: "查看当前名称" }).click();
+  const exit = page.getByRole("button", { name: "已核对，退出编辑" });
+  await exit.waitFor();
+  assert.equal(await exit.isDisabled(), true);
+  await page.getByRole("checkbox", { name: /已在课程资料中核对/ }).check();
+  await exit.click();
+  await page.waitForFunction(() => !window.protected);
+  assert.equal(s.calls.length, 1);
+  assert.equal(await page.evaluate(() => window.changed), undefined);
 });

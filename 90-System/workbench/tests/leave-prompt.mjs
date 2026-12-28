@@ -34,7 +34,7 @@ test("cancel blocks the first action, while the same retained content only warns
   assert.equal(request({ sources: ["practice"] }), true);
   assert.equal(request({ sources: ["practice"], destructive: true }), false);
   assert.equal(request({ sources: ["practice"], destructive: true }), false);
-  assert.deepEqual(messages, [message]);
+  assert.deepEqual(messages, Array(3).fill(message));
 });
 
 for (const destructive of [false, true]) {
@@ -43,10 +43,10 @@ for (const destructive of [false, true]) {
     coordinator.set("practice", true, [recall]);
 
     assert.equal(request({ sources: ["practice"], destructive }), true);
-    assert.equal(request({ sources: ["practice"], destructive: true }), false);
-    assert.equal(request({ sources: ["practice"], destructive: true }), false);
+    assert.equal(request({ sources: ["practice"], destructive: true }), true);
+    assert.equal(request({ sources: ["practice"], destructive: true }), true);
     assert.equal(request({ sources: ["practice"] }), true);
-    assert.deepEqual(messages, [message]);
+    assert.deepEqual(messages, Array(3).fill(message));
   });
 }
 
@@ -66,7 +66,7 @@ test("same-content refresh, focus changes, and protection toggles do not reset t
 
   assert.equal(request({ sources: ["practice"] }), true);
   assert.equal(request({ sources: ["practice"], destructive: true }), false);
-  assert.deepEqual(messages, [message]);
+  assert.deepEqual(messages, Array(2).fill(message));
 });
 
 test("each actual content change opens a new warning revision, including restoring earlier text", () => {
@@ -111,7 +111,7 @@ test("one prompt marks every implicated slot before any later slot-specific acti
       false,
     );
   }
-  assert.deepEqual(messages, [message]);
+  assert.deepEqual(messages, Array(3).fill(message));
 });
 
 test("saving or removing one slot cannot make an unchanged remaining slot warn again", () => {
@@ -126,7 +126,7 @@ test("saving or removing one slot cannot make an unchanged remaining slot warn a
     coordinator.set("practice", false, [{ ...retained }]);
     coordinator.set("practice", true, [{ ...retained }]);
     assert.equal(request(), true);
-    assert.deepEqual(messages, [message]);
+    assert.deepEqual(messages, Array(2).fill(message));
   }
 });
 
@@ -141,7 +141,7 @@ test("a new slot may warn once without resetting the previously warned slot", ()
   assert.equal(request({ ids: [drill.id] }), true);
   assert.equal(request({ ids: [recall.id], destructive: true }), false);
   assert.equal(request({ ids: [drill.id], destructive: true }), false);
-  assert.deepEqual(messages, [message, message]);
+  assert.deepEqual(messages, Array(4).fill(message));
 });
 
 test("editing one slot warns once while marking the other implicated unchanged slot", () => {
@@ -169,7 +169,7 @@ test("warning consumption is independent between sources with the same slot id a
   assert.equal(request({ sources: ["courses"] }), false);
   assert.equal(request({ sources: ["courses"] }), true);
   assert.equal(request({ sources: ["practice"], destructive: true }), false);
-  assert.deepEqual(messages, [message, message]);
+  assert.deepEqual(messages, Array(3).fill(message));
 });
 
 test("source and slot filters do not consume warnings outside the requested scope", () => {
@@ -214,7 +214,10 @@ test("a reentrant confirmation cannot open another prompt for any implicated slo
   );
   assert.deepEqual(nested, [true, false]);
   assert.equal(request(false), true);
-  assert.equal(request(true), false);
+  assert.equal(
+    coordinator.request({ message, destructive: true, confirm: () => true }),
+    true,
+  );
   assert.equal(confirmCalls, 1);
 });
 
@@ -226,5 +229,61 @@ test("a protected operation without content slots warns once across the same pro
   coordinator.set("practice", true);
   assert.equal(request(), true);
   assert.equal(request({ destructive: true }), false);
-  assert.deepEqual(messages, [message]);
+  assert.deepEqual(messages, Array(2).fill(message));
+});
+
+import { SessionWriteGate } from "../lib/session-write-gate.mjs";
+test("foreground check defers each user write once and never replays it", async () => {
+  const gate = new SessionWriteGate(),
+    calls = [];
+  const finish = gate.begin();
+  const sent = [1, 2].map((n) =>
+    gate.dispatch(
+      () => calls.push(n),
+      () => true,
+    ),
+  );
+  assert.deepEqual(calls, []);
+  finish(true);
+  finish(true);
+  await Promise.all(sent);
+  assert.deepEqual(calls, [1, 2]);
+});
+test("stale, replaced, aborted and failed rechecks discard held writes", async () => {
+  for (const mode of ["stale", "replaced", "aborted", "failed"]) {
+    const gate = new SessionWriteGate(),
+      controller = new AbortController();
+    const finish = gate.begin();
+    const sent = gate.dispatch(
+      () => assert.fail("must not dispatch"),
+      () => mode !== "stale",
+      controller.signal,
+    );
+    if (mode === "aborted") controller.abort();
+    if (mode === "replaced") gate.begin();
+    finish(mode !== "failed");
+    await assert.rejects(
+      sent,
+      mode === "aborted" ? { name: "AbortError" } : /本次未提交/,
+    );
+  }
+});
+test("leaving the view drops held writes without bypassing the ongoing check", async () => {
+  const gate = new SessionWriteGate();
+  const finish = gate.begin();
+  const stale = gate.dispatch(
+    () => assert.fail("stale write"),
+    () => true,
+  );
+  gate.discardHeldWrites();
+  const sent = [];
+  const fresh = gate.dispatch(
+    () => sent.push("current"),
+    () => true,
+  );
+  assert.deepEqual(sent, []);
+  finish(true);
+  await assert.rejects(stale, /本次未提交/);
+  await fresh;
+  assert.deepEqual(sent, ["current"]);
 });

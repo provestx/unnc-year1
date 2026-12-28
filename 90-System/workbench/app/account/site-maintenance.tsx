@@ -8,6 +8,7 @@ import { ControlIcon } from "../../components/control-icon";
 import { ActionPendingLabel } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
 import { actionPendingProps } from "@/lib/action-feedback";
+import { readSharedCourseCatalog } from "@/lib/materials/course-catalog-read";
 import { RangeAcceptance } from "./range-acceptance";
 import { OwnerDispatchCutover } from "./owner-dispatch-cutover";
 
@@ -20,19 +21,70 @@ const maintenanceSchema = z.object({
 type Maintenance = z.infer<typeof maintenanceSchema>;
 export function SiteMaintenance({
   canManage,
+  courses,
+  courseScope,
   canBypass,
   recovery = false,
   csrfToken,
   showControls,
   onBlocked,
 }: {
+  courseScope?: { accountId: string; grantRevision: string };
   canManage: boolean;
+  courses?: readonly { courseId: string; name: string }[];
   canBypass: boolean;
   recovery?: boolean;
   csrfToken: string;
   showControls: boolean;
   onBlocked: (blocked: boolean) => void;
 }) {
+  const [advanced, setAdvanced] = useState(false);
+  const [catalog, setCatalog] = useState<
+    readonly { name: string; courseId: string }[]
+  >([]);
+  const accountId = courseScope?.accountId,
+    grantRevision = courseScope?.grantRevision;
+  useEffect(() => {
+    if (
+      !canManage ||
+      !showControls ||
+      !advanced ||
+      !accountId ||
+      !grantRevision ||
+      !csrfToken ||
+      courses?.length
+    )
+      return;
+    const controller = new AbortController();
+    void readSharedCourseCatalog(
+      { accountId, grantRevision, csrfToken },
+      AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+    )
+      .then((value) => {
+        if (!controller.signal.aborted)
+          setCatalog(
+            z
+              .object({
+                courses: z.array(
+                  z.object({ courseId: z.string().uuid(), name: z.string() }),
+                ),
+              })
+              .parse(value).courses,
+          );
+      })
+      .catch(() => {
+        /* Manual course ID remains available. */
+      });
+    return () => controller.abort();
+  }, [
+    canManage,
+    showControls,
+    advanced,
+    accountId,
+    grantRevision,
+    csrfToken,
+    courses?.length,
+  ]);
   const [value, setValue] = useState<Maintenance | null>(null);
   const [message, setMessage] = useState("");
   const [estimatedRestoreAt, setEstimatedRestoreAt] = useState("");
@@ -86,11 +138,51 @@ export function SiteMaintenance({
       onBlocked(false);
     };
   }, [blocked, onBlocked]);
+  useEffect(() => {
+    if (!blocked || busy) return;
+    let timer = 0;
+    const controller = new AbortController();
+    const poll = async () => {
+      clearTimeout(timer);
+      if (document.hidden || controller.signal.aborted) return;
+      try {
+        const result = await read(
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        );
+        if (!controller.signal.aborted) {
+          setValue(result);
+          setError("");
+        }
+      } catch {}
+      if (!controller.signal.aborted) schedule();
+    };
+    function schedule() {
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        () => void poll(),
+        (value?.retryAfter ?? 60) * 1000,
+      );
+    }
+    schedule();
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [blocked, busy, read, value?.retryAfter]);
   useLayoutEffect(() => {
     const node = showControls
       ? document.getElementById("admin-maintenance-host")
       : null;
-    setControlsHost((current) => (current === node ? current : node));
+    if (node === controlsHost) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setControlsHost(node);
+    });
+    return () => {
+      active = false;
+    };
   });
   async function refresh() {
     beginPending(() => setBusy(true));
@@ -127,9 +219,10 @@ export function SiteMaintenance({
         signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) throw new Error("维护设置未确认，请刷新状态后重试。");
-      const current = await read();
+      const current = maintenanceSchema.parse(await response.json());
       if (
         current.enabled !== enabled ||
+        current.retryAfter !== value.retryAfter ||
         current.message !== message.trim() ||
         current.estimatedRestoreAt !== (estimatedRestoreAt.trim() || "稍后")
       )
@@ -162,7 +255,7 @@ export function SiteMaintenance({
           <h1>网站正在升级，预计{value.estimatedRestoreAt}恢复</h1>
           {value.message && <p>{value.message}</p>}
           <p>
-            未保存的内容保留在当前页面。请不要刷新或关闭页面；恢复后可以重新提交。
+            未保存的内容保留在当前页面。请不要刷新或关闭页面；页面会自动检查恢复状态。
           </p>
           {error && <p>{error}</p>}
           <Button disabled={busy} onClick={() => void refresh()}>
@@ -177,12 +270,13 @@ export function SiteMaintenance({
   const form = (
     <section className="settings-card" aria-label="维护设置">
       <h2>网站维护</h2>
-      {value?.enabled && !recovery && (
-        <>
-          <OwnerDispatchCutover csrfToken={csrfToken} />
-        </>
+      {!recovery && (
+        <details onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+          <summary>高级发布工具</summary>
+          {value?.enabled && <OwnerDispatchCutover csrfToken={csrfToken} />}
+          <RangeAcceptance courses={courses?.length ? courses : catalog} />
+        </details>
       )}
-      {!recovery && <RangeAcceptance />}
       {recovery && (
         <p>恢复管理：此入口用于故障恢复，日常学习请登录本人账号。</p>
       )}

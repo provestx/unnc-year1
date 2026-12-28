@@ -24,6 +24,7 @@ const privacyBlocked = () =>
 // showModal moves the existing node into the top layer without a React portal.
 export function PracticeUploadCard({
   title = "上传资料",
+  description,
   floating,
   canUpload,
   showTrigger = true,
@@ -33,6 +34,7 @@ export function PracticeUploadCard({
   children,
 }: {
   title?: string;
+  description?: string;
   floating: boolean;
   canUpload: boolean;
   showTrigger?: boolean;
@@ -123,7 +125,7 @@ export function PracticeUploadCard({
         }
         role={floating ? "dialog" : "presentation"}
         aria-labelledby={floating ? titleId : undefined}
-        aria-describedby={floating ? descriptionId : undefined}
+        aria-describedby={floating && description ? descriptionId : undefined}
         onClose={() => {
           // A previous close event may arrive after a new open request.
           if (!dialog.current?.open) changeOpen(false);
@@ -151,7 +153,7 @@ export function PracticeUploadCard({
         <header className="practice-upload-card-heading" hidden={!floating}>
           <div>
             <h2 id={titleId}>{title}</h2>
-            <p id={descriptionId}>关闭卡片后，当前文件与上传草稿仍会保留。</p>
+            {description && <p id={descriptionId}>{description}</p>}
           </div>
           <Button
             type="button"

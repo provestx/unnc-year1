@@ -358,7 +358,7 @@ export async function startNativeFixture({
   async function openLearning(page, source, { start = true } = {}) {
     await page.goto(worker.url + "/practice/recall");
     await page
-      .getByRole("combobox", { name: "练习课件", exact: true })
+      .getByRole("combobox", { name: "练习资料", exact: true })
       .selectOption(source.materialVersionId);
     const panel = page.getByRole("region", {
       name: "我的私人练习",

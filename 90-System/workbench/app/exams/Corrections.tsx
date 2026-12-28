@@ -1,4 +1,3 @@
-import { Original } from "./Checkpoint";
 import { useEffect, useState } from "react";
 import { StudyText as Text } from "@/components/StudyText";
 import { Button } from "@/components/ui/button";
@@ -103,7 +102,12 @@ function Evidence({
   );
 }
 
-type Preview = (button: HTMLButtonElement, id: string, page: number) => void;
+type Preview = (
+  button: HTMLButtonElement,
+  id: string,
+  page: number,
+  span?: [number, number],
+) => void;
 const fields: Record<string, string> = {
   stem: "题干",
   ask: "提问",
@@ -134,12 +138,10 @@ const blocked = {
   tool: "生成结果含不支持的操作。",
 };
 export function RetryDetails({
-  client,
   batch,
   preview,
 }: {
   batch: Batch;
-  client: Client;
   preview: Preview;
 }) {
   const info = checkpoint(batch);
@@ -168,25 +170,22 @@ export function RetryDetails({
         return (
           <div key={i}>
             {title}
-            <Original batch={batch} client={client} problem={p} />
             {source && p.page && (
               <Button
                 variant="ghost"
                 type="button"
                 onClick={(e) =>
-                  preview(e.currentTarget, source.versionId, p.page!)
+                  preview(e.currentTarget, source.versionId, p.page!, p.span)
                 }
               >
                 核对资料 {p.source} 第 {p.page} 页
+                {p.line && ` · 引用片段 ${p.line}`}
               </Button>
             )}
           </div>
         );
       })}
-      <small>
-        本步已尝试 {info.attempts} 次 · 上次用量
-        {info.lastTokens == null ? "未确认" : " " + info.lastTokens + " tokens"}
-      </small>
+      <small>本步已尝试 {info.attempts} 次</small>
     </div>
   );
 }
@@ -264,10 +263,7 @@ export function Corrections({
           </div>
         );
       })}
-      <small>
-        修正将使用
-        AI，具体用量暂时无法估算。修正后请重新下载同一版本的试卷与答案。
-      </small>
+      <small>AI 修正后，请重新下载同一版本的试卷与答案。</small>
     </section>
   );
 }

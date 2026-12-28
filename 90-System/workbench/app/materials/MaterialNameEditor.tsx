@@ -25,7 +25,12 @@ import { Popover, PopoverTrigger } from "../../components/ui/popover";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import "../short-form-cards.css";
 
+import type { OwnedMaterial } from "../../lib/materials/display";
 type Props = {
+  initialMaterial?: Pick<
+    OwnedMaterial,
+    "materialVersionId" | "displayName" | "filename" | "nameRevision"
+  >;
   materialVersionId: string;
   csrfToken: string;
   scopeKey: string;
@@ -49,6 +54,7 @@ export function MaterialNameEditor(props: Props) {
   );
 }
 function Editor({
+  initialMaterial,
   materialVersionId,
   csrfToken,
   scopeKey,
@@ -63,12 +69,20 @@ function Editor({
     [input, setInput] = useState(""),
     [view, setView] = useState<MaterialNameView | null>(null),
     [busy, setBusy] = useState(false),
-    [pendingKind, setPendingKind] = useState<"read" | "save" | null>(null),
+    [pendingKind, setPendingKind] = useState<"read" | "save" | "verify" | null>(
+      null,
+    ),
     [pending, setPending] = useState(false),
     [error, setError] = useState("");
   const scope = useRef(new AbortController()),
     running = useRef(false),
     sequence = useRef(0);
+  const [checked, setChecked] = useState<{
+    current: MaterialNameView;
+    epoch: number;
+  } | null>();
+  const [verifiedElsewhere, setVerifiedElsewhere] = useState(false);
+  const mustRead = useRef(false);
   const receiptConfirmed = useRef(false);
   const mutation = useRef<{
     operationId: string;
@@ -142,6 +156,23 @@ function Editor({
       editButton.current?.closest<HTMLDialogElement>("dialog[open]") ??
         undefined,
     );
+    const initial = materialNameViewSchema.safeParse({
+      materialVersionId: initialMaterial?.materialVersionId,
+      displayName: initialMaterial?.displayName ?? initialMaterial?.filename,
+      originalFilename: initialMaterial?.filename,
+      revision: initialMaterial?.nameRevision,
+    });
+    if (
+      !mustRead.current &&
+      initial.success &&
+      initial.data.materialVersionId === materialVersionId
+    ) {
+      setView(initial.data);
+      setInput(initial.data.displayName);
+      setEditing(true);
+      setError("");
+      return;
+    }
     running.current = true;
     beginPending(() => {
       setBusy(true);
@@ -166,8 +197,77 @@ function Editor({
       }
     }
   };
+  const checkName = async () => {
+    if (running.current || !mutation.current) return;
+    running.current = true;
+    setBusy(true);
+    setPendingKind("verify");
+    setChecked(undefined);
+    setVerifiedElsewhere(false);
+    const request = ++sequence.current;
+    try {
+      const latest = await read();
+      if (scope.current.signal.aborted || sequence.current !== request) return;
+      if (deviceReadEpoch(scopeKey) !== latest.epoch) throw Error();
+      setChecked(latest);
+    } catch {
+      if (!scope.current.signal.aborted && sequence.current === request)
+        setChecked(null);
+    } finally {
+      running.current = false;
+      if (!scope.current.signal.aborted) {
+        setBusy(false);
+        setPendingKind(null);
+      }
+    }
+  };
+  const stopRetrying = () => {
+    if (
+      running.current ||
+      !mutation.current ||
+      (!checked && !verifiedElsewhere)
+    )
+      return;
+    if (checked && deviceReadEpoch(scopeKey) !== checked.epoch) {
+      setChecked(undefined);
+      setError("资料可能已变化，请重新查看当前名称。");
+      return;
+    }
+    // A read describes the latest name, not whether this particular write committed.
+    // Drop only the user's local retry intent, never manufacture a save receipt.
+    sequence.current++;
+    mutation.current = null;
+    receiptConfirmed.current = false;
+    mustRead.current = true;
+    setPending(false);
+    markPending(false);
+    setChecked(undefined);
+    setVerifiedElsewhere(false);
+    setEditing(false);
+    setInput("");
+    setError("");
+    revalidateResultQueries(scopeKey, [
+      "materials:",
+      "followup:",
+      "reports:",
+      "learning:reports:",
+      "learning:history",
+    ]);
+    if (checked) onChanged?.(checked.current);
+  };
   const save = async () => {
     if (running.current || disabled || !view) return;
+    const retrying = !!mutation.current;
+    const canUseReceipt =
+      !retrying &&
+      initialMaterial?.materialVersionId === materialVersionId &&
+      initialMaterial.nameRevision !== undefined;
+    let concurrent = false;
+    const checkActivity = (event: Event) => {
+      const activity = (event as CustomEvent).detail;
+      if (activity?.accountId === scopeKey && activity.active)
+        concurrent = true;
+    };
     if (!mutation.current) {
       const valid = materialDisplayNameSchema.safeParse(input);
       if (!valid.success) {
@@ -187,13 +287,15 @@ function Editor({
     beginPending(() => {
       setBusy(true);
       setPendingKind("save");
+      setChecked(undefined);
+      setVerifiedElsewhere(false);
       setPending(true);
       markPending(true);
       setError("");
     });
     const request = ++sequence.current;
     try {
-      const response = await fetch("/api/local/v2/materials/name", {
+      const responsePromise = fetch("/api/local/v2/materials/name", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -210,6 +312,11 @@ function Editor({
           ...operation,
         }),
       });
+      // The fetch guard has synchronously registered this write. A further
+      // active event means another write overlapped it.
+      window.addEventListener("workbench-write-activity", checkActivity);
+      const response = await responsePromise;
+      const responseEpoch = deviceReadEpoch(scopeKey);
       if (!response.ok) {
         const rejection = materialNameRejectionSchema.safeParse(
           await response.json().catch(() => null),
@@ -222,7 +329,11 @@ function Editor({
               rejection.data.error.code,
             )) ||
             (response.status === 422 &&
-              rejection.data.error.code === "INVALID_INPUT"));
+              rejection.data.error.code === "INVALID_INPUT") ||
+            (response.status === 403 &&
+              rejection.data.error.code === "FORBIDDEN") ||
+            (response.status === 404 &&
+              rejection.data.error.code === "NOT_FOUND"));
         if (definite) {
           mutation.current = null;
           setPending(false);
@@ -240,6 +351,18 @@ function Editor({
               /* Keep the user's input and the definite rejection. */
             }
           }
+          if (response.status === 403 || response.status === 404) {
+            mustRead.current = true;
+            setError(
+              (response.status === 403
+                ? "没有修改此资料名称的权限。"
+                : "未找到此资料，请核对课程资料列表。") +
+                (retrying
+                  ? "本次重试已被拒绝，上次保存结果仍未确认。"
+                  : "输入已保留，可以取消编辑。"),
+            );
+            return;
+          }
           throw Error("rejected");
         }
         throw Error();
@@ -254,11 +377,17 @@ function Editor({
       )
         throw Error();
       receiptConfirmed.current = true;
-      // A replay receipt can predate another rename. Only a fresh current read updates display.
-      const { current, epoch } = await read();
+      // Replays, older descriptors and overlapping writes still require verification.
+      const { current, epoch } =
+        canUseReceipt &&
+        !concurrent &&
+        deviceReadEpoch(scopeKey) === responseEpoch
+          ? { current: receipt.material, epoch: responseEpoch }
+          : await read();
       if (scope.current.signal.aborted || request !== sequence.current) return;
       if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
       mutation.current = null;
+      mustRead.current = false;
       setPending(false);
       markPending(false);
       setView(current);
@@ -285,6 +414,7 @@ function Editor({
             : "保存结果尚未核对。输入已保留，请重试同一次保存。",
         );
     } finally {
+      window.removeEventListener("workbench-write-activity", checkActivity);
       running.current = false;
       if (!scope.current.signal.aborted) {
         setBusy(false);
@@ -294,9 +424,7 @@ function Editor({
   };
   const close = () => {
     if (busy || pending) {
-      setError(
-        "保存结果尚未核对，请先核对并重试本次保存；输入和原操作仍保留。",
-      );
+      setError("保存结果尚未核对。请查看当前名称后退出，或重试本次保存。");
       return;
     }
     if (
@@ -397,15 +525,63 @@ function Editor({
                   {error}
                 </p>
               )}
+              {pending && (
+                <div className="grid gap-2 text-sm">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void checkName()}
+                  >
+                    {pendingKind === "verify"
+                      ? "正在读取名称…"
+                      : "查看当前名称"}
+                  </Button>
+                  {checked && (
+                    <p role="status">
+                      当前名称为“{checked.current.displayName}
+                      ”。退出会放弃本地重试，无法撤销已发送的保存请求。
+                    </p>
+                  )}
+                  {checked === null && (
+                    <>
+                      <p role="status">
+                        暂时无法读取名称。可在另一标签页核对后退出。退出会放弃本地重试，无法撤销已发出的请求。
+                      </p>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={verifiedElsewhere}
+                          onChange={(e) =>
+                            setVerifiedElsewhere(e.target.checked)
+                          }
+                        />{" "}
+                        我已在课程资料中核对当前名称
+                      </label>
+                    </>
+                  )}
+                  {checked !== undefined && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy || (!checked && !verifiedElsewhere)}
+                      onClick={stopRetrying}
+                    >
+                      已核对，退出编辑
+                    </Button>
+                  )}
+                </div>
+              )}
               <div className="short-form-actions">
                 <Button
                   type="submit"
+                  data-pending-reset={pending ? "" : undefined}
                   disabled={busy || disabled}
                   {...actionPendingProps(pendingKind === "save")}
                 >
                   <ControlIcon icon={Save} />
                   <ActionPendingLabel
-                    pending={busy}
+                    pending={pendingKind === "save"}
                     pendingLabel="正在核对保存…"
                   >
                     {pending ? "核对并重试本次保存" : "保存名称"}

@@ -121,7 +121,7 @@ await build({
   stdin: {
     contents: `import React, {useCallback, useLayoutEffect, useState} from "react";
       import {createRoot} from "react-dom/client";
-      import {AccountTasksView} from "./app/account/tasks-view.tsx";
+      import {AccountTasksView} from "./app/tasks-view.tsx";
       import {TasksView} from "./app/tasks-view.tsx";
       import {locationDefaults} from "./lib/workbench-state.mjs";
       const accounts = ${JSON.stringify({ a: accountA, b: accountB })};
@@ -242,9 +242,7 @@ try {
     );
     assert.deepEqual(await changed(page), []);
     assert.equal(
-      (await page.locator("body").textContent()).includes(
-        `“${title}”已保存到网站。`,
-      ),
+      (await page.locator("body").textContent()).includes(`“${title}”已保存。`),
       false,
     );
   };
@@ -405,7 +403,7 @@ try {
       plans.push({ status: 201 });
       await save(page).click();
       await page
-        .getByText("“合成 UUID 账户新增任务”已保存到网站。", { exact: true })
+        .getByText("“合成 UUID 账户新增任务”已保存。", { exact: true })
         .waitFor();
       assert.equal(calls.length, 1);
       assert.equal(calls[0].csrf, csrfA);
@@ -443,9 +441,7 @@ try {
         );
         plans.push({});
         await save(page).click();
-        await page
-          .getByText(`“${title}”已保存到网站。`, { exact: true })
-          .waitFor();
+        await page.getByText(`“${title}”已保存。`, { exact: true }).waitFor();
         assert.equal(calls.length, 2);
         assert.deepEqual(
           calls[1].input,
@@ -470,9 +466,7 @@ try {
       );
       plans.push({});
       await save(page).click();
-      await page
-        .getByText(`“${title}”已保存到网站。`, { exact: true })
-        .waitFor();
+      await page.getByText(`“${title}”已保存。`, { exact: true }).waitFor();
       assert.deepEqual(calls[1].input, calls[0].input);
     },
   );
@@ -526,7 +520,7 @@ try {
           { exact: true },
         )
         .waitFor();
-      for (const name of ["新增任务", "编辑", "完成", "归档"]) {
+      for (const name of ["新增任务", "编辑", "完成", "移入回收站"]) {
         const buttons = await page
           .getByRole("button", { name, exact: true })
           .all();
@@ -564,7 +558,7 @@ try {
           true,
         );
         for (const button of await page
-          .getByRole("button", { name: "归档", exact: true })
+          .getByRole("button", { name: "移入回收站", exact: true })
           .all())
           assert.equal(await button.isDisabled(), true);
         assert.equal(calls.length, 0);
@@ -595,7 +589,7 @@ try {
       plans.push({});
       await save(page).click();
       await page
-        .getByText("“账号 B 的新任务”已保存到网站。", { exact: true })
+        .getByText("“账号 B 的新任务”已保存。", { exact: true })
         .waitFor();
       assert.equal(calls.length, 1);
       assert.equal(calls[0].csrf, csrfB);

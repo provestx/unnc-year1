@@ -88,6 +88,12 @@
   font-size: inherit;
 }
 @media screen {
+  .exam-space .notes-reader .notes-open-source {
+    color: var(--academic-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    padding-block: 0.35em;
+  }
   .exam-space
     .notes-reader
     .notes-reveal[aria-expanded="false"]

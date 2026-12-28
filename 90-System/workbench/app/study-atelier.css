@@ -60,7 +60,7 @@
 .course-monitor .atelier-kicker,
 .review-schedule .atelier-kicker,
 .native-followup .atelier-kicker,
-.practice-root-entry[aria-label="精细追问首页"] .atelier-kicker {
+.practice-root-entry[aria-label="错题追问首页"] .atelier-kicker {
   margin: 0 0 8px;
   color: var(--academic-muted);
   font-size: 11px;

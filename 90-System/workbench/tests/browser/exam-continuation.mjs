@@ -23,6 +23,17 @@ const page = await browser.newPage({
   viewport: { width: 1280, height: 900 },
   ignoreHTTPSErrors: Boolean(process.env.TEST_TLS_CERT),
 });
+// Count actual layouts, independently of user-facing progress copy.
+await page.addInitScript(() => {
+  window.pdfLayouts = 0;
+  window.Blob = class extends Blob {
+    constructor(parts, options) {
+      super(parts, options);
+      if (this.type === "application/pdf") window.pdfLayouts++;
+    }
+  };
+});
+const layouts = () => page.evaluate(() => window.pdfLayouts);
 const out = process.env.EXAM_SAMPLES || f.temp;
 fs.mkdirSync(out, { recursive: true });
 const button = (name) =>
@@ -99,7 +110,10 @@ try {
   });
   await page.goto(f.url + "/");
   await page
-    .locator(".studio-nav-tab[aria-label='课程与资料']:visible")
+    .locator(
+      ".studio-nav-tab[aria-label='课程与资料']:visible, a.nav-item[href='/courses']:visible",
+    )
+    .first()
     .click();
   await button("考试").click();
   await page.waitForURL(/\/exams/);
@@ -255,9 +269,15 @@ try {
     () => document.activeElement?.getAttribute("data-preview") === "paper",
   );
   await shot("cancelled");
-  const zip = async (name, file, expected) => {
+  const zip = async (name, file, expected, reused) => {
+    const before = await layouts();
     const start = performance.now();
     const bytes = await save(name, file);
+    assert.equal(
+      expected.length - ((await layouts()) - before),
+      reused,
+      "cached PDF layouts in " + file,
+    );
     const entries = unzipSync(bytes);
     assert.deepEqual(
       Object.keys(entries),
@@ -272,25 +292,15 @@ try {
       "bytes",
       status,
     );
-    assert.match(
-      status.join(""),
-      new RegExp(
-        "复用 " +
-          (file === "practice.zip" ? 1 : file === "full.zip" ? 2 : 4) +
-          " 份",
-      ),
-    );
-    assert.match(
-      status.join(""),
-      /读取 [\d.]+ 秒 · 排版 [\d.]+ 秒 · 打包 [\d.]+ 秒 · 复用 [1-4] 份/,
-    );
+    assert.match(status.join(""), /已开始下载，请在浏览器下载列表中查看/);
+    assert.doesNotMatch(status.join(""), /读取 [\d.]+ 秒|排版 [\d.]+ 秒|复用/);
   };
   const names = ["01 试卷", "02 答题卡"];
-  await zip("继续打包", "practice.zip", names);
-  await button("展开答案与复盘").click();
+  await zip("继续打包", "practice.zip", names, 1);
+  await page.getByRole("checkbox", { name: "包含答案与解析" }).check();
   const four = [...names, "03 分步答案", "04 中文复盘"];
-  await zip("下载含答案完整版 ZIP · 4 份", "full.zip", four);
-  await zip("下载含答案完整版 ZIP · 4 份", "repeat.zip", four);
+  await zip("下载含答案完整版 ZIP · 4 份", "full.zip", four, 2);
+  await zip("下载含答案完整版 ZIP · 4 份", "repeat.zip", four, 4);
   const unpack = (file) => unzipSync(fs.readFileSync(path.join(out, file)));
   assert.deepEqual(unpack("full.zip"), unpack("repeat.zip"));
   await shot("exported");
@@ -298,9 +308,15 @@ try {
   // must be self-contained. It may legitimately have fresh PDF metadata.
   await page.reload();
   await page.locator(".exam-history").first().click();
-  await button("展开答案与复盘").click();
+  await page.getByRole("checkbox", { name: "包含答案与解析" }).check();
   const coldStart = performance.now();
+  const beforeCold = await layouts();
   const cold = await save("下载含答案完整版 ZIP · 4 份", "cold.zip");
+  assert.equal(
+    (await layouts()) - beforeCold,
+    4,
+    "no cached layouts after reload",
+  );
   const coldStatus = await page.locator(".exam-file-notice").allInnerTexts();
   console.log(
     "cold.zip",
@@ -358,13 +374,13 @@ try {
   assert.equal(revoked.status(), 200);
   await button("下载含答案完整版 ZIP · 4 份").click();
   await page
-    .getByText(/已变更或撤回/)
+    .getByText(/已变更或移入回收站/)
     .first()
     .waitFor();
   await button("预览试卷").click();
   await page
     .locator(".exam-file-notice")
-    .filter({ hasText: /已变更或撤回/ })
+    .filter({ hasText: /已变更或移入回收站/ })
     .nth(1)
     .waitFor();
   assert.equal(await page.locator(".exam-document").count(), 0);

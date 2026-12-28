@@ -20,7 +20,7 @@ await build({
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';
 import{useTaskDeadlineMutation}from'./hooks/use-task-deadline-mutation';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{TodayCalendar}from'./app/account/TodayCalendar';
 function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',completed:false,archived:false,reviewLink:{sessionId:'synthetic'}});const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.refreshTask=(change={})=>setTask(t=>({...t,version:'v2',...change}));window.show=()=>setVisible(true);return <><button onClick={()=>setVisible(false)}>取消</button>{visible&&<><button onClick={()=>void save(task,'2026-12-13',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>保存日期</button><button onClick={()=>void save(task,'2026-12-14',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>其他日期</button></>}<p role="status">{notice}</p></>};
-function CalendarApp(){const [available,setAvailable]=useState(true);window.setAvailable=setAvailable;const account=location.search.includes('other')?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',due:null,completed:false,archived:false,reviewLink:{sessionId:'synthetic',materialVersionId:'material'}});const [,bump]=useState(0);const [notice,setNotice]=useState('');const save=useTaskDeadlineMutation(account,'synthetic-csrf',()=>{});window.finishTask=(change)=>setTask(t=>({...t,version:'v3',due:'2026-12-31',...change}));const schedule=async(t,d)=>{try{return await save(t,d,true)}finally{bump(x=>x+1)}};const confirm=async(id)=>{try{window.lastSaved=await save.retryReview(id);setNotice('已确认原排期，任务当前状态以最新记录为准。')}catch(e){setNotice(e.message);throw e}finally{bump(x=>x+1)}};return <TodayCalendar today='2026-11-01' tasks={[task]} calendar={{activity:{},coverage:'partial',reviewCoverage:'partial',reviews:[],provenance:{materials:[{materialVersionId:'material',title:'synthetic'}],activeSessionIds:['synthetic'],taskSources:[]}}} initialView={{selected:'2026-11-01',module:'review'}} onTask={()=>{}} onReview={()=>{}} onScheduleTask={schedule} isTaskAvailable={()=>available} pendingReviews={save.pendingReviews()} onConfirmPendingReview={confirm} pendingReviewNotice={save.storageWarning()||notice}/>};
+function CalendarApp(){const [available,setAvailable]=useState(true);window.setAvailable=setAvailable;const account=location.search.includes('other')?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',due:null,completed:false,archived:false,reviewLink:{sessionId:'synthetic',materialVersionId:'material'}});const [,bump]=useState(0);const [notice,setNotice]=useState('');const save=useTaskDeadlineMutation(account,'synthetic-csrf',()=>{});window.finishTask=(change)=>setTask(t=>({...t,version:'v3',due:'2026-12-31',...change}));const schedule=async(t,d,cancel)=>{try{return await save(t,d,true,cancel)}finally{bump(x=>x+1)}};const confirm=async(id)=>{try{window.lastSaved=await save.retryReview(id);setNotice('已确认原排期，任务当前状态以最新记录为准。')}catch(e){setNotice(e.message);throw e}finally{bump(x=>x+1)}};return <TodayCalendar today='2026-11-01' tasks={[task]} calendar={{activity:{},coverage:'partial',reviewCoverage:'partial',reviews:[],provenance:{materials:[{materialVersionId:'material',title:'synthetic'}],activeSessionIds:['synthetic'],taskSources:[]}}} initialView={{selected:'2026-11-01',module:'review'}} onTask={()=>{}} onReview={()=>{}} onScheduleTask={schedule} isTaskAvailable={()=>available} pendingReviews={save.pendingReviews()} onConfirmPendingReview={confirm} pendingReviewNotice={save.storageWarning()||notice}/>};
 createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' sessionToken='synthetic-csrf'>{location.search ? <CalendarApp/> : <App/>}</ViewReadCacheProvider>);`,
   },
   outfile: path.join(dir, "app.js"),
@@ -119,7 +119,7 @@ const server = http.createServer(async (req, res) => {
       savedAt: "2026-11-01T00:00:00.000Z",
       due: body.patch.due,
       completed: false,
-      archived: false,
+      archived: body.patch.archived ?? false,
     };
     return res.end(
       JSON.stringify({
@@ -161,35 +161,88 @@ try {
   await page.close();
   calls.length = 0;
   first = undefined;
+  async function closeUnconfirmed(editor) {
+    await editor.getByRole("alert").waitFor();
+    await editor.getByRole("button", { name: "关闭日期调整" }).click();
+  }
   async function editUndated(page) {
     const ledger = page.getByRole("region", { name: "复习与复测" });
     await ledger.locator(".ledger-toggle").click();
     await ledger.getByRole("button", { name: /未定日/ }).click();
     await ledger.getByRole("button", { name: "调整日期", exact: true }).click();
   }
+  const stale = await browser.newPage();
+  await stale.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+  await editUndated(stale);
+  const staleEditor = stale.getByRole("dialog", { name: "调整复习日期" });
+  const typedDate = staleEditor.getByLabel("复习日期", { exact: true });
+  await typedDate.press("ArrowUp");
+  await typedDate.fill("2026-12-13");
+  await stale.evaluate(() => window.finishTask({}));
+  await staleEditor
+    .getByRole("alert")
+    .filter({ hasText: /复习安排已更新.*2026-12-31/ })
+    .waitFor();
+  assert.equal(await typedDate.inputValue(), "2026-12-13");
+  assert.equal(await typedDate.isDisabled(), true);
+  for (const name of ["保存日期", "取消安排"]) {
+    assert.equal(
+      await staleEditor.getByRole("button", { name }).isDisabled(),
+      true,
+    );
+  }
+  await staleEditor.getByRole("button", { name: "关闭日期调整" }).click();
+  assert.equal(calls.length, 0);
+  await stale.close();
+
   const sourceCheck = await browser.newPage();
   await sourceCheck.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
   await editUndated(sourceCheck);
-  const sourceEdit = sourceCheck.getByRole("region", { name: "调整复习日期" });
-  await sourceEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+  const sourceEdit = sourceCheck.getByRole("dialog", { name: "调整复习日期" });
+
   await sourceCheck.evaluate(() => window.setAvailable(false));
   await sourceEdit.getByText("任务来源未确认，请稍候或刷新。").waitFor();
   assert.equal(
-    await sourceEdit.getByRole("button", { name: "保存日期" }).isDisabled(),
+    await sourceEdit.getByRole("button", { name: "取消安排" }).isDisabled(),
     true,
   );
   assert.equal(
-    await sourceEdit.getByLabel("复习日期", { exact: true }).inputValue(),
-    "2026-12-13",
+    await sourceEdit.getByLabel("复习日期", { exact: true }).isDisabled(),
+    true,
   );
   assert.equal(calls.length, 0);
   await sourceCheck.evaluate(() => window.setAvailable(true));
-  await sourceEdit.getByRole("button", { name: "保存日期" }).click();
+  const dateInput = sourceEdit.getByLabel("复习日期", { exact: true });
+  await dateInput.focus();
+  await dateInput.press("ArrowUp");
+  await dateInput.fill("2026-12-13");
+  await sourceEdit
+    .getByRole("button", { name: "保存日期", exact: true })
+    .waitFor();
+  assert.equal(calls.length, 0);
+  await dateInput.press("Enter");
+  await closeUnconfirmed(sourceEdit);
   await sourceCheck.getByRole("region", { name: "待确认的复习排期" }).waitFor();
   assert.equal(calls.length, 1);
   await sourceCheck.close();
+  calls.length = 0;
+  first = undefined;
+  const cancellation = await browser.newPage();
+  await cancellation.goto(
+    `http://127.0.0.1:${server.address().port}/?calendar=1`,
+  );
+  await editUndated(cancellation);
+  const cancelDialog = cancellation.getByRole("dialog", {
+    name: "调整复习日期",
+  });
+  await cancelDialog.getByRole("button", { name: "取消安排" }).click();
+  await cancelDialog.getByRole("button", { name: "重试取消安排" }).click();
+  await cancelDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(calls[0].patch, { archived: true });
+  assert.deepEqual(calls[1], calls[0]);
+  await cancellation.close();
   for (const status of [401, 403]) {
     calls.length = 0;
     first = undefined;
@@ -197,9 +250,9 @@ try {
     auth.setDefaultTimeout(5000);
     await auth.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
     await editUndated(auth);
-    const edit = auth.getByRole("region", { name: "调整复习日期" });
+    const edit = auth.getByRole("dialog", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-    await edit.getByRole("button", { name: "保存日期" }).click();
+    await closeUnconfirmed(edit);
     await auth.getByRole("region", { name: "待确认的复习排期" }).waitFor();
     denyMe = status;
     await auth.getByRole("button", { name: "确认之前的排期" }).click();
@@ -256,9 +309,9 @@ try {
     const pending = await browser.newPage();
     await pending.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
     await editUndated(pending);
-    const edit = pending.getByRole("region", { name: "调整复习日期" });
+    const edit = pending.getByRole("dialog", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-    await edit.getByRole("button", { name: "保存日期" }).click();
+    await closeUnconfirmed(edit);
     await pending.getByRole("region", { name: "待确认的复习排期" }).waitFor();
     denyNext = status;
     await pending.getByRole("button", { name: "确认之前的排期" }).click();
@@ -281,11 +334,11 @@ try {
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
   );
   await editUndated(conflictAfterUnknown);
-  const conflictEdit = conflictAfterUnknown.getByRole("region", {
+  const conflictEdit = conflictAfterUnknown.getByRole("dialog", {
     name: "调整复习日期",
   });
   await conflictEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-  await conflictEdit.getByRole("button", { name: "保存日期" }).click();
+  await closeUnconfirmed(conflictEdit);
   await conflictAfterUnknown
     .getByRole("region", { name: "待确认的复习排期" })
     .waitFor();
@@ -305,8 +358,11 @@ try {
       .count(),
     0,
   );
+  await conflictAfterUnknown
+    .getByRole("button", { name: "调整日期", exact: true })
+    .click();
   await conflictEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-14");
-  await conflictEdit.getByRole("button", { name: "保存日期" }).click();
+  await closeUnconfirmed(conflictEdit);
   await conflictAfterUnknown
     .getByRole("region", { name: "待确认的复习排期" })
     .waitFor();
@@ -389,9 +445,9 @@ try {
     ui.setDefaultTimeout(5000);
     await ui.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
     await editUndated(ui);
-    const edit = ui.getByRole("region", { name: "调整复习日期" });
+    const edit = ui.getByRole("dialog", { name: "调整复习日期" });
     await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-    await edit.getByRole("button", { name: "保存日期" }).click();
+    await closeUnconfirmed(edit);
     await ui.getByRole("region", { name: "待确认的复习排期" }).waitFor();
     await ui.reload();
     await ui.getByRole("region", { name: "待确认的复习排期" }).waitFor();
@@ -415,10 +471,9 @@ try {
   await isolated.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
   await editUndated(isolated);
   await isolated.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-  await isolated
-    .getByRole("region", { name: "调整复习日期" })
-    .getByRole("button", { name: "保存日期" })
-    .click();
+  await closeUnconfirmed(
+    isolated.getByRole("dialog", { name: "调整复习日期" }),
+  );
   await isolated.getByRole("region", { name: "待确认的复习排期" }).waitFor();
   await isolated.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=other`,
@@ -445,10 +500,9 @@ try {
   await isolated.getByText(/待确认排期的本地记录不可读取/).waitFor();
   await editUndated(isolated);
   await isolated.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-  await isolated
-    .getByRole("region", { name: "调整复习日期" })
-    .getByRole("button", { name: "保存日期" })
-    .click();
+  await closeUnconfirmed(
+    isolated.getByRole("dialog", { name: "调整复习日期" }),
+  );
   assert.equal(calls.length, 2);
   assert.equal(
     await isolated.evaluate(() =>
@@ -473,10 +527,9 @@ try {
   await inaccessible.getByText(/待确认排期的本地记录不可读取/).waitFor();
   await editUndated(inaccessible);
   await inaccessible.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
-  await inaccessible
-    .getByRole("region", { name: "调整复习日期" })
-    .getByRole("button", { name: "保存日期" })
-    .click();
+  await closeUnconfirmed(
+    inaccessible.getByRole("dialog", { name: "调整复习日期" }),
+  );
   assert.equal(calls.length, 2);
   await inaccessible.close();
   const readonlyStorage = await browser.newPage();
@@ -492,10 +545,9 @@ try {
   await readonlyStorage
     .getByLabel("复习日期", { exact: true })
     .fill("2026-12-13");
-  await readonlyStorage
-    .getByRole("region", { name: "调整复习日期" })
-    .getByRole("button", { name: "保存日期" })
-    .click();
+  await closeUnconfirmed(
+    readonlyStorage.getByRole("dialog", { name: "调整复习日期" }),
+  );
   await readonlyStorage
     .getByText(/无法保存待确认排期/)
     .first()

@@ -136,7 +136,12 @@ function AssignmentPanel({
   Pick<AdminAssignmentViewProps, "principal" | "selectedTarget" | "readOnly">
 > &
   Pick<AdminAssignmentViewProps, "assign" | "onAssigned">) {
-  const [action, setAction] = useState("");
+  const action =
+    selectedTarget?.role === "user"
+      ? "appoint"
+      : selectedTarget?.role === "administrator"
+        ? "dismiss"
+        : "";
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<AdminAssignmentInput | null>(null);
@@ -173,7 +178,6 @@ function AssignmentPanel({
     active.current = true;
     setBusy(true);
     setMessage("");
-    setConfirmed(false);
     try {
       const input =
         operation ??
@@ -260,22 +264,6 @@ function AssignmentPanel({
       <form onSubmit={submit} aria-describedby={id + "-disclosure"}>
         <fieldset disabled={!ready}>
           <legend>确认任免</legend>
-          <label htmlFor={id + "-action"}>任免动作</label>
-          <select
-            id={id + "-action"}
-            value={action}
-            disabled={busy || Boolean(operation)}
-            onChange={(event) => {
-              setAction(event.target.value);
-              setConfirmed(false);
-              setMessage("");
-            }}
-            required
-          >
-            <option value="">请选择任免动作</option>
-            <option value="appoint">任命为管理员</option>
-            <option value="dismiss">撤销管理员权限</option>
-          </select>
           <label className="admin-assignment-confirmation">
             <input
               type="checkbox"

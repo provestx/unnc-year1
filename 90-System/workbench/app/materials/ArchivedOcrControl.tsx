@@ -22,11 +22,13 @@ const oversizedMessage =
   "页面截图超过发送上限，识别已暂停。原件已保留，请返回资料查看。";
 
 export function ArchivedOcrControl({
+  onControl,
   accountId,
   csrfToken,
   materialVersionId,
   onReady,
 }: {
+  onControl?: (button: HTMLButtonElement | null) => void;
   accountId: string;
   csrfToken: string;
   materialVersionId: string;
@@ -210,11 +212,10 @@ export function ArchivedOcrControl({
   };
   return (
     <div className="learning-preparation-ocr">
-      <p>
-        如果这是没有可用文字的扫描 PDF，可以补充识别后生成练习。页面截图会交给
-        AI 处理。
-      </p>
+      <p>原件会保留。页面截图会交给 AI 处理。</p>
       <Button
+        ref={onControl}
+        data-first-practice="generate-questions"
         type="button"
         disabled={busy}
         {...actionPendingProps(busy)}
@@ -233,7 +234,7 @@ export function ArchivedOcrControl({
         />
         <ActionPendingLabel pending={busy} pendingLabel="正在处理…">
           {!progress
-            ? "补识别并生成练习"
+            ? "识别并生成练习题"
             : canContinue
               ? "继续识别"
               : "查看识别进度"}

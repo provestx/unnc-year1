@@ -200,7 +200,7 @@ after(async () => {
 async function open(page, entry) {
   await entry.click();
   const dialog = page.getByRole("dialog", {
-    name: "核对待归档资料",
+    name: "核对待保存到课程",
     exact: true,
   });
   await dialog.waitFor();

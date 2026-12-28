@@ -870,7 +870,7 @@ export class IntakeService implements IntakePort {
         parseOperationId: crypto.randomUUID(),
         archiveOperationId: crypto.randomUUID(),
         revokedAt: null,
-        reviewRequired: true,
+        reviewRequired: autoProcess.generateExercises!==false || Boolean(autoProcess.reviewBeforeArchive) || Boolean(state.extractText),
         state: "queued",
         stage: "parse",
         errorCode: null,
@@ -1056,7 +1056,7 @@ export class IntakeService implements IntakePort {
               parseOperationId: crypto.randomUUID(),
               archiveOperationId: crypto.randomUUID(),
               revokedAt: null,
-              reviewRequired: true,
+              reviewRequired: input.autoProcess.generateExercises!==false || Boolean(input.autoProcess.reviewBeforeArchive),
               state: "queued" as const,
               stage: "parse" as const,
               errorCode: null,
@@ -6920,6 +6920,24 @@ export class IntakeService implements IntakePort {
     raw: Confirmation,
   ): Promise<ConfirmationReceipt> {
     return this.confirmWith(principal, raw);
+  }
+  // Only new direct uploads can opt into filing the unchanged filename draft.
+  // Old intents and manually requeued jobs keep their original review gate.
+  async confirmOriginalAutomatic(authority: AutomaticIntakeAuthority,record:IntakeRecord):Promise<boolean>{
+    const context=automaticAuthorityContext(authority,this.options.repository,record);
+    const intent=automaticIntent(record);
+    if(!intent || intent.reviewRequired || intent.authorizationRoute || intent.reviewBeforeArchive || intent.generateExercises!==false || intent.extractText ||
+      record.status.state!=="awaiting_confirmation" || record.status.failure || record.status.modelJob || !record.draft || !record.status.draft ||
+      canonical(record.draft)!==canonical(record.status.draft))return false;
+    const course=await this.options.repository.confirmationCourse(record.ownerId,intent.courseId);
+    if(intent.coursePreferenceRevision!==course.preferenceRevision || intent.coursePreferencePayload!==course.preferencePayload ||
+      canonical(record.draft.value)!==canonical(originalOnlyDraft(course.course,record.filename)) ||
+      record.draft.value.classification.title==="未命名资料")return false;
+    await this.confirmWith(context.principal,{
+      contractVersion:CONTRACT_VERSION, operationId:intent.archiveOperationId,intakeId:record.status.intakeId,
+      expectedRevision:record.status.revision, draftRevision:record.draft.revision,classification:record.draft.value.classification,tasks:[]
+    },authority);
+    return true;
   }
   async confirmAutomatic(
     authority: AutomaticIntakeAuthority,

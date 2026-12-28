@@ -205,7 +205,7 @@ async function prepareSource(view, source) {
 async function openLearning(page, source) {
   await page.goto(fixture.url + "/practice/recall");
   await page
-    .getByRole("combobox", { name: "练习课件", exact: true })
+    .getByRole("combobox", { name: "练习资料", exact: true })
     .selectOption(source.materialVersionId);
   const panel = page.getByRole("region", { name: "我的私人练习", exact: true });
   await panel
@@ -332,7 +332,7 @@ async function assertEditor(view) {
     view.panel.getByRole("button", { name: /^(?:AI|模拟) 批改已保存作答$/ }),
     view.panel.getByLabel("选择题目", { exact: false }),
     uploadTrigger(view.page),
-    view.page.getByRole("combobox", { name: "练习课件", exact: true }),
+    view.page.getByRole("combobox", { name: "练习资料", exact: true }),
     ...(await view.page
       .locator(".practice-overview a[data-slot='button']")
       .all()),

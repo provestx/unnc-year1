@@ -69,7 +69,7 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.evaluate(([k]) => localStorage.setItem(k, "{broken"), [key]);
-  await page.getByRole("button", { name: "关联练习资料" }).click();
+  await page.getByRole("button", { name: "关联资料" }).click();
   await page
     .getByRole("alert")
     .getByText(/待确认关联记录无法读取/)

@@ -9,10 +9,12 @@ export function TaskPracticeSource({
   source,
   hasReview = false,
   onMaterial,
+  renderRemove,
 }: {
   title: string;
   source: TaskDetailResponse["source"];
   hasReview?: boolean;
+  renderRemove?: (id: string, name: string) => React.ReactNode;
   onMaterial?: (materialVersionId: string, courseId: string) => void;
 }) {
   const materials = source.materials ?? [];
@@ -47,7 +49,7 @@ export function TaskPracticeSource({
             (material.origin ?? "extracted") + ":" + material.materialVersionId
           }
         >
-          {material.origin === "selected" && <small>本人选择的练习资料</small>}
+          {material.origin === "selected" && <small>手动关联</small>}
           {material.unavailable ? (
             <span>{material.filename} · 来源不可用</span>
           ) : (
@@ -114,6 +116,8 @@ export function TaskPracticeSource({
               )}
             </>
           )}
+          {material.origin === "selected" &&
+            renderRemove?.(material.materialVersionId, material.filename)}
         </div>
       ))}
     </div>

@@ -7,6 +7,7 @@ import {
 } from "../../lib/stage2-contracts";
 import {
   AdminAssignmentView,
+  type AdminAssignmentReceipt,
   type AdminAssignmentInput,
   type AdminAssignmentTarget,
 } from "./assignment-view";
@@ -19,7 +20,9 @@ import "./target-view.css";
 export function AdminTargetView({
   principal,
   csrfToken,
+  onVerified,
 }: {
+  onVerified?: (name: string) => void;
   principal: TrustedPrincipal;
   csrfToken: string;
 }) {
@@ -32,6 +35,7 @@ export function AdminTargetView({
     return null;
   return (
     <TargetPanel
+      onVerified={onVerified}
       key={
         principal.kind === "account" || isLegacyOwnerPrincipal(principal)
           ? `${principal.accountId}:${principal.grantRevision}`
@@ -45,10 +49,15 @@ export function AdminTargetView({
 function TargetPanel({
   principal,
   csrfToken,
+  onVerified,
 }: {
+  onVerified?: (name: string) => void;
   principal: TrustedPrincipal;
   csrfToken: string;
 }) {
+  const [lastReceipt, setLastReceipt] = useState<AdminAssignmentReceipt | null>(
+    null,
+  );
   const [username, setUsername] = useState("");
   const [target, setTarget] = useState<AdminAssignmentTarget | null>(null);
   const [message, setMessage] = useState("");
@@ -76,6 +85,7 @@ function TargetPanel({
       const value = adminTargetResponseSchema.parse(await response.json());
       if (generation.current !== requestGeneration) return;
       setTarget(value.target);
+      onVerified?.(value.target?.username ?? "");
       if (!value.target) setMessage("没有匹配的可任免账号，请核对完整用户名。");
     } catch {
       if (generation.current === requestGeneration)
@@ -83,7 +93,14 @@ function TargetPanel({
     } finally {
       if (generation.current === requestGeneration) setBusy(false);
     }
-  }, [username, busy]);
+  }, [username, busy, onVerified]);
+  const assigned = useCallback(
+    (receipt: AdminAssignmentReceipt) => {
+      setLastReceipt(receipt);
+      return lookup();
+    },
+    [lookup],
+  );
   // AssignmentPanel deliberately resets on transport/host callback changes.
   // Ordinary host renders must retain the original operation and retry scope.
   const assign = useCallback(
@@ -103,8 +120,8 @@ function TargetPanel({
     <section className="admin-target-view" aria-label="管理员账号查询">
       <h3>平台管理员账号查询</h3>
       <p id={id + "-help"} className="admin-target-help">
-        先输入完整用户名并查询；核对到可任免账号后，才能选择任免动作。
-        用户名支持 1–32 位英文字母、数字和下划线。
+        输入完整用户名查询，核对账号和任免动作后再确认。 用户名支持 1–32
+        位英文字母、数字和下划线。
       </p>
       <form
         className="admin-target-query"
@@ -126,6 +143,8 @@ function TargetPanel({
             spellCheck={false}
             onChange={(event) => {
               setUsername(event.target.value);
+              setLastReceipt(null);
+              onVerified?.("");
               setTarget(null);
               setMessage("");
             }}
@@ -149,11 +168,17 @@ function TargetPanel({
           已核对账号：{target.username} · {target.accountId}
         </p>
       )}
+      {lastReceipt && (
+        <p role="status" className="admin-assignment-result">
+          对 {username} 的{lastReceipt.administrator ? "任命" : "撤权"}
+          操作已确认。当前权限以服务器重新读取为准。
+        </p>
+      )}
       <AdminAssignmentView
         principal={principal}
         selectedTarget={target}
         assign={assign}
-        onAssigned={lookup}
+        onAssigned={assigned}
       />
     </section>
   );

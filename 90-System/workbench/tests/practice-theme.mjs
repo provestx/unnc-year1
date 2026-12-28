@@ -51,8 +51,8 @@ test("resolvePracticeTheme identifies review from pentry, basis, or session", ()
 test("resolvePracticeTheme identifies drill and standard recall modes", () => {
   const drill = resolvePracticeTheme({ mode: "drill" });
   assert.equal(drill.key, "drill");
-  assert.equal(drill.title, "精细追问");
-  assert.equal(drill.startButton, "开始精细追问");
+  assert.equal(drill.title, "错题追问");
+  assert.equal(drill.startButton, "开始错题追问");
 
   const defaultRecall = resolvePracticeTheme({});
   assert.equal(defaultRecall.key, "recall");

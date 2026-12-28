@@ -832,7 +832,7 @@ for (const width of [320, 390, 430, 1280, 1440])
     await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
     for (const state of ["queued", "processing"]) {
       await page.evaluate((value) => window.setQueueState(value), state);
-      await page.getByRole("heading", { name: "等待资料处理与归档" }).waitFor();
+      await page.getByRole("heading", { name: "等待资料处理与保存" }).waitFor();
       await page.waitForTimeout(200);
       assert.equal(
         await page

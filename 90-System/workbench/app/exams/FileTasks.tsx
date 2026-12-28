@@ -15,28 +15,26 @@ type Job = {
   action: Action;
   phase: Phase;
   index: number;
-  start: number;
   updated: number;
-  elapsed: Record<Phase, number>;
-  reused: number;
   done?: boolean;
   error?: string;
   source?: boolean;
   retry?: boolean;
+  refresh?: boolean;
   cancelled?: boolean;
 };
 
 function describe(e: unknown, batch: Batch, action: Action) {
-  if (e instanceof EditionChanged) return { error: e.message };
+  if (e instanceof EditionChanged) return { error: e.message, refresh: true };
   if (e instanceof ExamError && e.code === "REVISION_CONFLICT")
-    return { error: new EditionChanged().message };
+    return { error: new EditionChanged().message, refresh: true };
   if (e instanceof ExamError && e.code === "SOURCE_UNAVAILABLE") {
     const match = e.reason.match(/^file-\w+-(\d+)$/);
     const name = match && batch.sources[+match[1]]?.title;
     return {
       error:
         (name ? "《" + name + "》" : "所选资料") +
-        "已变更或撤回，请先查看原文件。",
+        "已变更或移入回收站，请先查看原文件。",
       source: true,
     };
   }
@@ -63,13 +61,15 @@ function Notice({
   onCancel,
   onRetry,
   onCourses,
+  onRefresh,
 }: {
   job: Job;
   onCancel: (id: string) => void;
   onRetry: (action: Action) => void;
   onCourses: () => void;
+  onRefresh: () => void;
 }) {
-  const { action, done, updated, elapsed, index, reused, phase } = job;
+  const { action, done, updated, index, phase } = job;
   const [now, tick] = useState(() => performance.now());
   useEffect(() => {
     if (done) return;
@@ -90,7 +90,6 @@ function Notice({
         ? " " + (index + 1) + " / " + action.files.length + " · " + entry.label
         : "")
     : "正在核对文件版本";
-  const seconds = (ms: number) => Math.max(0, Math.floor(ms / 1000));
   return (
     <div className="exam-row exam-file-notice">
       <div>
@@ -102,27 +101,11 @@ function Notice({
                 ? "已取消打包，已排版的文件会保留。"
                 : "已取消。"
               : done
-                ? "文件已交给浏览器，请在下载列表查看。"
+                ? "已开始下载，请在浏览器下载列表中查看。"
                 : label)}
         </span>
-        {!done && (
-          <div>
-            已等待 {seconds(now - job.start)} 秒 · 上次进展在{" "}
-            {seconds(now - updated)} 秒前
-          </div>
-        )}
-        {!done && zip && (
-          <small>
-            请保持本页打开，可先预览或单独下载。取消后会保留本页已排版文件。
-          </small>
-        )}
-        {done && action.kind !== "preview" && (
-          <div>
-            读取 {(elapsed.读取 / 1000).toFixed(2)} 秒 · 排版{" "}
-            {(elapsed.排版 / 1000).toFixed(2)} 秒
-            {zip && " · 打包 " + (elapsed.打包 / 1000).toFixed(2) + " 秒"}
-            {reused > 0 && " · 复用 " + reused + " 份"}
-          </div>
+        {!done && now - updated > 15000 && (
+          <small>文件仍在处理中，请保持本页打开。</small>
         )}
       </div>
       {!done && (
@@ -132,6 +115,11 @@ function Notice({
           onClick={() => onCancel(key(action))}
         >
           {zip ? "取消打包" : "取消" + title}
+        </Button>
+      )}
+      {job.refresh && (
+        <Button type="button" variant="outline" onClick={onRefresh}>
+          刷新当前版本
         </Button>
       )}
       {job.source && (
@@ -158,6 +146,7 @@ export function useFileTasks(
   course: string,
   onCourses: () => void,
   preview: (entry: FileEntry, reading: Reading) => void,
+  onRefresh: () => void,
 ) {
   const version =
     batch.state === "complete"
@@ -205,12 +194,9 @@ export function useFileTasks(
     let job: Job = {
       action,
       version,
-      start,
       updated: start,
       phase: "读取",
       index: 0,
-      elapsed: { 读取: 0, 排版: 0, 打包: 0 },
-      reused: 0,
     };
     function update(changes: Partial<Job>) {
       if (signal.aborted) return;
@@ -219,10 +205,6 @@ export function useFileTasks(
         ...job,
         ...changes,
         updated,
-        elapsed: {
-          ...job.elapsed,
-          [job.phase]: job.elapsed[job.phase] + updated - job.updated,
-        },
       };
       const next = job;
       set((old) => ({ ...old, [id]: next }));
@@ -261,7 +243,7 @@ export function useFileTasks(
                 ...old,
                 [files[index].path]: layoutVersion(files[index]),
               }));
-            update({ phase, index, reused: job.reused + (reused ? 1 : 0) });
+            update({ phase, index });
           },
         );
         update({ done: true });
@@ -284,6 +266,7 @@ export function useFileTasks(
         onCancel={cancel}
         onRetry={run}
         onCourses={onCourses}
+        onRefresh={onRefresh}
       />
     ));
   return {

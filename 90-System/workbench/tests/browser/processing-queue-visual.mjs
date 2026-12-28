@@ -296,7 +296,7 @@ try {
       );
       assert.equal(
         await page
-          .getByText("已归档到课程。AI 整理内容尚待人工核对。", { exact: true })
+          .getByText("已保存到课程。AI 整理内容尚待人工核对。", { exact: true })
           .count(),
         1,
       );
@@ -320,8 +320,8 @@ try {
       });
       screenshots.push(`queue-${width}.png`);
       await page
-        .getByRole("combobox", { name: "查看状态" })
-        .selectOption("attention");
+        .getByRole("button", { name: /^需处理 / })
+        .click();
       assert.equal(await page.locator(".processing-item").count(), 3);
       checks.push(
         `seven honest states, attention filter, mobile overflow and motion at ${width}`,
@@ -364,7 +364,7 @@ try {
           .click();
         await go(page, "回忆练习");
         await page
-          .getByRole("combobox", { name: "练习课件", exact: true })
+          .getByRole("combobox", { name: "练习资料", exact: true })
           .selectOption(source.materialVersionId);
         allowPracticeOpen = true;
         await page
@@ -384,7 +384,7 @@ try {
           .getByRole("button", { name: "管理与删除资料", exact: true })
           .click();
         const manage = page.getByRole("region", {
-          name: "归档资料管理",
+          name: "课程资料管理",
           exact: true,
         });
         await manage.getByText(/此资料关联 2 道练习题/).waitFor();

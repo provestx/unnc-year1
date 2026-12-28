@@ -15,15 +15,20 @@ export function Downloads({
   batch,
   course,
   onCourses,
+  openSource,
+  onRefresh,
 }: {
   client: Client;
   batch: Batch;
   course: string;
   onCourses: () => void;
+  openSource: (button: HTMLButtonElement, id: string, page: number) => void;
+  onRefresh: () => void;
 }) {
   const mock = batch.input.mode === "mock";
   const [book, choose] = useState(1);
   const [answers, include] = useState(false);
+  const [includeSolutions, setIncludeSolutions] = useState(false);
   const [currentOnly, limit] = useState(false);
   const [opened, show] = useState<{
     entry: FileEntry;
@@ -50,8 +55,7 @@ export function Downloads({
   const index = files.find((f) => f.part === "index");
   const visible = files.filter((f) => f.book === book && f.part !== "index");
   const selected = currentOnly ? visible : files;
-  const full = packFiles(selected, true);
-  const practice = packFiles(selected, false);
+  const archive = packFiles(selected, includeSolutions);
   const unit = mock ? "套" : "章";
   const groupName = (i: number) =>
     mock
@@ -62,6 +66,7 @@ export function Downloads({
   function changeBook(i: number) {
     choose(i);
     include(false);
+    setIncludeSolutions(false);
   }
   function restoreFocus() {
     if (!preview) return;
@@ -90,9 +95,10 @@ export function Downloads({
         top.current?.scrollIntoView({ block: "start" });
       });
     },
+    onRefresh,
   );
 
-  const packing = busy({ kind: "zip", files: practice });
+  const packing = busy({ kind: "zip", files: archive });
   const previewing = visible.some((entry) => busy({ kind: "preview", entry }));
   function row(entry: FileEntry) {
     return (
@@ -176,6 +182,8 @@ export function Downloads({
               reading={preview.reading}
               part={preview.entry.part}
               book={preview.entry.book}
+              openSource={openSource}
+              onRefresh={onRefresh}
             />
           </article>
         </>
@@ -183,8 +191,17 @@ export function Downloads({
         <>
           <div className="exam-row exam-pack">
             <div>
-              <h2>{mock ? "先做题" : "先看讲义"}</h2>
-              <small>{label(practice)} · 不含分步答案</small>
+              <h2>
+                {includeSolutions
+                  ? "含答案完整版"
+                  : mock
+                    ? "先做题"
+                    : "先看讲义"}
+              </h2>
+              <small>
+                {label(archive)}
+                {!includeSolutions && " · 不含分步答案"}
+              </small>
             </div>
             <div className="exam-row exam-pack-actions">
               {batch.done > 1 && (
@@ -204,15 +221,28 @@ export function Downloads({
                   </option>
                 </select>
               )}
+              <label className="exam-check">
+                <input
+                  type="checkbox"
+                  checked={includeSolutions}
+                  disabled={packing}
+                  onChange={(e) => setIncludeSolutions(e.target.checked)}
+                />
+                包含答案与解析
+              </label>
               <Button
                 type="button"
                 variant={batch.state === "complete" ? "default" : "outline"}
                 disabled={packing}
-                onClick={() => run({ kind: "zip", files: practice })}
+                onClick={() => run({ kind: "zip", files: archive })}
               >
                 <FileArchive />
-                {mock ? "下载空白练习" : "下载讲义与练习"} ZIP ·{" "}
-                {practice.length} 份
+                {includeSolutions
+                  ? "下载含答案完整版"
+                  : mock
+                    ? "下载空白练习"
+                    : "下载讲义与练习"}{" "}
+                ZIP · {archive.length} 份
               </Button>
             </div>
           </div>
@@ -275,19 +305,6 @@ export function Downloads({
               </Button>
               <div id="exam-solutions" hidden={!answers}>
                 {visible.filter((f) => f.solution).map(row)}
-                <p>
-                  完整版包含{label(practice)}和
-                  {label(full.filter((f) => f.solution))}。
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={packing}
-                  onClick={() => run({ kind: "zip", files: full })}
-                >
-                  <FileArchive />
-                  下载含答案完整版 ZIP · {full.length} 份
-                </Button>
               </div>
             </div>
           </div>

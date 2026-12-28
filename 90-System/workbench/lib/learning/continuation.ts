@@ -58,7 +58,7 @@ export function learningContinuation(session: LearningSession) {
         ? "查看已结束的练习"
         : session.followupState === "paused" ||
             (session.guided && status === "not_known")
-          ? "继续练错题"
+          ? "继续错题追问"
           : session.guided && status === "unknown"
             ? "查看检查进度"
             : guidedCorrection

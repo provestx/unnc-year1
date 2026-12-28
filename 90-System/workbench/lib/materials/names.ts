@@ -53,6 +53,8 @@ export const materialNameRejectionSchema = z
           "REVISION_CONFLICT",
           "IDEMPOTENCY_CONFLICT",
           "INVALID_INPUT",
+          "FORBIDDEN",
+          "NOT_FOUND",
         ]),
         retryable: z.literal(false),
         requestId: uuid,

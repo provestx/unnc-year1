@@ -7,9 +7,5 @@ export const SessionModelProvider = createContext<unknown>(null);
 
 export function ModelProviderName() {
   const name = useContext(SessionModelProvider);
-  return (
-    <>
-      {name === "DeepSeek" || name === "OpenAI" ? name : "未确认的 AI 服务商"}
-    </>
-  );
+  return <>{name === "DeepSeek" || name === "OpenAI" ? name : "AI 服务"}</>;
 }

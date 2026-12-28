@@ -51,10 +51,10 @@ function retained(key: string): Record<string, Entry> {
             phase: item.phase === "sending" ? "unknown" : item.phase,
             message:
               item.phase === "failed"
-                ? "删除未完成，资料已保留。"
+                ? "未能移入回收站，资料已保留。"
                 : item.phase === "confirmed"
                   ? "资料已移入回收站。"
-                  : "上次删除结果待确认。",
+                  : "上次移入回收站的结果待确认。",
           },
         ]),
     );
@@ -134,8 +134,8 @@ export function useMaterialWithdrawals({
           phase: "unknown",
           message:
             view.state === "withdrawn"
-              ? "资料已移出，删除结果仍待确认。"
-              : "删除结果待确认，原资料仍保留。",
+              ? "资料已不在列表中，移入回收站的结果仍待确认。"
+              : "移入回收站的结果待确认，原资料仍保留。",
         });
       } else if (view.state === "withdrawn") {
         put({
@@ -153,7 +153,7 @@ export function useMaterialWithdrawals({
           message:
             entry.phase === "confirmed"
               ? "资料已恢复到列表。"
-              : "删除未完成，资料已保留。",
+              : "未能移入回收站，资料已保留。",
         });
         restored.current?.(entry.id);
       }
@@ -162,7 +162,7 @@ export function useMaterialWithdrawals({
       put({
         ...entry,
         phase: "unknown",
-        message: "删除结果待确认，可继续处理其他资料。",
+        message: "移入回收站的结果待确认，可继续处理其他资料。",
       });
     }
   };
@@ -188,7 +188,7 @@ export function useMaterialWithdrawals({
             ? { action: "withdraw", input: operation.input }
             : null,
         phase: "sending",
-        message: "正在删除…",
+        message: "正在移入回收站…",
       };
       put(sending);
       const result = await request;
@@ -217,9 +217,13 @@ export function useMaterialWithdrawals({
             ? { action: "withdraw", input: operation.input }
             : null,
         phase: "unknown",
-        message: "删除结果待确认。",
+        message: "移入回收站的结果待确认。",
       };
-      put({ ...uncertain, phase: "sending", message: "正在读取删除结果…" });
+      put({
+        ...uncertain,
+        phase: "sending",
+        message: "正在读取移入回收站的结果…",
+      });
       await readOutcome(uncertain, tx);
       throw error;
     } finally {
@@ -237,7 +241,11 @@ export function useMaterialWithdrawals({
       const tx = transaction(entry);
       tx.running = true;
       if (entry.phase !== "confirmed")
-        put({ ...entry, phase: "sending", message: "正在读取删除结果…" });
+        put({
+          ...entry,
+          phase: "sending",
+          message: "正在读取移入回收站的结果…",
+        });
       void readOutcome(entry, tx).finally(() => {
         tx.running = false;
       });
@@ -272,7 +280,7 @@ export function useMaterialWithdrawals({
       const entry: Entry = {
         id: material.materialVersionId,
         phase: "sending",
-        message: "正在删除…",
+        message: "正在移入回收站…",
         operation: null,
       };
       transactions.current.delete(entry.id);
@@ -295,7 +303,7 @@ export function useMaterialWithdrawals({
         return;
       }
       tx.running = true;
-      put({ ...entry, phase: "sending", message: "正在读取删除结果…" });
+      put({ ...entry, phase: "sending", message: "正在读取移入回收站的结果…" });
       try {
         await readOutcome(entry, tx);
       } finally {

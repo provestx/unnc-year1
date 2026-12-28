@@ -193,8 +193,8 @@ test("automatic upload remains available before the preferences migration", asyn
   const uploaded = await f.upload(false);
   await f.runAutomatic();
   const record = await f.repository.load(uploaded.intakeId);
-  assert.equal(record.status.state, "awaiting_confirmation");
-  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.status.state, "committed");
+  assert.equal(record.autoProcess.state, "archived");
   assert.equal(record.status.modelJob, undefined);
   assert.equal(f.calls(), 0);
 });
@@ -1195,11 +1195,11 @@ test("candidate background only claims the selected owner's selected upload", as
   await f.instance.automaticCandidate(ALICE, alice.intakeId);
   assert.equal(
     (await f.repository.load(alice.intakeId)).status.state,
-    "awaiting_confirmation",
+    "committed",
   );
   assert.equal(
     (await f.repository.load(alice.intakeId)).autoProcess.state,
-    "needs_review",
+    "archived",
   );
   assert.equal((await f.repository.load(bob.intakeId)).status.state, "staged");
   assert.equal(f.calls(), 0);
@@ -1860,11 +1860,11 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 1);
     const a = await f.repository.load(off.intakeId),
       b = await f.repository.load(on.intakeId);
-    assert.equal(a.status.state, "awaiting_confirmation");
-    assert.equal(a.autoProcess.state, "needs_review");
+    assert.equal(a.status.state, "committed");
+    assert.equal(a.autoProcess.state, "archived");
     assert.equal(a.status.modelJob, undefined);
     assert.equal(b.status.state, "committed");
-    assert.equal(a.status.receipt.materialVersionId, null);
+    assert.ok(a.status.receipt.materialVersionId);
     assert.equal(a.draft.value.recallQuestions?.length ?? 0, 0);
     assert.equal(b.draft.value.recallQuestions.length, 1);
     assert.equal(a.draft.value.tasks.length, 0);
@@ -1884,7 +1884,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(
       (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
         .n,
-      1,
+      2,
     );
     assert.equal(
       (
@@ -1892,7 +1892,7 @@ for (const runtime of ["SQLite", "D1"]) {
           "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
         ).first()
       ).n,
-      1,
+      2,
     );
     assert.equal(
       (await f.repository.automaticCandidates(new Date())).length,
@@ -1906,8 +1906,8 @@ for (const runtime of ["SQLite", "D1"]) {
       ).n,
       1,
     );
-    assert.equal(f.api.automaticQueueItem(a).state, "needs_review");
-    assert.equal(a.autoProcess.reviewRequired, true);
+    assert.equal(f.api.automaticQueueItem(a).state, "archived");
+    assert.equal(a.autoProcess.reviewRequired, false);
     assert.equal(f.jobs.length, 0);
   });
 
@@ -2774,15 +2774,21 @@ for (const runtime of ["SQLite", "D1"]) {
     for (let i = 0; i < 7; i++)
       alice.push(await f.upload(false, COURSE_ID, ALICE));
     const bob = await f.upload(false, COURSE_ID, BOB);
-    const claims = await Promise.all(alice.map(upload =>
-      f.api.acquireAutomaticTask(f.DB, upload.intakeId)));
+    const claims = await Promise.all(
+      alice.map((upload) => f.api.acquireAutomaticTask(f.DB, upload.intakeId)),
+    );
     assert.equal(claims.filter(Boolean).length, 6);
     assert.ok(await f.api.acquireAutomaticTask(f.DB, bob.intakeId));
     const blocked = alice[claims.indexOf(null)];
     assert.equal((await f.repository.load(blocked.intakeId)).ownerId, ALICE);
-    await f.DB.prepare("UPDATE workbench_snapshot SET payload=json_set(payload,'$.until',?) WHERE id=?")
-      .bind(new Date(Date.now() - 5000).toISOString(),
-        "automatic-upload-task:v1:" + alice[claims.findIndex(Boolean)].intakeId).run();
+    await f.DB.prepare(
+      "UPDATE workbench_snapshot SET payload=json_set(payload,'$.until',?) WHERE id=?",
+    )
+      .bind(
+        new Date(Date.now() - 5000).toISOString(),
+        "automatic-upload-task:v1:" + alice[claims.findIndex(Boolean)].intakeId,
+      )
+      .run();
     assert.ok(await f.api.acquireAutomaticTask(f.DB, blocked.intakeId));
   });
 
@@ -3556,18 +3562,13 @@ test("an automatically archived upload without exercises can generate them later
   const f = await setup(t, "SQLite");
   const uploaded = await f.upload(false);
   await f.runAutomatic();
-  let record = await f.repository.load(uploaded.intakeId);
-  assert.equal(record.status.state, "awaiting_confirmation");
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "committed");
   assert.equal(record.autoProcess.generateExercises, false);
   assert.equal(record.status.modelJob, undefined);
   assert.equal(f.calls(), 0);
-  const confirmed = await f.call(ALICE, "/intake/confirm", {
-    method: "POST",
-    input: f.confirmation(record.status),
-  });
-  assert.equal(confirmed.status, 200, await confirmed.clone().text());
-  record = await f.repository.load(uploaded.intakeId);
-  assert.equal(record.status.state, "committed");
+  assert.ok(record.status.receipt.materialVersionId);
+  assert.equal(record.autoProcess.state, "archived");
   assert.equal(record.draft.value.recallQuestions?.length ?? 0, 0);
   const before = f.calls();
   const response = await f.call(ALICE, "/materials/regenerate-questions", {
@@ -3588,9 +3589,12 @@ test("an automatically archived upload without exercises can generate them later
 
 test("archived original-only queue items show later question generation", async (t) => {
   const f = await setup(t, "SQLite");
-  const uploaded = await f.upload(false);
+  const uploaded = await f.upload(false, true);
   await f.runAutomatic();
   const ready = await f.repository.load(uploaded.intakeId);
+  assert.equal(ready.autoProcess.state, "needs_review");
+  assert.equal(ready.status.state, "awaiting_confirmation");
+  assert.equal(f.calls(), 0);
   const confirmed = await f.call(ALICE, "/intake/confirm", {
     method: "POST",
     input: f.confirmation(ready.status),
@@ -4244,9 +4248,9 @@ for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: a failed second lease claim cannot strand siblings or block a later upload`, async (t) => {
     const f = await setup(t, runtime);
     const entries = [
-      await f.upload(false, COURSE_ID, ALICE),
-      await f.upload(false, COURSE_ID, BOB),
-      await f.upload(false, COURSE_ID, ALICE),
+      await f.upload(false, true, ALICE),
+      await f.upload(false, true, BOB),
+      await f.upload(false, true, ALICE),
     ];
     const prepare = f.DB.prepare.bind(f.DB);
     let inserts = 0;

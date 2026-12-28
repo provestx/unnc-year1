@@ -18,6 +18,7 @@ import { resolveMaterialCourseId } from "../../lib/materials/display";
 import {
   type Batch,
   type Inputs,
+  type ScanProgress,
   type BatchSummary,
 } from "../../lib/exams/contract";
 import {
@@ -35,7 +36,8 @@ import {
   type Draft,
   type EditedPlan,
 } from "./drafts";
-import { ScanRecovery } from "./ScanRecovery";
+import type { Coverage, SetPageTotal } from "./PageChoice";
+import { ScanRecovery, scanRange } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
 import { Downloads } from "./Downloads";
 import { Checkpoint } from "./Checkpoint";
@@ -188,12 +190,14 @@ function PreviewSheet({
   id,
   course,
   initialPage,
+  span,
   close,
 }: {
   client: Client;
   id: string;
   course: string;
   initialPage: number;
+  span?: [number, number];
   close: () => void;
 }) {
   const [page, go] = useState(initialPage);
@@ -213,6 +217,10 @@ function PreviewSheet({
       active = false;
     };
   }, [id, page, client, course]);
+  const text =
+    span && page === initialPage
+      ? data?.text.trim().replace(/\s+/g, " ")
+      : data?.text;
   return (
     <StudioResponsiveSheet
       open
@@ -250,7 +258,15 @@ function PreviewSheet({
             </Button>
           </div>
           <p className="exam-source-text">
-            {data.text || "此页尚无可读文本。"}
+            {text && span && page === initialPage && span[1] <= text.length ? (
+              <>
+                {text.slice(0, span[0])}
+                <mark>{text.slice(...span)}</mark>
+                {text.slice(span[1])}
+              </>
+            ) : (
+              text || "此页尚无可读文本。"
+            )}
           </p>
         </>
       ) : (
@@ -288,10 +304,13 @@ export default function Exams({
   });
   const course = input.courseId;
   const [totals, setTotals] = useState<Record<string, number | undefined>>({});
-  const setPageTotal = useCallback(
-    (id: string, n?: number) => setTotals((prior) => ({ ...prior, [id]: n })),
-    [],
-  );
+  const [coverage, setCoverage] = useState<
+    Record<string, Coverage | undefined>
+  >({});
+  const setPageTotal = useCallback<SetPageTotal>((id, n, status) => {
+    setTotals((prior) => ({ ...prior, [id]: n }));
+    setCoverage((prior) => ({ ...prior, [id]: status }));
+  }, []);
   const [edits, saveEdits] = useState<EditedPlan[]>([]);
   const rememberPlan = useCallback((draft: EditedPlan) => {
     saveEdits((current) =>
@@ -310,6 +329,7 @@ export default function Exams({
   const [search, filter] = useState("");
   const [preview, inspect] = useState("");
   const [previewPage, setPreviewPage] = useState(1);
+  const [previewSpan, setPreviewSpan] = useState<[number, number]>();
   const previewTrigger = useRef<HTMLButtonElement>(null);
   const [library, showLibrary] = useState(false);
   const [history, list] = useState<BatchSummary[]>();
@@ -348,6 +368,24 @@ export default function Exams({
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [paused, pause] = useState(false);
+  const scanTask = useRef<AbortController | null>(null);
+  const [scanStatus, showScan] = useState<{
+    index: number;
+    progress?: ScanProgress;
+  }>();
+  useEffect(
+    () => () => {
+      scanTask.current?.abort();
+      scanTask.current = null;
+    },
+    [],
+  );
+  const focusScan = useCallback((element: HTMLDivElement | null) => {
+    if (element) {
+      element.focus({ preventScroll: true });
+      element.scrollIntoView({ block: "center" });
+    }
+  }, []);
   const [error, fail] = useState("");
   const [reload, refresh] = useState(0);
   const [issue, setIssue] = useState<ExamError>();
@@ -522,6 +560,11 @@ export default function Exams({
   );
   const read = useCallback(
     (id: string, inspectOnly = true, reuse = false) => {
+      // Reopening the task already being generated must not supersede its live request.
+      if (inspectOnly && library && !error && id === batch?.id && !reuse) {
+        showLibrary(false);
+        return;
+      }
       if (inspectOnly) setCreating(reuse);
       pause(inspectOnly);
       readTarget.current = id;
@@ -537,10 +580,34 @@ export default function Exams({
         return result;
       });
     },
-    [client, run, input],
+    [client, run, input, library, batch?.id, error],
   );
   useEffect(() => {
     if (!batch || busy || error || library || advancing) return;
+    if (paused && (batch.state === "queued" || batch.state === "running")) {
+      // Another tab may own this run. Observing an existing job is GET-only.
+      const controller = new AbortController();
+      const timer = setTimeout(async () => {
+        try {
+          const { batch: next } = await client.get(
+            { id: batch.id },
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          if (next.id !== batch.id || next.input.courseId !== course)
+            throw Error("记录与当前课程不符，请返回考试库。");
+          setReadAt(Date.now());
+          setBatch(next);
+          setRecent((current) => ({ ...current, [next.id]: next }));
+        } catch (e) {
+          if (!controller.signal.aborted) fail(errorText(e));
+        }
+      }, 2500);
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+    }
     if (batch.state === "queued" && !paused) {
       const timer = setTimeout(() => action(batch, "advance", {}, true), 200);
       return () => clearTimeout(timer);
@@ -555,7 +622,18 @@ export default function Exams({
       );
       return () => clearTimeout(timer);
     }
-  }, [action, batch, busy, error, library, read, paused, advancing]);
+  }, [
+    action,
+    batch,
+    busy,
+    error,
+    library,
+    read,
+    paused,
+    advancing,
+    client,
+    course,
+  ]);
   const step = !batch ? 1 : batch.count ? 3 : 2;
   const confirming = batch?.state === "confirm";
   useEffect(() => {
@@ -631,9 +709,7 @@ export default function Exams({
         sources: input.sources.map((s) => ({ ...s, readableOnly: undefined })),
       });
   }
-  function create(selection = input) {
-    pause(false);
-    setCreating(true);
+  function prepare(selection: Draft) {
     const data: Inputs = {
       courseId: course,
       mode: selection.mode,
@@ -643,7 +719,69 @@ export default function Exams({
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
     readTarget.current = op.current.id;
     setReadingId(op.current.id);
-    const id = op.current.id;
+    return { id: op.current.id, data };
+  }
+  async function scanAndAnalyze(indexes: number[]) {
+    if (scanTask.current) return;
+    const task = new AbortController();
+    scanTask.current = task;
+    const selection = {
+      ...input,
+      sources: input.sources.map((s, i) =>
+        indexes.includes(i) && !s.from && !s.to
+          ? { ...s, from: 1, to: totals[s.versionId], allPages: true as const }
+          : s,
+      ),
+    };
+    const { id, data } = prepare(selection);
+    select(selection);
+    setCreating(true);
+    setScanning(true);
+    let index = indexes[0];
+    try {
+      for (index of indexes) {
+        const {
+          versionId,
+          from = 1,
+          to = totals[selection.sources[index].versionId],
+        } = selection.sources[index];
+        if (!to) throw Error();
+        client.saveSelection(id, data, index);
+        showScan({ index });
+        const result = await scanRange(
+          client,
+          { courseId: course, versionId, from, to },
+          task.signal,
+          (progress) => showScan({ index, progress }),
+        );
+        task.signal.throwIfAborted();
+        setPageTotal(versionId);
+        if (!result.readable) throw Error();
+      }
+      create(selection);
+    } catch (error) {
+      if (scanTask.current === task) {
+        setIssue(new ExamError("SOURCE_UNAVAILABLE", "file-scan-" + index));
+        fail(
+          task.signal.aborted
+            ? "已暂停识别，已处理的页面会保留。"
+            : error instanceof ExamError
+              ? error.message
+              : "识别暂时中断，已处理的页面会保留。",
+        );
+      }
+    } finally {
+      if (scanTask.current === task) {
+        scanTask.current = null;
+        showScan(undefined);
+        setScanning(false);
+      }
+    }
+  }
+  function create(selection = input) {
+    pause(false);
+    setCreating(true);
+    const { id, data } = prepare(selection);
     if (requests.current.has(id)) return;
     requests.current.add(id);
     void run(async () => {
@@ -719,11 +857,18 @@ export default function Exams({
       setRecent({});
       setLatestId("");
       setTotals({});
+      setCoverage({});
       onCourseChange(next);
     }
     select(drafts.restore(next, catalog.materials, mode));
   }
-  function openSource(button: HTMLButtonElement, id: string, page: number) {
+  function openSource(
+    button: HTMLButtonElement,
+    id: string,
+    page: number,
+    span?: [number, number],
+  ) {
+    setPreviewSpan(span);
     previewTrigger.current = button;
     setPreviewPage(page);
     inspect(id);
@@ -839,6 +984,37 @@ export default function Exams({
           </span>
         ))}
       </div>
+      {scanStatus && (
+        <div
+          className="exam-progress exam-scan"
+          role="region"
+          aria-label="扫描页文字识别"
+          ref={focusScan}
+          tabIndex={-1}
+        >
+          <p role="status">
+            正在识别第 {scanStatus.index + 1} 份资料
+            {scanStatus.progress &&
+              " · 已处理 " +
+                scanStatus.progress.checked +
+                " / " +
+                scanStatus.progress.total +
+                " 页"}
+          </p>
+          <progress
+            aria-label="文字识别进度"
+            value={scanStatus.progress?.checked}
+            max={scanStatus.progress?.total}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => scanTask.current?.abort()}
+          >
+            暂停识别
+          </Button>
+        </div>
+      )}
       {error && canScan ? (
         <ScanRecovery
           key={JSON.stringify([course, selected[fileIndex]])}
@@ -847,6 +1023,14 @@ export default function Exams({
           source={selected[fileIndex]}
           title={fileTitle ?? "所选资料"}
           restored={error === "resume-scan"}
+          interrupted={
+            error === "resume-scan"
+              ? undefined
+              : issue?.reason.startsWith("file-scan-") &&
+                  error !== issue.message
+                ? error
+                : undefined
+          }
           onBusy={(value) => {
             if (value)
               client.saveSelection(
@@ -860,7 +1044,10 @@ export default function Exams({
           singlePage={totals[file] === 1}
           replace={replaceFile}
           onCourses={() => onCourses(course)}
-          resume={() => create()}
+          resume={() => {
+            setPageTotal(file);
+            create();
+          }}
           useReadable={() => {
             const next = {
               ...input,
@@ -971,6 +1158,8 @@ export default function Exams({
               client={client}
               files={files}
               totals={totals}
+              coverage={coverage}
+              scan={scanAndAnalyze}
               setPageTotal={setPageTotal}
               provider={provider}
               search={search}
@@ -1116,13 +1305,14 @@ export default function Exams({
                 )}
                 {!error && waiting && (
                   <small>
-                    继续将使用 AI，保留已保存的步骤。查看记录不会重新生成。
+                    正在同步进度。若其他页面已停止生成，可从这里继续使用 AI
+                    生成。
                   </small>
                 )}
                 {working && !waiting && (
                   <small>
-                    请保持本页打开，离开后可从考试库继续。校验失败时最多自动补一次。停止会保留已完成的内容，已发出的请求仍可能计入
-                    AI 用量。
+                    请保持本页打开，离开后可从考试库继续。内容不完整时，AI
+                    最多自动补一次。停止后会保留已完成的内容，已发出的请求仍可能执行。
                   </small>
                 )}
                 {batch.state === "cancelled" && batch.attempt ? (
@@ -1160,19 +1350,15 @@ export default function Exams({
                     {batch.done ? " 之前生成的文件仍可在下方查看。" : ""}
                     {batch.failure !== "source" &&
                       batch.failure !== "blocked" &&
-                      " 将保留已保存的步骤。继续可能增加 AI 用量，具体用量暂时无法估算。"}
+                      " 已保存的步骤会保留。继续时，AI 只处理未完成的部分。"}
                   </p>
                 ) : null}
                 {batch.state === "failed" && checkpoint(batch) && (
-                  <RetryDetails
-                    client={client}
-                    batch={batch}
-                    preview={openSource}
-                  />
+                  <RetryDetails batch={batch} preview={openSource} />
                 )}
                 {batch.state === "failed" && (
                   <small className="exam-source-text">
-                    记录编号 {batch.id}
+                    参考编号 {batch.id.slice(0, 8)}
                   </small>
                 )}
               </div>
@@ -1203,6 +1389,8 @@ export default function Exams({
                   onCourses={() => onCourses(course)}
                   client={client}
                   batch={downloadBatch}
+                  openSource={openSource}
+                  onRefresh={() => void read(batch.id)}
                   course={title}
                 />
               )}
@@ -1216,9 +1404,11 @@ export default function Exams({
           id={preview}
           course={course}
           initialPage={previewPage}
+          span={previewSpan}
           close={() => {
             inspect("");
             setPreviewPage(1);
+            setPreviewSpan(undefined);
             requestAnimationFrame(() => {
               previewTrigger.current?.focus({ preventScroll: true });
             });
@@ -1271,9 +1461,7 @@ function History({
                 ? "确认设置"
                 : b.state === "complete"
                   ? "查看文件"
-                  : b.state === "queued"
-                    ? "继续"
-                    : "查看进度";
+                  : "查看进度";
         return (
           <button
             type="button"
@@ -1285,11 +1473,13 @@ function History({
               {modes[b.mode]}{" "}
               <small>
                 {new Date(b.created).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
                   month: "numeric",
                   day: "numeric",
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
+                （北京时间）
               </small>
               <small>{taskName(b, detail)}</small>
             </span>

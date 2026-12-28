@@ -138,7 +138,7 @@ function understandingStatus(entry: LearningHistory[number]) {
       (assistance === "hinted"
         ? " · 有讲解或提示"
         : assistance === "independent"
-          ? " · 自报独立作答"
+          ? " · 独立作答"
           : "")
     );
   }
@@ -353,7 +353,7 @@ function OwnedRecords({
         理解记录
       </h2>
       <p className="understanding-records-lead">
-        讲解和辅助检查单独保存，不计入独立检测。
+        在这里回看讲解和检查结果，下次独立回忆时再巩固一次。
       </p>
       {sessionId ? (
         <Button type="button" variant="outline" onClick={() => onSelect("")}>
@@ -429,7 +429,7 @@ function OwnedRecords({
                   <span className="understanding-record-status">
                     {understandingStatus(latest)}
                   </span>
-                  {latest.state === "archived" && " · 已归档"}
+                  {latest.state === "archived" && " · 已移入回收站"}
                 </p>
                 <div className="understanding-record-links">
                   {openRecord(latest.sessionId, "继续阅读")}

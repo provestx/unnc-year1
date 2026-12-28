@@ -861,6 +861,14 @@ const server = http.createServer(async (request, response) => {
       },
     });
   }
+  if (
+    route === "open" &&
+    scenario === "automatic-round" &&
+    body.basis.sessionId === otherParent
+  ) {
+    assert.equal(body.source.materialVersionId, otherMaterial);
+    return failure("REVISION_CONFLICT", 409);
+  }
   if (route === "open" && switching && body.basis.answerId === answers[0]) {
     state.previousSession = state.session;
     state.session = fresh(body.basis);
@@ -2073,11 +2081,11 @@ test("followup help and finish are visible and describe the submitted text", asy
       .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
     assert.equal(
-      await page.getByText("精细追问 · 自己作答", { exact: true }).count(),
+      await page.getByText("错题追问 · 自己作答", { exact: true }).count(),
       1,
     );
     assert.equal(
-      await page.getByText("精细追问 · 独立作答", { exact: true }).count(),
+      await page.getByText("错题追问 · 独立作答", { exact: true }).count(),
       0,
     );
     const help = page.getByRole("button", {
@@ -2087,18 +2095,22 @@ test("followup help and finish are visible and describe the submitted text", asy
     assert.equal(await help.isVisible(), true);
     assert.equal(
       await page
-        .getByRole("button", { name: "保存并提前结束", exact: true })
+        .getByRole("button", { name: "稍后继续", exact: true })
         .isVisible(),
       true,
     );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "保存并提前结束", exact: true })
+        .count(),
+      0,
+    );
+    await page.getByText("其他操作", { exact: true }).click();
     await page
-      .getByText("稍后继续和结束都会保留记录。", { exact: false })
+      .getByRole("button", { name: "保存并提前结束", exact: true })
       .waitFor();
     await page
-      .getByText(
-        "本次检查占 1 次练习额度；作答可先保存，检查时会实时核对当天剩余额度。",
-        { exact: true },
-      )
+      .getByText("本次检查计 1 题，提交时会核对今日批改额度。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 0);
     assert.equal(posts(scenario, "grade").length, 0);
@@ -2123,6 +2135,7 @@ test("guided unknown preserves saved draft and checks only the restored text", a
     await f.page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .fill("SAVED_GUIDED_DRAFT");
+    await f.page.getByText("其他操作", { exact: true }).click();
     await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await f.page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -2252,6 +2265,7 @@ test("visible finish saves the draft and ends without checking", async () => {
     await page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .fill("SYNTHETIC_FINISH_DRAFT");
+    await page.getByText("其他操作", { exact: true }).click();
     await page
       .getByRole("button", { name: "保存并提前结束", exact: true })
       .click();
@@ -2451,7 +2465,7 @@ test("a GET-confirmed preparation not_sent preserves the saved answer and unlock
     );
     assert.ok(states.get("unsent-preparation").sessionReads >= 1);
     assert.equal(
-      await f.page.getByRole("button", { name: "重新提交本版 · 1 次" }).count(),
+      await f.page.getByRole("button", { name: "重新提交" }).count(),
       0,
     );
     await f.page
@@ -2459,9 +2473,7 @@ test("a GET-confirmed preparation not_sent preserves the saved answer and unlock
       .click();
     await f.page.getByText("确认未送达", { exact: true }).waitFor();
     assert.equal(
-      await f.page
-        .getByRole("button", { name: "重新提交本版 · 1 次" })
-        .isEnabled(),
+      await f.page.getByRole("button", { name: "重新提交" }).isEnabled(),
       true,
     );
     const correction = f.page.getByRole("textbox", {
@@ -2472,7 +2484,7 @@ test("a GET-confirmed preparation not_sent preserves the saved answer and unlock
     await correction.fill("SYNTHETIC_EXPLICIT_NEW_DRAFT");
     assert.equal(
       await f.page
-        .getByRole("button", { name: "另交一版 · 1 次", exact: true })
+        .getByRole("button", { name: "提交新回答", exact: true })
         .isEnabled(),
       true,
     );
@@ -2665,10 +2677,10 @@ test("a stalled followup qualification read keeps the report available and expos
   const { page } = f;
   try {
     await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
-    await page.getByText("正在核对可用补练…", { exact: true }).waitFor();
+    await page.getByText("正在核对可用错题追问…", { exact: true }).waitFor();
     const waitingSince = performance.now();
     const retry = page.getByRole("button", {
-      name: "重新核对补练资格",
+      name: "重新核对错题追问资格",
       exact: true,
     });
     await retry.waitFor({ timeout: 20000 });
@@ -2678,7 +2690,7 @@ test("a stalled followup qualification read keeps the report available and expos
     );
     await deepShot(page, "report-followup-qualification-timeout");
     assert.equal(
-      await page.getByText("正在核对可用补练…", { exact: true }).count(),
+      await page.getByText("正在核对可用错题追问…", { exact: true }).count(),
       0,
     );
     await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
@@ -2756,7 +2768,9 @@ test("only the next question from this report is offered and a failed open retai
   const f = await open(scenario, `/practice/drill?psid=${drillId}`);
   const { page } = f;
   try {
-    await page.getByText("本次补练已通过 1/2 题", { exact: true }).waitFor();
+    await page
+      .getByText("本次错题追问已通过 1/2 题", { exact: true })
+      .waitFor();
     assert.equal(posts(scenario, "open").length, 0);
     await page
       .getByRole("button", { name: /下一题 · Another question in this report/ })
@@ -2785,6 +2799,7 @@ test("one report question stays in its round, saves editable drafts, checks only
     await button("练这道错题 · 第 2 题").click();
     // Entering directly from the report opens exactly this question.
     await input("我的作答").fill("在叶绿体的基质中。");
+    await page.getByText("其他操作", { exact: true }).click();
     await button("保存草稿").click();
     await page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -2805,24 +2820,23 @@ test("one report question stays in its round, saves editable drafts, checks only
     assert.equal(state.session.answers.length, 1);
     const base = state.session.answers[0];
     assert.equal(base.text, "在叶绿体基质中。");
-    const check = button("检查补充 · 1 次");
+    const check = button("检查补充");
     const confirm = page.getByRole("checkbox", {
       name: "两部分没有矛盾，可以一起检查",
     });
     await input("我的补充").fill("其实在类囊体。");
-    assert.equal(await check.isDisabled(), true);
+    assert.equal(await check.isEnabled(), true);
     assert.equal(posts(scenario, "grade").length, 1);
-    await page.getByText("前后矛盾，选择以哪一版为准", { exact: true }).click();
-    await button("以原答为准，修改补充").click();
-    assert.equal(await check.isDisabled(), true);
-    await button("以新答为准，完整重答").click();
+    assert.equal(await confirm.count(), 0);
+    await page.getByText(/提交补充即确认与原答没有矛盾/).waitFor();
+    await button("改为完整重答").click();
     assert.equal(await input("我的完整重答").inputValue(), "其实在类囊体。");
     await button("改成补充原答").click();
     const add = "消耗 ATP 和 NADPH，将二氧化碳转化成糖。";
     await input("我的补充").fill(add);
-    await confirm.check();
     await input("我的补充").fill(add + " ");
-    assert.equal(await confirm.isChecked(), false);
+    assert.equal(await confirm.count(), 0);
+    await page.getByText("其他操作", { exact: true }).click();
     await button("保存草稿").click();
     await page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -2832,17 +2846,15 @@ test("one report question stays in its round, saves editable drafts, checks only
     await page.reload();
     await input("我的补充").waitFor();
     assert.equal(await input("我的补充").inputValue(), add + " ");
-    assert.equal(await check.isDisabled(), true);
+    assert.equal(await check.isEnabled(), true);
     assert.equal(state.session.answers.length, 1);
-    await confirm.check();
     await check.click();
-    await page.getByText("本次补练 1/1 已完成", { exact: true }).waitFor();
+    await page.getByText("本次错题追问 1/1 已完成", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: /下一题/ }).count(), 0);
     assert.equal(await button("返回原题").isVisible(), true);
-    const cross = page.getByRole("link", { name: /换到 经济学 · Seminar 2/ });
-    assert.ok(
-      (await cross.getAttribute("href")).includes("pbsid=" + otherParent),
-    );
+    const cross = page.getByRole("button", {
+      name: /继续练习 · 经济学 · Seminar 2/,
+    });
     assert.equal(posts(scenario, "open").length, 1);
     assert.equal(posts(scenario, "grade").length, 2);
     assert.equal(
@@ -2863,25 +2875,15 @@ test("one report question stays in its round, saves editable drafts, checks only
       ),
     );
     await cross.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => scrollY);
     await cross.click();
-    await start(page).waitFor();
-    assert.equal(new URL(page.url()).searchParams.get("pbsid"), otherParent);
-    assert.equal(
-      posts(scenario, "open").length,
-      1,
-      "cross-material selection only previews the new basis",
-    );
-    await page.goBack();
-    await page.getByText("本次补练 1/1 已完成", { exact: true }).waitFor();
-    await page.waitForFunction(
-      (expected) => Math.abs(scrollY - expected) < 80,
-      before,
-    );
+    await page.getByRole("alert").first().waitFor();
+    assert.equal(posts(scenario, "open").length, 2);
+    assert.equal(posts(scenario, "open")[1].body.basis.sessionId, otherParent);
+    await page.getByText("本次错题追问 1/1 已完成", { exact: true }).waitFor();
     assert.equal(posts(scenario, "grade").length, 2);
     await button("返回原题").click();
     await page
-      .getByText("首次未答对 · 补练已通过（有提示）", { exact: true })
+      .getByText("首次未答对 · 错题追问已通过（有提示）", { exact: true })
       .waitFor();
     await page
       .getByRole("region", { name: "批改报告" })
@@ -2910,8 +2912,8 @@ test("a queued full rewrite keeps its mode until the new result arrives", async 
     await page
       .getByRole("textbox", { name: "我的补充", exact: true })
       .fill("Only the purpose.");
-    await button("改成完整重答").click();
-    await button("检查完整重答 · 1 次").click();
+    await button("改为完整重答").click();
+    await button("检查完整重答").click();
     await page.getByText("等待开始批改", { exact: true }).waitFor();
     assert.equal(
       await page
@@ -2919,7 +2921,7 @@ test("a queued full rewrite keeps its mode until the new result arrives", async 
         .isVisible(),
       true,
     );
-    assert.equal(await button("检查补充 · 1 次").count(), 0);
+    assert.equal(await button("检查补充").count(), 0);
     assert.deepEqual(posts(scenario, "answer")[1].body.guidedSubmission, {
       mode: "full",
     });
@@ -3024,12 +3026,8 @@ test("a lost supplement receipt binds the promoted answer, never the previous ba
     await page
       .getByRole("textbox", { name: "我的补充" })
       .fill("SUPPLEMENT_ONLY");
-    await page
-      .getByRole("checkbox", { name: "两部分没有矛盾，可以一起检查" })
-      .check();
-    await page
-      .getByRole("button", { name: "检查补充 · 1 次", exact: true })
-      .click();
+    await page.getByText(/提交补充即确认与原答没有矛盾/).waitFor();
+    await page.getByRole("button", { name: "检查补充", exact: true }).click();
     const lookup = page.getByRole("button", {
       name: "查看上次批改状态",
       exact: true,
@@ -3079,27 +3077,23 @@ test("verified unsent supplement retries only with the same base and renewed con
     await page.getByRole("textbox", { name: "我的作答" }).fill("Supply is 10.");
     await button("提交并检查").click();
     await page.getByRole("textbox", { name: "我的补充" }).fill(supplement);
-    await confirm.check();
-    await button("检查补充 · 1 次").click();
+    await button("检查补充").click();
     await button("查询本次结果").click();
     await page.getByText("确认未送达", { exact: true }).waitFor();
-    const retry = button("重新提交本版 · 1 次");
+    const retry = button("重新提交");
     await page.getByText("将重新提交已保存的补充", { exact: true }).waitFor();
-    assert.equal(await retry.isDisabled(), true);
-    await confirm.check();
     assert.equal(await retry.isEnabled(), true);
-    await button("改成完整重答").click();
+    await button("改为完整重答").click();
     assert.equal(
       await page.getByRole("textbox", { name: "我的完整重答" }).inputValue(),
       "",
     );
     assert.equal(await retry.count(), 0);
-    assert.equal(await button("另交一版 · 1 次").isDisabled(), true);
+    assert.equal(await button("提交新回答").isDisabled(), true);
     assert.equal(posts(scenario, "grade").length, 2);
     await button("改成补充原答").click();
-    assert.equal(await confirm.isChecked(), false);
-    assert.equal(await retry.isDisabled(), true);
-    await confirm.check();
+    assert.equal(await confirm.count(), 0);
+    assert.equal(await retry.isEnabled(), true);
     await retry.click();
     await page.getByText("SYNTHETIC_FEEDBACK_CONFIRMED").first().waitFor();
     const [base, original, retried] = states.get(scenario).session.answers;
@@ -3135,14 +3129,14 @@ for (const state of ["paused", "ended", "passed"])
         await page
           .getByRole("textbox", { name: "我的补充" })
           .fill("Q2 supplement");
-        await page
-          .getByRole("checkbox", { name: "两部分没有矛盾，可以一起检查" })
-          .check();
-        await button("检查补充 · 1 次").click();
+        await page.getByText(/提交补充即确认与原答没有矛盾/).waitFor();
+        await button("检查补充").click();
         await button("返回原题").click();
       } else {
+        if (state !== "paused")
+          await page.getByText("其他操作", { exact: true }).click();
         await button(
-          state === "paused" ? "保存，稍后继续" : "保存并提前结束",
+          state === "paused" ? "稍后继续" : "保存并提前结束",
         ).click();
         await button(
           state === "paused" ? "继续作答" : "重新打开练习",
@@ -3236,7 +3230,7 @@ test("a reload keeps an unknown grade blocked until its matching job appears", a
       .waitFor();
     assert.equal(
       await f.page
-        .getByRole("button", { name: /^(提交并检查|检查补充 · 1 次)$/ })
+        .getByRole("button", { name: /^(提交并检查|检查补充)$/ })
         .isDisabled(),
       true,
     );
@@ -3311,6 +3305,7 @@ test("a retained operation without a matching receipt stays read-only and never 
     await f.page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .fill("SYNTHETIC_BEFORE_SEND");
+    await f.page.getByText("其他操作", { exact: true }).click();
     await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await f.page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -3764,12 +3759,8 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page
       .getByRole("textbox", { name: "我的补充", exact: true })
       .fill("SYNTHETIC_CORRECTION");
-    await page
-      .getByRole("checkbox", { name: "两部分没有矛盾，可以一起检查" })
-      .check();
-    await page
-      .getByRole("button", { name: "检查补充 · 1 次", exact: true })
-      .click();
+    await page.getByText(/提交补充即确认与原答没有矛盾/).waitFor();
+    await page.getByRole("button", { name: "检查补充", exact: true }).click();
     await page
       .getByText("等待开始批改", {
         exact: true,
@@ -3814,6 +3805,7 @@ test("device-cached followup is immediate but read-only until revalidated; cache
     await page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .fill("SYNTHETIC_CACHE_SAVED");
+    await page.getByText("其他操作", { exact: true }).click();
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -3911,6 +3903,7 @@ test("device-cached followup is immediate but read-only until revalidated; cache
     });
     await page.evaluate(() => window.__revalidateCache());
     await readStarted;
+    await page.getByText("其他操作", { exact: true }).click();
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await page
       .getByText("草稿已同步到云端，可继续编辑。未提交检查，不计作答轮次。", {
@@ -3996,9 +3989,7 @@ test("a paused dont-know round survives reload and resume without a second answe
     await page
       .getByText("已记录暂时不会，可以继续作答。", { exact: true })
       .waitFor();
-    await page
-      .getByRole("button", { name: "保存，稍后继续", exact: true })
-      .click();
+    await page.getByRole("button", { name: "稍后继续", exact: true }).click();
     const resume = page.getByRole("button", { name: "继续作答", exact: true });
     await resume.waitFor();
     await page.reload();
@@ -4053,7 +4044,7 @@ test("unknown guided delivery is read by operation and original answer, then a d
     );
     const box = page.getByRole("textbox", { name: "我的作答" });
     const another = page.getByRole("button", {
-      name: "另交一版 · 1 次",
+      name: "提交新回答",
       exact: true,
     });
     await box.fill("SYNTHETIC_ORIGINAL ");
@@ -4092,6 +4083,7 @@ test("ending a dont-know round keeps it in ordinary history, report and reopenin
     await page
       .getByText("已记录暂时不会，可以继续作答。", { exact: true })
       .waitFor();
+    await page.getByText("其他操作", { exact: true }).click();
     await page
       .getByRole("button", { name: "保存并提前结束", exact: true })
       .click();
@@ -4105,7 +4097,7 @@ test("ending a dont-know round keeps it in ordinary history, report and reopenin
     });
     await inspect.waitFor();
     assert.equal(
-      await page.getByRole("checkbox", { name: "显示已删除记录" }).isChecked(),
+      await page.getByRole("checkbox", { name: "显示回收站记录" }).isChecked(),
       false,
     );
     await page.getByText("不会 1 题", { exact: true }).first().waitFor();

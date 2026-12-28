@@ -448,12 +448,12 @@ test("late original read cannot populate a different archived version", async ()
 test("queue to archived details to directory preserves the version without forcing upload course", async () => {
   const { page, state, errors, context } = await fixture({ queue: true });
   try {
-    await page.getByText("归档详情与管理", { exact: true }).click();
+    await page.getByText("保存详情与管理", { exact: true }).click();
     await page
-      .getByRole("button", { name: "查看归档资料", exact: true })
+      .getByRole("button", { name: "查看保存到课程", exact: true })
       .click();
     const dialog = page.getByRole("dialog", {
-      name: "已归档资料",
+      name: "已保存的资料",
       exact: true,
     });
     await dialog
@@ -461,7 +461,7 @@ test("queue to archived details to directory preserves the version without forci
       .waitFor();
     await dialog.getByRole("button", { name: "关闭核对", exact: true }).click();
     await page
-      .getByRole("button", { name: "查看归档资料", exact: true })
+      .getByRole("button", { name: "查看保存到课程", exact: true })
       .click();
     await dialog
       .getByRole("button", { name: "查看这份课程资料", exact: true })
@@ -546,12 +546,12 @@ for (const entry of ["queue", "details"])
     });
     try {
       if (entry === "details") {
-        await page.getByText("归档详情与管理", { exact: true }).click();
+        await page.getByText("保存详情与管理", { exact: true }).click();
         await page
-          .getByRole("button", { name: "查看归档资料", exact: true })
+          .getByRole("button", { name: "查看保存到课程", exact: true })
           .click();
         await page
-          .getByRole("dialog", { name: "已归档资料", exact: true })
+          .getByRole("dialog", { name: "已保存的资料", exact: true })
           .getByRole("button", { name: "查看这份课程资料", exact: true })
           .click();
       } else
@@ -593,12 +593,12 @@ test("an archive without generated questions keeps its version across queue, det
     assert.deepEqual(await page.evaluate(() => window.practiceNavigation), [
       ids.material,
     ]);
-    await row.getByText("归档详情与管理", { exact: true }).click();
+    await row.getByText("保存详情与管理", { exact: true }).click();
     await row
-      .getByRole("button", { name: "查看归档资料", exact: true })
+      .getByRole("button", { name: "查看保存到课程", exact: true })
       .click();
     const dialog = page.getByRole("dialog", {
-      name: "已归档资料",
+      name: "已保存的资料",
       exact: true,
     });
     await dialog

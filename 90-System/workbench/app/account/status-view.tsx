@@ -14,7 +14,6 @@ import {
   canUsePrivateLearning,
   createLearningClient,
   LearningClientError,
-  type LearningHistory,
   type PracticeRemaining,
 } from "@/lib/learning/client";
 import "./status-view.css";
@@ -33,7 +32,6 @@ export function AccountStatusView({
   refreshRevision?: number;
 }) {
   const [result, , beginResultRead] = useRetainedState<{
-    history: LearningHistory;
     remaining: PracticeRemaining | null;
     readAt: string;
   } | null>("status:result", null);
@@ -51,11 +49,12 @@ export function AccountStatusView({
   ]);
   const reading = enabled && !!csrfToken && settledRead !== readKey;
   const beginResultReadRef = useRef(beginResultRead);
-  beginResultReadRef.current = beginResultRead;
+  useEffect(() => {
+    beginResultReadRef.current = beginResultRead;
+  }, [beginResultRead]);
   const readGeneration = useRef(0);
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) {
-      if (!enabled || !csrfToken) setSettledRead(readKey);
       return;
     }
     const generation = ++readGeneration.current;
@@ -79,8 +78,8 @@ export function AccountStatusView({
       () => beginResultReadRef.current(),
       async () => {
         remaining = null;
-        const history = await client.history();
-        return { history, remaining, readAt: new Date().toISOString() };
+        await client.quota();
+        return { remaining, readAt: new Date().toISOString() };
       },
       () => !controller.signal.aborted,
     )
@@ -110,8 +109,8 @@ export function AccountStatusView({
     : access?.mode === "disabled"
       ? "AI 批改暂未启用，仍可保存作答"
       : remaining.questions <= 0
-        ? "今日批改题额已用尽，已保存的作答保留，请次日再试"
-        : "练习题额可用";
+        ? "今日批改额度已用尽，已保存的作答保留，请次日再试"
+        : "今日批改额度可用";
   return (
     <section
       className="account-status-view"
@@ -120,7 +119,7 @@ export function AccountStatusView({
     >
       <header className="account-status-heading">
         <div>
-          <h2>今日练习额度</h2>
+          <h2>今日批改额度</h2>
         </div>
         <Button
           variant="ghost"
@@ -150,7 +149,7 @@ export function AccountStatusView({
         <>
           <div className="account-status-metrics">
             <div>
-              <span>今日剩余批改题额</span>
+              <span>今日剩余批改题数</span>
               <strong>
                 {remaining
                   ? `${remaining.questions} / 100`
@@ -203,7 +202,10 @@ export function AccountStatusView({
           </div>
           <details className="account-status-details">
             <DisclosureSummary>额度详情</DisclosureSummary>
-            <p>批改前会核对本轮题数，已保存的作答保留。题额按自然日重置。</p>
+            <p>
+              批改前会核对本轮题数，已保存的作答保留。今日批改额度每天北京时间
+              00:00 重置。
+            </p>
           </details>
         </>
       )}

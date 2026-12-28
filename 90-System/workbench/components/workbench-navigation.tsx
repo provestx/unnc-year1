@@ -4,6 +4,7 @@ import {
   BookOpen,
   Lightbulb,
   PenLine,
+  GraduationCap,
   ListTodo,
   History,
   ChartNoAxesCombined,
@@ -25,10 +26,34 @@ export const primarySections = [
   { id: "today", label: "今天", short: "今天", icon: Home },
   { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
   { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
-  { id: "practice", label: "回忆练习", short: "练习", icon: Lightbulb },
-  { id: "study", label: "自习", short: "自习", icon: PenLine },
+  {
+    id: "practice",
+    label: "日常回忆与错题",
+    short: "回忆",
+    icon: Lightbulb,
+  },
+  {
+    id: "exams",
+    label: "考前讲义与模拟卷",
+    short: "备考",
+    icon: GraduationCap,
+  },
+  { id: "study", label: "专注自习", short: "自习", icon: PenLine },
   { id: "history", label: "练习记录", short: "记录", icon: History },
 ];
+export function sectionActive(id: string, view: string) {
+  if (id === "courses")
+    return ["courses", "monitor", "processing"].includes(view);
+  if (id === "history") return ["history", "report"].includes(view);
+  return id === view;
+}
+export function sectionLocked(
+  id: string,
+  accountPreview: boolean,
+  learningOpen: boolean,
+) {
+  return accountPreview && id === "practice" && !learningOpen;
+}
 export function WorkbenchNavigation({
   view,
   practiceMode,
@@ -52,30 +77,25 @@ export function WorkbenchNavigation({
     <>
       {primarySections.map((n) => (
         <SidebarMenuItem key={n.id}>
-          {accountPreview && n.id === "practice" && !learningOpen ? (
+          {sectionLocked(n.id, accountPreview, learningOpen) ? (
             <SidebarMenuButton
               disabled
               aria-disabled="true"
               className="nav-item account-nav-disabled"
-              title="正在连接学习服务…"
+              title="正在准备回忆练习…"
             >
               <n.icon aria-hidden="true" />
-              <span title={n.label}>{n.short}</span>
-              <small>权限待确认</small>
+              <span title={n.label}>{n.label}</span>
+              <small>加载中</small>
             </SidebarMenuButton>
           ) : (
             <SidebarMenuButton
               asChild
-              isActive={
-                n.id === "courses"
-                  ? ["courses", "monitor", "processing", "exams"].includes(view)
-                  : n.id === "history"
-                    ? ["history", "report"].includes(view)
-                    : view === n.id
-              }
+              isActive={sectionActive(n.id, view)}
               className="nav-item"
             >
               <a
+                aria-label={n.label}
                 href={locationHref({
                   ...locationDefaults,
                   view: n.id,
@@ -100,7 +120,7 @@ export function WorkbenchNavigation({
                 }
               >
                 <n.icon aria-hidden="true" />
-                <span title={n.label}>{n.short}</span>
+                <span title={n.label}>{n.label}</span>
               </a>
             </SidebarMenuButton>
           )}
@@ -179,7 +199,7 @@ export function WorkbenchNavigation({
                             : undefined
                         }
                       >
-                        <span>精细追问</span>
+                        <span>错题追问</span>
                       </a>
                     </SidebarMenuSubButton>
                   </SidebarMenuSubItem>
@@ -191,7 +211,12 @@ export function WorkbenchNavigation({
       {isMobile && (
         <SidebarMenuItem>
           <SidebarMenuButton asChild className="nav-item">
-            <a href="/hub">
+            <a
+              href="/hub"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在新标签页打开工具箱"
+            >
               <Toolbox aria-hidden="true" />
               工具箱
             </a>
@@ -203,7 +228,7 @@ export function WorkbenchNavigation({
 }
 
 export function WorkbenchSettingsLink({
-  label = "我的状态与设置",
+  label = "状态与设置",
   active,
   onNavigate,
 }: {

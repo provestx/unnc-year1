@@ -86,7 +86,7 @@ try {
     .getByRole("button", { name: "选择课程资料", exact: true })
     .waitFor();
   const materialChoice = practiceRoot.getByRole("combobox", {
-    name: "练习课件",
+    name: "练习资料",
     exact: true,
   });
   await materialChoice.selectOption(source.materialVersionId);

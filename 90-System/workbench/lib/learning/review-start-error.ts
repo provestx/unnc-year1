@@ -11,7 +11,7 @@ export function reviewStartFailureMessage(cause: unknown): string {
   if (isAbortTimeout(cause))
     return "开启复习超时。题目仍在后台核对，请重试；不要一直等待转圈。";
   if (cause instanceof Error && cause.message === "ARCHIVED_REVIEW")
-    return "这次复习已归档，请在练习记录中恢复后继续。";
+    return "这次复习已移入回收站，请在练习记录中恢复后继续。";
   if (
     cause instanceof Error &&
     (cause.message === "STALE_REVIEW" ||

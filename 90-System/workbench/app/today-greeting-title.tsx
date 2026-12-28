@@ -122,15 +122,11 @@ export function TodayGreetingTitle({
   const dateStamp = formatHumanDate(now);
   return (
     <div className="today-masthead">
-      <span
-        className="today-date-stamp"
-        aria-label={dateStamp ? `今天是 ${dateStamp}` : undefined}
-      >
+      <span className="today-date-stamp">
+        {text.trim() && <>{text} · </>}
         {dateStamp}
       </span>
-      <h1 data-today-greeting="" title={text.trim() || undefined}>
-        今天
-      </h1>
+      <h1 data-today-greeting="">今天</h1>
     </div>
   );
 }

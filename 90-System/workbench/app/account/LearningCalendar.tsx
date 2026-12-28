@@ -204,11 +204,20 @@ function OwnedLearningCalendar({
   const [pendingReviewNotice, setPendingReviewNotice] = useState("");
   const isTaskAvailable = (task: Task) =>
     calendarTaskSource(task, actionProvenance.current ?? undefined).visible;
-  const handleTaskSchedule = async (task: Task, due: string | null) => {
+  const handleTaskSchedule = async (
+    task: Task,
+    due: string | null,
+    cancel = false,
+  ) => {
     if (!isTaskAvailable(task))
       throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
     try {
-      return await saveTaskDeadline(task, due, Boolean(task.reviewLink));
+      return await saveTaskDeadline(
+        task,
+        due,
+        Boolean(task.reviewLink),
+        cancel,
+      );
     } finally {
       refreshPendingReviews((revision) => revision + 1);
     }
@@ -842,10 +851,43 @@ function OwnedLearningCalendar({
     onCheckingChange?.(checking);
     return () => onCheckingChange?.(false);
   }, [checking, onCheckingChange]);
+  const openReview = (review: Pick<ReviewItem, "sessionId" | "answerId">) => {
+    if (onReviewStart) {
+      beginPending(() =>
+        setLaunchKey(reviewActionKey(review.sessionId, review.answerId)),
+      );
+      onReviewStart(review.sessionId, review.answerId);
+      return;
+    }
+    void startReview(review.sessionId, review.answerId);
+  };
   return (
     <div className="learning-calendar-container">
       <TodayCalendar
-        taskActions={taskActions}
+        taskActions={(task) => {
+          const link = task.reviewLink;
+          if (!link) return taskActions?.(task);
+          if (task.completed || task.archived) return null;
+          const pending =
+            (launchKey ?? reviewPendingKey) ===
+            reviewActionKey(link.sessionId, link.answerId);
+          return (
+            <button
+              type="button"
+              disabled={
+                busy ||
+                writeBlocked ||
+                !verified.reviews ||
+                !!launchKey ||
+                !isTaskAvailable(task)
+              }
+              onClick={() => openReview(link)}
+              aria-busy={pending}
+            >
+              {pending ? "正在开启…" : "开始复习"}
+            </button>
+          );
+        }}
         today={today}
         initialView={initialView}
         onViewChange={onViewChange}
@@ -856,16 +898,7 @@ function OwnedLearningCalendar({
         tasks={tasks}
         calendar={current}
         onTask={onTask}
-        onReview={(review: ReviewItem) => {
-          if (onReviewStart) {
-            beginPending(() =>
-              setLaunchKey(reviewActionKey(review.sessionId, review.answerId)),
-            );
-            onReviewStart(review.sessionId, review.answerId);
-            return;
-          }
-          void startReview(review.sessionId, review.answerId);
-        }}
+        onReview={openReview}
         reviewTarget={reviewTarget}
         reviewBusy={
           busy || writeBlocked || !verified.reviews || Boolean(launchKey)

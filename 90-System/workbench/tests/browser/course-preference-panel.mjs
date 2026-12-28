@@ -62,6 +62,7 @@ test("course editor preserves an uncertain operation and can hide then restore",
     };
   let preferences = [],
     requests = [],
+    conflict = false,
     lost = true;
   await page.route("**/api/local/v2/course-preferences", async (route) => {
     if (route.request().method() === "GET")
@@ -74,6 +75,13 @@ test("course editor preserves an uncertain operation and can hide then restore",
       });
     const body = route.request().postDataJSON();
     requests.push(body);
+    if (conflict) {
+      conflict = false;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: "REVISION_CONFLICT", retryable: false } },
+      });
+    }
     if (lost) {
       lost = false;
       return route.abort("failed");
@@ -115,4 +123,30 @@ test("course editor preserves an uncertain operation and can hide then restore",
   assert.equal(requests[3].hidden, false);
   assert(requests[3].expectedRevision);
   assert.equal(requests[3].courseId, courseId);
+  conflict = true;
+  const revision = crypto.randomUUID();
+  preferences = [
+    { course: { ...course, name: "Newer" }, revision, hidden: false },
+  ];
+  await page.getByLabel("课程名称").fill("My draft");
+  await page.getByRole("button", { name: "保存课程信息" }).click();
+  await page.getByText(/网站最新信息为 Newer/).waitFor();
+  assert.equal(await page.getByLabel("课程名称").inputValue(), "My draft");
+  await page.getByRole("button", { name: "确认覆盖课程信息" }).click();
+  await page.getByText("已保存课程信息。").waitFor();
+  assert.equal(requests[5].expectedRevision, revision);
+  assert.notEqual(requests[4].operationId, requests[5].operationId);
+  assert.equal(requests[5].name, "My draft");
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      "course-preference-pending:11111111-1111-4111-8111-111111111111",
+      "broken",
+    ),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "管理课程" }).click();
+  await page.getByRole("button", { name: "放弃损坏记录并重置" }).click();
+  await page.getByLabel("选择本人课程").selectOption(courseId);
+  assert.equal(await page.getByLabel("课程名称").inputValue(), "My draft");
+  assert.equal(requests.length, 6);
 });

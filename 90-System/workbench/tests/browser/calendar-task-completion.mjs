@@ -172,7 +172,12 @@ try {
         calls: calls.length,
       });
       assert.equal(await box.isDisabled(), true);
-      assert.equal(await box.isChecked(), false);
+      assert.equal(
+        await box.isChecked(),
+        true,
+        "optimistic check while saving",
+      );
+      assert.match(await box.locator("..").innerText(), /正在保存/);
       // A physical second click must stay blocked while disabled. Playwright
       // otherwise waits for re-enabling, which exercises the later retry instead.
       await box.locator("..").click({ force: true });

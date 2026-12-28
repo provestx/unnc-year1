@@ -87,7 +87,7 @@ export function FollowupRevision({
   const points = feedback?.guidedPoints;
   return (
     <section className="followup-revision" aria-label="本次检查范围">
-      <h4>{supplement ? "补充原答" : "完整重答"} · 有提示的练习</h4>
+      <h4>接着练习</h4>
       {supplement ? (
         <>
           {points?.passed.length ? (
@@ -118,7 +118,9 @@ export function FollowupRevision({
               <StudyText>{feedback?.nextPrompt ?? ""}</StudyText>
             </p>
           )}
-          <p>只写缺少的部分。检查会同时核对以下原话和本次补充。</p>
+          <p>
+            直接写下缺少的部分。提交补充即确认与原答没有矛盾，两部分将一起检查。
+          </p>
           {prior.map((answer, i) => (
             <blockquote key={answer.answerId}>
               {i ? "上次补充" : "原答"}　{answer.text}
@@ -129,14 +131,12 @@ export function FollowupRevision({
             disabled={disabled}
             onClick={() => onEdit(draft, { mode: "full" })}
           >
-            改成完整重答
+            改为完整重答
           </button>
         </>
       ) : (
         <>
-          <p>
-            请完整回答当前小问题的所有要求。只检查输入框中的文字，不沿用旧答案。
-          </p>
+          <p>写下完整回答，这次只检查输入框里的内容。</p>
           <blockquote>{session.guided?.prompt}</blockquote>
           {base.mode === "supplement" && (
             <button
@@ -179,33 +179,49 @@ export function FollowupCompletion({
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void createLearningClient({
+    const client = createLearningClient({
       accountId,
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-    })
-      .followupRound(basis.sessionId, source.materialVersionId)
-      .then(
-        (value) => {
-          if (!controller.signal.aborted) setResult(value);
-        },
-        () => {
-          if (!controller.signal.aborted) setResult("failed");
-        },
-      );
-    return () => controller.abort();
-  }, [accountId, csrfToken, basis.sessionId, source.materialVersionId, retry]);
-  const round =
-    result &&
-    result !== "failed" &&
-    result.completedAnswerIds.includes(basis.answerId) &&
-    result.candidates.every(
-      (candidate) =>
-        candidate.source.setId === source.setId &&
-        candidate.source.setRevision === source.setRevision,
-    )
-      ? result
-      : null;
+    });
+    let timer: number | undefined;
+    const check = async (attempt: number) => {
+      const result = await client
+        .followupRound(basis.sessionId, source.materialVersionId)
+        .catch(() => null);
+      if (controller.signal.aborted) return;
+      if (
+        result?.completedAnswerIds.includes(basis.answerId) &&
+        result.candidates.every(
+          (candidate) =>
+            candidate.source.setId === source.setId &&
+            candidate.source.setRevision === source.setRevision,
+        )
+      ) {
+        setResult(result);
+      } else if (attempt < 2) {
+        timer = window.setTimeout(
+          () => void check(attempt + 1),
+          attempt === 0 ? 500 : 1200,
+        );
+      } else setResult("failed");
+    };
+    void check(0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    accountId,
+    csrfToken,
+    basis.answerId,
+    basis.sessionId,
+    source.materialVersionId,
+    source.setId,
+    source.setRevision,
+    retry,
+  ]);
+  const round = result && result !== "failed" ? result : null;
   const next = round?.candidates[0];
   const done = round?.completedAnswerIds.length ?? 0;
   const total = done + (round?.candidates.length ?? 0);
@@ -216,8 +232,8 @@ export function FollowupCompletion({
         <strong>
           {round
             ? next
-              ? `本次补练已通过 ${done}/${total} 题`
-              : `本次补练 ${done}/${total} 已完成`
+              ? `本次错题追问已通过 ${done}/${total} 题`
+              : `本次错题追问 ${done}/${total} 已完成`
             : "这一小问已通过。"}{" "}
         </strong>
         有提示的练习，原题成绩保留。
@@ -273,11 +289,13 @@ export function FollowupCompletion({
           <p>
             <StudyText>{recommendation.candidate.prompt}</StudyText>
           </p>
-          <a
-            href={`/practice/drill?pbsid=${recommendation.candidate.basis.sessionId}&pbaid=${recommendation.candidate.basis.answerId}`}
+          <button
+            type="button"
+            disabled={disabled || session.readOnly}
+            onClick={() => onNext(recommendation.candidate)}
           >
-            换到 {recommendation.name} · 先查看原题
-          </a>
+            继续练习 · {recommendation.name}
+          </button>
         </aside>
       )}
     </>

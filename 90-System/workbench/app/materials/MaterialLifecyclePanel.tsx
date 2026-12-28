@@ -1,4 +1,5 @@
 "use client";
+import { useMaterialImpact } from "./MaterialImpactDialog";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 import {
   useCallback,
@@ -115,6 +116,10 @@ function BoundMaterialLifecyclePanel({
   onWithdraw,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<Scope | null>(null);
+  const impact = useMaterialImpact(
+    active && !externallyLocked,
+    materialVersionId ?? "",
+  );
   const reconciled = useRef(onReconciled);
   useLayoutEffect(() => {
     reconciled.current = onReconciled;
@@ -444,16 +449,16 @@ function BoundMaterialLifecyclePanel({
       setNotice(
         view.state === "active"
           ? view.receiptIds.length
-            ? "已核对最新状态：此材料当前在本人资料中。如需撤回，请再次选择撤回。"
-            : "已核对最新状态：当前没有可撤回的本人上传记录。"
+            ? "资料仍在列表中，如需移入回收站，请再次选择。"
+            : "已核对最新状态：当前没有可移入回收站的上传记录。"
           : view.canRestore
-            ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
-            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与本人上传记录。",
+            ? "已核对最新状态：此资料已在回收站。如需恢复，请再次选择恢复。"
+            : "已核对最新状态：此资料当前不能恢复，请核对保留期限与本人上传记录。",
       );
       onReconciled(view);
     } catch {
       if (!scope.controller.signal.aborted)
-        setError("冲突材料的最新状态尚未核对完成，请重试核对。");
+        setError("冲突资料的最新状态尚未核对完成，请重试核对。");
     } finally {
       if (!scope.controller.signal.aborted) setBusy(false);
     }
@@ -480,21 +485,17 @@ function BoundMaterialLifecyclePanel({
     setNotice("");
     try {
       if (action === "withdraw" && material) {
-        const impact =
-          material.affectedQuestionCount == null
-            ? "关联练习题"
-            : ` ${material.affectedQuestionCount} 道关联练习题`;
-        if (
-          !window.confirm(
-            `删除${materialName ? `“${materialName}”` : "此资料"}会从本人资料中移除，并隐藏${impact}及仅属于此资料的任务和复测；有其他可用资料来源的任务仍保留。已保存的作答与评分历史、本人原件仍保留，可在 30 天内从回收站恢复。${getWithdrawWarning?.() || ""}确认移入回收站？`,
-          )
-        )
-          return;
+        const approved = await impact.ask({
+          names: [materialName || "当前资料"],
+          questions: material.affectedQuestionCount ?? null,
+          warning: getWithdrawWarning?.(),
+        });
+        if (!approved || scope.controller.signal.aborted) return;
         setDeleting(true);
         const allowed = await onBeforeWithdraw(material.materialVersionId);
         if (scope.controller.signal.aborted) return;
         if (!allowed) {
-          setNotice("本次没有发送撤回请求，当前练习内容保留。");
+          setNotice("本次没有发送移入回收站的请求，当前练习内容保留。");
           return;
         }
       }
@@ -519,7 +520,7 @@ function BoundMaterialLifecyclePanel({
       setNotice(
         result.receipt.action === "withdraw"
           ? "资料已移入回收站，关联练习题及仅属于此资料的任务和复测已隐藏，作答与评分历史保留。可在 30 天内恢复。"
-          : "恢复已确认，已刷新本人的材料状态。",
+          : "恢复已确认，已刷新资料状态。",
       );
       if (!delegated) {
         onReconciled(result.lifecycle);
@@ -532,12 +533,22 @@ function BoundMaterialLifecyclePanel({
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
         setRejected(scope.queue.rejectedOperations);
+        if (
+          !scope.queue.hasPending &&
+          material &&
+          scope.queue.rejectedOperations.some(
+            (op) => op.materialVersionId === material.materialVersionId,
+          )
+        ) {
+          await refreshRejected(material.materialVersionId);
+          return;
+        }
         setError(
           scope.queue.hasPending
-            ? "此次材料操作尚未核对完成。请继续核对原操作，完成前暂不能执行其他撤回或恢复。"
+            ? "此次资料操作尚未核对完成。请继续核对原操作，完成前暂不能将其他资料移入回收站或恢复。"
             : scope.queue.rejectedOperations.length
-              ? "此次材料请求已被拒绝。请核对冲突材料最新状态后，再选择撤回或恢复。"
-              : "材料操作未完成，请刷新核对。",
+              ? "此次资料请求已被拒绝。请核对冲突资料最新状态后，再选择移入回收站或恢复。"
+              : "资料操作未完成，请刷新核对。",
         );
       }
     } finally {
@@ -586,19 +597,19 @@ function BoundMaterialLifecyclePanel({
           current.receiptIds.length === 0),
       ));
   const compactHint = deleting
-    ? "正在删除…"
+    ? "正在移入回收站…"
     : checking
-      ? "正在确认能否删除…"
+      ? "正在确认能否移入回收站…"
       : error && !current
         ? error
         : pending
-          ? "上次删除还没确认，请先继续核对。"
+          ? "上次操作还没确认，请先继续核对。"
           : externallyLocked
             ? "请先保存或取消名称编辑。"
             : current && needsReconciliation(current.materialVersionId)
-              ? "请先核对资料状态后再删。"
+              ? "请先核对资料状态。"
               : current && current.receiptIds.length === 0
-                ? "没有可删除的本人上传记录。"
+                ? "没有可移入回收站的上传记录。"
                 : current?.state === "active"
                   ? "确认后移入回收站，30 天内可恢复"
                   : !current
@@ -609,14 +620,13 @@ function BoundMaterialLifecyclePanel({
       className={
         compact ? "material-lifecycle-action" : "material-lifecycle-panel"
       }
-      aria-label="本人材料撤回与回收站"
+      aria-label="资料与回收站"
     >
+      {impact.dialog}
       {!compact && (
         <>
           <h3>资料管理与回收站</h3>
-          <p>
-            删除资料会将其移入本人的回收站，原件、已保存作答与评分历史仍保留。
-          </p>
+          <p>移入回收站后，原件、已保存的作答与评分历史仍保留。</p>
           <p>放入回收站的课件将保留 30 天，期间可随时恢复。</p>
         </>
       )}
@@ -624,21 +634,22 @@ function BoundMaterialLifecyclePanel({
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <div>
-          <p>恢复失败，请刷新页面后重试。</p>
+          <p>上次操作结果尚未确认，请点击下方按钮核对。</p>
           <button type="button" disabled={busy} onClick={() => void change()}>
             <ControlIcon icon={RefreshCw} />
-            继续核对原材料操作
+            继续核对原资料操作
           </button>
         </div>
       )}
       {rejected.map((operation, index) => (
-        <div key={operation.materialVersionId} aria-label="待核对材料冲突">
+        <div key={operation.materialVersionId} aria-label="待核对资料冲突">
           <p>
-            材料 {index + 1} 的
-            {operation.action === "withdraw" ? "撤回" : "恢复"}请求被拒绝。
+            资料 {index + 1} 的
+            {operation.action === "withdraw" ? "移入回收站" : "恢复"}
+            请求被拒绝。
             {operation.code === "RECLAIMED"
               ? "原件或保留期限当前不支持恢复。"
-              : "材料状态已变化。"}
+              : "资料状态已变化。"}
             核对只读取最新状态，之后请重新选择需要的操作。
           </p>
           <button
@@ -648,18 +659,18 @@ function BoundMaterialLifecyclePanel({
           >
             <ControlIcon icon={RefreshCw} />
             {rejected.length === 1
-              ? "核对冲突材料最新状态"
-              : `核对冲突材料 ${index + 1} 最新状态`}
+              ? "核对冲突资料最新状态"
+              : `核对冲突资料 ${index + 1} 最新状态`}
           </button>
         </div>
       ))}
       {materialVersionId && (
-        <div aria-label="当前材料上传状态">
+        <div aria-label="当前资料上传状态">
           {!compact && current?.state === "active" && (
             <p>
               {current.affectedQuestionCount == null
-                ? "关联练习题数量尚未核对。删除仍会隐藏仅属于此资料的题目，已保存作答保留。"
-                : `此资料关联 ${current.affectedQuestionCount} 道练习题。删除资料会隐藏这些题目，已保存的作答与评分历史仍保留。`}
+                ? "关联练习题数量尚未核对。移入回收站后会隐藏仅属于此资料的题目，已保存作答保留。"
+                : `此资料关联 ${current.affectedQuestionCount} 道练习题。移入回收站后会隐藏这些题目，已保存的作答与评分历史仍保留。`}
             </p>
           )}
           {(!current && compact) || current?.state === "active" ? (
@@ -680,7 +691,7 @@ function BoundMaterialLifecyclePanel({
                   className="material-delete-lock"
                 />
               )}
-              删除此资料
+              移入回收站
             </Button>
           ) : current?.state === "withdrawn" ? (
             <div>
@@ -699,7 +710,7 @@ function BoundMaterialLifecyclePanel({
               </button>
             </div>
           ) : (
-            <p>当前材料的本人上传状态尚未确认。</p>
+            <p>当前资料的上传状态尚未确认。</p>
           )}
           {(!compact || currentStatus === "error" || error) && (
             <button
@@ -723,8 +734,8 @@ function BoundMaterialLifecyclePanel({
         </div>
       )}
       {!compact && (
-        <div aria-label="本人材料回收站">
-          <h4>已撤回材料</h4>
+        <div aria-label="回收站">
+          <h4>回收站资料</h4>
           <button
             type="button"
             disabled={locked}
@@ -741,10 +752,10 @@ function BoundMaterialLifecyclePanel({
             <p>回收站完整列表尚未核对，请刷新重试。</p>
           )}
           {trashStatus === "ready" && trash.length === 0 && !trashCursor && (
-            <p>暂无已撤回材料。</p>
+            <p>回收站里还没有资料。</p>
           )}
           {trashStatus !== "ready" && trash.length > 0 && (
-            <p>以下仅显示已核对材料，完整列表请刷新本人回收站。</p>
+            <p>以下仅显示已核对资料，完整列表请刷新本人回收站。</p>
           )}
           {trash.length > 0 && (
             <>
@@ -757,9 +768,13 @@ function BoundMaterialLifecyclePanel({
                   materialVersionId: material.materialVersionId,
                   name:
                     material.displayName ??
-                    `已撤回材料 ${(currentTrashPage - 1) * 10 + index + 1}`,
+                    `回收站资料 ${(currentTrashPage - 1) * 10 + index + 1}`,
                 }))}
-                selectionScope={`trash:${currentTrashPage}`}
+                selectionRows={trash.map((material, index) => ({
+                  materialVersionId: material.materialVersionId,
+                  name: material.displayName ?? `回收站资料 ${index + 1}`,
+                }))}
+                selectionScope="trash"
                 disabled={
                   busy ||
                   pending ||
@@ -812,7 +827,9 @@ function BoundMaterialLifecyclePanel({
                               <time className="material-trash-date">
                                 {new Date(material.withdrawnAt!).toLocaleString(
                                   "zh-CN",
+                                  { timeZone: "Asia/Shanghai" },
                                 )}
+                                （北京时间）
                               </time>
                             </span>
                           </h4>
@@ -820,11 +837,12 @@ function BoundMaterialLifecyclePanel({
                             恢复期限：
                             {new Date(material.retentionUntil!).toLocaleString(
                               "zh-CN",
+                              { timeZone: "Asia/Shanghai" },
                             )}
-                            。
+                            （北京时间）。
                             {retentionExpired
                               ? "已超过 30 天保留期，无法恢复。"
-                              : "保留期内可恢复到本人资料。"}
+                              : "保留期内可恢复到资料。"}
                           </p>
                         </div>
                         <div className="material-trash-actions">
@@ -864,7 +882,7 @@ function BoundMaterialLifecyclePanel({
                             onClick={() => void change("restore", material)}
                           >
                             <ControlIcon icon={RotateCcw} />
-                            {retentionExpired ? "保留期已过" : "恢复到本人资料"}
+                            {retentionExpired ? "保留期已过" : "恢复到资料"}
                           </button>
                         </div>
                       </div>

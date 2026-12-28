@@ -224,20 +224,20 @@ test("an unexpired review still opens its existing draft and enables explicit co
     const row = v.page.locator(`[data-guide-intake="${id.fresh}"]`);
     await row.getByRole("button", { name: "查看原件", exact: true }).click();
     const dialog = v.page.getByRole("dialog", {
-      name: "核对待归档资料",
+      name: "核对待保存到课程",
       exact: true,
     });
     await dialog
-      .getByRole("button", { name: "确认归档", exact: true })
+      .getByRole("button", { name: "保存到课程", exact: true })
       .waitFor();
     await v.page.waitForFunction(() =>
       [...document.querySelectorAll("dialog button")].some(
-        (button) => button.textContent === "确认归档" && !button.disabled,
+        (button) => button.textContent === "保存到课程" && !button.disabled,
       ),
     );
     assert.equal(
       await dialog
-        .getByRole("button", { name: "确认归档", exact: true })
+        .getByRole("button", { name: "保存到课程", exact: true })
         .isEnabled(),
       true,
     );
@@ -274,19 +274,19 @@ test("batch archive only checks the filtered rows and reports unconfirmed items"
     const search = v.page.getByLabel("搜索文件名或课程");
     await search.fill("Math");
     const batch = v.page.getByRole("button", {
-      name: "确认归档 (2)",
+      name: "保存到课程 (2)",
       exact: true,
     });
     await batch.click();
-    const preview = v.page.getByRole("dialog", { name: "核对本批归档" });
+    const preview = v.page.getByRole("dialog", { name: "核对本批保存" });
     await preview.waitFor();
     assert.doesNotMatch(await preview.innerText(), /History.pdf/);
     await preview.getByRole("button", { name: "取消" }).click();
     assert.deepEqual(checks, []);
     await batch.click();
-    await preview.getByRole("button", { name: "确认归档 2 份" }).click();
+    await preview.getByRole("button", { name: "保存到课程 2 份" }).click();
     await v.page
-      .getByText(/本批已确认归档 0 \/ 2 份。另有 2 份未确认/)
+      .getByText(/本批已保存到课程 0 \/ 2 份。另有 2 份未确认/)
       .waitFor();
     assert.deepEqual(
       checks.sort(),

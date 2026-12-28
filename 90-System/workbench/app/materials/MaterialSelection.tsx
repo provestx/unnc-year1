@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import "./material-selection.css";
 
-// Selection belongs to the visible page, never to the cached library or URL.
+// Selection belongs to the filtered result, never to the cached library or URL.
 export function useMaterialSelection(
   scope: string,
   ids: string[],
@@ -74,7 +74,11 @@ export function MaterialSelectionBar({
   }, [selected, total]);
   if (total === 0) return null;
   return (
-    <div className="material-selection-bar" role="group" aria-label="当前页批量操作">
+    <div
+      className="material-selection-bar"
+      role="group"
+      aria-label="当前筛选范围批量操作"
+    >
       <label className="material-selection-check">
         <input
           ref={checkbox}
@@ -83,7 +87,7 @@ export function MaterialSelectionBar({
           disabled={disabled || total === 0}
           onChange={onAll}
         />
-        全选当前页
+        全选已加载的 {total} 份资料
       </label>
       <span aria-live="polite">已选 {selected} 份</span>
       <button
@@ -95,7 +99,7 @@ export function MaterialSelectionBar({
         取消选择
       </button>
       {children}
-      <small>仅操作当前页；切换课程、范围或分页会清除选择。</small>
+      <small>翻页保留选择，切换课程或筛选范围会清空选择。</small>
     </div>
   );
 }

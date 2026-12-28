@@ -130,7 +130,7 @@ const results = [];
 const open = async (scenario) => {
   const page = await browser.newPage({ timezoneId: "America/New_York" });
   await page.goto(origin + "/?case=" + scenario);
-  await page.getByRole("button", { name: /随身备忘箱/ }).click();
+  await page.getByRole("button", { name: /未定日待办/ }).click();
   return page;
 };
 const own = (scenario) => calls.filter((c) => c.scenario === scenario);
@@ -141,11 +141,16 @@ try {
     await custom.getByRole("button", { name: "其他日期", exact: true }).click();
     assert.equal(own("custom-date-" + width).length, 0);
     const date = custom.getByLabel("安排日期", { exact: true });
+    await date.focus();
+    await date.press("ArrowUp");
     await date.fill("2026-12-12");
+    await custom
+      .getByRole("button", { name: "保存日期", exact: true })
+      .waitFor();
+    assert.equal(own("custom-date-" + width).length, 0);
     await custom.getByRole("button", { name: "取消", exact: true }).click();
     assert.equal(own("custom-date-" + width).length, 0);
     await custom.getByRole("button", { name: "其他日期", exact: true }).click();
-    await date.fill("2026-12-13");
     for (const control of await custom
       .locator(".dock-schedule-actions button")
       .all())
@@ -156,7 +161,7 @@ try {
       ),
       true,
     );
-    await custom.getByRole("button", { name: "确认安排", exact: true }).click();
+    await date.fill("2026-12-13");
     await custom.locator(".dock-toast").waitFor();
     assert.equal(own("custom-date-" + width).length, 1);
     assert.equal(own("custom-date-" + width)[0].body.patch.due, "2026-12-13");
@@ -294,7 +299,7 @@ try {
   await page.close();
   page = await open("delayed");
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page.getByRole("button", { name: "纳入今日", exact: true }).click();
   await page.getByText("正在确认排期…", { exact: true }).waitFor();
   await page.clock.runFor(6001);
@@ -321,9 +326,7 @@ try {
     ),
   );
   assert.ok(
-    await page
-      .getByRole("button", { name: "撤销", exact: true })
-      .isDisabled(),
+    await page.getByRole("button", { name: "撤销", exact: true }).isDisabled(),
   );
   assert.equal(own("manual").length, 1);
   results.push({ scenario: "manual", noOverwrite: true });
@@ -351,7 +354,7 @@ try {
   await page.getByRole("button", { name: "纳入今日", exact: true }).click();
   await page.getByText("正在确认排期…", { exact: true }).waitFor();
   await page.evaluate(() => window.switchOwner());
-  await page.getByRole("button", { name: /随身备忘箱/ }).click();
+  await page.getByRole("button", { name: /未定日待办/ }).click();
   gates.get("switch")();
   await page
     .getByRole("button", { name: "B synthetic", exact: true })

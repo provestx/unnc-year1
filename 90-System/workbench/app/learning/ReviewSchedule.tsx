@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { Answer } from "../../lib/learning/domain";
 import type { Task } from "../../lib/workbench-types";
@@ -34,7 +34,7 @@ const round = z
 const roundMessage = {
   unscheduled: "本轮为自主复习，没有关联待办。",
   completed: "本轮复习待办已完成。可在任务中心的已完成列表中重新打开。",
-  archived: "本轮安排已取消，复习记录保留。可在已归档中恢复。",
+  archived: "本轮安排已取消，复习记录保留。可在回收站中恢复。",
   open: "本轮待办仍未完成，可在任务中心改期或取消。",
 };
 const itemSchema = z.discriminatedUnion("state", [
@@ -106,6 +106,8 @@ export function ReviewSchedule({
   onTasks,
   onTask,
   onScheduled,
+  onManualPlan,
+  planRevision,
   accountId,
   onToday,
 }: {
@@ -117,6 +119,8 @@ export function ReviewSchedule({
   accountId: string;
   tasks?: Task[];
   onScheduled?: () => void;
+  onManualPlan?: (manual: boolean) => void;
+  planRevision?: number;
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onToday?: (target: {
@@ -183,6 +187,7 @@ export function ReviewSchedule({
     answer.answerId,
     answer.grade,
     answer.kind,
+    planRevision,
     revision,
   ]);
   useEffect(() => {
@@ -353,14 +358,24 @@ export function ReviewSchedule({
             <small>{result.reason}</small>
           </p>
           {result.scheduled && (
-            <p>可在任务中心编辑日期或取消安排。取消会归档待办，保留作答。</p>
+            <p>
+              可在任务中心编辑日期或取消安排。取消会将待办移入回收站，保留作答。
+            </p>
           )}
           {!result.scheduled && (
             <>
               {skipped ? (
                 <p role="status">
                   未添加待办。建议仍可在今天页查看。{" "}
-                  <button type="button" onClick={() => setSkipped(false)}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkipped(false);
+                      onManualPlan?.(
+                        selectedDate !== null && selectedDate !== result.date,
+                      );
+                    }}
+                  >
                     重新选择
                   </button>
                 </p>
@@ -398,7 +413,10 @@ export function ReviewSchedule({
                       type="button"
                       className="review-skip"
                       disabled={busy || Boolean(pendingArrangement)}
-                      onClick={() => setSkipped(true)}
+                      onClick={() => {
+                        setSkipped(true);
+                        onManualPlan?.(true);
+                      }}
                     >
                       暂不安排
                     </button>
@@ -413,9 +431,10 @@ export function ReviewSchedule({
                         min={today}
                         aria-invalid={!!dateIssue}
                         value={chosenDate}
-                        onChange={(event) =>
-                          setSelectedDate(event.target.value)
-                        }
+                        onChange={(event) => {
+                          setSelectedDate(event.target.value);
+                          onManualPlan?.(event.target.value !== result.date);
+                        }}
                         disabled={busy || Boolean(pendingArrangement)}
                       />
                     </label>
@@ -475,7 +494,7 @@ export function ReviewSchedule({
                   }
                 }}
               >
-                在今天页查看复习
+                前往「今天」查看
               </a>
             </>
           )}
@@ -485,7 +504,7 @@ export function ReviewSchedule({
           {result.taskStatus === "open"
             ? `同题已有复习待办（${result.scheduledDate ?? "未定日期"}），本次未重复安排。`
             : result.taskStatus === "archived"
-              ? "这次安排已取消。可在任务中心的已归档列表恢复。"
+              ? "这次安排已取消。可在任务中心的回收站恢复。"
               : "这次安排已完成。可在任务中心查看记录或重新打开。"}
         </p>
       ) : result?.state === "pending" ? (
@@ -538,6 +557,10 @@ export function ReviewSchedule({
 }
 
 export function ReviewOverview({
+  accountId,
+  materialVersionId,
+  allAnswers,
+  onScheduled,
   sessionId,
   csrfToken,
   rows,
@@ -548,6 +571,10 @@ export function ReviewOverview({
 }: {
   sessionId: string;
   csrfToken: string;
+  accountId: string;
+  materialVersionId: string;
+  allAnswers: Answer[];
+  onScheduled: () => void;
   rows: { answer: Answer | undefined; failed: boolean; index: number }[];
   tasks?: Task[];
   revision: string;
@@ -575,6 +602,92 @@ export function ReviewOverview({
   }, [sessionId, csrfToken, revision, retry]);
   const results =
     snapshot?.revision === revision ? snapshot.results : undefined;
+  const running = useRef(false);
+  const [progress, setProgress] = useState<{
+    total: number;
+    saved: number;
+    done: boolean;
+  }>();
+  const scope = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const current = new AbortController();
+    scope.current = current;
+    return () => current.abort();
+  }, [accountId, csrfToken, sessionId, materialVersionId]);
+  const batch = useArrangeReview({
+    accountId,
+    csrfToken,
+    onSaved: () => {
+      // An uncertain operation can be confirmed later by receipt lookup.
+      if (!running.current) {
+        setProgress(undefined);
+        onScheduled();
+      }
+    },
+  });
+  const today = beijingDay(new Date().toISOString());
+  const proposed = allAnswers.flatMap((answer) => {
+    const plan = results?.find((row) => row.answerId === answer.answerId);
+    if (
+      !materialVersionId ||
+      plan?.state !== "ready" ||
+      plan.scheduled ||
+      plan.legacyStatus === "previous" ||
+      plan.legacyStatus === "uncertain" ||
+      reviewDateIssue(plan.date, today) ||
+      tasks?.some(
+        (t) =>
+          t.reviewLink?.sessionId === sessionId &&
+          t.reviewLink.answerId === answer.answerId &&
+          t.reviewLink.questionId === answer.questionId,
+      )
+    )
+      return [];
+    return [{ answer, date: plan.date }];
+  });
+  const arrangeAll = async () => {
+    const owner = scope.current;
+    if (
+      !owner ||
+      owner.signal.aborted ||
+      running.current ||
+      batch.busy ||
+      batch.pending ||
+      !proposed.length
+    )
+      return;
+    running.current = true;
+    const total = proposed.length;
+    let saved = 0;
+    setProgress({ total, saved, done: false });
+    try {
+      // The account has one durable pending operation. Never advance past
+      // a missing receipt, or send another question after leaving the report.
+      for (const { answer, date } of proposed) {
+        if (owner.signal.aborted) break;
+        const outcome = await batch.arrange(
+          {
+            id: answer.questionId,
+            materialVersionId,
+            sessionId,
+            answerId: answer.answerId,
+          },
+          date,
+        );
+        if (owner.signal.aborted || outcome !== "saved") break;
+        saved++;
+        setProgress({ total, saved, done: false });
+      }
+    } finally {
+      running.current = false;
+      if (!owner.signal.aborted) {
+        pending.delete(`${csrfToken}:${sessionId}`);
+        setSnapshot(undefined);
+        setProgress({ total, saved, done: true });
+        onScheduled();
+      }
+    }
+  };
   const items = rows.flatMap(({ answer, failed, index }) => {
     if (!answer) return [];
     const result = results?.find((row) => row.answerId === answer.answerId);
@@ -618,7 +731,7 @@ export function ReviewOverview({
                     result.taskStatus === "completed"
                   ? "已完成"
                   : linked?.archived
-                    ? "已归档"
+                    ? "已移入回收站"
                     : linked?.completed
                       ? "已完成"
                       : result?.state === "pending"
@@ -663,7 +776,56 @@ export function ReviewOverview({
         </p>
       )}
       <h3>{items.length > 1 ? "本页复习计划" : "接下来何时复习？"}</h3>
-      <p>选择题目可查看安排。建议需确认才会加入待办。</p>
+      {proposed.length > 0 && (
+        <>
+          <p>
+            本轮共 {proposed.length}{" "}
+            题将按建议日期加入待办，已安排、跳过或自行选日期的题目除外。
+          </p>
+          <button
+            type="button"
+            className="review-arrange-all"
+            disabled={
+              batch.busy || Boolean(batch.pending) || progress?.done === false
+            }
+            onClick={() => void arrangeAll()}
+          >
+            <ControlIcon icon={CalendarPlus} />
+            按建议安排全部复习
+          </button>
+        </>
+      )}
+      {progress && (
+        <p role="status">
+          {progress.done
+            ? progress.saved === progress.total
+              ? "已安排全部复习"
+              : "安排已暂停"
+            : "正在安排复习"}{" "}
+          · 已确认 {progress.saved}/{progress.total} 题
+        </p>
+      )}
+      {batch.error && <p role="alert">{batch.error}</p>}
+      {batch.pending && !batch.activity && (
+        <div className="review-decide">
+          <button
+            type="button"
+            disabled={batch.busy}
+            onClick={() => void batch.retry()}
+          >
+            核对原复习安排
+          </button>
+          {batch.verification === "absent" && (
+            <button
+              type="button"
+              disabled={batch.busy}
+              onClick={() => void batch.retryOriginal()}
+            >
+              按原日期重试
+            </button>
+          )}
+        </div>
+      )}
       {results === null && (
         <button
           type="button"

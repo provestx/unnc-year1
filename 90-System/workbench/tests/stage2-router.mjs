@@ -995,3 +995,31 @@ test("a revoked opt-in read cannot release its already prepared private body", a
   );
   assert.equal(response.headers.get("X-Workbench-Read-Owner"), null);
 });
+
+test("quota-only history reads authenticated remaining questions without loading sessions", async () => {
+  const f = fixture();
+  f.principal.capabilities.push("own:learning:read");
+  let reads = 0;
+  const remaining = { day: "2026-10-14", questions: 42 };
+  f.adapters.learning = {
+    remaining: async (principal) => {
+      assert.equal(principal, f.principal);
+      reads++;
+      return remaining;
+    },
+    history: () => assert.fail("session history must stay unloaded"),
+  };
+  const get = (url) =>
+    stage2Request(
+      f.request("/api/local/v2/learning/history?" + url, { method: "GET" }),
+      f.adapters,
+    );
+  const response = await get("quotaOnly=1");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    contractVersion: "unnc-stage2-v1",
+    remaining,
+  });
+  assert.equal((await get("quotaOnly=1&limit=2")).status, 422);
+  assert.equal(reads, 1);
+});

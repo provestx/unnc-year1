@@ -12,12 +12,14 @@ export function ReviewLinkedTaskStart({
   csrfToken,
   sessionId,
   answerId,
+  compact = false,
   onOpen,
 }: {
   accountId: string;
   csrfToken: string;
   sessionId: string;
   answerId: string;
+  compact?: boolean;
   onOpen: (sessionId: string) => void;
 }) {
   const hint = useId();
@@ -26,26 +28,36 @@ export function ReviewLinkedTaskStart({
     csrfToken,
     onOpen,
   });
+  const start = (
+    <Button
+      size={compact ? "sm" : "default"}
+      aria-describedby={compact ? undefined : hint}
+      disabled={busy}
+      {...actionPendingProps(busy)}
+      onClick={() => void startReview(sessionId, answerId)}
+    >
+      <ControlIcon icon={Play} />
+      <ActionPendingLabel pending={busy} pendingLabel="正在开启…">
+        开始复习
+      </ActionPendingLabel>
+    </Button>
+  );
+  const failure = error && <p role="alert">{error}</p>;
+  if (compact)
+    return (
+      <>
+        {start}
+        {failure}
+      </>
+    );
   return (
     <section
       className="review-schedule review-task-start"
       aria-label="本轮复习"
     >
-      <Button
-        aria-describedby={hint}
-        disabled={busy}
-        {...actionPendingProps(busy)}
-        onClick={() => void startReview(sessionId, answerId)}
-      >
-        <ControlIcon icon={Play} />
-        <ActionPendingLabel pending={busy} pendingLabel="正在开启…">
-          开始复习
-        </ActionPendingLabel>
-      </Button>
-      <p id={hint}>
-        打开或存草稿不算完成。提交作答或保存“不会”后完成本轮，下次由你安排。
-      </p>
-      {error && <p role="alert">{error}</p>}
+      {start}
+      <p id={hint}>提交作答或保存“不会”后完成本轮，之后可再安排复习。</p>
+      {failure}
     </section>
   );
 }

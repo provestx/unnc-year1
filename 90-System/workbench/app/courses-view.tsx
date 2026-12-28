@@ -47,7 +47,7 @@ import {
   studyFileType,
   clampPage,
 } from "@/lib/workbench-state.mjs";
-import { AccountTasksView } from "./account/tasks-view";
+import { AccountTasksView } from "./tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
 import "./material-directory.css";
@@ -860,7 +860,9 @@ export function CoursesView({
                     <SelectItem value="all">全部教学周</SelectItem>
                     {weeks.map((w) => (
                       <SelectItem value={w} key={w}>
-                        {w === "长期资料" ? w : w.replace("Week", "官方 Week ")}
+                        {w === "长期资料"
+                          ? w
+                          : w.replace(/^Week\s*(\d+)$/, "第 $1 周")}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -876,7 +878,7 @@ export function CoursesView({
                     <SelectItem value="all">全部资料类型</SelectItem>
                     {types.map((t) => (
                       <SelectItem key={t} value={t}>
-                        {typeNames[t]} · {t}
+                        {typeNames[t]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -970,7 +972,7 @@ export function CoursesView({
           </h3>
           <p>
             {accountPreview && !data.courses.length
-              ? "点击“新建课程”填写课程名称。创建后上传课件并归档，再从这份资料进入练习；没有题目时可按提示生成。"
+              ? "点击“新建课程”填写课程名称。创建后上传课件并保存，再从这份资料进入练习；没有题目时可按提示生成。"
               : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
           </p>
         </div>

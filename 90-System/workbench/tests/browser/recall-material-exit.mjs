@@ -1,5 +1,5 @@
 // A selected recall material used to stay stuck: 更换 only expanded the
-// picker, and the empty 练习课件 option was disabled. The student can leave
+// picker, and the empty 练习资料 option was disabled. The student can leave
 // that selection from the summary and from the expanded picker.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -219,7 +219,7 @@ async function assertUnselected(page) {
     .waitFor();
   assert.equal(await page.getByText("当前资料：").count(), 0);
   const picker = page.locator(
-    ".practice-root-entry select[aria-label='练习课件']",
+    ".practice-root-entry select[aria-label='练习资料']",
   );
   await picker.waitFor();
   assert.equal(await picker.inputValue(), "");
@@ -246,14 +246,14 @@ test("the compact recall selector can exit the selected material", async () => {
   await page.close();
 });
 
-test("the expanded 练习课件 menu can clear the selected material", async () => {
+test("the expanded 练习资料 menu can clear the selected material", async () => {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   });
   const errors = await openSelected(page);
   await page.getByRole("button", { name: "更换", exact: true }).click();
   const menu = page.locator(
-    ".practice-material-picker select[aria-label='练习课件']",
+    ".practice-material-picker select[aria-label='练习资料']",
   );
   await menu.waitFor();
   assert.equal(await menu.inputValue(), materialId);

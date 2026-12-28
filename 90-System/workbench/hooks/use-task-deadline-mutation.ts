@@ -12,7 +12,7 @@ class TaskDeadlineQueue {
   private pending = new Map<string, TaskSaveInput>();
   private reviewPending = new Map<
     string,
-    { taskId: string; title: string; due: string | null }
+    { taskId: string; title: string; due: string | null; cancel?: boolean }
   >();
   private running = new Set<string>();
   // A restored request may have been sent before the page closed.
@@ -49,7 +49,8 @@ class TaskDeadlineQueue {
                         .regex(/^\d{4}-\d{2}-\d{2}$/)
                         .nullable(),
                     })
-                    .strict(),
+                    .strict()
+                    .or(z.object({ archived: z.literal(true) }).strict()),
                   opId: uuid,
                 })
                 .strict(),
@@ -69,7 +70,8 @@ class TaskDeadlineQueue {
         this.reviewPending.set(row.taskId, {
           taskId: row.taskId,
           title: "复习任务",
-          due: row.input.patch.due,
+          due: "due" in row.input.patch ? row.input.patch.due : null,
+          cancel: "archived" in row.input.patch,
         });
       }
     } catch {
@@ -101,6 +103,7 @@ class TaskDeadlineQueue {
     task: Task,
     due: string | null,
     allowReview = false,
+    cancel = false,
   ): Promise<Task> {
     this.load();
     if (this.controller.signal.aborted)
@@ -109,12 +112,13 @@ class TaskDeadlineQueue {
     if (this.running.has(id)) throw Error("正在确认上次排期，请稍候。");
     const prior = this.pending.get(id);
     if (prior) {
-      if (prior.patch.due !== due)
+      if (cancel ? prior.patch.archived !== true : prior.patch.due !== due)
         throw Error("上次排期尚未确认，请先重试原操作。");
       return this.send(id, prior, this.reviewPending.has(id));
     }
     if (allowReview && this.storageError) throw Error(this.storageError);
     if (
+      (cancel && (!allowReview || !task.reviewLink || due !== null)) ||
       (task.reviewLink && !allowReview) ||
       task.archived ||
       task.completed ||
@@ -132,7 +136,7 @@ class TaskDeadlineQueue {
       kind: "update" as const,
       pageId: taskRouteId(task),
       baseVersion: task.version,
-      patch: { due },
+      patch: cancel ? { archived: true } : { due },
     };
     const input = {
       ...request,
@@ -140,7 +144,12 @@ class TaskDeadlineQueue {
     };
     this.pending.set(id, input);
     if (allowReview && task.reviewLink)
-      this.reviewPending.set(id, { taskId: id, title: task.title, due });
+      this.reviewPending.set(id, {
+        taskId: id,
+        title: task.title,
+        due,
+        cancel,
+      });
     if (this.reviewPending.has(id) && !this.persist()) {
       this.pending.delete(id);
       this.reviewPending.delete(id);
@@ -325,9 +334,10 @@ export function useTaskDeadlineMutation(
     task: Task,
     due: string | null,
     allowReview = false,
+    cancel = false,
   ) => {
     try {
-      const saved = await queue.save(task, due, allowReview);
+      const saved = await queue.save(task, due, allowReview, cancel);
       onChanged();
       return saved;
     } catch (error) {

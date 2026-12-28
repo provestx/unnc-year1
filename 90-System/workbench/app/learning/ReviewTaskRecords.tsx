@@ -11,9 +11,11 @@ import "./review-surface.css";
 export function ReviewTaskRecords({
   sessionId,
   answerId,
+  reopen,
 }: {
   sessionId: string;
   answerId: string;
+  reopen?: React.ReactNode;
 }) {
   const [record, setRecord] = useState<{
     key: string;
@@ -75,8 +77,11 @@ export function ReviewTaskRecords({
       )}
       {!current && <p role="status">正在读取本次复习记录…</p>}
       {current && !current.failed && !current.attempt && (
-        <p role="status">已核对，未找到本次复习作答记录。</p>
+        <p role="status">
+          本次还没有复习作答记录。{reopen && "重新打开待办后即可开始复习。"}
+        </p>
       )}
+      {reopen}
       <p>手动完成任务不会生成作答或评分。</p>
     </section>
   );

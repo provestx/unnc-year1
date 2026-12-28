@@ -1,4 +1,6 @@
 "use client";
+import { TaskPracticeSource } from "./task-practice-source";
+import type { TaskDetailResponse } from "@/lib/task-detail-types";
 import { useState } from "react";
 import { RefreshCw, Unlink } from "lucide-react";
 import { ControlIcon } from "../components/control-icon";
@@ -22,8 +24,11 @@ type Props = {
   csrfToken: string;
   taskId: string;
   version: string;
-  materials: { materialVersionId: string; filename: string; origin?: string }[];
+  source: TaskDetailResponse["source"];
+  title: string;
+  hasReview: boolean;
   onSaved: () => void;
+  onMaterial?: (materialVersionId: string, courseId: string) => void;
 };
 
 // Only user-selected links are removable. Keep an unknown operation ID until
@@ -33,8 +38,11 @@ export function TaskMaterialUnlink({
   csrfToken,
   taskId,
   version,
-  materials,
+  source,
+  title,
+  hasReview,
   onSaved,
+  onMaterial,
 }: Props) {
   const storageKey = `task-material-unlink:v1:${accountId}:${taskId}`;
   const snapshot = useStorageSnapshot("local", storageKey);
@@ -124,44 +132,47 @@ export function TaskMaterialUnlink({
       setMessage("操作已确认，正在更新当前关联。");
       onSaved();
     } catch {
-      setMessage("撤销结果尚未确认，请重试以核对原操作。");
+      setMessage("移除结果尚未确认，请重试以核对原操作。");
     } finally {
       setBusy(false);
     }
   };
-  const selected = materials.filter((item) => item.origin === "selected");
-  if (!selected.length && !pending && !unavailable && !message) return null;
   return (
-    <section aria-label="管理手动关联资料">
-      <h3>手动关联的资料</h3>
+    <>
       {unavailable && (
-        <p role="alert">创建状态同步中，请刷新列表核对。</p>
+        <p role="alert">本地状态暂不可用，请刷新页面后核对当前关联。</p>
       )}
       {message && <p role="status">{message}</p>}
-      {pending ? (
+      {pending && (
         <button
           type="button"
           disabled={busy || unavailable || loadedKey !== storageKey}
           onClick={() => void run(pending.materialVersionId)}
         >
           <ControlIcon icon={RefreshCw} />
-          重试确认撤销
+          重试确认移除
         </button>
-      ) : (
-        selected.map((item) => (
-          <div key={item.materialVersionId}>
-            <span>{item.filename}</span>{" "}
+      )}
+      <TaskPracticeSource
+        onMaterial={onMaterial}
+        title={title}
+        source={source}
+        hasReview={hasReview}
+        renderRemove={(id, name) =>
+          source.state === "ready" &&
+          !pending && (
             <button
               type="button"
+              aria-label={`移除关联 · ${name}`}
               disabled={busy || unavailable || loadedKey !== storageKey}
-              onClick={() => void run(item.materialVersionId)}
+              onClick={() => void run(id)}
             >
               <ControlIcon icon={Unlink} />
-              撤销关联
+              移除关联
             </button>
-          </div>
-        ))
-      )}
-    </section>
+          )
+        }
+      />
+    </>
   );
 }

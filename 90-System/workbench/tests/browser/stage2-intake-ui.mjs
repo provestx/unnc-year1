@@ -740,8 +740,8 @@ test("failed PPTX suggests an editable title without submitting automatically", 
   try {
     const title = page.getByLabel("资料标题", { exact: true });
     assert.equal(await title.inputValue(), "合成课件");
-    await page.getByText("识别失败，原件待确认归档", { exact: true }).waitFor();
-    const confirm = page.getByRole("button", { name: "确认归档", exact: true });
+    await page.getByText("识别失败，原件待保存到课程", { exact: true }).waitFor();
+    const confirm = page.getByRole("button", { name: "保存到课程", exact: true });
     assert.equal(await confirm.isEnabled(), true);
     await title.fill("");
     assert.equal(await confirm.isDisabled(), true);
@@ -770,7 +770,7 @@ test(
         const title = page.getByLabel("资料标题", { exact: true });
         await title.waitFor();
         const confirm = page.getByRole("button", {
-          name: "确认归档",
+          name: "保存到课程",
           exact: true,
         });
         assert.equal(await confirm.isDisabled(), true);
@@ -1251,7 +1251,7 @@ test(
         .getByRole("button", { name: "确认上次保存结果", exact: true })
         .click();
       await page
-        .getByText("资料已归档，当前为只读详情。", { exact: true })
+        .getByText("资料已保存到课程，当前为只读详情。", { exact: true })
         .waitFor();
       const posted = requests.filter(
         (request) => request.scenario === "lost" && request.method === "POST",
@@ -1518,7 +1518,7 @@ test("review shows negotiated failure and coverage without claiming complete rec
       );
       assert.equal(
         await page
-          .getByRole("button", { name: "确认归档", exact: true })
+          .getByRole("button", { name: "保存到课程", exact: true })
           .isDisabled(),
         true,
       );
@@ -1527,7 +1527,7 @@ test("review shows negotiated failure and coverage without claiming complete rec
         .fill("Synthetic saved source");
       assert.equal(
         await page
-          .getByRole("button", { name: "确认归档", exact: true })
+          .getByRole("button", { name: "保存到课程", exact: true })
           .isEnabled(),
         true,
       );
@@ -1566,7 +1566,7 @@ test("failed intake recovery allows choosing an available replacement course", a
     await page
       .getByLabel("资料标题", { exact: true })
       .fill("Synthetic replacement source");
-    const confirm = page.getByRole("button", { name: "确认归档", exact: true });
+    const confirm = page.getByRole("button", { name: "保存到课程", exact: true });
     await confirm.waitFor({ state: "visible" });
     assert.equal(await confirm.isEnabled(), true);
     await confirm.click();
@@ -1596,7 +1596,7 @@ test("expired diagnostic never claims that the original can definitely be saved"
       .fill("Synthetic expired source");
     assert.equal(
       await page
-        .getByRole("button", { name: "确认归档", exact: true })
+        .getByRole("button", { name: "保存到课程", exact: true })
         .isDisabled(),
       true,
     );
@@ -1714,7 +1714,7 @@ for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
         ),
         refresh.click(),
       ]);
-      const label = scenario.endsWith("compact") ? "确认归档" : "只保存资料";
+      const label = scenario.endsWith("compact") ? "保存到课程" : "只保存资料";
       assert.equal(
         await page
           .getByRole("button", { name: label, exact: true })

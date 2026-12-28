@@ -181,7 +181,7 @@ export function failedTextBatchRetryCopy(quote: RetryQuote | null) {
           ? "上次请求没有发出。继续处理会把未完成的内容交给 AI，已完成的内容会保留。"
           : "上次 AI 返回的内容不完整或无法使用。已完成的部分会保留。",
     newCharge:
-      "继续处理会把失败的部分再次交给 AI，并产生新的费用。取消不会发送。",
+      "点击后会把失败的部分再次交给 AI 处理。",
     confirm: "确认继续处理",
     cancel: "取消",
   };

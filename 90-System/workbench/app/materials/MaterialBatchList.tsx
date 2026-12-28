@@ -1,4 +1,5 @@
 "use client";
+import { useMaterialImpact } from "./MaterialImpactDialog";
 import { StudioLedger } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 
@@ -32,6 +33,7 @@ type Props = {
   csrfToken: string;
   action: MaterialLifecycleAction;
   rows: Row[];
+  selectionRows?: Row[];
   selectionScope: string;
   temporaryHiddenIds?: ReadonlySet<string>;
   active?: boolean;
@@ -61,11 +63,18 @@ export function MaterialBatchList(props: Props) {
   );
 }
 function BoundMaterialBatchList(props: Props) {
-  const { rows, selectionScope, action, onLockChange, onProtectionChange } =
-    props;
+  const {
+    rows,
+    selectionRows = rows,
+    selectionScope,
+    action,
+    onLockChange,
+    onProtectionChange,
+  } = props;
+  const impact = useMaterialImpact(props.active !== false, selectionScope);
   const selection = useMaterialSelection(
     selectionScope,
-    rows.map((row) => row.materialVersionId),
+    selectionRows.map((row) => row.materialVersionId),
     props.temporaryHiddenIds,
   );
   const scope = useRef<{
@@ -150,7 +159,7 @@ function BoundMaterialBatchList(props: Props) {
         (action === "withdraw" ? "withdrawn" : "active")
         ? action === "withdraw"
           ? "已移入回收站，30 天内可恢复。"
-          : "已恢复到本人资料。"
+          : "已恢复到资料。"
         : "原操作回执已确认；材料状态随后已变化，已按最新状态刷新。请选择后再操作。",
     );
   };
@@ -177,7 +186,7 @@ function BoundMaterialBatchList(props: Props) {
       (retry ? props.retryDisabled : props.disabled || pending)
     )
       return;
-    const targets = rows.filter((row) =>
+    const targets = selectionRows.filter((row) =>
       selection.selected.includes(row.materialVersionId),
     );
     if (!retry && !targets.length) return;
@@ -189,11 +198,15 @@ function BoundMaterialBatchList(props: Props) {
     // Hiding retains dispatched operations, but cancels admission of new ones.
     // A quick return cannot revive preflight work from before the navigation.
     const admittedAt = activityEpoch.current;
-    const samePage = () =>
+    const sameScope = () =>
       latest.current.active !== false &&
       activityEpoch.current === admittedAt &&
       latest.current.selectionScope === selectionScope &&
       latest.current.action === action;
+    const stillSelected = (row: Row) =>
+      (latest.current.selectionRows ?? latest.current.rows).some(
+        (item) => item.materialVersionId === row.materialVersionId,
+      );
     try {
       if (retry && pending) {
         try {
@@ -211,7 +224,8 @@ function BoundMaterialBatchList(props: Props) {
       }
       const verified: Array<{ row: Row; view: MaterialLifecycleView }> = [];
       for (const row of targets) {
-        if (!stillHere() || !samePage()) return;
+        if (!stillHere() || !sameScope()) return;
+        if (!stillSelected(row)) continue;
         report(row, "正在核对材料状态…");
         try {
           // A rejected target must be explicitly read before any new operation.
@@ -240,7 +254,7 @@ function BoundMaterialBatchList(props: Props) {
             report(
               row,
               action === "withdraw"
-                ? "没有可撤回的本人上传记录或关联题数尚未核对，未发送删除请求。"
+                ? "没有可移入回收站的上传记录或关联题数尚未核对，未移入回收站。"
                 : "当前不支持恢复，未发送请求。",
             );
             continue;
@@ -252,19 +266,30 @@ function BoundMaterialBatchList(props: Props) {
             report(row, "材料状态读取失败，未发送请求；请重试。");
         }
       }
-      if (!stillHere() || !samePage() || !verified.length) return;
-      const warning =
+      if (!stillHere() || !sameScope() || !verified.length) return;
+      const names = verified.map(({ row }) => row.name);
+      const approved =
         action === "withdraw"
-          ? `批量删除 ${verified.length} 份资料：\n${verified.map(({ row }) => row.name).join("\n")}\n将隐藏 ${verified.reduce((count, { view }) => count + view.affectedQuestionCount!, 0)} 道关联练习题（按资料计）。本人原件及已保存的作答与评分历史保留，30 天内可恢复。${latest.current.getWithdrawWarning?.() || ""}确认移入回收站？`
-          : `确认恢复以下 ${verified.length} 份本人资料？\n${verified.map(({ row }) => row.name).join("\n")}`;
-      if (!window.confirm(warning)) {
+          ? await impact.ask({
+              names,
+              questions: verified.reduce(
+                (n, { view }) => n + view.affectedQuestionCount!,
+                0,
+              ),
+              warning: latest.current.getWithdrawWarning?.(),
+            })
+          : window.confirm(
+              `确认恢复以下 ${verified.length} 份资料？\n${names.join("\n")}`,
+            );
+      if (!stillHere() || !sameScope()) return;
+      if (!approved) {
         for (const { row } of verified) report(row, "已取消，未发送请求。");
         return;
       }
       for (const { row, view } of verified) {
         if (!stillHere()) return;
-        if (!samePage()) {
-          setNotice("当前范围已变化，剩余项目未发送请求。请在当前页重新选择。");
+        if (!sameScope()) {
+          setNotice("当前范围已变化，剩余项目未发送请求。请重新选择资料。");
           break;
         }
         if (
@@ -274,7 +299,11 @@ function BoundMaterialBatchList(props: Props) {
           report(row, "未获当前内容离开确认，未发送请求。");
           continue;
         }
-        if (!stillHere() || !samePage()) break;
+        if (!stillHere() || !sameScope()) break;
+        if (!stillSelected(row)) {
+          report(row, "此资料已离开筛选范围，未发送请求。");
+          continue;
+        }
         report(row, action === "withdraw" ? "正在移入回收站…" : "正在恢复…");
         try {
           const result = await current.queue.perform(action, {
@@ -300,6 +329,7 @@ function BoundMaterialBatchList(props: Props) {
   };
   return (
     <>
+      {impact.dialog}
       <details
         className="material-batch-management"
         hidden={rows.length === 0 && !locked}
@@ -317,7 +347,7 @@ function BoundMaterialBatchList(props: Props) {
             : ""}
         </DisclosureSummary>
         <MaterialSelectionBar
-          total={rows.length}
+          total={selectionRows.length}
           selected={selection.selected.length}
           disabled={locked || !!props.disabled}
           onAll={selection.selectAll}
@@ -329,14 +359,8 @@ function BoundMaterialBatchList(props: Props) {
             onClick={() => void run()}
           >
             <ControlIcon icon={action === "withdraw" ? Trash2 : RotateCcw} />
-            {action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复"}
+            {action === "withdraw" ? "批量移入回收站" : "批量恢复"}
           </button>
-          {action === "restore" && (
-            <button type="button" disabled title="尚无安全的永久删除接口">
-              <ControlIcon icon={Trash2} />
-              永久删除（尚未开放）
-            </button>
-          )}
         </MaterialSelectionBar>
       </details>
       <div

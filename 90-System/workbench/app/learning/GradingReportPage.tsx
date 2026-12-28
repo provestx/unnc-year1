@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
+  Info,
   ArrowLeft,
   BarChart3,
   BookOpen,
@@ -21,7 +22,6 @@ import {
   RefreshCw,
   RotateCcw,
   ScanSearch,
-  Trash2,
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
@@ -75,7 +75,8 @@ import "./grading-report.css";
 import { hasConfirmedGrade } from "../../lib/learning/completion";
 import { followupStateLabel } from "../../lib/learning/history-status";
 import { reportProgress } from "../../lib/learning/report-progress";
-import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
+import { PracticeArchiveAction } from "./PracticeArchiveAction";
+import { usePracticeArchive } from "./practice-archive";
 
 import { unwrapJsonStringLayers } from "../../lib/learning/decode-grade-json";
 
@@ -194,31 +195,16 @@ export function GradingAnswerFeedback({
       </section>
       {malformed ? (
         <section className="report-section report-raw-format">
-          <h4>返回格式异常</h4>
+          <h4>批改结果暂无法完整显示</h4>
           <div>
-            <p>
-              {issues?.length
-                ? "无法核对的反馈字段：" +
-                  Array.from(
-                    new Set(
-                      issues.map(
-                        ({ field }) =>
-                          ({
-                            keyPoints: "答案要点",
-                            missingPoints: "遗漏要点",
-                            allPoints: "完整要点",
-                            report: "批改报告",
-                            other: "其他反馈",
-                          })[field],
-                      ),
-                    ),
-                  ).join("、") +
-                  "。"
-                : "本次返回的内容无法解析。"}
-              结果待确认，原回答已保留。
-            </p>
+            <p>你的作答已保留，请返回作答页核对批改状态。</p>
             <StudioDisclosure
-              summary="查看技术详情"
+              summary={
+                <>
+                  <ControlIcon icon={Info} />
+                  技术详情
+                </>
+              }
               className="report-tech-details"
             >
               {failureRaw?.formatRaw && (
@@ -300,9 +286,7 @@ export function GradingAnswerFeedback({
               </ul>
               {grade.keyPoints.length > 3 && (
                 <details>
-                  <DisclosureSummary>
-                    其他模型原文（超出要点数量，供核对）
-                  </DisclosureSummary>
+                  <DisclosureSummary>更多补充要点</DisclosureSummary>
                   {grade.keyPoints.slice(3).map((text, i) => (
                     <p key={i}>{text}</p>
                   ))}
@@ -383,6 +367,34 @@ export function GradingReportPage({
   const nextRound = useActionPending();
   const archives = usePracticeArchive(accountId, csrfToken);
   const archive = archives.items.get(sessionId);
+  const archiveReport = (reviews: Task[]) => {
+    if (!report) return;
+    void archives
+      .start(
+        sessionId,
+        report.revision,
+        {
+          sessionId,
+          revision: report.revision,
+          state: report.state,
+          mode: report.mode,
+          createdAt: report.updatedAt,
+          updatedAt: report.updatedAt,
+        },
+        undefined,
+        report.materialVersionId,
+        reviews,
+        onScheduled,
+      )
+      .then(() => {
+        if (
+          reportMounted.current &&
+          !archives.items.get(sessionId)?.reviewNotice &&
+          archives.items.get(sessionId)?.phase === "complete"
+        )
+          (onDeleted ?? onBack)();
+      });
+  };
   const eligible =
     canUsePrivateLearning(principal) &&
     Boolean(csrfToken) &&
@@ -431,6 +443,9 @@ export function GradingReportPage({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
+  const [manualPlans, setManualPlans] = useRetainedState<
+    Record<string, boolean>
+  >(`ui:review-manual:${sessionId}`, {});
   const [planRevision, refreshPlan] = useState(0);
   const viewKey = `ui:report:${sessionId}:${operationId ?? ""}:${answerId ?? ""}`;
   const [needsReviewOnly, setNeedsReviewOnly] = useRetainedState(
@@ -896,74 +911,51 @@ export function GradingReportPage({
         )}
         <StudioDisclosure
           className="studio-flow-provenance"
-          summary="如何核对批改依据"
+          summary={
+            <>
+              <ControlIcon icon={Info} />
+              关于批改依据
+            </>
+          }
         >
           <p>
-            每题可回看提交时的回答和已保存的批改结果。题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。
+            每题都可回看提交的回答和批改结果。来源页指向出题资料，方便对照，反馈可能采用不同表述。
           </p>
+          {report?.sourceKind === "ocr" && (
+            <p>这组题目来自 AI 识别的页面文字。如有疑问，可打开原页对照。</p>
+          )}
         </StudioDisclosure>
-        {report?.sourceKind === "ocr" && (
-          <p>
-            本次题目依据 AI
-            识别的页面文字生成，识别结果未经人工核实，请对照原件。
-          </p>
-        )}
         {report &&
           !historicalMode &&
           (!operationId || report.jobOperationId === operationId) &&
           (report.state === "active" ||
             archive?.phase === "failed" ||
             archive?.phase === "conflict") &&
-          archive?.phase !== "complete" && (
+          archive?.phase !== "complete" &&
+          (archive?.queue.hasPending || archive?.phase === "conflict" ? (
             <button
               type="button"
-              disabled={
-                archive?.phase === "pending" ||
-                (state !== "ready" &&
-                  !archive?.queue.hasPending &&
-                  archive?.phase !== "conflict")
-              }
-              onClick={() => {
-                if (
-                  archive?.phase === "conflict" ||
-                  archive?.queue.hasPending ||
-                  confirmPracticeArchive(report.readOnly)
-                ) {
-                  void archives
-                    .start(
-                      sessionId,
-                      report.revision,
-                      {
-                        sessionId,
-                        revision: report.revision,
-                        state: report.state,
-                        mode: report.mode,
-                        createdAt: report.updatedAt,
-                        updatedAt: report.updatedAt,
-                      },
-                      undefined,
-                      report.materialVersionId,
-                    )
-                    .then(() => {
-                      if (
-                        reportMounted.current &&
-                        archives.items.get(sessionId)?.phase === "complete"
-                      )
-                        (onDeleted ?? onBack)();
-                    });
-                }
-              }}
+              disabled={archive.phase === "pending"}
+              onClick={() => archiveReport([])}
             >
-              <ControlIcon icon={Trash2} />
-              {archive?.phase === "pending"
-                ? "正在删除…"
-                : archive
-                  ? "重试删除"
-                  : "删除记录"}
+              核对移入结果
             </button>
-          )}
+          ) : (
+            <PracticeArchiveAction
+              disabled={archive?.phase === "pending" || state !== "ready"}
+              sessionId={sessionId}
+              principal={principal}
+              tasks={tasks}
+              materialVersionId={report.materialVersionId}
+              readOnly={report.readOnly}
+              onConfirm={archiveReport}
+            />
+          ))}
+        {archive?.reviewNotice && <p role="alert">{archive.reviewNotice}</p>}
         {archive?.message && <p role="alert">{archive.message}</p>}
-        {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
+        {archive?.phase === "complete" && (
+          <p role="status">此记录已移入回收站。</p>
+        )}
         {eligible &&
           state === "ready" &&
           currentReport &&
@@ -1004,7 +996,7 @@ export function GradingReportPage({
           <p role="status">
             这是本次提交的历史报告，仅供查看。
             {currentReport?.state === "archived"
-              ? "当前练习已归档。"
+              ? "当前练习已移入回收站。"
               : currentReport?.readOnly
                 ? "当前资料资格待核对。"
                 : "当前练习可能已有后续更新。"}
@@ -1061,7 +1053,7 @@ export function GradingReportPage({
                     {responseCounts?.pending
                       ? ` · 待批改 ${responseCounts.pending} 题`
                       : ""}
-                    {report!.state === "archived" ? " · 已归档" : ""}
+                    {report!.state === "archived" ? " · 已移入回收站" : ""}
                   </p>
                 )}
                 {state === "ready" &&
@@ -1193,7 +1185,7 @@ export function GradingReportPage({
                               {report.followupState === "ended" ? (
                                 "查看已结束的练习"
                               ) : report.followupState === "paused" ? (
-                                "继续练错题"
+                                "继续错题追问"
                               ) : guidedNeedsCorrection ? (
                                 <>
                                   <ControlIcon icon={MessageCircleQuestion} />
@@ -1306,14 +1298,16 @@ export function GradingReportPage({
                         <div className="report-followup-status">
                           {followupRead?.revision !== report.revision && (
                             <p role="status">
-                              <InlinePending>正在核对可用补练…</InlinePending>
+                              <InlinePending>
+                                正在核对可用错题追问…
+                              </InlinePending>
                             </p>
                           )}
                           {followupRead?.revision === report.revision &&
                             followupRead.state === "failed" && (
                               <div>
                                 <p role="status">
-                                  补练资格尚未确认，报告与其他操作仍可使用。
+                                  错题追问资格尚未确认，报告与其他操作仍可使用。
                                 </p>
                                 <button
                                   type="button"
@@ -1323,7 +1317,7 @@ export function GradingReportPage({
                                   }}
                                 >
                                   <ControlIcon icon={ScanSearch} />
-                                  重新核对补练资格
+                                  重新核对错题追问资格
                                 </button>
                               </div>
                             )}
@@ -1372,13 +1366,15 @@ export function GradingReportPage({
           </section>
           {report?.formatUnmatched && (
             <section className="report-question report-raw-format">
-              <h3>本次批改返回格式异常</h3>
-              <p>
-                AI
-                返回的结构未能可靠匹配到具体题目，未计入成绩。你的作答已完整保留，可返回作答页重新批改。
-              </p>
+              <h3>批改结果暂无法完整显示</h3>
+              <p>本次未计入成绩。你的作答已保留，可返回作答页重新批改。</p>
               <StudioDisclosure
-                summary="查看技术详情"
+                summary={
+                  <>
+                    <ControlIcon icon={Info} />
+                    技术详情
+                  </>
+                }
                 className="report-tech-details"
               >
                 <pre>{formatTechnicalDetail(report.formatUnmatched.raw)}</pre>
@@ -1407,7 +1403,36 @@ export function GradingReportPage({
                   report.state === "active" &&
                   (!operationId || report.jobOperationId === operationId) && (
                     <ReviewOverview
-                      key={report.sessionId}
+                      key={
+                        accountId +
+                        ":" +
+                        report.sessionId +
+                        ":" +
+                        report.revision
+                      }
+                      accountId={accountId}
+                      materialVersionId={report.materialVersionId ?? ""}
+                      allAnswers={
+                        state === "ready" && !processing
+                          ? report.questions.flatMap((q) => {
+                              const answer = reportAnswer(
+                                report,
+                                q,
+                                operationId,
+                                undefined,
+                              );
+                              return answer &&
+                                !failedFor(answer) &&
+                                !manualPlans[answer.answerId]
+                                ? [answer]
+                                : [];
+                            })
+                          : []
+                      }
+                      onScheduled={() => {
+                        refreshPlan((v) => v + 1);
+                        onScheduled?.();
+                      }}
                       revision={report.revision + ":" + planRevision}
                       sessionId={report.sessionId}
                       csrfToken={csrfToken}
@@ -1752,7 +1777,7 @@ export function GradingReportPage({
                                     ?.answerId === answer.answerId
                                     ? "首次未答对"
                                     : "原答未答对"}{" "}
-                                  · 补练已通过（有提示）
+                                  · 错题追问已通过（有提示）
                                 </strong>
                               ) : canStartFollowup(question, answer) ? (
                                 <button
@@ -1798,6 +1823,13 @@ export function GradingReportPage({
                                 }
                                 answer={answer}
                                 unconfirmed={failedFor(answer)}
+                                planRevision={planRevision}
+                                onManualPlan={(manual) =>
+                                  setManualPlans((current) => ({
+                                    ...current,
+                                    [answer.answerId]: manual,
+                                  }))
+                                }
                                 csrfToken={csrfToken}
                                 accountId={accountId}
                                 tasks={tasks}
@@ -1886,7 +1918,7 @@ export function GradingReportPage({
                   {report.mode === "understanding"
                     ? "帮我理解（有讲解辅助）"
                     : report.mode === "drill"
-                      ? "练错题"
+                      ? "错题追问"
                       : "回忆练习"}{" "}
                   ·{" "}
                   {new Date(report.updatedAt).toLocaleString("zh-CN", {

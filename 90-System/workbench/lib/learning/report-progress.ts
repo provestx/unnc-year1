@@ -111,7 +111,7 @@ export function reportProgress(
           report.failureCode ? "本次批改未获得结果" : "批改结果待确认",
           report.failureCode
             ? (failures[report.failureCode] ?? "本次处理已中断。") +
-                " 暂无可用报告，作答已保留。发送及费用待核对，请凭下方练习编号联系管理员；可先练习其他资料，勿重复提交。"
+                " 暂无可用报告，作答已保留。发送状态和今日剩余批改题数尚未确认。如需帮助，可凭下方练习编号联系管理员。"
             : "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
         );
   if (
@@ -122,7 +122,7 @@ export function reportProgress(
     return status(
       "uncertain",
       "请核对这次检查",
-      "已保留原答，请在练错题中查询原请求和用量。",
+      "已保留原答，请在错题追问中查询原请求和用量。",
     );
   if (state === "failed")
     return status(
@@ -131,7 +131,7 @@ export function reportProgress(
       (failures[report.failureCode ?? ""] ?? "没有可确认的成功结果。") +
         (report.jobDelivery === "not_sent"
           ? " 回答已保留，可返回练习核对后重试。"
-          : " 本次可能已产生调用费用，不会自动重新批改。"),
+          : " 本次可能已使用今日批改题数，不会自动重新批改。"),
       false,
       report.jobDelivery === "not_sent",
     );
@@ -139,7 +139,7 @@ export function reportProgress(
     return status(
       "cancelled",
       "本次批改已停止",
-      "已保存的回答仍保留。请核对原状态，不能据此推定未发送或已退额。",
+      "回答已保留。停止等待不会改变已使用的批改题数。",
     );
   const all = report.questions.flatMap((q) => q.answers);
   const complete =

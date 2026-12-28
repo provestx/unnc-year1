@@ -85,16 +85,16 @@ export function queueActiveProgressNote(item: {
     );
   if (item.state === "queued" && item.stage === "recognize")
     return originalOnly
-      ? "原件已保存，正在排队等待确认归档。"
+      ? "已收到原件，正在排队保存到课程。"
       : "识别整理尚未完成，正在排队继续。";
   if (item.state === "queued" && item.stage === "archive")
     return originalOnly
-      ? "原件已保存，正在排队等待确认归档。"
-      : "归档尚未完成，正在排队继续。";
+      ? "已收到原件，正在排队保存到课程。"
+      : "保存尚未完成，正在排队继续。";
   if (item.state === "queued" && item.stage === "parse")
     return "文本读取尚未完成，正在排队继续。";
   if (item.state === "processing")
-    return `正在${item.stage === "parse" ? "读取文件" : item.stage === "recognize" ? (originalOnly ? "保存原件" : "识别整理") : item.stage === "archive" ? (originalOnly ? "保存原件" : "归档资料") : "处理资料"}，可以离开本页。`;
+    return `正在${item.stage === "parse" ? "读取文件" : item.stage === "recognize" ? (originalOnly ? "保存原件" : "识别整理") : item.stage === "archive" ? (originalOnly ? "保存原件" : "保存到课程") : "处理资料"}，可以离开本页。`;
   return null;
 }
 

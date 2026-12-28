@@ -94,7 +94,7 @@ for (const width of [1440, 390]) {
       await page.goto(f.url + "/courses");
       await page.locator(".material-library-scope select").selectOption("all");
       const search = page.getByRole("searchbox", {
-        name: "搜索本人资料",
+        name: "搜索资料",
         exact: true,
       });
       await search.fill(source.filename.slice(0, 20));
@@ -104,7 +104,11 @@ for (const width of [1440, 390]) {
         "/api/local/v2/materials/withdraw",
       );
       await page
-        .getByRole("button", { name: "批量删除（移入回收站）", exact: true })
+        .getByRole("button", { name: "批量移入回收站", exact: true })
+        .click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "确认移入回收站" })
         .click();
       const retry = page.getByRole("button", {
         name: "继续核对原批量操作",
@@ -270,7 +274,11 @@ test(
     });
     t.after(() => release());
     await page
-      .getByRole("button", { name: "批量删除（移入回收站）", exact: true })
+      .getByRole("button", { name: "批量移入回收站", exact: true })
+      .click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "确认移入回收站" })
       .click();
     await serverCommitted;
     await navigate(page, "今天", "home");
@@ -410,7 +418,7 @@ test(
         });
         await owner
           .getByRole("button", {
-            name: action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复",
+            name: action === "withdraw" ? "批量移入回收站" : "批量恢复",
             exact: true,
           })
           .click();
@@ -423,6 +431,7 @@ test(
             (element) => element.getAttribute("aria-busy") === "false",
           ),
         );
+        assert.equal(await page.getByRole("alertdialog").count(), 0);
         assert.deepEqual(
           dialogs,
           [],

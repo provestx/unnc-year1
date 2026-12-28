@@ -60,6 +60,7 @@ before(async () => {
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MaterialBatchList } from ${JSON.stringify(path.join(app, "app/materials/MaterialBatchList.tsx"))};
+import { MaterialLifecyclePanel } from ${JSON.stringify(path.join(app, "app/materials/MaterialLifecyclePanel.tsx"))};
 const original = await (await fetch('/fixture')).json();
 window.protections = []; window.completed = []; window.readbacks = [];
 function Harness() {
@@ -75,11 +76,17 @@ function Harness() {
  const rows = visible.slice((currentPage - 1) * 10, currentPage * 10);
  window.setScope = (value) => setFilter(value);
  window.removeFirst = () => setItems(list => list.slice(1));
+ if (original.single) return <main><MaterialLifecyclePanel
+   compact principal={{kind:'account',accountId:"${owner}",dataOwner:"${owner}",grantRevision:'one',capabilities:['own:uploads:write']}}
+   csrfToken="synthetic" materialVersionId={items[0].materialVersionId} materialName={items[0].name}
+   onProtectionChange={()=>{}} onBeforeWithdraw={async()=>true} onChange={change=>window.completed.push(change)}
+   onReconciled={view=>window.readbacks.push(view)} getWithdrawWarning={()=>"有未保存的练习。"}
+ /></main>;
  return <main>
  <label>课程范围<select aria-label="课程范围" disabled={locked} value={filter} onChange={e => {setFilter(e.target.value);setPage(1)}}><option value="all">全部</option><option value="B">课程B</option></select></label>
  <p>共 {visible.length} 份</p>
  <MaterialBatchList accountId=${JSON.stringify(owner)} csrfToken="synthetic" action={original.action} rows={rows}
-  selectionScope={filter+':'+currentPage} disabled={listError} onLockChange={setLocked}
+  selectionScope={filter} selectionRows={visible} disabled={listError} onLockChange={setLocked}
   onProtectionChange={(active, contents) => window.protections.push({active, contents})}
   onBeforeWithdraw={async () => { window.beforeCalls=(window.beforeCalls||0)+1; return !original.cancelBefore; }}
   getWithdrawWarning={() => '未保存作答仍留在本页。'}
@@ -134,6 +141,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);
             (fixture.action === "withdraw" ? "active" : "withdrawn"),
         ),
         action: fixture.action,
+        single: fixture.single,
         cancelBefore: fixture.cancelBefore,
       });
     if (url.pathname.startsWith("/api/")) {
@@ -240,7 +248,7 @@ async function expandBatch(page) {
   if (!(await panel.evaluate((element) => element.open))) {
     await panel.locator("summary").click();
   }
-  await page.getByLabel("全选当前页", { exact: true }).waitFor();
+  await page.getByLabel(/全选已加载的/).waitFor();
 }
 async function open(t, options = {}) {
   const rows =
@@ -280,8 +288,10 @@ async function open(t, options = {}) {
     fixture.cancelConfirm ? dialog.dismiss() : dialog.accept(),
   );
   await page.goto(`${origin}/?case=${key}`);
-  await expandBatch(page);
-  await page.getByLabel("选择资料1", { exact: true }).waitFor();
+  if (!fixture.single) {
+    await expandBatch(page);
+    await page.getByLabel("选择资料1", { exact: true }).waitFor();
+  }
   t.after(async () => {
     assert.deepEqual(errors, []);
     await context.close();
@@ -291,30 +301,73 @@ async function open(t, options = {}) {
     page,
     fixture,
     posts: () => fixture.calls.filter((call) => call.input),
-    selectAll: () => page.getByLabel("全选当前页", { exact: true }).check(),
-    run: () =>
-      page
+    selectAll: () => page.getByLabel(/全选已加载的/).check(),
+    run: async (expectPreview = true) => {
+      await page
         .getByRole("button", {
-          name:
-            fixture.action === "withdraw"
-              ? "批量删除（移入回收站）"
-              : "批量恢复",
+          name: fixture.action === "withdraw" ? "批量移入回收站" : "批量恢复",
           exact: true,
         })
-        .click(),
+        .click();
+      if (fixture.action === "withdraw" && expectPreview) {
+        const dialog = page.getByRole("alertdialog");
+        await dialog.getByText("将被移入回收站").waitFor();
+        await dialog.getByText("将保留").waitFor();
+        assert.match(await dialog.innerText(), /历史练习.*只读/);
+        assert.match(await dialog.innerText(), /未保存作答仍留在本页/);
+        await dialog
+          .getByRole("button", {
+            name: fixture.cancelConfirm ? "取消" : "确认移入回收站",
+            exact: true,
+          })
+          .click();
+      }
+    },
   };
 }
 async function until(page, fn) {
   await page.waitForFunction(fn);
 }
-test("current-page selection, indeterminate, page/filter/history/reload clear selection; mobile keyboard", async (t) => {
+test("single material shows the actual impact before submitting, Escape leaves it intact", async (t) => {
+  const f = await open(t, { single: true, mobile: true, count: 1 });
+  const remove = f.page.getByRole("button", {
+    name: "移入回收站",
+    exact: true,
+  });
+  await remove.click();
+  const dialog = f.page.getByRole("alertdialog");
+  await dialog.getByText("将保留").waitFor();
+  const text = await dialog.innerText();
+  for (const detail of [
+    "资料1",
+    "30 天",
+    "2 道关联练习题",
+    "任务和复测",
+    "历史练习",
+    "只读",
+    "还关联其他资料的任务",
+    "有未保存的练习",
+  ])
+    assert.ok(text.includes(detail), text);
+  assert.equal(f.posts().length, 0);
+  await f.page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(f.posts().length, 0);
+  await remove.click();
+  await dialog.getByRole("button", { name: "确认移入回收站" }).click();
+  await until(f.page, () => window.completed.length === 1);
+  assert.equal(f.posts().length, 1);
+  assert.equal(
+    f.posts()[0].input.materialVersionId,
+    f.fixture.rows[0].materialVersionId,
+  );
+});
+test("cross-page selection, indeterminate, filter/history/reload clear selection; mobile keyboard", async (t) => {
   const f = await open(t, { count: 12, mobile: true });
   await f.page.getByLabel("选择资料1", { exact: true }).focus();
   await f.page.keyboard.press("Space");
   assert.equal(
-    await f.page
-      .getByLabel("全选当前页", { exact: true })
-      .evaluate((e) => e.indeterminate),
+    await f.page.getByLabel(/全选已加载的/).evaluate((e) => e.indeterminate),
     true,
   );
   await f.selectAll();
@@ -325,10 +378,9 @@ test("current-page selection, indeterminate, page/filter/history/reload clear se
   await f.page.getByRole("button", { name: "下一页", exact: true }).click();
   assert.equal(
     await f.page.getByRole("checkbox", { checked: true }).count(),
-    0,
+    3,
   );
-  await f.selectAll();
-  assert.match(await f.page.locator("main").innerText(), /已选 2 份/);
+  assert.match(await f.page.locator("main").innerText(), /已选 12 份/);
   await f.page.getByLabel("课程范围").selectOption("B");
   assert.equal(
     await f.page.getByRole("checkbox", { checked: true }).count(),
@@ -357,9 +409,11 @@ test("current-page selection, indeterminate, page/filter/history/reload clear se
   );
   assert.equal(f.posts().length, 0);
 });
-test("bulk withdrawal processes only current page, preserves draft, counters and focus", async (t) => {
+test("bulk withdrawal processes selected items across pages, preserves draft, counters and focus", async (t) => {
   const f = await open(t, { count: 12 });
   await f.selectAll();
+  await f.page.getByLabel("选择资料1", { exact: true }).uncheck();
+  await f.page.getByLabel("选择资料2", { exact: true }).uncheck();
   await f.run();
   await until(f.page, () => window.completed.length === 10);
   assert.equal(f.posts().length, 10);
@@ -379,7 +433,7 @@ test("bulk withdrawal processes only current page, preserves draft, counters and
   );
   await f.page.reload();
   await expandBatch(f.page);
-  await f.page.getByLabel("选择资料11", { exact: true }).waitFor();
+  await f.page.getByLabel("选择资料1", { exact: true }).waitFor();
   assert.equal(await f.page.getByRole("checkbox").count(), 3);
 });
 test("unknown impact and failed reads stay selected; successful siblings are removed", async (t) => {
@@ -414,7 +468,7 @@ test("definitive partial conflict retains only failures; explicit read never aut
     true,
   );
   f.fixture.conflict = null;
-  await f.run();
+  await f.run(false);
   await until(f.page, () => window.readbacks.length === 1);
   assert.equal(f.posts().length, 3);
   await f.run();
@@ -426,11 +480,15 @@ test("lost committed reply stops remaining rows, exact operation replay and dupl
   f.fixture.loseReply = f.fixture.rows[1].materialVersionId;
   await f.selectAll();
   await f.page
-    .getByRole("button", { name: "批量删除（移入回收站）", exact: true })
+    .getByRole("button", { name: "批量移入回收站", exact: true })
     .evaluate((button) => {
       button.click();
       button.click();
     });
+  await f.page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认移入回收站" })
+    .click();
   await f.page
     .getByRole("button", { name: "继续核对原批量操作", exact: true })
     .waitFor();
@@ -491,7 +549,7 @@ test("cancel and unsaved-content denial send no mutation; scope change during pr
     await route.continue();
   });
   await scope.selectAll();
-  await scope.run();
+  await scope.run(false);
   await until(scope.page, () => !window.protections.at(-1).active);
   assert.equal(scope.posts().length, 0);
 });
@@ -500,10 +558,8 @@ test("trash uses same selection and batch restore; permanent delete unavailable;
   f.fixture.views.get(f.fixture.rows[1].materialVersionId).canRestore = false;
   await f.selectAll();
   assert.equal(
-    await f.page
-      .getByRole("button", { name: "永久删除（尚未开放）", exact: true })
-      .isDisabled(),
-    true,
+    await f.page.getByRole("button", { name: /永久删除/ }).count(),
+    0,
   );
   await f.run();
   await until(f.page, () => window.completed.length === 2);

@@ -979,7 +979,7 @@ test("deadline controls on mobile preserve material evidence and show personal-p
     await page.getByLabel("截止时间", { exact: true }).fill("09:30");
     await page.getByText("时间偏移：UTC+08:00。", { exact: false }).waitFor();
     await page
-      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
+      .getByRole("button", { name: "保存到课程并添加 1 项待办", exact: true })
       .click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     const input = JSON.parse(posts("deadline-source", "confirm")[0].body);
@@ -1023,7 +1023,7 @@ test("unfinished dates and pending confirmation cannot create a save operation; 
     );
     assert.equal(await page.evaluate(() => window.__protected), true);
     await page
-      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
+      .getByRole("button", { name: "保存到课程并添加 1 项待办", exact: true })
       .click();
     await page.getByText("待办 1：请选择截止时间", { exact: true }).waitFor();
     assert.equal(posts("deadline-incomplete", "confirm").length, 0);
@@ -1041,7 +1041,7 @@ test("unfinished dates and pending confirmation cannot create a save operation; 
       true,
     );
     await page
-      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
+      .getByRole("button", { name: "保存到课程并添加 1 项待办", exact: true })
       .click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     assert.deepEqual(

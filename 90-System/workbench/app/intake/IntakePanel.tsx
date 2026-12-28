@@ -63,6 +63,13 @@ import {
 } from "../../lib/intake/client";
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
+import {
+  RetainedEdits,
+  IntakeTechnicalDetails,
+  terms,
+  typeLabels,
+  taskKinds,
+} from "./IntakeDetails";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
 import { deadlineFields, deadlineValue } from "../../lib/intake/deadline-input";
 import {
@@ -113,6 +120,7 @@ export type IntakePanelProps = {
   actionsContainer?: HTMLElement | null;
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
+  onUploadStarted?: () => void;
   onQueued?: (intakeId: string) => void;
   onPractice?: (materialVersionId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
@@ -127,40 +135,11 @@ const stateLabels: Record<IntakeStatus["state"], string> = {
   validating: "正在验证文件",
   parsing: "正在读取文件",
   awaiting_confirmation: "等待你确认",
-  committed: "此上传已入库",
+  committed: "已保存到课程",
   failed: "处理失败",
   cancelled: "已取消",
-  reclaim_pending: "暂存文件等待回收",
-  reclaimed: "暂存文件已回收",
-};
-const typeLabels: Record<Classification["materialType"], string> = {
-  "course-guide": "课程指南",
-  lecture: "课件",
-  seminar: "研讨课",
-  tutorial: "辅导课",
-  reading: "阅读资料",
-  "my-notes": "我的笔记",
-  transcript: "课堂转录",
-  "coursework-brief": "作业要求",
-  rubric: "评分标准",
-  exam: "考试资料",
-  "formula-sheet": "公式表",
-  other: "其他",
-};
-const taskKinds: Record<TaskDraft["kind"], string> = {
-  assignment: "作业",
-  quiz: "测验",
-  exam: "考试",
-  preparation: "准备",
-  administrative: "行政事务",
-  event: "活动",
-  other: "其他",
-};
-const terms: Record<NonNullable<Classification["term"]>, string> = {
-  semester_1: "第一学期",
-  semester_2: "第二学期",
-  summer: "暑期",
-  other: "其他学期",
+  reclaim_pending: "暂存已过期",
+  reclaimed: "暂存已过期",
 };
 const errors: Record<string, string> = {
   AUTH_REQUIRED: "请重新登录后再操作。",
@@ -242,6 +221,7 @@ function OwnedIntakePanel({
   actionsContainer,
   onCourseCreated,
   queueUploads = false,
+  onUploadStarted,
   onQueued,
   onPractice,
   onMaterial,
@@ -384,7 +364,11 @@ function OwnedIntakePanel({
     operationId: string;
     file: File;
     images?: File[];
-    autoProcess?: { courseId: string; generateExercises: boolean };
+    autoProcess?: {
+      courseId: string;
+      generateExercises: boolean;
+      reviewBeforeArchive?: true;
+    };
   } | null>(null);
   const [pendingOperation, setPendingOperation] = useState<{
     action: "draft" | "cancel" | "resume";
@@ -1069,7 +1053,7 @@ function OwnedIntakePanel({
         : busy
           ? "正在处理，请等待本次结果。"
           : !canConfirm
-            ? "当前账号暂不能确认归档。"
+            ? "当前账号暂不能保存到课程。"
             : status?.modelJob?.state === "unknown" && !pending
               ? "处理结果尚未确认，请更新状态。"
               : confirmedExpired && !pending
@@ -1081,7 +1065,7 @@ function OwnedIntakePanel({
                     : !selectedCourse ||
                         !draft?.classification.courseId ||
                         newCourse
-                      ? "先选择或创建归档课程。"
+                      ? "先选择或创建目标课程。"
                       : !draft.classification.title.trim()
                         ? "先填写资料标题。"
                         : "资料尚不可确认，请先读取最新状态。";
@@ -1182,11 +1166,11 @@ function OwnedIntakePanel({
       </p>
       {recognitionNeedsReview && (
         <div className="intake-notice" role="status">
-          <p>解析完成！请核对课件信息后保存入库。</p>
+          <p>解析完成！请核对课件信息后保存到课程。</p>
           {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
             <p>
               已保留 {status.draft!.value.recallQuestions!.length}{" "}
-              道练习题，确认归档时一并保存。
+              道练习题，保存到课程时一并添加。
             </p>
           )}
           <ReviewReasons
@@ -1204,12 +1188,12 @@ function OwnedIntakePanel({
           {recoveryOnly
             ? "已读取已有状态。可更新处理状态，或移除此条待处理记录。"
             : compactReview
-              ? "已读取已有整理内容，确认后归档。"
+              ? "已读取已有整理内容，确认后保存。"
               : "已恢复上次上传的状态。"}
         </p>
       )}
       {compactReview && (
-        <p>关闭窗口会保留本页未确认的编辑；所选待办仅在确认归档后保存。</p>
+        <p>关闭窗口会保留本页未确认的编辑；所选待办仅在保存到课程后保存。</p>
       )}
     </>
   ) : null;
@@ -1263,7 +1247,7 @@ function OwnedIntakePanel({
             !backgroundConfirmation.canRecover &&
             !pending && (
               <p className="intake-confirm-help">
-                本页没有保留原保存请求，无法重试那次保存。可更新当前状态；已有入库资料仍可查看。
+                本页没有保留原保存请求，无法重试那次保存。可更新当前状态；已保存的资料仍可查看。
               </p>
             )}
           {onDismiss && (
@@ -1289,7 +1273,7 @@ function OwnedIntakePanel({
           {canContinueStored && (
             <>
               <label>
-                归档课程
+                目标课程
                 <select
                   aria-label="后台处理课程"
                   disabled={actionBusy || Boolean(backgroundAttempt.current)}
@@ -1309,7 +1293,7 @@ function OwnedIntakePanel({
                 </select>
               </label>
               <p className="intake-hint">
-                按所选课程整理并归档；需要核对的内容会保留，等待你确认。
+                按所选课程整理并保存；需要核对的内容会保留，等待你确认。
               </p>
               <button
                 type="button"
@@ -1398,9 +1382,9 @@ function OwnedIntakePanel({
                   : pending
                     ? "确认上次保存结果"
                     : selectedCount
-                      ? `确认归档并添加 ${selectedCount} 项待办`
+                      ? `保存到课程并添加 ${selectedCount} 项待办`
                       : compactReview
-                        ? "确认归档"
+                        ? "保存到课程"
                         : "只保存资料"}
               </button>
             )}
@@ -1449,7 +1433,7 @@ function OwnedIntakePanel({
                   if (
                     recoveryOnly &&
                     !window.confirm(
-                      "结束等待后，原件仍保留；上次识别的费用仍待确认，不会重新识别或退额。若结果稍后到达，将不再自动归档。确认结束等待？",
+                      "结束等待后，原件仍保留；上次识别结果仍待确认，不会自动重试。若结果稍后到达，将不再自动保存。确认结束等待？",
                     )
                   )
                     return;
@@ -1550,7 +1534,7 @@ function OwnedIntakePanel({
         {backgroundConfirmation?.phase === "unknown" && (
           <div className="intake-notice" role="status">
             <p>
-              资料已入库，但上次保存及关联任务的结果仍待核对。以下可先查看当前资料。
+              资料已保存到课程，但上次保存及关联任务的结果仍待核对。以下可先查看当前资料。
             </p>
             <button
               type="button"
@@ -1579,10 +1563,7 @@ function OwnedIntakePanel({
           }
         />
         {session.retainedEdits && (
-          <details open>
-            <DisclosureSummary>保留的未确认编辑副本（只读）</DisclosureSummary>
-            <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
-          </details>
+          <RetainedEdits draft={session.retainedEdits} courses={exactCourses} />
         )}
       </>
     );
@@ -1699,9 +1680,9 @@ function OwnedIntakePanel({
             </h2>
             <p>
               {recoveryOnly
-                ? "读取上次状态 → 核对已有草稿 → 确认归档。"
+                ? "读取上次状态 → 核对已有草稿 → 保存到课程。"
                 : queueUploads
-                  ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
+                  ? "选择资料与课程 → 加入处理队列 → 自动整理保存。"
                   : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
             </p>
           </div>
@@ -1721,7 +1702,7 @@ function OwnedIntakePanel({
                       : status.modelJob?.state === "failed" &&
                           status.state === "awaiting_confirmation" &&
                           !status.draft
-                        ? "识别失败，原件待确认归档"
+                        ? "识别失败，原件待保存到课程"
                         : stateLabels[status.state]}
           </span>
         )}
@@ -1773,13 +1754,16 @@ function OwnedIntakePanel({
                   file,
                   courseId: selectedCourse.courseId,
                   generateExercises: queueUploads ? uploadExercises : true,
-                  ...(!queueUploads
+                  ...(!queueUploads || uploadKind === "schedule"
                     ? { reviewBeforeArchive: true as const }
                     : {}),
                 });
-                setBackgroundUploadId(localId);
                 setCourseChoiceTouched(false);
                 onProtectionChange?.(false, []);
+                if (queueUploads && onUploadStarted) {
+                  selectNextUpload();
+                  onUploadStarted();
+                } else setBackgroundUploadId(localId);
               } catch (failure) {
                 inProgress.current = false;
                 setBusy(false);
@@ -1823,6 +1807,9 @@ function OwnedIntakePanel({
                       autoProcess: {
                         courseId: selectedCourse.courseId,
                         generateExercises: uploadExercises,
+                        ...(uploadKind === "schedule"
+                          ? { reviewBeforeArchive: true as const }
+                          : {}),
                       },
                     }
                   : {}),
@@ -1860,7 +1847,8 @@ function OwnedIntakePanel({
                   intakeId: next.intakeId,
                   courseId: upload.autoProcess.courseId,
                 });
-                onQueued?.(next.intakeId);
+                if (onUploadStarted) onUploadStarted();
+                else onQueued?.(next.intakeId);
                 return;
               }
               session.applyStatus(next);
@@ -1914,7 +1902,7 @@ function OwnedIntakePanel({
           >
             <legend>
               {compactReview
-                ? "归档课程"
+                ? "目标课程"
                 : queueUploads && !status
                   ? "所属课程"
                   : "2 · 选择或新建课程"}
@@ -2048,7 +2036,7 @@ function OwnedIntakePanel({
             {!compactReview && !(queueUploads && !status) && (
               <p className="intake-help">
                 {queueUploads && !status
-                  ? "资料会归档到这里选择的课程，只保存在你的账号中。"
+                  ? "资料会保存到这里选择的课程，只保存在你的账号中。"
                   : "课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。"}
               </p>
             )}
@@ -2075,16 +2063,16 @@ function OwnedIntakePanel({
               <strong>识别扫描页文字与整理资料</strong>
               <small>
                 {tutorialExercisesRequired && !pendingUpload ? (
-                  "本轮引导已开启识别整理，可能产生费用。暂停引导后可自行选择。"
+                  "本轮引导已开启 AI 识别整理，暂停引导后可自行选择。"
                 ) : (pendingUpload?.autoProcess?.generateExercises ??
                   uploadExercises) ? (
                   <>
                     交由 <ModelProviderName />{" "}
-                    处理，部分文件会同时出题并产生费用。整本扫描 PDF
-                    可能只提取文字，归档后可按需付费出题。内容仅本人可见，管理员查看会留记录。
+                    处理，部分文件会同时出题。整本扫描 PDF
+                    可能只提取文字，保存后可按需出题。内容仅本人可见，管理员查看会留记录。
                   </>
                 ) : (
-                  "自动提取已有文字，不调用识别模型。扫描页可在归档后补识别。内容仅本人可见，管理员查看会留记录。"
+                  "按文件名自动保存到所选课程，不调用识别模型。扫描页可在保存后补识别。内容仅本人可见，管理员查看会留记录。"
                 )}
               </small>
             </span>
@@ -2128,25 +2116,19 @@ function OwnedIntakePanel({
           >
             文件限制与隐私
           </DisclosureSummary>
-          <p>不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p>
-          <p>
-            {queueUploads || background.available
-              ? "大文件处理启用后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 90 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
-              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}
-          </p>
-          <p>
-            {queueUploads || background.available
-              ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。大于 20 MiB 的 PDF 在队列中按页图分批识别，生成的页图单份最多 32 MiB，可能需要更多识别请求；请核对结果。"
-              : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。"}
-            图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。 PNG
-            动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
-          </p>
-          <p>
-            {queueUploads
-              ? "上传后可在处理队列查看整理进度。"
-              : "识别后可查看草稿，再确认保存。"}
-            已交接的原件与上传草稿会保留；关闭或刷新后，如仍有扫描页待上传，可能需要重新选择同一原件继续。
-          </p>
+          <ul>
+            <li>
+              {queueUploads || background.available
+                ? "支持 PDF、PPTX、DOCX、PNG 和 JPEG。开启大文件处理后，每份最多 90 MB，否则文档最多 20 MB，图片最多 8 MB。"
+                : "PDF、PPTX、DOCX 最多 20 MB，PNG、JPEG 最多 8 MB。"}
+            </li>
+            <li>请勿上传他人的个人信息、成绩或证件。</li>
+            <li>
+              {queueUploads || background.available
+                ? "扫描件识别较慢，请保留原文件，以便中断后继续。"
+                : "扫描件识别较慢，扫描 PDF 最多识别前 8 页。"}
+            </li>
+          </ul>
         </details>
       )}
       {!status && !intakeId && canUpload && (
@@ -2225,7 +2207,7 @@ function OwnedIntakePanel({
       )}
 
       {error && (
-        <p className="intake-error" role="alert">
+        <div className="intake-error" role="alert">
           {(error.code === "RECLAIMED" && pending
             ? "上次保存结果仍待确认，请保留记录并再次确认。"
             : !status && !intakeId
@@ -2233,14 +2215,12 @@ function OwnedIntakePanel({
               : null) ??
             errors[error.code] ??
             "处理未完成，请稍后重试。"}{" "}
-          <span className="intake-error-code">{error.code}</span>
-          {error.status !== null && <span> · HTTP {error.status}</span>}
-          {error.requestId && (
-            <small className="intake-error-request">
-              错误编号：{error.requestId}
-            </small>
-          )}
-        </p>
+          <IntakeTechnicalDetails
+            code={error.code}
+            status={error.status}
+            requestId={error.requestId}
+          />
+        </div>
       )}
 
       {status && (
@@ -2297,21 +2277,21 @@ function OwnedIntakePanel({
                 </div>
               )}
             {pollFailure && (
-              <p className="intake-error" role="alert">
+              <div className="intake-error" role="alert">
                 暂时无法读取处理进度，以上是最后确认的状态。
                 {pollFailure.stopped
                   ? recoveryOnly
                     ? "自动读取已暂停，可更新处理状态。"
                     : "自动读取已暂停，请点击“读取最新状态”；不会重新识别。"
                   : "正在稍后重新读取；不会重新识别。"}{" "}
-                <span className="intake-error-code">{pollFailure.code}</span>
-              </p>
+                <IntakeTechnicalDetails code={pollFailure.code} />
+              </div>
             )}
             {status.failure &&
               !confirmedExpired &&
               status.modelJob?.state !== "unknown" &&
               !recognitionNeedsReview && (
-                <p>
+                <div>
                   {status.failureDiagnostic &&
                   ["awaiting_confirmation", "failed"].includes(status.state)
                     ? describeIntakeFailure(
@@ -2326,13 +2306,15 @@ function OwnedIntakePanel({
                         ? "处理未完成，未生成可用的整理结果。"
                         : (errors[status.failure.code] ??
                           "处理未完成，可以更新状态。")}{" "}
-                  <span className="intake-error-code">
-                    {status.failureDiagnostic === "parser_timeout" &&
-                    status.failure.code === "UNAVAILABLE"
-                      ? "PARSER_TIMEOUT"
-                      : status.failure.code}
-                  </span>
-                </p>
+                  <IntakeTechnicalDetails
+                    code={
+                      status.failureDiagnostic === "parser_timeout" &&
+                      status.failure.code === "UNAVAILABLE"
+                        ? "PARSER_TIMEOUT"
+                        : status.failure.code
+                    }
+                  />
+                </div>
               )}
             {status.failureDiagnostic &&
               !confirmedExpired &&
@@ -2386,13 +2368,10 @@ function OwnedIntakePanel({
             )}
           </div>
           {session.retainedEdits && (
-            <details className="intake-notice">
-              <DisclosureSummary>上一轮编辑副本（只读）</DisclosureSummary>
-              <p>
-                已保留旧编辑。新解析或新草稿需要重新核对；旧任务编号和依据不会自动套入。
-              </p>
-              <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
-            </details>
+            <RetainedEdits
+              draft={session.retainedEdits}
+              courses={exactCourses}
+            />
           )}
 
           {draft && status.state === "awaiting_confirmation" && (
@@ -2410,7 +2389,7 @@ function OwnedIntakePanel({
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
                   : storedSummary?.generateExercises === false
-                    ? "原件已保存。暂存有效时可填写标题后确认归档，本次不会调用识别模型。"
+                    ? "原件已保存。暂存有效时可填写标题后保存到课程，本次不会调用识别模型。"
                     : status.document?.sourceUnit === "slide" &&
                         !status.modelJob &&
                         !status.failure &&
@@ -2514,7 +2493,7 @@ function OwnedIntakePanel({
               </h3>
               <p className="intake-help" role="status">
                 {selectedCount
-                  ? `归档时将向任务中心添加 ${selectedCount} 项待办，请核对日期。`
+                  ? `保存时将向任务中心添加 ${selectedCount} 项待办，请核对日期。`
                   : "本次只保存资料，不新增待办。"}
                 {draft.tasks.length > 0 && "勾选后可修改标题和日期。"}
               </p>
@@ -2628,7 +2607,7 @@ function OwnedIntakePanel({
           {pending && (
             <p className="intake-notice">
               本次保存尚未确认。编辑已保留，请先核对上次结果。
-              {status.state === "committed" && "资料已入库，本次保存仍需核对。"}
+              {status.state === "committed" && "资料已保存到课程，本次保存仍需核对。"}
             </p>
           )}
           {pendingOperation && (
@@ -2694,14 +2673,14 @@ function OwnedIntakePanel({
                   }
                 >
                   <ControlIcon icon={FileText} />
-                  查看这份归档资料
+                  查看这份课程资料
                 </button>
               )}
             </div>
           )}
           {status.state === "committed" && !session.receipt && !pending && (
             <p className="intake-help">
-              当前上传已入库；其他待处理操作仍需分别确认。
+              当前上传已保存到课程；其他待处理操作仍需分别确认。
             </p>
           )}
           {canStartNew && (

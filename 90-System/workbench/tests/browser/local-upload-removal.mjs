@@ -109,7 +109,7 @@ try {
       .isEnabled(),
     true,
   );
-  assert.equal(await dialog.getByText(/已归档|100%/).count(), 0);
+  assert.equal(await dialog.getByText(/已保存到课程|100%/).count(), 0);
   releaseUpload();
   await dialog
     .getByRole("heading", { name: "上传需要处理", exact: true })

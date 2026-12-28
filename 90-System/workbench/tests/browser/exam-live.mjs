@@ -277,7 +277,10 @@ async function run(subject) {
     }
     await page.goto(f.url + "/");
     await page
-      .locator(".studio-nav-tab[aria-label='课程与资料']:visible")
+      .locator(
+        ".studio-nav-tab[aria-label='课程与资料']:visible, a.nav-item[href='/courses']:visible",
+      )
+      .first()
       .click();
     await button("考试").click();
     await page.waitForURL(/\/exams/);
@@ -496,6 +499,9 @@ async function run(subject) {
         ["practice", "下载空白练习", 4],
         ["full", "下载含答案完整版", 8],
       ]) {
+        await page
+          .getByRole("checkbox", { name: "包含答案与解析" })
+          .setChecked(name === "full");
         const [download] = await Promise.all([
           page.waitForEvent("download", { timeout: 120000 }),
           button(label + " ZIP · " + count + " 份").click(),

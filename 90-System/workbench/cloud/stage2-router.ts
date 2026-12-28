@@ -750,6 +750,10 @@ async function dispatch(
       return json({ contractVersion: CONTRACT_VERSION, session, remaining });
     }
     if (path.endsWith("/history")) {
+      if(url.searchParams.has("quotaOnly")){
+        query(url,z.object({quotaOnly:z.literal("1")}).strict());
+        return attachQuota({});
+      }
       const input = query(
         url,
         z
