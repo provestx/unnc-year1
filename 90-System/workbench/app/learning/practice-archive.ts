@@ -136,7 +136,7 @@ class PracticeArchiveOperations {
             AbortSignal.timeout(25000),
           ]),
         });
-        const receipt = await response.json();
+        const receipt = (await response.json()) as { committedTask?: Task };
         const saved = confirmedSiteTask(response.status, receipt, input);
         const matches = (current: Task["reviewLink"]) =>
           current?.version === link.version &&
