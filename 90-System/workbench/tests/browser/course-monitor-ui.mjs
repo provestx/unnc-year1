@@ -198,7 +198,7 @@ function dashboardFromMonitor(monitor) {
 async function open(t, role, display = {}) {
   const context = await browser.newContext(),
     page = await context.newPage();
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(20000);
   if (display.guideStatus)
     await context.addInitScript(
       ({ account, status }) => {

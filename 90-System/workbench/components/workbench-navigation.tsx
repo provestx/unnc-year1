@@ -3,7 +3,8 @@ import {
   Home,
   BookOpen,
   Lightbulb,
-  PenLine,GraduationCap,
+  PenLine,
+  GraduationCap,
   ListTodo,
   History,
   ChartNoAxesCombined,
@@ -25,8 +26,18 @@ export const primarySections = [
   { id: "today", label: "今天", short: "今天", icon: Home },
   { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
   { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
-  { id: "practice", label: "日常回忆与错题", short: "日常回忆", icon: Lightbulb },
-  { id: "exams", label: "考前讲义与模拟卷", short: "备考", icon: GraduationCap },
+  {
+    id: "practice",
+    label: "日常回忆与错题",
+    short: "日常回忆",
+    icon: Lightbulb,
+  },
+  {
+    id: "exams",
+    label: "考前讲义与模拟卷",
+    short: "备考",
+    icon: GraduationCap,
+  },
   { id: "study", label: "专注自习", short: "自习", icon: PenLine },
   { id: "history", label: "练习记录", short: "记录", icon: History },
 ];
@@ -200,7 +211,12 @@ export function WorkbenchNavigation({
       {isMobile && (
         <SidebarMenuItem>
           <SidebarMenuButton asChild className="nav-item">
-            <a href="/hub" target="_blank" rel="noopener noreferrer" title="在新标签页打开工具箱">
+            <a
+              href="/hub"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在新标签页打开工具箱"
+            >
               <Toolbox aria-hidden="true" />
               工具箱
             </a>

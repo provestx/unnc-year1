@@ -92,14 +92,23 @@ class PracticeArchiveOperations {
     try {
       for (const task of reviews) {
         const link = task.reviewLink;
+        const selection = session.source.selection;
+        const pageId = taskRouteId(task);
         if (
+          !pageId ||
           !task.version ||
           !link ||
+          link.version !== 1 ||
           task.archived ||
           task.completed ||
           link.sessionId !== session.sessionId ||
-          link.materialVersionId !==
-            session.source.selection.materialVersionId ||
+          link.materialVersionId !== selection.materialVersionId ||
+          link.setId !== selection.setId ||
+          link.setRevision !== selection.setRevision ||
+          !selection.questionIds.includes(link.questionId) ||
+          !session.source.questions.some(
+            (q) => q.questionId === link.questionId,
+          ) ||
           !session.answers.some(
             (a) =>
               a.answerId === link.answerId && a.questionId === link.questionId,
@@ -110,7 +119,7 @@ class PracticeArchiveOperations {
         const input = {
           kind: "update" as const,
           opId: crypto.randomUUID(),
-          pageId: taskRouteId(task),
+          pageId,
           baseVersion: task.version,
           patch: { archived: true },
         };
@@ -127,15 +136,20 @@ class PracticeArchiveOperations {
             AbortSignal.timeout(25000),
           ]),
         });
-        const saved = confirmedSiteTask(
-          response.status,
-          await response.json(),
-          input,
-        );
+        const receipt = await response.json();
+        const saved = confirmedSiteTask(response.status, receipt, input);
+        const matches = (current: Task["reviewLink"]) =>
+          current?.version === link.version &&
+          current.sessionId === link.sessionId &&
+          current.materialVersionId === link.materialVersionId &&
+          current.setId === link.setId &&
+          current.setRevision === link.setRevision &&
+          current.questionId === link.questionId &&
+          current.answerId === link.answerId;
         if (
           !saved?.archived ||
-          saved.reviewLink?.answerId !== link.answerId ||
-          saved.reviewLink?.sessionId !== link.sessionId
+          !matches(saved.reviewLink) ||
+          (receipt.committedTask && !matches(receipt.committedTask.reviewLink))
         )
           break;
         count++;

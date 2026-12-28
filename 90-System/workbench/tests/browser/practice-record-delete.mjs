@@ -145,7 +145,7 @@ const linkedTask = {
   },
 };
 let taskWrites = 0;
-let rejectTask = false;
+let wrongReviewReceipt = false;
 const restoreEvents = [];
 const sourceRestoreInputs = [];
 const withdrawn = {
@@ -272,14 +272,24 @@ const server = http.createServer(async (req, res) => {
     assert.deepEqual(input.patch, { archived: true });
     assert.equal(records[2].state, "archived");
     taskWrites++;
-    if (rejectTask) {
-      res.writeHead(409);
-      return res.end("{}");
-    }
     value = {
       saved: true,
       operationId: input.opId,
       task: { ...linkedTask, archived: true, version: "next", savedAt: time },
+      ...(wrongReviewReceipt
+        ? {
+            committedTask: {
+              ...linkedTask,
+              archived: true,
+              version: "next",
+              savedAt: time,
+              reviewLink: {
+                ...linkedTask.reviewLink,
+                setRevision: "different-source",
+              },
+            },
+          }
+        : {}),
     };
   } else if (
     url.pathname.endsWith("/archive") ||
@@ -362,7 +372,7 @@ try {
   records = structuredClone(sessions);
   receipts = new Map();
   requests = [];
-  rejectTask = true;
+  wrongReviewReceipt = true;
   const joint = await browser.newPage({
     viewport: { width: 390, height: 900 },
   });
@@ -374,7 +384,7 @@ try {
   await joint.getByRole("button", { name: "确认移入回收站" }).click();
   const taskWarning = joint.getByText(/已确认取消 0\/1 项复习/);
   await taskWarning.waitFor();
-  rejectTask = false;
+  wrongReviewReceipt = false;
   await cards
     .filter({ hasText: "已批改的可信资料" })
     .getByRole("button", { name: "查看批改报告" })
@@ -419,6 +429,20 @@ try {
   console.log(
     "joint restore checks the source receipt and active revision before restoring practice",
   );
+  rows = structuredClone(history);
+  records = structuredClone(sessions);
+  records[2].source.selection.setRevision = "newer-material-revision";
+  taskWrites = 0;
+  const stale = await browser.newPage();
+  await stale.goto(`http://127.0.0.1:${server.address().port}/history`);
+  const staleCard = stale.locator(".learning-history-card").nth(2);
+  await staleCard.locator(".history-more summary").click();
+  await staleCard.getByRole("button", { name: "移入回收站" }).click();
+  await stale.getByRole("button", { name: "确认移入回收站" }).click();
+  await stale.getByText(/已确认取消 0\/1 项复习/).waitFor();
+  assert.equal(taskWrites, 0);
+  await stale.close();
+  console.log("mismatched source revision prevents any review write");
   for (const width of [375, 390, 1280]) {
     taskWrites = 0;
     rows = structuredClone(history);
