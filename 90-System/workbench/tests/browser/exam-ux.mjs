@@ -63,16 +63,19 @@ try {
       posts.push(request.postDataJSON());
   });
   await page.goto(f.url + "/");
-  await page
-    .locator(
-      ".studio-nav-tab[aria-label='回忆练习']:visible, a.nav-item[href='/practice/recall']:visible",
-    )
-    .first()
-    .click();
+  const openSection = async (name) => {
+    await page.locator('[data-slot="sidebar-trigger"]').first().click();
+    await page.getByRole("link", { name, exact: true }).press("Enter");
+    await page
+      .locator('[data-sidebar="sidebar"][data-mobile="true"]')
+      .waitFor({ state: "detached" });
+  };
+  await openSection("日常回忆与错题");
   await field("练习课程").selectOption(course);
   await screenshot("practice");
-  await button("模拟试卷与考前讲义").press("Enter");
+  await openSection("考前讲义与模拟卷");
   await page.waitForURL(/\/exams/);
+  await field("考试课程").selectOption(course);
   assert.equal(await field("考试课程").inputValue(), course);
   const original = check(/Opportunity cost/);
   await original.focus();

@@ -785,6 +785,34 @@ for (const width of [320, 390, 1280])
     }
     await go("今天");
     await page.locator("h1[data-today-greeting]").waitFor();
+    const nav = page.locator(".studio-nav-links .studio-nav-tab");
+    const layout = await nav.evaluateAll((tabs) =>
+      tabs.map((tab) => {
+        const box = tab.getBoundingClientRect();
+        return {
+          top: Math.round(box.top),
+          width: box.width,
+          right: box.right,
+          fits: tab.scrollWidth <= tab.clientWidth + 1,
+        };
+      }),
+    );
+    assert.equal(layout.length, 7);
+    assert.equal(
+      new Set(layout.map((tab) => tab.top)).size,
+      1,
+      "navigation uses one row",
+    );
+    assert.ok(
+      layout.every(
+        (tab) => tab.fits && tab.width >= 44 && tab.right <= width + 1,
+      ),
+      JSON.stringify(layout),
+    );
+    await go("考前讲义与模拟卷");
+    await page.waitForURL(/\/exams/);
+    await go("今天");
+    await page.locator("h1[data-today-greeting]").waitFor();
     if (width >= 768)
       assert.equal(
         await page

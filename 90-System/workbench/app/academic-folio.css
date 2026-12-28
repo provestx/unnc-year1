@@ -631,7 +631,8 @@
   }
   .academic-folio .studio-nav-links {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     width: 100%;
     padding: 0;
     gap: 0;
@@ -1513,5 +1514,12 @@
   ) {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Keep a full row of touch targets on narrow screens with a reserved scrollbar. */
+@media (max-width: 360px) {
+  html:has(.academic-folio) {
+    scrollbar-width: thin;
   }
 }

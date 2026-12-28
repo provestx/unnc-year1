@@ -29,7 +29,7 @@ export const primarySections = [
   {
     id: "practice",
     label: "日常回忆与错题",
-    short: "日常回忆",
+    short: "回忆",
     icon: Lightbulb,
   },
   {
