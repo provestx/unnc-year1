@@ -985,16 +985,17 @@ test("confirmed synthetic deletion of final row returns to a valid page and canc
       .click();
     const card = page.getByRole("dialog");
     const remove = card.getByRole("button", {
-      name: "删除资料",
+      name: "移入回收站",
       exact: true,
     });
     await remove.waitFor();
     const before = mutations.length;
-    page.once("dialog", (dialog) => dialog.dismiss());
     await remove.click();
+    await decideImpact(page, false);
     assert.equal(mutations.length, before);
-    page.once("dialog", (dialog) => dialog.accept());
     await remove.click();
+    await decideImpact(page);
+
     await card.waitFor({ state: "detached" });
     await page
       .getByRole("button", { name: "Lecture 11.pdf", exact: true })
@@ -1149,6 +1150,22 @@ test("search-style numeric pagination highlights the current page and shortens i
   }
 });
 
+async function decideImpact(page, accept = true) {
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  assert.equal(await dialog.count(), 1);
+  const message = await dialog.innerText();
+  assert.match(message, /将被移入回收站/);
+  assert.match(message, /将保留/);
+  await dialog
+    .getByRole("button", {
+      name: accept ? "确认移入回收站" : "取消",
+      exact: true,
+    })
+    .click();
+  await dialog.waitFor({ state: "detached" });
+  return message;
+}
 async function deleteCard(f) {
   await f.page
     .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
@@ -1158,7 +1175,7 @@ async function deleteCard(f) {
     .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
     .click();
   const card = f.page.getByRole("dialog");
-  const remove = card.getByRole("button", { name: "删除资料", exact: true });
+  const remove = card.getByRole("button", { name: "移入回收站", exact: true });
   await remove.waitFor();
   await f.page.waitForFunction(
     () => !document.querySelector(".material-delete-trigger")?.disabled,
@@ -1171,17 +1188,15 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
   try {
     const { page } = f;
     const { card, remove } = await deleteCard(f);
-    let confirmations = 0;
-    page.on("dialog", async (dialog) => {
-      confirmations++;
-      assert.match(dialog.message(), /B-misleading-name.pdf/);
-      assert.match(dialog.message(), /隐藏 2 道关联练习题/);
-      assert.match(dialog.message(), /已保存的作答与评分历史、本人原件仍保留/);
-      assert.match(dialog.message(), /30 天/);
-      await (confirmations === 1 ? dialog.dismiss() : dialog.accept());
-    });
     const before = mutations.length;
     await remove.click();
+    const preview = await decideImpact(page, false);
+    assert.match(preview, /B-misleading-name.pdf/);
+    assert.match(preview, /隐藏 2 道关联练习题/);
+    assert.match(preview, /上传的原件/);
+    assert.match(preview, /已保存的作答和评分/);
+    assert.match(preview, /30 天/);
+
     assert.equal(mutations.length, before);
     assert.ok(await card.isVisible());
     await page.keyboard.press("Escape");
@@ -1202,8 +1217,13 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
       el.click();
       el.click();
     });
+    assert.equal(
+      await decideImpact(page),
+      preview,
+      "same preview after cancel",
+    );
     await card.waitFor({ state: "detached" });
-    assert.equal(confirmations, 2, "one cancel plus one confirmed action");
+
     assert.equal(mutations.length - before, 1);
     await page
       .getByRole("status")
@@ -1240,11 +1260,12 @@ test("compact delete: unknown reply retains original operation across navigation
   try {
     const { page } = f;
     const { card, remove } = await deleteCard(f);
-    page.once("dialog", (dialog) => dialog.accept());
     await remove.click();
+    await decideImpact(page);
+
     await card.waitFor({ state: "detached" });
     const retry = page.getByRole("button", {
-      name: "确认上次删除",
+      name: "核对上次移入回收站的操作",
       exact: true,
     });
     await retry.waitFor();
@@ -1314,16 +1335,15 @@ test("compact delete: conflict readback sends no replacement, fresh consent star
   try {
     const { page } = f;
     const { card, remove } = await deleteCard(f);
-    let confirmations = 0;
-    page.on("dialog", (dialog) => {
-      confirmations++;
-      void dialog.accept();
-    });
+
     const lifecycleReads = requests.filter((url) =>
       url.startsWith("/api/local/v2/materials/lifecycle"),
     ).length;
     await remove.click();
-    await page.getByText("删除未完成，资料已保留。", { exact: true }).waitFor();
+    await decideImpact(page);
+    await page
+      .getByText("未能移入回收站，资料已保留。", { exact: true })
+      .waitFor();
     assert.ok(
       requests.filter((url) =>
         url.startsWith("/api/local/v2/materials/lifecycle"),
@@ -1342,13 +1362,14 @@ test("compact delete: conflict readback sends no replacement, fresh consent star
       1,
     );
     await remove.click();
+    await decideImpact(page);
     await card.waitFor({ state: "detached" });
     const inputs = withdrawInputs.filter(
       (row) => row.scenario === "/delete-conflict",
     );
     assert.equal(inputs.length, 2);
     assert.notEqual(inputs[0].input.operationId, inputs[1].input.operationId);
-    assert.equal(confirmations, 2);
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1362,13 +1383,12 @@ test("compact delete: unknown impact still allows deletion without a lock", asyn
     const { card, remove } = await deleteCard(f);
     assert.equal(await remove.locator(".material-delete-lock").count(), 0);
     assert.equal(await remove.isDisabled(), false);
-    page.once("dialog", async (dialog) => {
-      assert.match(dialog.message(), /隐藏关联练习题/);
-      assert.doesNotMatch(dialog.message(), /隐藏 null/);
-      await dialog.dismiss();
-    });
     const before = mutations.length;
     await remove.click();
+    const preview = await decideImpact(page, false);
+    assert.match(preview, /隐藏关联练习题/);
+    assert.doesNotMatch(preview, /隐藏 null/);
+
     assert.equal(mutations.length, before);
     assert.ok(await card.isVisible());
     assert.deepEqual(f.errors, []);
@@ -1390,9 +1410,12 @@ test("compact delete: hung lifecycle check times out with a retry, not a lock wa
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
-    const remove = card.getByRole("button", { name: "删除资料", exact: true });
+    const remove = card.getByRole("button", {
+      name: "移入回收站",
+      exact: true,
+    });
     await remove.waitFor();
-    await card.getByText("正在确认能否删除…", { exact: true }).waitFor();
+    await card.getByText("正在确认能否移入回收站…", { exact: true }).waitFor();
     assert.equal(await remove.locator(".material-delete-lock").count(), 0);
     assert.ok(await remove.isDisabled());
     await card
@@ -1415,9 +1438,13 @@ test("compact delete: confirmed delete shows 正在删除 then success", async (
   try {
     const { page } = f;
     const { remove } = await deleteCard(f);
-    page.once("dialog", (dialog) => dialog.accept());
     await remove.click();
-    await page.getByRole("status").filter({ hasText: "正在删除…" }).waitFor();
+    await decideImpact(page);
+
+    await page
+      .getByRole("status")
+      .filter({ hasText: "正在移入回收站…" })
+      .waitFor();
     await page
       .getByRole("status")
       .filter({ hasText: "这个课程还没有资料" })
@@ -1441,24 +1468,20 @@ test("inline material details use the same single confirmation and clear withdra
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const remove = page.getByRole("button", {
-      name: "删除此资料",
+      name: "移入回收站",
       exact: true,
     });
     await remove.waitFor();
     await page.waitForFunction(
       () => !document.querySelector(".material-delete-trigger")?.disabled,
     );
-    let confirmations = 0;
-    page.on("dialog", (dialog) => {
-      confirmations++;
-      assert.match(dialog.message(), /B-misleading-name.pdf/);
-      void dialog.accept();
-    });
     await remove.click();
+    assert.match(await decideImpact(page), /B-misleading-name.pdf/);
+
     await page
       .getByRole("region", { name: "当前本人课件", exact: true })
       .waitFor({ state: "detached" });
-    assert.equal(confirmations, 1);
+
     assert.equal(
       withdrawInputs.filter((row) => row.scenario === "/delete-inline").length,
       1,
@@ -1478,25 +1501,22 @@ test("processing entry includes retained draft warning in one confirmation and u
       .getByRole("button", { name: "管理与删除资料", exact: true })
       .click();
     const remove = page.getByRole("button", {
-      name: "删除此资料",
+      name: "移入回收站",
       exact: true,
     });
     await remove.waitFor();
     await page.waitForFunction(
       () => !document.querySelector(".material-delete-trigger")?.disabled,
     );
-    let confirmations = 0;
-    page.on("dialog", (dialog) => {
-      confirmations++;
-      assert.match(dialog.message(), /SYNTHETIC-processing.pdf/);
-      assert.match(dialog.message(), /未保存的上传草稿；草稿仍留在本页/);
-      void dialog.accept();
-    });
     await remove.click();
+    const preview = await decideImpact(page);
+    assert.match(preview, /SYNTHETIC-processing.pdf/);
+    assert.match(preview, /未保存的上传草稿.*草稿仍留在本页/);
+
     await page
       .getByRole("button", { name: "查看恢复选项", exact: true })
       .waitFor();
-    assert.equal(confirmations, 1);
+
     assert.equal(await page.evaluate(() => window.__change.action), "withdraw");
     assert.deepEqual(f.errors, []);
   } finally {
@@ -1516,18 +1536,15 @@ test("material card retains a newer history operation even when its protection t
       () => typeof window.reportHistoryProtection === "function",
     );
     await page.evaluate(() => window.reportHistoryProtection(true));
-    let confirmations = 0;
-    page.on("dialog", (dialog) => {
-      confirmations++;
-      void dialog.accept();
-    });
+
     await page.waitForFunction(
       () => !document.querySelector(".material-delete-trigger")?.disabled,
     );
     const posted = page.waitForRequest((request) =>
       request.url().endsWith("/materials/withdraw"),
     );
-    await card.getByRole("button", { name: "删除资料", exact: true }).click();
+    await card.getByRole("button", { name: "移入回收站", exact: true }).click();
+    await decideImpact(page);
     await posted;
     await page.evaluate(() => {
       window.reportHistoryProtection(false);
@@ -1541,7 +1558,7 @@ test("material card retains a newer history operation even when its protection t
       await page.evaluate(() => document.body.dataset.closed),
       undefined,
     );
-    assert.equal(confirmations, 1);
+
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1602,12 +1619,18 @@ test("generate panel replaces the material menu with one on-screen start button"
         localStorage.clear();
         sessionStorage.clear();
       });
-      await card.getByRole("button", { name: "生成练习题", exact: true }).click();
-      await card.getByRole("heading", { name: "生成练习题", exact: true }).waitFor();
+      await card
+        .getByRole("button", { name: "生成练习题", exact: true })
+        .click();
+      await card
+        .getByRole("heading", { name: "生成练习题", exact: true })
+        .waitFor();
       const start = card.getByRole("button", { name: "开始生成", exact: true });
       await start.waitFor();
       assert.equal(
-        await card.getByRole("button", { name: "删除资料", exact: true }).count(),
+        await card
+          .getByRole("button", { name: "移入回收站", exact: true })
+          .count(),
         0,
       );
       assert.equal(
@@ -1616,14 +1639,19 @@ test("generate panel replaces the material menu with one on-screen start button"
       );
       const box = await start.boundingBox();
       assert.ok(box);
-      assert.ok(box.y + box.height <= 800, "start button stays on first screen");
+      assert.ok(
+        box.y + box.height <= 800,
+        "start button stays on first screen",
+      );
       await page.screenshot({ path: path.join(shots, name) });
       await start.click();
       await card.getByText("已提交，正在后台生成").waitFor();
       await page.screenshot({
         path: path.join(shots, name.replace("-after-", "-pending-")),
       });
-      await card.getByRole("button", { name: "关闭资料操作", exact: true }).click();
+      await card
+        .getByRole("button", { name: "关闭资料操作", exact: true })
+        .click();
       await card.waitFor({ state: "hidden" }).catch(async () => {
         await card.waitFor({ state: "detached" });
       });
@@ -1669,7 +1697,7 @@ for (const entry of ["card", "inline"])
       });
       await question.fill("SYNTHETIC_UNDERSTANDING_DRAFT");
       const remove = page.getByRole("button", {
-        name: entry === "card" ? "删除资料" : "删除此资料",
+        name: "移入回收站",
         exact: true,
       });
       const before = mutations.length;
@@ -1707,27 +1735,16 @@ for (const entry of ["card", "inline"])
         });
         await back.click();
       }
-      page.once("dialog", async (dialog) => {
-        assert.match(
-          dialog.message(),
-          entry === "inline" ? /未保存/ : /确认移入回收站/,
-        );
-        await dialog.dismiss();
-      });
       await remove.click();
+      assert.match(await decideImpact(page, false), /未保存/);
+
       assert.equal(mutations.length, before);
       if (entry === "inline")
         assert.equal(
           await question.inputValue(),
           "SYNTHETIC_UNDERSTANDING_DRAFT",
         );
-      page.once("dialog", async (dialog) => {
-        assert.match(
-          dialog.message(),
-          entry === "inline" ? /未保存/ : /确认移入回收站/,
-        );
-        await dialog.accept();
-      });
+
       const conflict = page.waitForResponse(
         (response) =>
           response.url().endsWith("/api/local/v2/materials/withdraw") &&
@@ -1743,6 +1760,7 @@ for (const entry of ["card", "inline"])
             )
           : null;
       await remove.click();
+      assert.match(await decideImpact(page), /未保存/);
       await conflict;
       if (entry === "card") {
         const current = await (await readback).json();
@@ -1838,12 +1856,15 @@ test("combined inline delete consent does not discard an understanding draft cha
     let confirmations = 0;
     page.on("dialog", async (dialog) => {
       confirmations++;
-      await (confirmations === 1 ? dialog.accept() : dialog.dismiss());
+      await dialog.dismiss();
     });
+
     const posted = page.waitForRequest((request) =>
       request.url().endsWith("/materials/withdraw"),
     );
-    await page.getByRole("button", { name: "删除此资料", exact: true }).click();
+    await page.getByRole("button", { name: "移入回收站", exact: true }).click();
+    await decideImpact(page);
+    confirmations++;
     await posted;
     await question.fill("NEW_UNDERSTANDING_DRAFT_AFTER_CONSENT");
     release();

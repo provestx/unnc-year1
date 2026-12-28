@@ -11,7 +11,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type { Task } from "@/lib/workbench-types";
+import "../short-form-cards.css";
+import { TaskScheduleDate } from "./TaskScheduleDate";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 
 type Schedule = (
@@ -33,7 +36,14 @@ export function ReviewTaskDialog({
   onBlockChange?: (blocked: boolean) => void;
   onClose: () => void;
 }) {
-  const [date, setDate] = useState(taskDuePresentation(task.due)?.date ?? "");
+  // The edited date belongs to the version the student saw on opening.
+  // A background refresh must not silently rebase it onto a newer task.
+  const [original] = useState(() => ({ ...task }));
+  const changed =
+    taskRouteId(task) !== taskRouteId(original) ||
+    task.version !== original.version ||
+    task.due !== original.due;
+  const disabled = !available || changed;
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [failed, setFailed] = useState<{
@@ -43,13 +53,14 @@ export function ReviewTaskDialog({
   } | null>(null);
   useEffect(() => () => onBlockChange?.(false), [onBlockChange]);
   async function save(due: string | null, cancel = false) {
-    if (sending.current || !available) return;
+    if (sending.current || disabled) return;
     sending.current = true;
     setBusy(true);
     onBlockChange?.(true);
     setFailed(null);
     try {
-      await onSchedule(task, due, cancel);
+      await onSchedule(original, due, cancel);
+      onBlockChange?.(false);
       onClose();
     } catch (error) {
       setFailed({
@@ -61,7 +72,6 @@ export function ReviewTaskDialog({
     } finally {
       sending.current = false;
       setBusy(false);
-      onBlockChange?.(false);
     }
   }
   return (
@@ -72,55 +82,61 @@ export function ReviewTaskDialog({
       }}
     >
       <DialogContent
-        className="paper-workbench short-form-card"
+        className="paper-workbench short-form-card course-manage-dialog"
         closeButtonLabel="关闭日期调整"
       >
         <DialogHeader>
           <DialogTitle>调整复习日期</DialogTitle>
           <DialogDescription>
-            {task.title} ·
-            选择日期后自动保存。取消安排会保留作答，可在已归档中恢复。
+            {task.title}。
+            {task.reviewLink &&
+              "取消安排后，作答会保留，可从回收站恢复复习安排。"}
           </DialogDescription>
         </DialogHeader>
-        <label>
-          复习日期
-          <input
-            type="date"
-            value={date}
-            disabled={busy || !available}
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setDate(next);
-              if (next && event.currentTarget.validity.valid) void save(next);
-            }}
-          />
-        </label>
+        <TaskScheduleDate
+          label="复习日期"
+          initialDate={taskDuePresentation(original.due)?.date ?? ""}
+          disabled={busy || disabled}
+          onEdit={() => onBlockChange?.(true)}
+          onSave={(next) => void save(next)}
+        />
         <div className="short-form-actions">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !available}
-            onClick={() => void save(null)}
-          >
-            改为未定日
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={busy || !available}
-            onClick={() => void save(null, true)}
-          >
-            取消安排
-          </Button>
+          {!task.reviewLink ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || disabled}
+              onClick={() => void save(null)}
+            >
+              改为未定日
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || disabled}
+              onClick={() => void save(null, true)}
+            >
+              取消安排
+            </Button>
+          )}
         </div>
-        {!available && <p role="status">任务来源未确认，请稍候或刷新。</p>}
+        {!available ? (
+          <p role="status">任务来源未确认，请稍候或刷新。</p>
+        ) : changed ? (
+          <p role="alert">
+            复习安排已更新，最新日期为
+            {taskDuePresentation(task.due)?.date ?? "未定日"}
+            。请关闭后重新打开核对日期。
+          </p>
+        ) : null}
         {busy && <p role="status">正在保存…</p>}
         {failed && (
           <div role="alert">
-            {failed.message}
+            <p>{failed.message}</p>
             <Button
               type="button"
-              disabled={!available}
+              disabled={disabled}
               onClick={() => void save(failed.due, failed.cancel)}
             >
               重试{failed.cancel ? "取消安排" : "改期"}
@@ -159,7 +175,7 @@ export function ReviewTaskAction({
         onClick={() => setOpen(true)}
       >
         <CalendarDays aria-hidden="true" size={16} />
-        调整日期或取消安排
+        改期或取消安排
       </Button>
       {open && (
         <ReviewTaskDialog

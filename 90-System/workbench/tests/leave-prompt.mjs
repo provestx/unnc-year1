@@ -231,3 +231,59 @@ test("a protected operation without content slots warns once across the same pro
   assert.equal(request({ destructive: true }), false);
   assert.deepEqual(messages, Array(2).fill(message));
 });
+
+import { SessionWriteGate } from "../lib/session-write-gate.mjs";
+test("foreground check defers each user write once and never replays it", async () => {
+  const gate = new SessionWriteGate(),
+    calls = [];
+  const finish = gate.begin();
+  const sent = [1, 2].map((n) =>
+    gate.dispatch(
+      () => calls.push(n),
+      () => true,
+    ),
+  );
+  assert.deepEqual(calls, []);
+  finish(true);
+  finish(true);
+  await Promise.all(sent);
+  assert.deepEqual(calls, [1, 2]);
+});
+test("stale, replaced, aborted and failed rechecks discard held writes", async () => {
+  for (const mode of ["stale", "replaced", "aborted", "failed"]) {
+    const gate = new SessionWriteGate(),
+      controller = new AbortController();
+    const finish = gate.begin();
+    const sent = gate.dispatch(
+      () => assert.fail("must not dispatch"),
+      () => mode !== "stale",
+      controller.signal,
+    );
+    if (mode === "aborted") controller.abort();
+    if (mode === "replaced") gate.begin();
+    finish(mode !== "failed");
+    await assert.rejects(
+      sent,
+      mode === "aborted" ? { name: "AbortError" } : /本次未提交/,
+    );
+  }
+});
+test("leaving the view drops held writes without bypassing the ongoing check", async () => {
+  const gate = new SessionWriteGate();
+  const finish = gate.begin();
+  const stale = gate.dispatch(
+    () => assert.fail("stale write"),
+    () => true,
+  );
+  gate.discardHeldWrites();
+  const sent = [];
+  const fresh = gate.dispatch(
+    () => sent.push("current"),
+    () => true,
+  );
+  assert.deepEqual(sent, []);
+  finish(true);
+  await assert.rejects(stale, /本次未提交/);
+  await fresh;
+  assert.deepEqual(sent, ["current"]);
+});

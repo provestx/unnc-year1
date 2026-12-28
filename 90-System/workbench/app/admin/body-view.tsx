@@ -172,7 +172,7 @@ function AdminBodyPanel({
         : {}),
     }));
   };
-  const resetTarget = () => {
+  const resetTarget = (sameUser = false) => {
     directoryGeneration.current += 1;
     clear();
     setTarget(null);
@@ -182,7 +182,7 @@ function AdminBodyPanel({
       kind: "",
       resourceId: "",
       page: "",
-      purpose: prev.purpose,
+      purpose: sameUser ? prev.purpose : "",
     }));
     setDirectoryMessage("");
     setDirectoryBusy(false);
@@ -229,7 +229,7 @@ function AdminBodyPanel({
       !/^[A-Za-z0-9_]{1,32}$/.test(username)
     )
       return;
-    resetTarget();
+    resetTarget(true);
     const generation = directoryGeneration.current;
     setDirectoryBusy(true);
     try {

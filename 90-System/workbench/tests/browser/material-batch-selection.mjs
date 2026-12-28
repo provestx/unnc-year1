@@ -60,6 +60,7 @@ before(async () => {
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MaterialBatchList } from ${JSON.stringify(path.join(app, "app/materials/MaterialBatchList.tsx"))};
+import { MaterialLifecyclePanel } from ${JSON.stringify(path.join(app, "app/materials/MaterialLifecyclePanel.tsx"))};
 const original = await (await fetch('/fixture')).json();
 window.protections = []; window.completed = []; window.readbacks = [];
 function Harness() {
@@ -75,6 +76,12 @@ function Harness() {
  const rows = visible.slice((currentPage - 1) * 10, currentPage * 10);
  window.setScope = (value) => setFilter(value);
  window.removeFirst = () => setItems(list => list.slice(1));
+ if (original.single) return <main><MaterialLifecyclePanel
+   compact principal={{kind:'account',accountId:"${owner}",dataOwner:"${owner}",grantRevision:'one',capabilities:['own:uploads:write']}}
+   csrfToken="synthetic" materialVersionId={items[0].materialVersionId} materialName={items[0].name}
+   onProtectionChange={()=>{}} onBeforeWithdraw={async()=>true} onChange={change=>window.completed.push(change)}
+   onReconciled={view=>window.readbacks.push(view)} getWithdrawWarning={()=>"有未保存的练习。"}
+ /></main>;
  return <main>
  <label>课程范围<select aria-label="课程范围" disabled={locked} value={filter} onChange={e => {setFilter(e.target.value);setPage(1)}}><option value="all">全部</option><option value="B">课程B</option></select></label>
  <p>共 {visible.length} 份</p>
@@ -134,6 +141,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);
             (fixture.action === "withdraw" ? "active" : "withdrawn"),
         ),
         action: fixture.action,
+        single: fixture.single,
         cancelBefore: fixture.cancelBefore,
       });
     if (url.pathname.startsWith("/api/")) {
@@ -280,8 +288,10 @@ async function open(t, options = {}) {
     fixture.cancelConfirm ? dialog.dismiss() : dialog.accept(),
   );
   await page.goto(`${origin}/?case=${key}`);
-  await expandBatch(page);
-  await page.getByLabel("选择资料1", { exact: true }).waitFor();
+  if (!fixture.single) {
+    await expandBatch(page);
+    await page.getByLabel("选择资料1", { exact: true }).waitFor();
+  }
   t.after(async () => {
     assert.deepEqual(errors, []);
     await context.close();
@@ -292,18 +302,66 @@ async function open(t, options = {}) {
     fixture,
     posts: () => fixture.calls.filter((call) => call.input),
     selectAll: () => page.getByLabel(/全选已加载的/).check(),
-    run: () =>
-      page
+    run: async (expectPreview = true) => {
+      await page
         .getByRole("button", {
           name: fixture.action === "withdraw" ? "批量移入回收站" : "批量恢复",
           exact: true,
         })
-        .click(),
+        .click();
+      if (fixture.action === "withdraw" && expectPreview) {
+        const dialog = page.getByRole("alertdialog");
+        await dialog.getByText("将被移入回收站").waitFor();
+        await dialog.getByText("将保留").waitFor();
+        assert.match(await dialog.innerText(), /历史练习.*只读/);
+        assert.match(await dialog.innerText(), /未保存作答仍留在本页/);
+        await dialog
+          .getByRole("button", {
+            name: fixture.cancelConfirm ? "取消" : "确认移入回收站",
+            exact: true,
+          })
+          .click();
+      }
+    },
   };
 }
 async function until(page, fn) {
   await page.waitForFunction(fn);
 }
+test("single material shows the actual impact before submitting, Escape leaves it intact", async (t) => {
+  const f = await open(t, { single: true, mobile: true, count: 1 });
+  const remove = f.page.getByRole("button", {
+    name: "移入回收站",
+    exact: true,
+  });
+  await remove.click();
+  const dialog = f.page.getByRole("alertdialog");
+  await dialog.getByText("将保留").waitFor();
+  const text = await dialog.innerText();
+  for (const detail of [
+    "资料1",
+    "30 天",
+    "2 道关联练习题",
+    "任务和复测",
+    "历史练习",
+    "只读",
+    "还关联其他资料的任务",
+    "有未保存的练习",
+  ])
+    assert.ok(text.includes(detail), text);
+  assert.equal(f.posts().length, 0);
+  await f.page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(f.posts().length, 0);
+  await remove.click();
+  await dialog.getByRole("button", { name: "确认移入回收站" }).click();
+  await until(f.page, () => window.completed.length === 1);
+  assert.equal(f.posts().length, 1);
+  assert.equal(
+    f.posts()[0].input.materialVersionId,
+    f.fixture.rows[0].materialVersionId,
+  );
+});
 test("cross-page selection, indeterminate, filter/history/reload clear selection; mobile keyboard", async (t) => {
   const f = await open(t, { count: 12, mobile: true });
   await f.page.getByLabel("选择资料1", { exact: true }).focus();
@@ -410,7 +468,7 @@ test("definitive partial conflict retains only failures; explicit read never aut
     true,
   );
   f.fixture.conflict = null;
-  await f.run();
+  await f.run(false);
   await until(f.page, () => window.readbacks.length === 1);
   assert.equal(f.posts().length, 3);
   await f.run();
@@ -427,6 +485,10 @@ test("lost committed reply stops remaining rows, exact operation replay and dupl
       button.click();
       button.click();
     });
+  await f.page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认移入回收站" })
+    .click();
   await f.page
     .getByRole("button", { name: "继续核对原批量操作", exact: true })
     .waitFor();
@@ -487,7 +549,7 @@ test("cancel and unsaved-content denial send no mutation; scope change during pr
     await route.continue();
   });
   await scope.selectAll();
-  await scope.run();
+  await scope.run(false);
   await until(scope.page, () => !window.protections.at(-1).active);
   assert.equal(scope.posts().length, 0);
 });

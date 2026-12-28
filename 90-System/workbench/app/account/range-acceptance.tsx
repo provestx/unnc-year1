@@ -52,6 +52,7 @@ export function RangeAcceptance({
       const value = JSON.parse(context);
       input = contextSchema.parse(value?.rangeAcceptance ?? value);
       id.parse(course.trim());
+      if(courses?.length&&!courses.some(c=>c.courseId===course))throw Error();
     } catch {
       setState("发布任务信息或课程 ID 无效，请检查后再开始。");
       return;
@@ -75,7 +76,7 @@ export function RangeAcceptance({
             fixture: "测试文件准备",
             version: "候选版本检查",
             upload: "上传",
-            processing: "处理或归档",
+            processing: "处理或保存",
             receipt: "回执",
           } as const;
           const detail = status.diagnostic;
@@ -112,7 +113,7 @@ export function RangeAcceptance({
   return (
     <section aria-label="候选验收" className="space-y-2">
       <h3>候选验收</h3>
-      <p>粘贴当前发布任务提供的验收信息，并填写测试课程 ID。</p>
+      <p>粘贴当前发布任务提供的验收信息，并选择测试课程。</p>
       <label className="block">
         验收信息
         <textarea

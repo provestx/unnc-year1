@@ -3,15 +3,15 @@ import {
   createContext,
   useContext,
   useLayoutEffect,
-  useRef,
+  useState,
   type ReactNode,
 } from "react";
 type Save = () => Promise<boolean>;
 const LeaveSaves = createContext<Set<Save> | null>(null);
 export function LeaveSaveProvider({ children }: { children: ReactNode }) {
-  const saves = useRef(new Set<Save>());
+  const [saves] = useState(()=>new Set<Save>());
   return (
-    <LeaveSaves.Provider value={saves.current}>{children}</LeaveSaves.Provider>
+    <LeaveSaves.Provider value={saves}>{children}</LeaveSaves.Provider>
   );
 }
 export function useRegisterLeaveSave(enabled: boolean, save: Save) {

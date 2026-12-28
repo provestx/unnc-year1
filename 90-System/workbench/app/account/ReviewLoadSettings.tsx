@@ -55,6 +55,8 @@ function OwnedReviewLoadSettings({
   const [items, setItems] = useState("10");
   const [minutes, setMinutes] = useState("25");
   const [pending, setPending] = useState<Pending | null>(null);
+  const [otherPending, setOtherPending] = useState<Pending | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -70,7 +72,52 @@ function OwnedReviewLoadSettings({
   const controller = useRef<AbortController | null>(null);
   const key = `learning:review-preferences:v1:${accountId}`;
   const draftKey = `learning:review-preferences-draft:v1:${accountId}`;
+  // Other tabs announce changes only. Read the scoped journal and server
+  // directly, preserving this tab's input and any uncertain operation ID.
+  useEffect(() => {
+    const sync = (settled: boolean) => {
+      try {
+        const raw = window.localStorage.getItem(key);
+        setOtherPending(raw ? pendingSchema.parse(JSON.parse(raw)) : null);
+      } catch {
+        setError("无法读取另一页的复习设置，请重新核对。");
+      }
+      if (settled && !controller.current) {
+        // A different tab may have resolved a pending operation we loaded
+        // on mount. Keep retries disabled until the server read succeeds.
+        preserveDraft.current = draftState !== "none";
+        setNeedsRefresh(true);
+        setRefreshing(true);
+        setReload((n) => n + 1);
+      }
+    };
+    function storage(event: StorageEvent) {
+      if (event.key === key) sync(event.newValue === null);
+    }
+    window.addEventListener("storage", storage);
+    try {
+      channel.current = new BroadcastChannel(key);
+      channel.current.onmessage = (event) => {
+        sync(event.data === "saved" || event.data === "conflict");
+      };
+    } catch {
+      /* Storage events still update the pending summary. */
+    }
+    return () => {
+      window.removeEventListener("storage", storage);
+      channel.current?.close();
+      channel.current = null;
+    };
+  }, [key, draftState]);
+  function announce(update: "pending" | "saved" | "conflict") {
+    try {
+      channel.current?.postMessage(update);
+    } catch {
+      /* Optional cross-tab notification. */
+    }
+  }
   function retainDraft(nextItems: string, nextMinutes: string) {
+    if (refreshing) preserveDraft.current = true;
     try {
       draftSchema.parse({ items: nextItems, minutes: nextMinutes });
       window.sessionStorage.setItem(
@@ -159,6 +206,7 @@ function OwnedReviewLoadSettings({
         }
         if (!abort.signal.aborted) {
           setValues(value);
+          setNeedsRefresh(false);
           if (!preserveDraft.current) {
             setItems(
               draft?.items ?? String(stored?.maxItems ?? value.maxItems),
@@ -171,7 +219,6 @@ function OwnedReviewLoadSettings({
             );
           } else {
             preserveDraft.current = false;
-            setNeedsRefresh(false);
             setRefreshed(true);
           }
           setPending(stored);
@@ -223,16 +270,19 @@ function OwnedReviewLoadSettings({
         { mode: "exclusive", signal: abort.signal },
         async () => {
           const raw = window.localStorage.getItem(key);
-          const operation = raw
-            ? pendingSchema.parse(JSON.parse(raw))
-            : (pending ??
-              pendingSchema.parse({
-                contractVersion: "unnc-stage2-v1",
-                operationId: crypto.randomUUID(),
-                expectedRevision: values.revision,
-                maxItems: Number(items),
-                maxMinutes: Number(minutes),
-              }));
+          // A retry may have waited for another tab's exclusive lock. Never
+          // recreate an operation that was cleared while we waited.
+          if (pending && raw === null) throw Error("SETTLED");
+          const operation =
+            raw !== null
+              ? pendingSchema.parse(JSON.parse(raw))
+              : pendingSchema.parse({
+                  contractVersion: "unnc-stage2-v1",
+                  operationId: crypto.randomUUID(),
+                  expectedRevision: values.revision,
+                  maxItems: Number(items),
+                  maxMinutes: Number(minutes),
+                });
           if (raw && pending?.operationId !== operation.operationId) {
             setPending(operation);
             throw Error("OTHER_PENDING");
@@ -243,6 +293,7 @@ function OwnedReviewLoadSettings({
               throw Error("STORAGE");
           }
           setPending(operation);
+          announce("pending");
           const response = await fetch(
             "/api/local/v2/learning/review-preferences",
             {
@@ -270,6 +321,8 @@ function OwnedReviewLoadSettings({
               window.localStorage.removeItem(key);
               setPending(null);
               setNeedsRefresh(true);
+              setOtherPending(null);
+              announce("conflict");
               throw Error("CONFLICT");
             }
             throw Error();
@@ -304,6 +357,8 @@ function OwnedReviewLoadSettings({
           window.localStorage.removeItem(key);
           setPending(null);
           setValues(value.preferences);
+          setOtherPending(null);
+          announce("saved");
           if (
             Number(items) === operation.maxItems &&
             Number(minutes) === operation.maxMinutes
@@ -322,18 +377,21 @@ function OwnedReviewLoadSettings({
       if (
         !abort.signal.aborted &&
         cause instanceof Error &&
-        cause.message === "CONFLICT"
+        (cause.message === "CONFLICT" || cause.message === "SETTLED")
       ) {
-        preserveDraft.current = true;
+        preserveDraft.current =
+          cause.message === "CONFLICT" || draftState !== "none";
+        setNeedsRefresh(true);
         setRefreshing(true);
         setReload((n) => n + 1);
       }
       if (!abort.signal.aborted)
         setError(
-          cause instanceof Error && cause.message === "CONFLICT"
+          cause instanceof Error &&
+            (cause.message === "CONFLICT" || cause.message === "SETTLED")
             ? "设置已在别处更新，正在读取最新设置。"
             : cause instanceof Error && cause.message === "OTHER_PENDING"
-              ? "另有未确认的设置，请先确认。"
+              ? "另一标签页还有未确认的设置，请先核对上次提交。"
               : cause instanceof Error && cause.message === "STORAGE"
                 ? "浏览器本地缓存不可用，请关闭无痕模式后重试。"
                 : "保存未成功，请点击保存修改。",
@@ -345,14 +403,22 @@ function OwnedReviewLoadSettings({
       }
     }
   }
+  const limits = preferencesSchema.safeParse({
+    revision: null,
+    maxItems: Number(items),
+    maxMinutes: Number(minutes),
+  });
+  const daily = limits.success
+    ? Math.min(limits.data.maxItems, Math.floor(limits.data.maxMinutes / 2.5))
+    : null;
   return (
     <details className="review-load-settings">
       <summary>每日复习上限</summary>
       {values ? (
         <div>
           <p>
-            设置每天复习的题数和时间上限。按每题约 2.5
-            分钟估算，超出的建议会顺延。
+            按北京时间每天计算，每题约 2.5
+            分钟。已安排的复习日期不变，超出上限的未安排建议会顺延。
           </p>
           <label>
             每天最多题数{" "}
@@ -382,8 +448,28 @@ function OwnedReviewLoadSettings({
               }}
             />
           </label>{" "}
+          <p role="status">
+            {daily === null ? (
+              "请输入 1–50 题和 5–120 分钟。"
+            ) : (
+              <>
+                实际每日上限 {daily} 题，约 {daily * 2.5} 分钟 ·{" "}
+                {Number(items) * 2.5 > Number(minutes)
+                  ? "按时间上限"
+                  : "按题数上限"}
+              </>
+            )}
+          </p>
+          {!pending && otherPending && (
+            <p role="status">
+              另一标签页提交了 {otherPending.maxItems} 题、
+              {otherPending.maxMinutes} 分钟，结果待确认。本页输入已保留。
+            </p>
+          )}
           {(draftState !== "none" || pending || refreshed) && (
-            <p role="status">设置未保存</p>
+            <p role="status">
+              设置未保存{draftState === "saved" && " · 草稿仅保留在当前标签页"}
+            </p>
           )}
           {savedNotice && !pending && draftState === "none" && (
             <p role="status">已保存</p>
@@ -426,7 +512,7 @@ function OwnedReviewLoadSettings({
               type="button"
               disabled={refreshing}
               onClick={() => {
-                preserveDraft.current = true;
+                preserveDraft.current = draftState !== "none";
                 setRefreshing(true);
                 setError("");
                 setReload((value) => value + 1);

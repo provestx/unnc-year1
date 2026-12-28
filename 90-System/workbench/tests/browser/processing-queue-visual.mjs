@@ -296,7 +296,7 @@ try {
       );
       assert.equal(
         await page
-          .getByText("已归档到课程。AI 整理内容尚待人工核对。", { exact: true })
+          .getByText("已保存到课程。AI 整理内容尚待人工核对。", { exact: true })
           .count(),
         1,
       );
@@ -384,7 +384,7 @@ try {
           .getByRole("button", { name: "管理与删除资料", exact: true })
           .click();
         const manage = page.getByRole("region", {
-          name: "归档资料管理",
+          name: "课程资料管理",
           exact: true,
         });
         await manage.getByText(/此资料关联 2 道练习题/).waitFor();

@@ -87,7 +87,7 @@ export function FollowupRevision({
   const points = feedback?.guidedPoints;
   return (
     <section className="followup-revision" aria-label="本次检查范围">
-      <h4>{supplement ? "补充原答" : "完整重答"} · 有提示的练习</h4>
+      <h4>接着练习</h4>
       {supplement ? (
         <>
           {points?.passed.length ? (
@@ -119,7 +119,7 @@ export function FollowupRevision({
             </p>
           )}
           <p>
-            只写缺少的部分。提交补充即确认与原答没有矛盾，两部分将一起检查。
+            直接写下缺少的部分。提交补充即确认与原答没有矛盾，两部分将一起检查。
           </p>
           {prior.map((answer, i) => (
             <blockquote key={answer.answerId}>
@@ -136,9 +136,7 @@ export function FollowupRevision({
         </>
       ) : (
         <>
-          <p>
-            请完整回答当前小问题的所有要求。只检查输入框中的文字，不沿用旧答案。
-          </p>
+          <p>写下完整回答，这次只检查输入框里的内容。</p>
           <blockquote>{session.guided?.prompt}</blockquote>
           {base.mode === "supplement" && (
             <button

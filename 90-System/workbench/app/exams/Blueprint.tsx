@@ -977,11 +977,9 @@ export function Blueprint({
               : !valid
                 ? formError || "请检查各项设置。"
                 : examLanguage(plan.language) === "bilingual"
-                  ? "缺少中文解析时，会另请 AI 补译，计入用量。不会添加待办或排期。"
+                  ? "缺少中文解析时，会另请 AI 补译。不会添加待办或排期。"
                   : "自主练习，不会添加待办或排期。"}
-          {valid &&
-            !draft &&
-            " 内容不完整时，每步最多自动补一次，计入 AI 用量。"}
+          {valid && !draft && " 内容不完整时，AI 每步最多自动补一次。"}
         </small>
         <Button
           type="button"

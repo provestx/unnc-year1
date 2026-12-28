@@ -1,4 +1,5 @@
 "use client";
+import { useMaterialImpact } from "./MaterialImpactDialog";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 import {
   useCallback,
@@ -115,6 +116,10 @@ function BoundMaterialLifecyclePanel({
   onWithdraw,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<Scope | null>(null);
+  const impact = useMaterialImpact(
+    active && !externallyLocked,
+    materialVersionId ?? "",
+  );
   const reconciled = useRef(onReconciled);
   useLayoutEffect(() => {
     reconciled.current = onReconciled;
@@ -444,7 +449,7 @@ function BoundMaterialLifecyclePanel({
       setNotice(
         view.state === "active"
           ? view.receiptIds.length
-            ? "资料仍在列表中，如需删除，请再次选择移入回收站。"
+            ? "资料仍在列表中，如需移入回收站，请再次选择。"
             : "已核对最新状态：当前没有可移入回收站的上传记录。"
           : view.canRestore
             ? "已核对最新状态：此资料已在回收站。如需恢复，请再次选择恢复。"
@@ -480,16 +485,12 @@ function BoundMaterialLifecyclePanel({
     setNotice("");
     try {
       if (action === "withdraw" && material) {
-        const impact =
-          material.affectedQuestionCount == null
-            ? "关联练习题"
-            : ` ${material.affectedQuestionCount} 道关联练习题`;
-        if (
-          !window.confirm(
-            `将${materialName ? `“${materialName}”` : "此资料"}移入回收站？${impact}和仅关联此资料的任务将隐藏。原件和作答保留，30 天内可恢复。${getWithdrawWarning?.() || ""}`,
-          )
-        )
-          return;
+        const approved = await impact.ask({
+          names: [materialName || "当前资料"],
+          questions: material.affectedQuestionCount ?? null,
+          warning: getWithdrawWarning?.(),
+        });
+        if (!approved || scope.controller.signal.aborted) return;
         setDeleting(true);
         const allowed = await onBeforeWithdraw(material.materialVersionId);
         if (scope.controller.signal.aborted) return;
@@ -544,9 +545,9 @@ function BoundMaterialLifecyclePanel({
         }
         setError(
           scope.queue.hasPending
-            ? "此次资料操作尚未核对完成。请继续核对原操作，完成前暂不能执行其他删除或恢复。"
+            ? "此次资料操作尚未核对完成。请继续核对原操作，完成前暂不能将其他资料移入回收站或恢复。"
             : scope.queue.rejectedOperations.length
-              ? "此次资料请求已被拒绝。请核对冲突资料最新状态后，再选择删除或恢复。"
+              ? "此次资料请求已被拒绝。请核对冲突资料最新状态后，再选择移入回收站或恢复。"
               : "资料操作未完成，请刷新核对。",
         );
       }
@@ -596,19 +597,19 @@ function BoundMaterialLifecyclePanel({
           current.receiptIds.length === 0),
       ));
   const compactHint = deleting
-    ? "正在删除…"
+    ? "正在移入回收站…"
     : checking
-      ? "正在确认能否删除…"
+      ? "正在确认能否移入回收站…"
       : error && !current
         ? error
         : pending
-          ? "上次删除还没确认，请先继续核对。"
+          ? "上次操作还没确认，请先继续核对。"
           : externallyLocked
             ? "请先保存或取消名称编辑。"
             : current && needsReconciliation(current.materialVersionId)
-              ? "请先核对资料状态后再删。"
+              ? "请先核对资料状态。"
               : current && current.receiptIds.length === 0
-                ? "没有可删除的本人上传记录。"
+                ? "没有可移入回收站的上传记录。"
                 : current?.state === "active"
                   ? "确认后移入回收站，30 天内可恢复"
                   : !current
@@ -621,12 +622,11 @@ function BoundMaterialLifecyclePanel({
       }
       aria-label="资料与回收站"
     >
+      {impact.dialog}
       {!compact && (
         <>
           <h3>资料管理与回收站</h3>
-          <p>
-            删除资料会将其移入本人的回收站，原件、已保存作答与评分历史仍保留。
-          </p>
+          <p>移入回收站后，原件、已保存的作答与评分历史仍保留。</p>
           <p>放入回收站的课件将保留 30 天，期间可随时恢复。</p>
         </>
       )}
@@ -669,8 +669,8 @@ function BoundMaterialLifecyclePanel({
           {!compact && current?.state === "active" && (
             <p>
               {current.affectedQuestionCount == null
-                ? "关联练习题数量尚未核对。删除仍会隐藏仅属于此资料的题目，已保存作答保留。"
-                : `此资料关联 ${current.affectedQuestionCount} 道练习题。删除资料会隐藏这些题目，已保存的作答与评分历史仍保留。`}
+                ? "关联练习题数量尚未核对。移入回收站后会隐藏仅属于此资料的题目，已保存作答保留。"
+                : `此资料关联 ${current.affectedQuestionCount} 道练习题。移入回收站后会隐藏这些题目，已保存的作答与评分历史仍保留。`}
             </p>
           )}
           {(!current && compact) || current?.state === "active" ? (
@@ -735,7 +735,7 @@ function BoundMaterialLifecyclePanel({
       )}
       {!compact && (
         <div aria-label="回收站">
-          <h4>已删除资料</h4>
+          <h4>回收站资料</h4>
           <button
             type="button"
             disabled={locked}
@@ -752,7 +752,7 @@ function BoundMaterialLifecyclePanel({
             <p>回收站完整列表尚未核对，请刷新重试。</p>
           )}
           {trashStatus === "ready" && trash.length === 0 && !trashCursor && (
-            <p>暂无已删除资料。</p>
+            <p>回收站里还没有资料。</p>
           )}
           {trashStatus !== "ready" && trash.length > 0 && (
             <p>以下仅显示已核对资料，完整列表请刷新本人回收站。</p>
@@ -768,11 +768,11 @@ function BoundMaterialLifecyclePanel({
                   materialVersionId: material.materialVersionId,
                   name:
                     material.displayName ??
-                    `已删除资料 ${(currentTrashPage - 1) * 10 + index + 1}`,
+                    `回收站资料 ${(currentTrashPage - 1) * 10 + index + 1}`,
                 }))}
                 selectionRows={trash.map((material, index) => ({
                   materialVersionId: material.materialVersionId,
-                  name: material.displayName ?? `已删除资料 ${index + 1}`,
+                  name: material.displayName ?? `回收站资料 ${index + 1}`,
                 }))}
                 selectionScope="trash"
                 disabled={
@@ -827,7 +827,9 @@ function BoundMaterialLifecyclePanel({
                               <time className="material-trash-date">
                                 {new Date(material.withdrawnAt!).toLocaleString(
                                   "zh-CN",
+                                  { timeZone: "Asia/Shanghai" },
                                 )}
+                                （北京时间）
                               </time>
                             </span>
                           </h4>
@@ -835,8 +837,9 @@ function BoundMaterialLifecyclePanel({
                             恢复期限：
                             {new Date(material.retentionUntil!).toLocaleString(
                               "zh-CN",
+                              { timeZone: "Asia/Shanghai" },
                             )}
-                            。
+                            （北京时间）。
                             {retentionExpired
                               ? "已超过 30 天保留期，无法恢复。"
                               : "保留期内可恢复到资料。"}

@@ -410,7 +410,7 @@ export function MaterialActionsCard({
           {courseName ?? "课程归属尚未确认"}
         </p>
         <p className="material-upload-time">
-          上传时间：
+          上传时间（北京时间）
           {material.uploadedAt ? (
             <time dateTime={material.uploadedAt}>
               {new Date(material.uploadedAt).toLocaleString("zh-CN", {
@@ -558,7 +558,7 @@ export function MaterialActionsCard({
                 {material.sourceReady === "none"
                   ? "没有可提取文字时，可在这里补识别"
                   : material.sourceReady === "page_text"
-                    ? "归档后可在这里补题，不必重新上传"
+                    ? "保存到课程后可在这里补题，不必重新上传"
                     : material.sourceReady === "empty_questions"
                       ? "识别已完成，没有可用练习题；仍可在这里对照原件补题"
                       : "查看或补做这份资料的练习题"}

@@ -139,7 +139,7 @@ try {
   await ledger.locator(".revision-periods button").nth(1).click();
   assert.match(await card.innerText(), /市场均衡/);
   await ledger.getByRole("button", { name: "调整日期" }).click();
-  await page.getByRole("region", { name: "调整复习日期" }).waitFor();
+  await page.getByRole("dialog", { name: "调整复习日期" }).waitFor();
   await page.getByRole("button", { name: "关闭日期调整" }).click();
   await ledger.locator("footer button").click();
   await page.getByRole("region", { name: "复习详情" }).waitFor();

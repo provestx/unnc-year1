@@ -135,41 +135,44 @@ test("loaded older active item survives polling, failed tail reads and final com
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.clock.install();
-  await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByRole("button", { name: "读取更多资料" }).click();
-  await page.getByRole("heading", { name: "Older active.png" }).waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 21);
-  failTail = true;
-  await page.clock.fastForward(6100);
-  await page.locator(".processing-error").waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 21);
-  failTail = false;
-  tailState = "processing";
-  await page.clock.fastForward(6100);
-  await page.locator('.processing-item[data-state="processing"]').waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 21);
-  tailState = "archived";
-  await page.clock.fastForward(6100);
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.processing-item[data-state="archived"]')
-        .length === 21,
-  );
-  const completedReads = reads.length;
-  await page.clock.fastForward(10000);
-  assert.equal(reads.length, completedReads);
   const tab = (name) =>
     page
       .getByRole("group", { name: "已读取的资料状态" })
       .getByRole("button", { name: new RegExp("^" + name + " ") });
-  await tab("已归档").click();
+  const expectWindow=async (count,shown)=>{
+    assert.equal(await tab("全部").getAttribute("aria-label"),"全部 "+count);
+    assert.equal(await page.locator(".processing-item").count(),shown);
+  };
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.getByRole("button", { name: "读取更多资料" }).click();
+  await page.getByRole("heading", { name: "Older active.png" }).waitFor();
+  await expectWindow(21,6);
+  failTail = true;
+  await page.clock.fastForward(6100);
+  await page.locator(".processing-error").waitFor();
+  await expectWindow(21,6);
+  failTail = false;
+  tailState = "processing";
+  await page.clock.fastForward(6100);
+  await page.locator('.processing-item[data-state="processing"]').waitFor();
+  await expectWindow(21,6);
+  tailState = "archived";
+  await page.clock.fastForward(6100);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('button[aria-label="已保存到课程 21"]')!==null,
+  );
+  const completedReads = reads.length;
+  await page.clock.fastForward(10000);
+  assert.equal(reads.length, completedReads);
+  await tab("已保存到课程").click();
   await page.evaluate(() => window.queueVisible(false));
   hold = true;
   await page.evaluate(() => window.queueVisible(true));
   await page.waitForFunction(
-    () => document.querySelectorAll(".processing-item").length === 21,
+    () => document.querySelector('button[aria-label="已保存到课程 21"]')!==null,
   );
-  assert.equal(await tab("已归档").getAttribute("aria-pressed"), "true");
+  assert.equal(await tab("已保存到课程").getAttribute("aria-pressed"), "true");
   assert.doesNotMatch(
     await page.locator(".processing-summary").innerText(),
     /—/,
@@ -178,7 +181,7 @@ test("loaded older active item survives polling, failed tail reads and final com
   hold = false;
   release();
   await page.locator(".processing-error").waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 21);
+  await expectWindow(21,5);
   // Fence superseded reads, retaining the confirmed window in the same identity.
   await page.evaluate(() =>
     window.dispatchEvent(new Event("workbench-private-write")),
@@ -186,13 +189,13 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.evaluate(() => window.queueVisible(false));
   await page.evaluate(() => window.queueVisible(true));
   await page.locator(".processing-error").waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 21);
-  assert.equal(await tab("已归档").getAttribute("aria-pressed"), "true");
+  await expectWindow(21,5);
+  assert.equal(await tab("已保存到课程").getAttribute("aria-pressed"), "true");
   assert.match(await page.locator(".processing-error").innerText(), /读取失败/);
   // Neither the account's data nor its view choices cross identity boundaries.
   await page.evaluate(() => window.queueScope("account-B"));
   await page.locator(".processing-error").waitFor();
-  assert.equal(await tab("全部").getAttribute("aria-pressed"), "true");
+  assert.equal(await tab("全部").count(),0);
   assert.equal(await page.locator(".processing-item").count(), 0);
   // Return to A after logout/remount also starts empty.
   await page.evaluate(() => window.queueScope("account-A"));
@@ -218,13 +221,13 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.locator('[data-first-practice="queue-refresh"]:enabled').waitFor();
   assert.ok(reads.length >= beforeSlowRead + 2);
   await page.waitForFunction(
-    () => document.querySelectorAll(".processing-item").length === 20,
+    () => document.querySelector('button[aria-label="全部 20"]')!==null,
   );
   await page.evaluate(() => window.queueVisible(false));
   failAll = true;
   await page.evaluate(() => window.queueVisible(true));
   await page.locator(".processing-error").waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 20);
+  await expectWindow(20,5);
   assert.deepEqual(errors, []);
   assert.equal(
     await page.evaluate(

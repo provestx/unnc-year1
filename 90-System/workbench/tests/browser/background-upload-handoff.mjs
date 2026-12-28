@@ -296,7 +296,7 @@ test("out-of-window local target remains reachable after server detail acknowled
     });
     await target.click();
     await page
-      .getByRole("region", { name: "已归档资料详情", exact: true })
+      .getByRole("region", { name: "已保存的资料详情", exact: true })
       .waitFor();
     await page.waitForFunction(
       (id) => window.background.get(id).acknowledged === true,
@@ -321,7 +321,7 @@ test("out-of-window local target remains reachable after server detail acknowled
       .getByRole("button", { name: "查看本次上传", exact: true })
       .click();
     await page
-      .getByRole("region", { name: "已归档资料详情", exact: true })
+      .getByRole("region", { name: "已保存的资料详情", exact: true })
       .waitFor();
     assert.deepEqual(errors, []);
   } finally {

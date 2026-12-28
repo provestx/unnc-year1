@@ -109,7 +109,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "archive",
       generateExercises: false,
     }),
-    "原件已保存，正在排队等待确认归档。",
+    "已收到原件，正在排队保存到课程。",
   );
   assert.equal(
     queueActiveProgressNote({
@@ -125,7 +125,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "archive",
       parseProgress: { parsedPages: 120, totalPages: 120 },
     }),
-    "归档尚未完成，正在排队继续。",
+    "保存尚未完成，正在排队继续。",
   );
   assert.equal(
     queueActiveProgressNote({

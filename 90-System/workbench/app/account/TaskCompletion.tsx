@@ -22,7 +22,8 @@ export function TaskCompletion({
   onSaved: () => void;
 }) {
   const controlId = useId();
-  const [busy, setBusy] = useState(false),
+  const [optimistic, setOptimistic] = useState<boolean | null>(null),
+    busy = optimistic !== null,
     [message, setMessage] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [settled, setSettled] = useState<{ task: Task; base?: string } | null>(
@@ -43,7 +44,8 @@ export function TaskCompletion({
     !!csrfToken &&
     !!task.version &&
     !!taskRouteId(task) &&
-    !current.archived;
+    !current.archived &&
+    (!current.reviewLink || (current.completed && !checkbox));
   async function save() {
     if (!allowed || request.current) return;
     if (conflict && conflictVersion === task.version) {
@@ -64,7 +66,7 @@ export function TaskCompletion({
       patch: { completed: !current.completed },
     });
     beginPending(() => {
-      setBusy(true);
+      setOptimistic(Boolean(input.patch.completed));
       setMessage("");
     });
     try {
@@ -117,7 +119,7 @@ export function TaskCompletion({
       }
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setOptimistic(null);
     }
   }
   if (!allowed) return null;
@@ -129,11 +131,7 @@ export function TaskCompletion({
             id={controlId}
             aria-label={`${current.completed ? "重新打开任务" : "完成任务"}：${task.title}`}
             type="checkbox"
-            checked={
-              busy
-                ? Boolean(attempt.current?.patch.completed)
-                : current.completed
-            }
+            checked={optimistic ?? current.completed}
             disabled={busy}
             onChange={() => void save()}
           />

@@ -1191,7 +1191,7 @@ test("failed queue item opens manual recovery when its old course is unavailable
       .row(0)
       .getByRole("button", { name: "查看处理状态", exact: true })
       .click();
-    const dialog = v.page.getByRole("dialog", { name: "核对待归档资料" });
+    const dialog = v.page.getByRole("dialog", { name: "核对待保存到课程" });
     await dialog.getByLabel("课程", { exact: true }).waitFor();
     await dialog.getByLabel("课程", { exact: true }).selectOption("__new__");
     await dialog.getByLabel("课程名称", { exact: true }).waitFor();

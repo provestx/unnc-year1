@@ -145,7 +145,7 @@ export function calendarTaskSource(
       ? index.sessions.has(task.reviewLink.sessionId)
       : provenance.activeSessionIds.includes(task.reviewLink.sessionId))
   )
-    return { visible: false, label: "练习已归档或删除" };
+    return { visible: false, label: "练习已移入回收站" };
   const titles = ids.flatMap(
     (id) =>
       (index

@@ -34,7 +34,7 @@ const round = z
 const roundMessage = {
   unscheduled: "本轮为自主复习，没有关联待办。",
   completed: "本轮复习待办已完成。可在任务中心的已完成列表中重新打开。",
-  archived: "本轮安排已取消，复习记录保留。可在已归档中恢复。",
+  archived: "本轮安排已取消，复习记录保留。可在回收站中恢复。",
   open: "本轮待办仍未完成，可在任务中心改期或取消。",
 };
 const itemSchema = z.discriminatedUnion("state", [
@@ -358,7 +358,9 @@ export function ReviewSchedule({
             <small>{result.reason}</small>
           </p>
           {result.scheduled && (
-            <p>可在任务中心编辑日期或取消安排。取消会归档待办，保留作答。</p>
+            <p>
+              可在任务中心编辑日期或取消安排。取消会将待办移入回收站，保留作答。
+            </p>
           )}
           {!result.scheduled && (
             <>
@@ -502,7 +504,7 @@ export function ReviewSchedule({
           {result.taskStatus === "open"
             ? `同题已有复习待办（${result.scheduledDate ?? "未定日期"}），本次未重复安排。`
             : result.taskStatus === "archived"
-              ? "这次安排已取消。可在任务中心的已归档列表恢复。"
+              ? "这次安排已取消。可在任务中心的回收站恢复。"
               : "这次安排已完成。可在任务中心查看记录或重新打开。"}
         </p>
       ) : result?.state === "pending" ? (
@@ -729,7 +731,7 @@ export function ReviewOverview({
                     result.taskStatus === "completed"
                   ? "已完成"
                   : linked?.archived
-                    ? "已归档"
+                    ? "已移入回收站"
                     : linked?.completed
                       ? "已完成"
                       : result?.state === "pending"

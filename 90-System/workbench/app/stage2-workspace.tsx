@@ -1,5 +1,5 @@
 "use client";
-import { ChoiceBar, StepRail } from "../components/studio/workspace";
+import { ChoiceBar } from "../components/studio/workspace";
 import {
   PracticeMaterialOptions,
   MaterialDirectoryLabel,
@@ -144,7 +144,7 @@ type WorkspaceProps = {
   learningMode?: "disabled" | "synthetic" | "approved_live";
   practiceMode?: RecallMode;
   pentry?: string;
-  onExams?: (courseId?: string) => void;
+  reviewTasks?: Data["tasks"];
   onPracticeHistory?: (mode?: "drill") => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
@@ -240,7 +240,7 @@ function WorkspaceSession({
   practiceMode = "recall",
   pentry = "",
   onPracticeHistory,
-  onExams,
+  reviewTasks,
   practiceSessionId,
   practiceRequestId = 0,
   reviewStartBasis,
@@ -522,15 +522,6 @@ function WorkspaceSession({
   const preferredMaterial = drill
     ? practiceDraw[0]
     : preferredPracticeMaterial(practiceDraw, "recall");
-  const askAI = (item: OwnedMaterial) =>
-    onPractice?.(
-      undefined,
-      "recall",
-      item.materialVersionId,
-      false,
-      resolvedPracticeCourse ?? undefined,
-      "understanding",
-    );
   const exitPracticeMaterial = () => {
     onPractice?.(undefined, practiceMode);
   };
@@ -1627,45 +1618,6 @@ function WorkspaceSession({
                 },
               ]}
             />
-            {onExams && (
-              <Button
-                type="button"
-                variant="outline"
-                className="practice-exam-link"
-                onClick={() => onExams(resolvedPracticeCourse ?? undefined)}
-              >
-                <FileText aria-hidden /> 模拟试卷与考前讲义
-              </Button>
-            )}
-            {onPractice && learningEnabled && (
-              <label className="practice-root-picker practice-ask-picker">
-                <span>帮我理解 · 问 AI</span>
-                <select
-                  aria-label="帮我理解，选择资料"
-                  value=""
-                  onChange={(event) => {
-                    const selected = matchingPracticeMaterials.find(
-                      (item) => item.materialVersionId === event.target.value,
-                    );
-                    if (selected) askAI(selected);
-                  }}
-                >
-                  <option disabled value="">
-                    你来提问，AI 依据选中的原文解释
-                  </option>
-                  {rankedPracticeMaterials
-                    .filter((item) => item.sourceReady !== "none")
-                    .map((item) => (
-                      <option
-                        key={item.materialVersionId}
-                        value={item.materialVersionId}
-                      >
-                        {item.displayName ?? item.filename}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
             {drill && availability.failed && (
               <p role="alert">
                 未能核对错题数量。
@@ -1676,23 +1628,13 @@ function WorkspaceSession({
             )}
             <p className="practice-mode-guide">
               {practiceMode === "drill"
-                ? "系统会根据错题提问。想接着问 AI，请打开理解记录。"
+                ? "系统会根据错题提问。需要解释原文时，可在课程资料中提问。"
                 : pentry === "review" || reviewStartBasis
                   ? "按复习安排重做先前的题目，批改后更新掌握进度。"
                   : pentry === "initial"
-                    ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
+                    ? "首次作答会记录掌握情况，供后续复习参考。"
                     : "一次可选多题，作答后统一查看反馈。"}
             </p>
-            {library.length > 0 && (
-              <StepRail
-                steps={
-                  practiceMode === "drill"
-                    ? ["选课件", "选问题", "补答", "看反馈"]
-                    : ["选课件", "选题", "作答", "看反馈"]
-                }
-                current={0}
-              />
-            )}
             {preferredMaterial && onPractice && !previewVersion && (
               <div className="practice-preferred-source studio-flow-resume">
                 <div className="practice-resume-copy">
@@ -1769,22 +1711,6 @@ function WorkspaceSession({
                     </select>
                   </label>
                   {practiceSearchPicker}
-                  {practiceDraw.length > 1 && onPractice && !previewVersion && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        const selected = drawMaterial(practiceDraw);
-                        onPractice(
-                          undefined,
-                          practiceMode,
-                          selected.materialVersionId,
-                        );
-                      }}
-                    >
-                      从当前结果随机选一份课件
-                    </Button>
-                  )}
                   {practiceNoMatch}
                 </>
               )}
@@ -1917,13 +1843,8 @@ function WorkspaceSession({
                 ) : (
                   <a href="/history?hmode=understanding">接着问 AI</a>
                 )}
-                {practiceMode === "recall" && (
+                {practiceMode === "recall" && !preferredMaterial && (
                   <Button
-                    variant={
-                      preferredMaterial && onPractice && !previewVersion
-                        ? "outline"
-                        : "default"
-                    }
                     data-first-practice="choose-course-material"
                     onClick={() =>
                       onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
@@ -1963,14 +1884,28 @@ function WorkspaceSession({
             </div>
           </div>
           {rankedPracticeMaterials.length > 0 && onPractice && (
-            <aside
-              className="practice-launchpad-shelf"
-              aria-label="最近可练课件"
-            >
-              <header className="practice-shelf-header">
-                <h3>可练课件速览</h3>
-                <span>{rankedPracticeMaterials.length} 份</span>
-              </header>
+            <details className="practice-launchpad-shelf">
+              <summary className="practice-shelf-header">
+                <h3>最近的练习资料</h3>
+                <span>{Math.min(6, rankedPracticeMaterials.length)} 份</span>
+              </summary>
+              {practiceDraw.length > 1 && onPractice && !previewVersion && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    const selected = drawMaterial(practiceDraw);
+                    onPractice(
+                      undefined,
+                      practiceMode,
+                      selected.materialVersionId,
+                    );
+                  }}
+                >
+                  从当前结果随机选一份课件
+                </Button>
+              )}
+
               <ul className="practice-shelf-list">
                 {rankedPracticeMaterials.slice(0, 6).map((item) => {
                   const courseName = courses.find(
@@ -1986,7 +1921,7 @@ function WorkspaceSession({
                   const entry = noText
                     ? "需要补识别"
                     : textOnly
-                      ? "可先读懂原文 · 帮我理解"
+                      ? "查看原文与讲解"
                       : drill
                         ? available === undefined
                           ? "错题数量待核对"
@@ -2003,10 +1938,13 @@ function WorkspaceSession({
                       <button
                         type="button"
                         className="practice-shelf-item"
-                        disabled={noText}
+                        disabled={noText || (textOnly && !onMaterial)}
                         onClick={() =>
                           textOnly
-                            ? askAI(item)
+                            ? onMaterial?.(
+                                item.materialVersionId,
+                                item.courseId ?? undefined,
+                              )
                             : onPractice(
                                 undefined,
                                 fallback ? "recall" : practiceMode,
@@ -2035,7 +1973,7 @@ function WorkspaceSession({
                   );
                 })}
               </ul>
-            </aside>
+            </details>
           )}
         </section>
       )}
@@ -2062,7 +2000,7 @@ function WorkspaceSession({
           <div className="stage2-empty-action" data-material-unavailable>
             <p role="alert">这份资料暂不可用或已移入回收站。</p>
             <p>
-              可以重新读取资料列表。若刚完成归档，读完后会显示在对应课程下。
+              可以重新读取资料列表。若刚完成保存，读完后会显示在对应课程下。
             </p>
             <Button
               type="button"
@@ -2417,7 +2355,7 @@ function WorkspaceSession({
                           currentCourseId &&
                           visibleLibrary.length === 0
                         ? "这个课程还没有资料"
-                        : `${visibleLibrary.length} 份已归档资料`
+                        : `${visibleLibrary.length} 份已保存的资料`
                     : libraryError
                       ? "资料数量尚未确认"
                       : "正在读取课程资料…"}
@@ -2455,7 +2393,7 @@ function WorkspaceSession({
             ) && (
               <div
                 className="material-withdrawal-status"
-                aria-label="资料删除进度"
+                aria-label="移入回收站进度"
               >
                 {withdrawals.entries
                   .filter(
@@ -2478,7 +2416,7 @@ function WorkspaceSession({
                           onClick={() => void withdrawals.retry(entry.id)}
                         >
                           <ControlIcon icon={Trash2} />
-                          确认上次删除
+                          核对上次移入回收站的操作
                         </Button>
                       )}
                       {entry.phase === "failed" && (
@@ -2617,7 +2555,7 @@ function WorkspaceSession({
                       </Button>
                     )}
                   <p className="intake-help">
-                    上传课件或笔记，归档后即可开始练习。
+                    上传课件或笔记，保存后即可开始练习。
                   </p>
                 </div>
               )}
@@ -3106,6 +3044,7 @@ function WorkspaceSession({
               }
             >
               <PrivateLearningPanel
+                tasks={reviewTasks}
                 preparationManaged={
                   principal.kind === "account" &&
                   principal.capabilities.includes("own:uploads:write")

@@ -263,10 +263,7 @@ export function Corrections({
           </div>
         );
       })}
-      <small>
-        修正将使用
-        AI，具体用量暂时无法估算。修正后请重新下载同一版本的试卷与答案。
-      </small>
+      <small>AI 修正后，请重新下载同一版本的试卷与答案。</small>
     </section>
   );
 }

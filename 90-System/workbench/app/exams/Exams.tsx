@@ -1305,14 +1305,14 @@ export default function Exams({
                 )}
                 {!error && waiting && (
                   <small>
-                    正在同步进度。若其他页面已停止生成，可从这里继续，计入 AI
-                    用量。
+                    正在同步进度。若其他页面已停止生成，可从这里继续使用 AI
+                    生成。
                   </small>
                 )}
                 {working && !waiting && (
                   <small>
-                    请保持本页打开，离开后可从考试库继续。校验失败时最多自动补一次。停止会保留已完成的内容，已发出的请求仍可能计入
-                    AI 用量。
+                    请保持本页打开，离开后可从考试库继续。内容不完整时，AI
+                    最多自动补一次。停止后会保留已完成的内容，已发出的请求仍可能执行。
                   </small>
                 )}
                 {batch.state === "cancelled" && batch.attempt ? (
@@ -1350,7 +1350,7 @@ export default function Exams({
                     {batch.done ? " 之前生成的文件仍可在下方查看。" : ""}
                     {batch.failure !== "source" &&
                       batch.failure !== "blocked" &&
-                      " 将保留已保存的步骤。继续可能增加 AI 用量，具体用量暂时无法估算。"}
+                      " 已保存的步骤会保留。继续时，AI 只处理未完成的部分。"}
                   </p>
                 ) : null}
                 {batch.state === "failed" && checkpoint(batch) && (
@@ -1473,11 +1473,13 @@ function History({
               {modes[b.mode]}{" "}
               <small>
                 {new Date(b.created).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
                   month: "numeric",
                   day: "numeric",
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
+                （北京时间）
               </small>
               <small>{taskName(b, detail)}</small>
             </span>

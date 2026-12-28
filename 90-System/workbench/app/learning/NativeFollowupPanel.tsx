@@ -1113,7 +1113,7 @@ function BoundFollowupPanel({
                         : scope.queue.hasConflict
                           ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
                           : scope.queue.hasPending || retainedGrade.current
-                            ? "批改请求尚未确认。请重试核对，不会重复扣额度。"
+                            ? "结果还在确认中，重新查看不会占用新的批改题数。"
                             : failure instanceof LearningClientError &&
                                 failure.code === "INVALID_INPUT" &&
                                 pendingRoute.current === "grade"
@@ -3012,7 +3012,7 @@ function BoundFollowupPanel({
             )}
           {(writable || (session.readOnly && !!draft)) && (
             <label className="followup-input-label">
-              {inputLabel}
+              我的回答
               <RuledTextarea
                 aria-label={inputLabel}
                 ref={answerInput}

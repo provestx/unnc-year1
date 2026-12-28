@@ -141,6 +141,13 @@ try {
     await custom.getByRole("button", { name: "其他日期", exact: true }).click();
     assert.equal(own("custom-date-" + width).length, 0);
     const date = custom.getByLabel("安排日期", { exact: true });
+    await date.focus();
+    await date.press("ArrowUp");
+    await date.fill("2026-12-12");
+    await custom
+      .getByRole("button", { name: "保存日期", exact: true })
+      .waitFor();
+    assert.equal(own("custom-date-" + width).length, 0);
     await custom.getByRole("button", { name: "取消", exact: true }).click();
     assert.equal(own("custom-date-" + width).length, 0);
     await custom.getByRole("button", { name: "其他日期", exact: true }).click();

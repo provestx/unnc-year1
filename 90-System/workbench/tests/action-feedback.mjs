@@ -95,5 +95,6 @@ test("action feedback primitives keep press, pending, and route progress togethe
     source("../app/learning/NativeFollowupPanel.tsx"),
     /pendingControl === "skip"/,
   );
-  assert.match(source("../app/home-upload-chooser.tsx"), /chosen !== null/);
+  assert.match(source("../app/stage2-workspace.tsx"),/aria-pressed=\{kind === uploadKind\}/);
+  assert.match(intake,/if \(inProgress.current\) return;/);
 });

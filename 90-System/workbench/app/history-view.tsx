@@ -464,14 +464,14 @@ export function HistoryView({
       ? "正在读取历史记录可用状态…"
       : archiveSupport.data?.version === 1 &&
           archiveSupport.data.state === "migration-required"
-        ? "此账号历史与已归档记录暂时不可用，请稍后重试。原记录仍保留。"
-        : "暂时无法确认此账号历史与已归档记录是否可用，请重新检查状态。"
+        ? "此账号历史与回收站记录暂时不可用，请稍后重试。原记录仍保留。"
+        : "暂时无法确认此账号历史与回收站记录是否可用，请重新检查状态。"
     : archiveSupport.loading
-      ? "正在检查已归档记录可用状态…"
+      ? "正在检查回收站记录可用状态…"
       : archiveSupport.data?.version === 1 &&
           archiveSupport.data.state === "migration-required"
-        ? "已归档记录暂不可用，请稍后重试。原有记录仍安全保留。"
-        : "暂时无法确认已归档记录是否可用，请重试读取状态。历史记录仍可阅读。";
+        ? "回收站记录暂不可用，请稍后重试。原有记录仍安全保留。"
+        : "暂时无法确认回收站记录是否可用，请重试读取状态。历史记录仍可阅读。";
   const activeTrash = trash,
     readable = !preview && ((!accountUser && !trash) || archiveReadable);
   const params = new URLSearchParams({
@@ -688,7 +688,7 @@ export function HistoryView({
         <div className="history-course-back">
           <Button variant="outline" onClick={courseBack}>
             <ArrowLeft size={15} />
-            返回{sourceTrash ? "已归档记录" : "练习历史"}
+            返回{sourceTrash ? "回收站记录" : "练习历史"}
           </Button>
           <span>
             {filters.course} ·{" "}
@@ -700,9 +700,9 @@ export function HistoryView({
       <div className="history-intro">
         <p>
           {courseRoute
-            ? `回看 ${filters.course} 的${trash ? "归档记录" : "练习记录"}，或追踪同一道题的历次作答。`
+            ? `回看 ${filters.course} 的${trash ? "回收站记录" : "练习记录"}，或追踪同一道题的历次作答。`
             : "按课程回看记录，或追踪同一道题的历次作答。"}
-          {" 历史记录仅供阅读；这里不再续写、批改或变更归档状态。"}
+          {" 历史记录仅供阅读；这里不再续写、批改或变更移除状态。"}
         </p>
         <Button
           variant="outline"
@@ -741,12 +741,12 @@ export function HistoryView({
             }}
           >
             <Archive size={16} aria-hidden="true" />
-            已归档记录
+            回收站记录
           </Button>
           <span>
             {trash
-              ? "这里只读查看已归档记录；原答、反馈与学习证据保留。"
-              : "这里只读查看较早保存的作答；归档状态与原答、反馈均按原记录保留。"}
+              ? "这里只读查看回收站记录；原答、反馈与学习证据保留。"
+              : "这里只读查看较早保存的作答；移除状态与原答、反馈均按原记录保留。"}
           </span>
         </div>
       )}
@@ -766,7 +766,7 @@ export function HistoryView({
                   onClick={archiveSupport.retry}
                 >
                   <ControlIcon icon={RefreshCw} />
-                  重新检查已归档记录
+                  重新检查回收站记录
                 </Button>
               )}
             </>
@@ -781,7 +781,7 @@ export function HistoryView({
                 "history-course" + (filters.course === id ? " selected" : "")
               }
               key={id}
-              aria-label={`查看 ${id} ${trash ? "已归档记录" : "练习记录"}`}
+              aria-label={`查看 ${id} ${trash ? "回收站记录" : "练习记录"}`}
               onClick={() => openCourse(id)}
               disabled={!readable || !coursePath(id)}
               title={
@@ -827,9 +827,9 @@ export function HistoryView({
           <div>
             <h2>
               {filters.course
-                ? filters.course + (trash ? " · 已归档记录" : " · 练习记录")
+                ? filters.course + (trash ? " · 回收站记录" : " · 练习记录")
                 : trash
-                  ? "全部归档记录"
+                  ? "全部回收站记录"
                   : "全部练习记录"}
             </h2>
             <p>周次对应题目来源，日期按保存时间查询。</p>
@@ -1001,7 +1001,7 @@ export function HistoryView({
             <p className="history-loading" role="status">
               {archiveUnavailable}
               {trash
-                ? "当前已归档记录页面未读取普通历史。"
+                ? "当前回收站记录页面未读取普通历史。"
                 : "当前页未读取练习内容，请先重新检查状态。"}
             </p>
           ) : list.loading ? (
@@ -1060,11 +1060,11 @@ export function HistoryView({
                 <div className="empty-state">
                   <History />
                   <h3>
-                    {activeTrash ? "已归档记录为空" : "没有匹配的练习记录"}
+                    {activeTrash ? "回收站记录为空" : "没有匹配的练习记录"}
                   </h3>
                   <p>
                     {activeTrash
-                      ? "已归档的记录会显示在这里。若已设置筛选，也可清除筛选重查。"
+                      ? "移入回收站的记录会显示在这里。若已设置筛选，也可清除筛选重查。"
                       : "试试其他课程、周次，或清除筛选。"}
                   </p>
                   {(filters.q || advancedFilters > 0) && (

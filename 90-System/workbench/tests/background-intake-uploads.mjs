@@ -438,7 +438,7 @@ test("original-only PDF fallback remains bound to the same retry after reload", 
   globalThis.fetch = async (_url, init) => {
     ops.push(init.body.get("operationId"));
     assert.equal(init.body.getAll("images").length, 0);
-    assert.equal(init.body.get("reviewBeforeArchive"), "true");
+    assert.equal(init.body.get("reviewBeforeArchive"), null);
     if (ops.length === 1) throw Error("synthetic lost response");
     return response(intakeA);
   };
@@ -503,6 +503,7 @@ test("pre-existing uncertain original-only upload keeps its legacy request param
     file: original,
     courseId: course,
     generateExercises: false,
+    reviewBeforeArchive:true,
   });
   await until(() => first.get(id).phase === "unknown");
   first.deactivate();

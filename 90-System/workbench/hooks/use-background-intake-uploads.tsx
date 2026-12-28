@@ -1329,7 +1329,7 @@ class BackgroundIntakeStore {
         update({
           phase: "confirmed",
           canRecover: false,
-          message: "资料已归档。",
+          message: "资料已保存到课程。",
           receipt,
         });
         this.confirmationAttempts.delete(input.intakeId);
@@ -1394,7 +1394,7 @@ class BackgroundIntakeStore {
               : {}),
             message:
               status.state === "committed"
-                ? "资料已归档，本次保存结果仍待确认。"
+                ? "资料已保存到课程，本次保存结果仍待确认。"
                 : expired && !expirationChanged
                   ? "暂存已结束，无法保存；原件可能已回收。"
                   : "保存未完成，编辑仍保留，请打开资料继续。",
@@ -1518,7 +1518,7 @@ class BackgroundIntakeStore {
                     : {}),
                   message:
                     status.state === "committed"
-                      ? "资料已归档，本次保存结果仍待确认。"
+                      ? "资料已保存到课程，本次保存结果仍待确认。"
                       : item.phase === "failed" &&
                           item.failureCode === "RECLAIMED" &&
                           !expirationChanged

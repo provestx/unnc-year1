@@ -709,42 +709,6 @@
     padding: 12px;
   }
 }
-.practice-upload-card:has(.home-upload-options) {
-  background: var(--academic-paper, #faf8f1);
-  color: var(--academic-ink, #152f47);
-  border: 1px solid var(--academic-border, #d9d6cc);
-  border-radius: 12px;
-  box-shadow: var(--shadow-floating);
-}
-.practice-upload-card .home-upload-options {
-  gap: 0;
-}
-.practice-upload-card .home-upload-options button {
-  padding: 16px 8px;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid var(--academic-border, #d9d6cc);
-  box-shadow: none;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-}
-.practice-upload-card .home-upload-options button:hover:not(:disabled) {
-  background: var(--academic-tint, #f1eee4);
-}
-.practice-upload-card .home-upload-options button::after {
-  content: "↗";
-  font: 20px Georgia;
-  color: var(--academic-rubric, #9b4426);
-  margin-left: auto;
-}
-.practice-upload-card .home-upload-options button strong {
-  font: 600 18px/1.5 var(--font-study-serif);
-}
-.practice-upload-card .home-upload-options button svg {
-  color: var(--academic-rubric, #9b4426);
-}
 @media (prefers-reduced-motion: no-preference) {
   .course-sprig .sprig-detail,
   .receipt-mark path {
@@ -783,9 +747,7 @@
   #workbench-main .dial-progress {
     transition: stroke-dashoffset 0.45s linear;
   }
-  .home-upload-options button:is(:hover, :focus-visible) svg {
-    animation: folio-turn 0.36s ease-out;
-  }
+
 }
 @keyframes folio-ink {
   from {

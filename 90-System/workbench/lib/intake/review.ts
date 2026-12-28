@@ -5,7 +5,7 @@ import type {
 } from "../stage2-contracts";
 
 export const intakeReviewMessages: Record<IntakeReviewReason, string> = {
-  CONFIDENCE_MEDIUM: "分类把握为中等，按当前归档规则需要你核对。",
+  CONFIDENCE_MEDIUM: "请核对资料分类。",
   CONFIDENCE_LOW: "分类把握较低，需要你核对资料分类。",
   MODEL_NOTES: "识别结果附有提示，需要核对下方保留的原始提示。",
   SOURCE_EVIDENCE: "缺少可核对的分类依据，需要人工确认资料来源。",

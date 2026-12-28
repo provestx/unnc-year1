@@ -73,7 +73,18 @@ async function request(
   return response;
 }
 async function validate({ action, session }: Props, signal: AbortSignal) {
-  const me = await (await request("/auth/me", signal)).json();
+  const me = z
+    .object({
+      account: z.object({
+        id: z.string().min(1),
+        canResetPasswords: z.boolean().optional(),
+      }),
+      csrfToken: z.string().min(1),
+      emailInvitesAvailable: z.boolean().optional(),
+      emailMockAvailable: z.boolean().optional(),
+      verifiedEmail: z.string().nullish(),
+    })
+    .parse(await (await request("/auth/me", signal)).json());
   if (
     me?.account?.id !== session.account.id ||
     me?.csrfToken !== session.csrfToken ||
@@ -202,9 +213,11 @@ function AccountForm({ action, session }: Props) {
       await validate(scope, signal);
       const response = await request(path, signal);
       if (action === "reset") {
-        const value = await response.json();
-        if (value?.csrfToken !== csrfToken) throw new SessionChanged();
-        const targets = targetSchema.array().parse(value.accounts);
+        const value = z
+          .object({ csrfToken: z.string(), accounts: targetSchema.array() })
+          .parse(await response.json());
+        if (value.csrfToken !== csrfToken) throw new SessionChanged();
+        const targets = value.accounts;
         await validate(scope, signal);
         if (controller.signal.aborted) return;
         setAccounts(
@@ -305,9 +318,17 @@ function AccountForm({ action, session }: Props) {
       if (controller.signal.aborted) return;
       if (action === "reset" && target) {
         const body = new URLSearchParams({ id: target.id, username });
-        const data = await (
-          await request("/auth/reset-links", signal, body, csrfToken)
-        ).json();
+        const data = z
+          .object({
+            account: targetSchema,
+            url: z.string(),
+            expiresAt: z.number().finite(),
+          })
+          .parse(
+            await (
+              await request("/auth/reset-links", signal, body, csrfToken)
+            ).json(),
+          );
         await validate({ action, session }, signal);
         if (controller.signal.aborted) return;
         if (
@@ -334,10 +355,12 @@ function AccountForm({ action, session }: Props) {
             body.set("validDays", days);
           }
         } else {
-          body.set("email", email);
           body.set("action", confirming ? "confirm" : "issue");
           if (confirming) body.set("code", code.current?.value ?? "");
-          else body.set("password", password.current?.value ?? "");
+          else {
+            body.set("email", email);
+            body.set("password", password.current?.value ?? "");
+          }
         }
         const value = await readEmailForm(
           await request(path, signal, body),
@@ -351,10 +374,14 @@ function AccountForm({ action, session }: Props) {
             setResult({ url: checkedLink(value.issued ?? "", "invite") });
           setInvitations(value.invitations);
         } else if (confirming && value.message === "邮箱已验证。") {
+          // Confirmation is bound to the session's pending challenge. Only
+          // the refreshed account can identify which address was verified.
           if (
-            current.verifiedEmail?.toLowerCase() !== email.trim().toLowerCase()
+            typeof current.verifiedEmail !== "string" ||
+            !current.verifiedEmail.trim()
           )
             throw Error();
+          setEmail(current.verifiedEmail);
           setFinished(true);
           window.dispatchEvent(new Event("workbench-email-verified"));
           try {
@@ -366,7 +393,8 @@ function AccountForm({ action, session }: Props) {
           }
         } else if (
           !confirming &&
-          /请求已提交|发送结果未确认/.test(value.message)
+          (value.message.startsWith("请求已提交") ||
+            value.message.startsWith("发送结果未确认"))
         ) {
           setConfirming(true);
         }
@@ -501,18 +529,19 @@ function AccountForm({ action, session }: Props) {
               </>
             ) : (
               <>
-                <label>
-                  {action === "invite" ? "指定邮箱" : "邮箱"}
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    readOnly={confirming}
-                    maxLength={254}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </label>
+                {!confirming && (
+                  <label>
+                    {action === "invite" ? "指定邮箱" : "邮箱"}
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={email}
+                      maxLength={254}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
+                )}
                 {action === "invite" ? (
                   <label>
                     有效期（天）
@@ -526,7 +555,7 @@ function AccountForm({ action, session }: Props) {
                     />
                   </label>
                 ) : confirming ? (
-                  <label>
+                  <label key="verification-code">
                     验证码
                     <input
                       ref={code}
@@ -538,7 +567,7 @@ function AccountForm({ action, session }: Props) {
                     />
                   </label>
                 ) : (
-                  <label>
+                  <label key="current-password">
                     当前密码
                     <input
                       ref={password}
@@ -580,6 +609,7 @@ function AccountForm({ action, session }: Props) {
           </fieldset>
         </form>
       )}
+      {finished && <p>已验证邮箱 · {email}</p>}
       {result && (
         <section className="grid gap-2">
           {result.expires && (

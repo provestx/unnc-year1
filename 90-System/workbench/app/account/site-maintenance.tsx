@@ -8,6 +8,7 @@ import { ControlIcon } from "../../components/control-icon";
 import { ActionPendingLabel } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
 import { actionPendingProps } from "@/lib/action-feedback";
+import { readSharedCourseCatalog } from "@/lib/materials/course-catalog-read";
 import { RangeAcceptance } from "./range-acceptance";
 import { OwnerDispatchCutover } from "./owner-dispatch-cutover";
 
@@ -21,12 +22,14 @@ type Maintenance = z.infer<typeof maintenanceSchema>;
 export function SiteMaintenance({
   canManage,
   courses,
+  courseScope,
   canBypass,
   recovery = false,
   csrfToken,
   showControls,
   onBlocked,
 }: {
+  courseScope?: { accountId: string; grantRevision: string };
   canManage: boolean;
   courses?: readonly { courseId: string; name: string }[];
   canBypass: boolean;
@@ -35,6 +38,53 @@ export function SiteMaintenance({
   showControls: boolean;
   onBlocked: (blocked: boolean) => void;
 }) {
+  const [advanced, setAdvanced] = useState(false);
+  const [catalog, setCatalog] = useState<
+    readonly { name: string; courseId: string }[]
+  >([]);
+  const accountId = courseScope?.accountId,
+    grantRevision = courseScope?.grantRevision;
+  useEffect(() => {
+    if (
+      !canManage ||
+      !showControls ||
+      !advanced ||
+      !accountId ||
+      !grantRevision ||
+      !csrfToken ||
+      courses?.length
+    )
+      return;
+    const controller = new AbortController();
+    void readSharedCourseCatalog(
+      { accountId, grantRevision, csrfToken },
+      AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+    )
+      .then((value) => {
+        if (!controller.signal.aborted)
+          setCatalog(
+            z
+              .object({
+                courses: z.array(
+                  z.object({ courseId: z.string().uuid(), name: z.string() }),
+                ),
+              })
+              .parse(value).courses,
+          );
+      })
+      .catch(() => {
+        /* Manual course ID remains available. */
+      });
+    return () => controller.abort();
+  }, [
+    canManage,
+    showControls,
+    advanced,
+    accountId,
+    grantRevision,
+    csrfToken,
+    courses?.length,
+  ]);
   const [value, setValue] = useState<Maintenance | null>(null);
   const [message, setMessage] = useState("");
   const [estimatedRestoreAt, setEstimatedRestoreAt] = useState("");
@@ -125,7 +175,14 @@ export function SiteMaintenance({
     const node = showControls
       ? document.getElementById("admin-maintenance-host")
       : null;
-    setControlsHost((current) => (current === node ? current : node));
+    if (node === controlsHost) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setControlsHost(node);
+    });
+    return () => {
+      active = false;
+    };
   });
   async function refresh() {
     beginPending(() => setBusy(true));
@@ -214,10 +271,10 @@ export function SiteMaintenance({
     <section className="settings-card" aria-label="维护设置">
       <h2>网站维护</h2>
       {!recovery && (
-        <details>
+        <details onToggle={(event) => setAdvanced(event.currentTarget.open)}>
           <summary>高级发布工具</summary>
           {value?.enabled && <OwnerDispatchCutover csrfToken={csrfToken} />}
-          <RangeAcceptance courses={courses} />
+          <RangeAcceptance courses={courses?.length ? courses : catalog} />
         </details>
       )}
       {recovery && (

@@ -35,7 +35,7 @@ export function RecallPreparationState({
         </p>
       ) : (
         <>
-          <p>还没有可练习的资料。上传并归档后，就可以生成练习题。</p>
+          <p>还没有可练习的资料。上传并保存到课程后，就可以生成练习题。</p>
           {onUpload && (
             <Button type="button" onClick={onUpload}>
               <ControlIcon icon={Upload} />

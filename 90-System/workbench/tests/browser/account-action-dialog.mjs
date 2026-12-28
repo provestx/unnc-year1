@@ -61,12 +61,14 @@ try {
     switch (url.pathname) {
       case "/":
         return html(
-          '<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
+          '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
         );
       case "/app.css":
       case "/app.js":
         return route.fulfill({
-          body: outputFiles.find((x) => x.path.endsWith(path.extname(url.pathname))).text,
+          body: outputFiles.find((x) =>
+            x.path.endsWith(path.extname(url.pathname)),
+          ).text,
           contentType: url.pathname.endsWith(".js")
             ? "text/javascript"
             : "text/css",
@@ -103,7 +105,7 @@ try {
         });
       case "/auth/email-binding": {
         const confirm = body?.get("action") === "confirm";
-        if (confirm) verifiedEmail = body.get("email");
+        if (confirm) verifiedEmail = "challenge@example.test";
         return html(
           `<main><p role="status">${confirm ? "邮箱已验证。" : "请求已提交，请查看邮件。"}</p><form action="/auth/email-binding">${csrf}</form></main><script>window.untrusted=true</script>`,
         );
@@ -141,12 +143,23 @@ try {
   ]);
   await close();
   await by("binding").click();
+  await page.getByLabel("当前密码").fill("synthetic-secret");
+  await by("已有验证码").click();
+  assert.equal(
+    await page.getByLabel("验证码", { exact: true }).inputValue(),
+    "",
+  );
+  await page.getByLabel("验证码", { exact: true }).fill("000000");
+  await by("更改邮箱或重新请求").click();
+  assert.equal(await page.getByLabel("当前密码").inputValue(), "");
   await page.getByLabel("邮箱", { exact: true }).fill("person@example.test");
   await page.getByLabel("当前密码").fill("synthetic-pass");
   await by("请求验证码").click();
   await page.getByLabel("验证码", { exact: true }).fill("123456");
   await by("验证邮箱").click();
   await page.getByText("邮箱已验证。").waitFor();
+  await page.getByText("已验证邮箱 · challenge@example.test").waitFor();
+  assert.equal(posts[2][1].email, undefined);
   assert.equal(posts[1][1].action, "issue");
   assert.equal(posts[2][1].code, "123456");
   assert.equal(posts[2][1].password, undefined);

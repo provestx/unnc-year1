@@ -374,13 +374,13 @@ try {
   assert.equal(revoked.status(), 200);
   await button("下载含答案完整版 ZIP · 4 份").click();
   await page
-    .getByText(/已变更或撤回/)
+    .getByText(/已变更或移入回收站/)
     .first()
     .waitFor();
   await button("预览试卷").click();
   await page
     .locator(".exam-file-notice")
-    .filter({ hasText: /已变更或撤回/ })
+    .filter({ hasText: /已变更或移入回收站/ })
     .nth(1)
     .waitFor();
   assert.equal(await page.locator(".exam-document").count(), 0);

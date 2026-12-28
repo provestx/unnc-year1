@@ -160,6 +160,8 @@ try {
       requests.push(url.origin);
       return route.abort();
     }
+    if (url.pathname === "/api/local/v2/learning/review-attempt")
+      return route.fulfill({ status: 200, json: { sessionId: null } });
     if (url.pathname === "/api/local/v2/learning/review-target") {
       reviewReads.push({
         sessionId: url.searchParams.get("sessionId"),
@@ -454,7 +456,7 @@ try {
     await page.getByLabel("任务搜索").fill("合成任务");
     const start = calls.length;
     await card("overdue")
-      .getByRole("button", { name: "归档", exact: true })
+      .getByRole("button", { name: "移入回收站", exact: true })
       .evaluate((button) => {
         button.click();
         button.click();
@@ -465,7 +467,7 @@ try {
     assert.equal(calls.length, start + 1, "double click creates one request");
     assert.equal(
       await card("overdue")
-        .getByRole("button", { name: "正在归档…", exact: true })
+        .getByRole("button", { name: "正在移入回收站…", exact: true })
         .isDisabled(),
       true,
     );
@@ -481,7 +483,7 @@ try {
     );
     reply = null;
     await card("overdue")
-      .getByRole("button", { name: "归档", exact: true })
+      .getByRole("button", { name: "移入回收站", exact: true })
       .click();
     await page.waitForFunction(() =>
       document.querySelector('[aria-busy="true"]'),
@@ -493,17 +495,20 @@ try {
     );
     assert.deepEqual(calls[start].patch, { archived: true });
     release();
-    await page.getByText(/“合成任务 overdue”已归档/).waitFor();
+    await page.getByText(/“合成任务 overdue”已移入回收站/).waitFor();
     assert.equal(await card("overdue").count(), 0);
     assert.equal(await page.getByLabel("任务课程筛选").inputValue(), courseId);
     assert.equal(await page.getByLabel("任务搜索").inputValue(), "合成任务");
     await page
-      .getByRole("button", { name: "已归档（1）", exact: true })
+      .getByRole("button", { name: "回收站（1）", exact: true })
       .click();
     await card("overdue")
       .getByRole("button", { name: "详情", exact: true })
       .click();
-    assert.match(await page.getByRole("dialog").innerText(), /已归档 · 可恢复/);
+    assert.match(
+      await page.getByRole("dialog").innerText(),
+      /已移入回收站 · 可恢复/,
+    );
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "恢复", exact: true })
@@ -520,7 +525,9 @@ try {
       "detail stays open across restoration",
     );
     assert.equal(
-      (await page.getByRole("dialog").innerText()).includes("已归档 · 可恢复"),
+      (await page.getByRole("dialog").innerText()).includes(
+        "已移入回收站 · 可恢复",
+      ),
       false,
     );
     await page.getByRole("button", { name: "关闭任务详情" }).click();
@@ -530,7 +537,7 @@ try {
   await reset();
   const beforeUncertain = calls.length;
   await card("today")
-    .getByRole("button", { name: "归档", exact: true })
+    .getByRole("button", { name: "移入回收站", exact: true })
     .click();
   await page.waitForFunction(() =>
     document.querySelector('[aria-busy="true"]'),
@@ -555,14 +562,14 @@ try {
   assert.equal(await card("today").isVisible(), true);
   reply = null;
   await card("today")
-    .getByRole("button", { name: "归档", exact: true })
+    .getByRole("button", { name: "移入回收站", exact: true })
     .click();
   await page.waitForFunction(() =>
     document.querySelector('[aria-busy="true"]'),
   );
   assert.deepEqual(calls.at(-1), calls[beforeUncertain]);
   release();
-  await page.getByText(/“合成任务 today”已归档/).waitFor();
+  await page.getByText(/“合成任务 today”已移入回收站/).waitFor();
   checks.push(
     "列表/看板删除即时反馈、防重、失败原项恢复及同 UUID 重试，保留课程/搜索，详情中恢复保持状态；202 不假确认",
   );
@@ -573,7 +580,7 @@ try {
     const button = page
       .locator(".task-center-card[data-next]")
       .getByRole("button", {
-        name: field === "completed" ? "完成" : "归档",
+        name: field === "completed" ? "完成" : "移入回收站",
         exact: true,
       });
     await button.evaluate((button) => {
@@ -606,7 +613,7 @@ try {
     );
     if (field === "archived") {
       await page
-        .getByRole("button", { name: "已归档（1）", exact: true })
+        .getByRole("button", { name: "回收站（1）", exact: true })
         .click();
       assert.equal(await card("overdue").isVisible(), true);
     }
@@ -747,6 +754,27 @@ try {
     "备注真实保存接口、防重/失败同请求重试、冲突保留草稿、关闭保护、迟到来源不覆盖备注；真实来源名称/位置/跳转",
   );
 
+  await reset();
+  await card("today")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await dialog
+    .getByRole("textbox", { name: "任务备注", exact: true })
+    .fill("同时保存的备注");
+  await dialog.getByRole("button", { name: "编辑任务", exact: true }).click();
+  assert.equal(await page.getByRole("dialog").count(), 1);
+  await dialog.getByLabel("任务名称", { exact: true }).fill("同时保存的标题");
+  const update = page.waitForRequest((request) =>
+    request.url().endsWith("/api/local/v2/tasks/save"),
+  );
+  await dialog.getByRole("button", { name: "保存任务", exact: true }).click();
+  const patch = (await update).postDataJSON().patch;
+  assert.equal(patch.notes, "同时保存的备注");
+  assert.equal(patch.title, "同时保存的标题");
+  release();
+  await dialog.waitFor({ state: "hidden" });
+  checks.push("详情内同次保存备注与任务字段");
+
   const many = Array.from({ length: 29 }, (_, i) =>
     task(
       "many" + i,
@@ -789,7 +817,7 @@ try {
   // The transport returns this synthetic task's matching durable acknowledgement.
   const lastTask = task("page12", "2026-10-13");
   await card("page12")
-    .getByRole("button", { name: "归档", exact: true })
+    .getByRole("button", { name: "移入回收站", exact: true })
     .click();
   await page.waitForFunction(() =>
     document.querySelector('[aria-busy="true"]'),
@@ -808,7 +836,7 @@ try {
     },
   };
   release();
-  await page.getByText(/“合成任务 page12”已归档/).waitFor();
+  await page.getByText(/“合成任务 page12”已移入回收站/).waitFor();
   assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
   assert.equal(await page.locator(".task-center-card").count(), 12);
   reply = null;
@@ -817,7 +845,6 @@ try {
     Array.from({ length: 25 }, (_, i) => task("done" + i, null, true)),
   );
   await page.getByLabel("任务完成状态").selectOption("all");
-  await page.locator(".task-completed summary").click();
   const doneSeen = [];
   for (let i = 0; i < 3; i++) {
     doneSeen.push(
@@ -851,8 +878,20 @@ try {
       },
     }),
   ]);
+  assert.equal(
+    await card("linked")
+      .getByRole("button", { name: "完成", exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(
+    await card("linked")
+      .getByRole("button", { name: "编辑", exact: true })
+      .count(),
+    0,
+  );
   await card("linked")
-    .getByRole("button", { name: "详情", exact: true })
+    .getByRole("button", { name: "查看复习安排", exact: true })
     .click();
   await page.getByRole("button", { name: "开始复习", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "复习暂未开启" }).waitFor();
@@ -884,7 +923,7 @@ try {
     ],
   );
   await card("linked")
-    .getByRole("button", { name: "详情", exact: true })
+    .getByRole("button", { name: "查看复习安排", exact: true })
     .click();
   await page.getByRole("button", { name: "开始复习", exact: true }).click();
   await page.waitForFunction(
@@ -918,7 +957,7 @@ try {
   await fit();
   await reset([]);
   await page
-    .getByText("没有匹配任务。可调整课程、完成状态或搜索条件。", {
+    .getByText("还没有任务。选择「新增任务」安排第一项待办。", {
       exact: true,
     })
     .waitFor();

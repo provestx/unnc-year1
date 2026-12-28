@@ -171,6 +171,30 @@ try {
     await ledger.getByRole("button", { name: /未定日/ }).click();
     await ledger.getByRole("button", { name: "调整日期", exact: true }).click();
   }
+  const stale = await browser.newPage();
+  await stale.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+  await editUndated(stale);
+  const staleEditor = stale.getByRole("dialog", { name: "调整复习日期" });
+  const typedDate = staleEditor.getByLabel("复习日期", { exact: true });
+  await typedDate.press("ArrowUp");
+  await typedDate.fill("2026-12-13");
+  await stale.evaluate(() => window.finishTask({}));
+  await staleEditor
+    .getByRole("alert")
+    .filter({ hasText: /复习安排已更新.*2026-12-31/ })
+    .waitFor();
+  assert.equal(await typedDate.inputValue(), "2026-12-13");
+  assert.equal(await typedDate.isDisabled(), true);
+  for (const name of ["保存日期", "取消安排"]) {
+    assert.equal(
+      await staleEditor.getByRole("button", { name }).isDisabled(),
+      true,
+    );
+  }
+  await staleEditor.getByRole("button", { name: "关闭日期调整" }).click();
+  assert.equal(calls.length, 0);
+  await stale.close();
+
   const sourceCheck = await browser.newPage();
   await sourceCheck.goto(
     `http://127.0.0.1:${server.address().port}/?calendar=1`,
@@ -190,7 +214,15 @@ try {
   );
   assert.equal(calls.length, 0);
   await sourceCheck.evaluate(() => window.setAvailable(true));
-  await sourceEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+  const dateInput = sourceEdit.getByLabel("复习日期", { exact: true });
+  await dateInput.focus();
+  await dateInput.press("ArrowUp");
+  await dateInput.fill("2026-12-13");
+  await sourceEdit
+    .getByRole("button", { name: "保存日期", exact: true })
+    .waitFor();
+  assert.equal(calls.length, 0);
+  await dateInput.press("Enter");
   await closeUnconfirmed(sourceEdit);
   await sourceCheck.getByRole("region", { name: "待确认的复习排期" }).waitFor();
   assert.equal(calls.length, 1);

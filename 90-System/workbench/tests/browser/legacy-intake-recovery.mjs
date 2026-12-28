@@ -240,8 +240,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .filter({ hasText: "legacy-ready.pdf" });
   await draftRow.getByText("上传名额：不占用", { exact: true }).waitFor();
   await draftRow.getByText("执行名额：不占用", { exact: true }).waitFor();
-  assert.match(await draftRow.textContent(), /等待核对并确认归档/);
-  await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
+  assert.match(await draftRow.textContent(), /等待核对并保存到课程/);
+  await draftRow.getByRole("button", { name: "继续核对并保存" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "只保存资料" }).waitFor();
   const primaryStyle = await dialog
@@ -298,7 +298,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
   await page.waitForFunction(() => window.protected === true);
   await dialog.getByRole("button", { name: "关闭核对" }).click();
-  await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
+  await draftRow.getByRole("button", { name: "继续核对并保存" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
@@ -330,7 +330,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .getByText("解析完成！请核对课件信息后保存入库。", { exact: false })
     .waitFor();
   await dialog
-    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
+    .getByText("请核对资料分类。", { exact: true })
     .waitFor();
   await dialog
     .getByText("识别结果附有提示，需要核对下方保留的原始提示。", {
@@ -343,7 +343,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     })
     .waitFor();
   await dialog
-    .getByText("已保留 1 道练习题，确认归档时一并保存。", { exact: true })
+    .getByText("已保留 1 道练习题，保存到课程时一并添加。", { exact: true })
     .waitFor();
   await dialog
     .getByText("本次只保存资料，不新增待办。", { exact: true })
@@ -359,7 +359,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
   await dialog.getByRole("button", { name: "只保存资料" }).click();
-  await automatic.getByRole("button", { name: "查看归档资料" }).waitFor();
+  await automatic.getByRole("button", { name: "查看保存到课程" }).waitFor();
   const retained = await f.read(f.automaticDraft.intakeId);
   assert.deepEqual(retained.draft.value.warnings, originalWarnings);
   assert.deepEqual(
@@ -369,9 +369,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const beforeView = calls.length;
   delayArchivedRead = true;
   failArchivedRead = true;
-  await automatic.getByRole("button", { name: "查看归档资料" }).click();
+  await automatic.getByRole("button", { name: "查看保存到课程" }).click();
   const archivedDialog = page.getByRole("dialog", {
-    name: "已归档资料",
+    name: "已保存的资料",
     exact: true,
   });
   await archivedDialog
@@ -389,7 +389,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   fs.mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: evidence + "/archived-loading-390.png" });
   await archivedDialog
-    .getByText("资料记录读取失败，尚不能判断归档状态。", { exact: true })
+    .getByText("资料记录读取失败，尚不能判断保存状态。", { exact: true })
     .waitFor();
   await page.screenshot({ path: evidence + "/archived-failed-390.png" });
   assert.equal(
@@ -402,7 +402,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .getByRole("button", { name: "重新读取资料记录", exact: true })
     .click();
   await archivedDialog
-    .getByText("资料已归档，当前为只读详情。", { exact: true })
+    .getByText("资料已保存到课程，当前为只读详情。", { exact: true })
     .waitFor();
   const loadedBox = await archivedDialog.boundingBox();
   assert.ok(
@@ -642,7 +642,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const discardRow = history
     .locator("li")
     .filter({ hasText: "legacy-discard-eight.pdf" });
-  const clearLabel = "取消并清除草稿和未归档题";
+  const clearLabel = "取消并清除草稿和未保存题";
   await discardRow
     .getByRole("button", { name: clearLabel, exact: true })
     .waitFor();
@@ -654,7 +654,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await page.waitForFunction(() => window.protected === false);
   assert.match(
     prompts.at(-1),
-    /8 道未归档题目.*无法保证恢复.*历史记录保留.*不是移入回收站/,
+    /8 道未保存题目.*无法保证恢复.*历史记录保留.*不是移入回收站/,
   );
   assert.equal(
     calls.slice(beforeDecline).every((call) => call.method === "GET"),
@@ -843,7 +843,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal((await f.status(continuingId)).state, "awaiting_confirmation");
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
   await dialog.waitFor({ state: "hidden" });
-  await queuedReview.getByText("已归档", { exact: true }).waitFor();
+  await queuedReview.getByText("已保存到课程", { exact: true }).waitFor();
   const retried = calls.filter(
     (call) =>
       call.url.endsWith("/confirm") && call.input.intakeId === continuingId,

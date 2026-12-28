@@ -276,7 +276,7 @@ export function Selection({
             <p>
               {files.length
                 ? "没有匹配的资料，筛选不会改变已选内容。"
-                : "请先在课程中上传并归档资料。"}
+                : "请先上传资料并保存到课程。"}
             </p>
           )}
         </div>
@@ -386,15 +386,15 @@ export function Selection({
         {!!toScan.length && (
           <small>
             OCR
-            仅识别所选范围内尚未处理的页面。页码留空时识别整份资料。完成后将自动分析，计入
-            AI 用量。
+            仅识别所选范围内尚未处理的页面。页码留空时识别整份资料。识别完成后将自动交给
+            AI 分析。
           </small>
         )}
         <div className="exam-actions">
           <small role="status">
             {reason ||
               (reuse
-                ? "上次分析仍可用，重新分析会增加 AI 用量。"
+                ? "可沿用上次的分析。重新分析会再次向 AI 发送资料。"
                 : "确认" +
                   (mode === "mock" ? "考点和题型" : "章节") +
                   "后再生成。")}

@@ -1731,6 +1731,26 @@
   min-width: 0;
 }
 
+#workbench-main .today-shelf-disclosure > summary,
+#workbench-main .practice-shelf-header {
+  cursor: pointer;
+  color: var(--academic-ink, #152f47);
+  font-weight: 600;
+}
+#workbench-main .today-shelf-disclosure > summary {
+  padding: 12px 4px;
+}
+#workbench-main .practice-shelf-header::before {
+  content: "▸";
+}
+#workbench-main details[open] > .practice-shelf-header::before {
+  content: "▾";
+}
+#workbench-main details:not([open]) > .practice-shelf-header {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
 #workbench-main .practice-shelf-header {
   display: flex;
   align-items: baseline;
@@ -1750,6 +1770,7 @@
 }
 
 #workbench-main .practice-shelf-header span {
+  margin-inline-start: auto;
   font-size: 12px;
   color: var(--academic-muted, #536675);
   font-variant-numeric: tabular-nums;

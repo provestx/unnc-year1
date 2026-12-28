@@ -31,7 +31,7 @@ export function FocusClock({
   if (!active)
     return remaining === sessionLength && !end ? null : (
       <button className="focus-return" type="button" onClick={onOpen}>
-        自习 · {remaining ? time : "计时结束"}
+        专注 · {remaining ? time : "计时结束"}
       </button>
     );
   return (
@@ -42,7 +42,7 @@ export function FocusClock({
           : remaining === 0
             ? "本轮结束"
             : remaining === sessionLength
-              ? "开始一轮自习"
+              ? "开始一轮专注"
               : "本轮已暂停"
       }
       className="studio-flow-clock"
@@ -144,7 +144,7 @@ export function FocusClock({
             ? "可以休息片刻，或选择下一轮时长。"
             : remaining !== sessionLength
               ? "可继续计时。选择新时长会重新计时。"
-              : "选择时长后开始。离开自习页，仍可通过计时入口返回。"}
+              : "选择时长后开始。切换页面后可从计时入口返回。"}
       </p>
     </StudyPanel>
   );

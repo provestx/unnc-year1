@@ -1,5 +1,10 @@
 "use client";
 
+import { taskRouteId } from "../../lib/workbench-state.mjs";
+import type { Task } from "../../lib/workbench-types";
+import { confirmedSiteTask } from "../../lib/site-task-save";
+import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
+import { invalidatePrivateReads } from "../../lib/device-result-cache";
 import { useEffect, useState } from "react";
 import { useRetainedOperation } from "../../hooks/use-retained-state";
 import { removeResourceResults } from "../../lib/device-result-cache";
@@ -16,6 +21,8 @@ import {
 
 type ArchiveState = {
   phase: "pending" | "failed" | "conflict" | "complete";
+  reviews?: Task[];
+  reviewNotice?: string;
   revision: string;
   queue: LearningMutationQueue;
   session?: LearningSession;
@@ -72,12 +79,87 @@ class PracticeArchiveOperations {
     }
     if (changed) this.notify();
   }
+  private async cancelLinked(
+    session: LearningSession,
+    reviews: Task[],
+    refresh?: () => void,
+  ) {
+    const finish = privateWriteCoordinator.begin(
+      JSON.stringify([this.accountId, this.csrfToken]),
+      ["tasks:"],
+    );
+    let count = 0;
+    try {
+      for (const task of reviews) {
+        const link = task.reviewLink;
+        if (
+          !task.version ||
+          !link ||
+          task.archived ||
+          task.completed ||
+          link.sessionId !== session.sessionId ||
+          link.materialVersionId !==
+            session.source.selection.materialVersionId ||
+          !session.answers.some(
+            (a) =>
+              a.answerId === link.answerId && a.questionId === link.questionId,
+          ) ||
+          this.controller.signal.aborted
+        )
+          break;
+        const input = {
+          kind: "update" as const,
+          opId: crypto.randomUUID(),
+          pageId: taskRouteId(task),
+          baseVersion: task.version,
+          patch: { archived: true },
+        };
+        const response = await fetch("/api/local/v2/tasks/save", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": this.csrfToken,
+          },
+          body: JSON.stringify(input),
+          signal: AbortSignal.any([
+            this.controller.signal,
+            AbortSignal.timeout(25000),
+          ]),
+        });
+        const saved = confirmedSiteTask(
+          response.status,
+          await response.json(),
+          input,
+        );
+        if (
+          !saved?.archived ||
+          saved.reviewLink?.answerId !== link.answerId ||
+          saved.reviewLink?.sessionId !== link.sessionId
+        )
+          break;
+        count++;
+      }
+    } catch {
+      /* A missing task receipt must not replay the practice archive. */
+    } finally {
+      finish();
+      if (!this.controller.signal.aborted) {
+        invalidatePrivateReads(this.accountId, ["tasks:"]);
+        refresh?.();
+      }
+    }
+    if (count !== reviews.length)
+      return `练习已移入回收站，已确认取消 ${count}/${reviews.length} 项复习。请在任务中心核对其余安排。`;
+  }
   async start(
     id: string,
     revision: string,
     entry?: LearningHistory[number],
     position?: number,
     materialVersionId?: string,
+    reviews?: Task[],
+    refresh?: () => void,
   ) {
     const prior = this.items.get(id);
     if (prior?.phase === "pending" || prior?.phase === "complete") return;
@@ -107,6 +189,9 @@ class PracticeArchiveOperations {
       };
       this.items.set(id, item);
     }
+    // A retry reuses only the review choices that accompanied this write.
+    if (!item.queue.hasPending && item.phase !== "conflict")
+      item.reviews = reviews;
     if (item.phase === "conflict") {
       item.phase = "pending";
       this.notify();
@@ -140,6 +225,11 @@ class PracticeArchiveOperations {
           });
       if (result.session.state !== "archived")
         throw new Error("unexpected archive state");
+      // Keep partial task results with this revision's archive. Restoration
+      // and confirmed history reconciliation retire the entire item.
+      item.reviewNotice = item.reviews?.length
+        ? await this.cancelLinked(result.session, item.reviews, refresh)
+        : undefined;
       item.phase = "complete";
       item.session = result.session;
       removeResourceResults(this.accountId, id);
@@ -174,13 +264,4 @@ export function usePracticeArchive(accountId: string, csrfToken: string) {
     };
   }, [operations]);
   return operations;
-}
-
-export function confirmPracticeArchive(readOnly: boolean) {
-  return window.confirm(
-    (readOnly
-      ? "删除这份练习记录？原资料和作答会保留，当前资料不可用时暂不能恢复。"
-      : "删除这份练习记录？原资料和作答会保留，记录可在保留期内恢复。") +
-      "已安排的复习不会取消，可能暂时从日历隐藏。可到任务中心改期或取消。",
-  );
 }

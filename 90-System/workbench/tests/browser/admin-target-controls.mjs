@@ -216,16 +216,17 @@ async function geometry(locator) {
       height: rect.height,
       border: parseFloat(style.borderTopWidth),
       background: style.backgroundColor,
-      hit:
+      hit: element.contains(
         document.elementFromPoint(
           rect.x + rect.width / 2,
           rect.y + rect.height / 2,
-        ) === element,
+        ),
+      ),
     };
   });
 }
 
-test("visible query controls and reachable enabled select at desktop and mobile widths", async (t) => {
+test("visible query controls and reachable role confirmation at desktop and mobile widths", async (t) => {
   for (const width of [1100, 390]) {
     await t.test(`${width}px`, async (t) => {
       const { page, calls } = await open(t, width);

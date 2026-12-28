@@ -49,11 +49,12 @@ export function AccountStatusView({
   ]);
   const reading = enabled && !!csrfToken && settledRead !== readKey;
   const beginResultReadRef = useRef(beginResultRead);
-  beginResultReadRef.current = beginResultRead;
+  useEffect(() => {
+    beginResultReadRef.current = beginResultRead;
+  }, [beginResultRead]);
   const readGeneration = useRef(0);
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) {
-      if (!enabled || !csrfToken) setSettledRead(readKey);
       return;
     }
     const generation = ++readGeneration.current;
@@ -148,7 +149,7 @@ export function AccountStatusView({
         <>
           <div className="account-status-metrics">
             <div>
-              <span>今日剩余题数</span>
+              <span>今日剩余批改题数</span>
               <strong>
                 {remaining
                   ? `${remaining.questions} / 100`
@@ -202,7 +203,8 @@ export function AccountStatusView({
           <details className="account-status-details">
             <DisclosureSummary>额度详情</DisclosureSummary>
             <p>
-              批改前会核对本轮题数，已保存的作答保留。今日批改额度按北京时间每日重置。
+              批改前会核对本轮题数，已保存的作答保留。今日批改额度每天北京时间
+              00:00 重置。
             </p>
           </details>
         </>

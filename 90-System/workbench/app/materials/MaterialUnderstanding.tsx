@@ -1005,11 +1005,11 @@ function BoundUnderstanding({
     session?.state === "archived";
   const lockReason =
     session?.state === "archived"
-      ? "这次讲解已经归档，不能继续改这一条。点「开始新提问」即可另开一条。"
+      ? "这次讲解已移入回收站，不能继续改这一条。点「开始新提问」即可另开一条。"
       : resumeReadFailed
         ? "讲解记录还没核对上。先重试读取，避免再发一次请求。"
         : uncertain
-          ? "结果还没确认，正在核对中。点“重新读取当前状态”查看最新结果，查看不会再扣额度。"
+          ? "正在确认结果。重新读取只会查看进度。"
           : pendingJob
             ? explanation
               ? "正在核对理解检查，请稍等。"
@@ -1072,7 +1072,7 @@ function BoundUnderstanding({
                       : "正在生成讲解";
   const progressDetail =
     pollState === "paused"
-      ? "暂时无法读取结果。点下方按钮重新核对一次就行，不会重复提交，也不会再扣额度。"
+      ? "暂时无法读取结果。可以重新读取，不会重复提交。"
       : pollState === "retrying"
         ? "状态读取中断，正在重试读取；不会重复调用模型。"
         : progressStage === "submitting-question"
@@ -2540,7 +2540,7 @@ function BoundUnderstanding({
                         <>
                           <p>
                             {checkAnswer.grade.verdict === "correct"
-                              ? "辅助检查通过（有讲解辅助，不计入掌握情况的检测）。"
+                              ? "理解已过关，下次独立回忆时再巩固一次。"
                               : "还可以再想一想，补答会另外保留。"}
                           </p>
                           <StudyText>{checkAnswer.grade.feedback}</StudyText>

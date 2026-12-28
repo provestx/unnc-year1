@@ -107,7 +107,7 @@ import "./processing-queue.css";
 const labels: Record<UploadQueueItem["state"], string> = {
   queued: "排队中",
   processing: "处理中",
-  archived: "已归档",
+  archived: "已保存到课程",
   deleted: "已移入回收站",
   cancelled: "已取消处理",
   needs_review: "需要核对",
@@ -118,7 +118,7 @@ const labels: Record<UploadQueueItem["state"], string> = {
 const stages = {
   parse: "读取文件",
   recognize: "识别整理",
-  archive: "归档资料",
+  archive: "保存到课程",
 };
 const active = (item: UploadQueueItem) => queueItemIsBackgroundWork(item);
 const attention = (item: UploadQueueItem) => queueItemNeedsAttention(item);
@@ -992,7 +992,7 @@ export function ProcessingQueue({
       const status = await client.status(item.intakeId);
       if (!mounted.current || accountRef.current !== journalAccount) return;
       if (status.state === "committed") {
-        setNotice("资料状态已变为已归档，请查看归档条目。本次未再次提交。");
+        setNotice("资料状态已变为已保存到课程，请查看课程资料。本次未再次提交。");
         invalidateReads();
         void refresh();
         return false;
@@ -1031,7 +1031,7 @@ export function ProcessingQueue({
       if (!mounted.current || accountRef.current !== journalAccount) return;
       archiveIds.delete(key);
       applyArchive(item.intakeId, receipt.materialVersionId);
-      setNotice(`已确认归档：${item.filename}`);
+      setNotice(`已保存到课程：${item.filename}`);
       return true;
     } catch (failure) {
       setCancelErrors((previous) => ({
@@ -1039,8 +1039,8 @@ export function ProcessingQueue({
         [item.intakeId]:
           failure instanceof IntakeClientError &&
           failure.code === "REVISION_CONFLICT"
-            ? "记录已变化，请查看最新状态后再确认归档。"
-            : "归档结果未确认。请刷新进度核对，原件仍保留。",
+            ? "记录已变化，请查看最新状态后再保存到课程。"
+            : "保存结果未确认。请刷新进度核对，原件仍保留。",
       }));
     } finally {
       confirming.current.delete(item.intakeId);
@@ -1111,7 +1111,7 @@ export function ProcessingQueue({
         changeAttempt(intakeId, null);
         setCancelErrors((previous) => ({
           ...previous,
-          [intakeId]: "资料已归档，请在资料管理中处理。",
+          [intakeId]: "资料已保存到课程，请在资料管理中处理。",
         }));
       } else if (current.state === "cancelled") {
         if (current.draft) throw new IntakeClientError("INVALID_RESPONSE");
@@ -1165,8 +1165,8 @@ export function ProcessingQueue({
             attempt.remove
               ? stoppedRetention
                 ? "移出这条已停止的记录。不会重新识别或扣额；超过暂存期的文件可能已经回收。确认移除？"
-                : "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
-              : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
+                : "移除将停止这条待处理记录，并清除未保存的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
+              : "取消将清除这份资料未保存的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
           )
         ) {
           changeAttempt(intakeId, null);
@@ -1185,7 +1185,7 @@ export function ProcessingQueue({
           changeAttempt(intakeId, null);
           setCancelErrors((previous) => ({
             ...previous,
-            [intakeId]: "资料已归档，请在资料管理中处理。",
+            [intakeId]: "资料已保存到课程，请在资料管理中处理。",
           }));
           return;
         }
@@ -1570,7 +1570,7 @@ export function ProcessingQueue({
     },
     {
       id: "ready",
-      title: "已归档，可以继续学习",
+      title: "已保存到课程，可以继续学习",
       description: "查看课程资料，或进入练习页检查题目与生成选项。",
       items: remaining.filter((item) => queueItemIsArchivedReady(item)),
     },
@@ -1656,12 +1656,12 @@ export function ProcessingQueue({
       let confirmed = 0;
       for (const [index, entry] of targets.entries()) {
         if (!mounted.current || accountRef.current !== journalAccount) break;
-        setBatchProgress(`正在确认归档 ${index + 1}/${targets.length}…`);
+        setBatchProgress(`正在保存到课程 ${index + 1}/${targets.length}…`);
         if (await confirmOriginal(entry)) confirmed++;
       }
       const remaining = targets.length - confirmed;
       setNotice(
-        `本批已确认归档 ${confirmed} / ${targets.length} 份。${remaining ? `另有 ${remaining} 份未确认，请核对处理状态。` : ""}`,
+        `本批已保存到课程 ${confirmed} / ${targets.length} 份。${remaining ? `另有 ${remaining} 份未确认，请核对处理状态。` : ""}`,
       );
     })().finally(() => {
       setBatchBusy(false);
@@ -1686,8 +1686,8 @@ export function ProcessingQueue({
       {batchPreview && (
         <StudioResponsiveSheet
           open
-          title="核对本批归档"
-          description="包含筛选结果的所有页。仅归档下列原件，不生成练习题或待办。每份资料独立确认。"
+          title="核对本批保存"
+          description="包含筛选结果的所有页。仅保存下列原件，不生成练习题或待办。每份资料独立确认。"
           onOpenChange={(open) => {
             if (!open) closePreview();
           }}
@@ -1704,7 +1704,7 @@ export function ProcessingQueue({
                   commitBatch(batchPreview);
                 }}
               >
-                确认归档 {batchPreview.length} 份
+                保存到课程 {batchPreview.length} 份
               </Button>
             </>
           }
@@ -1758,7 +1758,7 @@ export function ProcessingQueue({
                 },
                 {
                   id: "archived",
-                  label: "已归档",
+                  label: "已保存到课程",
                   count: summary.archived,
                   tone: "teal",
                 },
@@ -1801,9 +1801,9 @@ export function ProcessingQueue({
                 <Archive size={15} aria-hidden="true" />
                 <ActionPendingLabel
                   pending={batchBusy}
-                  pendingLabel={batchProgress || "正在确认归档…"}
+                  pendingLabel={batchProgress || "正在保存到课程…"}
                 >
-                  {`确认归档 (${batchTargets.length})`}
+                  {`保存到课程 (${batchTargets.length})`}
                 </ActionPendingLabel>
               </Button>
             )}
@@ -1904,9 +1904,9 @@ export function ProcessingQueue({
           !items.some((item) => item.materialVersionId === archivedVersion) && (
             <section
               className="processing-next-card"
-              aria-label="本次归档的下一步"
+              aria-label="本次保存的下一步"
             >
-              <p role="status">资料已归档。</p>
+              <p role="status">资料已保存到课程。</p>
               <ArchivedPracticeButton
                 accountId={
                   principal.kind === "account" ? principal.accountId : ""
@@ -2244,11 +2244,11 @@ export function ProcessingQueue({
                                   ? "暂存已结束"
                                   : item.state === "archived"
                                     ? item.coverage?.textLayerEmptyPages
-                                      ? `已归档 · ${item.coverage.textLayerEmptyPages} 页未提取到文字`
-                                      : "已归档"
+                                      ? `已保存到课程 · ${item.coverage.textLayerEmptyPages} 页未提取到文字`
+                                      : "已保存到课程"
                                     : item.state === "needs_review" &&
                                         !item.generateExercises
-                                      ? "可归档"
+                                      ? "可保存到课程"
                                       : item.state === "needs_review" &&
                                           item.reviewReasons?.length
                                         ? "识别完成"
@@ -2324,11 +2324,11 @@ export function ProcessingQueue({
                               <p className="processing-item-note">
                                 {item.state === "archived"
                                   ? (queueArchivedQuestionNote(item) ??
-                                    "资料已归档。")
+                                    "资料已保存到课程。")
                                   : item.state === "deleted"
                                     ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                     : item.state === "cancelled"
-                                      ? "已取消处理，不会自动整理或归档。"
+                                      ? "已取消处理，不会自动整理或保存。"
                                       : ((active(item) &&
                                         item.visualProgress &&
                                         item.stage === "parse"
@@ -2365,7 +2365,7 @@ export function ProcessingQueue({
                           {item.state === "needs_review" &&
                             !item.generateExercises && (
                               <p className="processing-item-note">
-                                原件已保存，请核对课程后确认归档。
+                                原件已保存，请核对课程后保存到课程。
                               </p>
                             )}
                           {item.state === "needs_review" &&
@@ -2444,9 +2444,9 @@ export function ProcessingQueue({
                                       pending={
                                         rowBusy[item.intakeId] === "archive"
                                       }
-                                      pendingLabel="正在确认归档…"
+                                      pendingLabel="正在保存到课程…"
                                     >
-                                      确认归档
+                                      保存到课程
                                     </ActionPendingLabel>
                                   </Button>
                                 )}
@@ -2759,7 +2759,7 @@ export function ProcessingQueue({
                             item.reviewRequired &&
                             item.generateExercises && (
                               <p className="processing-review-reminder">
-                                可对照原件核对归档内容，不影响继续学习。
+                                可对照原件核对保存内容，不影响继续学习。
                               </p>
                             )}
                           <QueueItemDetails
@@ -2776,7 +2776,7 @@ export function ProcessingQueue({
                           >
                             <DisclosureSummary>
                               {item.state === "archived"
-                                ? "归档详情与管理"
+                                ? "保存详情与管理"
                                 : item.state === "deleted"
                                   ? "资料详情与恢复"
                                   : "处理详情"}
@@ -2802,8 +2802,8 @@ export function ProcessingQueue({
                               <>
                                 <p>
                                   {item.generateExercises
-                                    ? "确认归档会使用已有结果，无需重新识别。"
-                                    : "未生成练习题。确认归档会保存原件，课程使用提交时的选择。"}
+                                    ? "保存到课程会使用已有结果，无需重新识别。"
+                                    : "未生成练习题。将把原件保存到提交时选择的课程。"}
                                 </p>
                                 <ReviewReasons reasons={visibleReasons(item)} />
                               </>
@@ -2901,7 +2901,7 @@ export function ProcessingQueue({
                               managed.materialVersionId && (
                                 <section
                                   className="processing-review"
-                                  aria-label="归档资料管理"
+                                  aria-label="课程资料管理"
                                 >
                                   <div className="processing-review-heading">
                                     <h2>{managed.filename}</h2>
@@ -3041,8 +3041,8 @@ export function ProcessingQueue({
                 {background.getConfirmation(review)?.phase === "unknown"
                   ? "保存结果待确认"
                   : reviewState === "committed"
-                    ? "已归档资料"
-                    : "核对待归档资料"}
+                    ? "已保存的资料"
+                    : "核对待保存到课程"}
               </h2>
               <p id={reviewDescriptionId}>
                 {items.find((item) => item.intakeId === review)?.filename ??
@@ -3159,7 +3159,7 @@ export function ProcessingQueue({
                 setReviewOpen(false);
                 setReview(null);
                 applyArchive(review, receipt.materialVersionId);
-                setNotice("归档已确认，可打开课程资料继续学习。");
+                setNotice("已保存到课程，可打开课程资料继续学习。");
               }}
             />
           </div>

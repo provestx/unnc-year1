@@ -40,7 +40,7 @@ test(testName, async (t) => {
     import {learningArchiveBlockedMessage} from './lib/learning/domain';
     import './app/learning/learning-records.css';
     const entry={sessionId:'synthetic',state:'active',summary:{materialTitle:'Synthetic saved practice title',answeredQuestions:1,totalQuestions:1},mode:'recall'};
-    const session={state:'active',mode:'recall',source:{questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
+    const session={state:'active',mode:'recall',source:{selection:{materialVersionId:'synthetic'},questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
     const noop=()=>{};
     function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),[job,setJob]=useState(null),[error,setError]=useState(''),[archiveCase,setArchiveCase]=useState(null),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);window.setArchiveCase=setArchiveCase;window.setGradeJob=setJob;window.rejectArchive=()=>setError(learningArchiveBlockedMessage);window.refreshes??=0;window.restoreAttempts??=0;const shownEntry=archiveCase?{...entry,state:'archived',summary:{...entry.summary,readOnly:archiveCase.summaryReadOnly??archiveCase.readOnly}}:entry;const shownSession=loaded?{...session,job,...(archiveCase?{state:'archived',readOnly:archiveCase.readOnly}:{})}:null;return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={shownEntry} session={shownSession} busy={!loaded} writing={false} pending={false} error={error} recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={()=>{window.restoreAttempts++}} onRetry={()=>{window.refreshes++;setJob(null);setError('')}}/>}</>}
     createRoot(document.getElementById('root')).render(<App/>);`,
@@ -147,7 +147,7 @@ test(testName, async (t) => {
       close = card.getByRole("button", { name: "关闭练习卡片", exact: true });
     if (copyOnly) {
       await page.evaluate(() => window.setArchiveCase({ readOnly: true }));
-      await card.getByText(/已删除，当前资料不可用，暂不能恢复/).waitFor();
+      await card.getByText(/已移入回收站，请先恢复关联资料/).waitFor();
       assert.equal(
         await card.getByText(/可在保留期内恢复/).count(),
         0,
@@ -165,7 +165,7 @@ test(testName, async (t) => {
       await page.evaluate(() =>
         window.setArchiveCase({ readOnly: false, summaryReadOnly: true }),
       );
-      await card.getByText(/已删除，可在保留期内恢复/).waitFor();
+      await card.getByText(/已移入回收站，可在保留期内恢复/).waitFor();
       assert.equal(
         await restore.isEnabled(),
         true,
@@ -174,7 +174,7 @@ test(testName, async (t) => {
       await page.evaluate(() =>
         window.setArchiveCase({ readOnly: true, summaryReadOnly: false }),
       );
-      await card.getByText(/已删除，当前资料不可用，暂不能恢复/).waitFor();
+      await card.getByText(/已移入回收站，请先恢复关联资料/).waitFor();
       assert.equal(
         await restore.isDisabled(),
         true,
@@ -217,7 +217,7 @@ test(testName, async (t) => {
       }
     }
     const deleteButton = page.getByRole("button", {
-      name: "删除该练习",
+      name: "移入回收站",
       exact: true,
     });
     for (const job of [
@@ -266,12 +266,12 @@ test(testName, async (t) => {
       .getByRole("button", { name: "刷新当前练习", exact: true })
       .click();
     assert.equal(await page.evaluate(() => window.refreshes), 6);
-    await page.getByRole("button", { name: "删除该练习", exact: true }).click();
+    await page.getByRole("button", { name: "移入回收站", exact: true }).click();
     const confirmation = page.getByRole("alertdialog");
     await withinViewport(confirmation, `${width} delete confirmation`);
     await withinViewport(
       confirmation.getByRole("heading", {
-        name: "删除这份练习？",
+        name: "将这份练习移入回收站？",
         exact: true,
       }),
       `${width} delete title`,

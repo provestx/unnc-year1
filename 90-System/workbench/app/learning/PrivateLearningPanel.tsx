@@ -25,7 +25,6 @@ import { beginPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
 import { ControlIcon } from "../../components/control-icon";
 import {
-  Archive,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -46,7 +45,6 @@ import {
   Send,
   Sparkles,
   SquareStop,
-  Trash2,
   Undo2,
   Wallet,
   X,
@@ -71,7 +69,7 @@ import { RecallAnswerPage } from "./RecallAnswerPage";
 import "./practice-picker.css";
 import { resolvePracticeTheme } from "../../lib/learning/practice-theme";
 import { LearningProgressStatus } from "./LearningProgressStatus";
-import type { RecallMode } from "../../lib/workbench-types";
+import type { RecallMode, Task } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
 import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-quota";
@@ -106,7 +104,8 @@ import {
   learningHistoryStatusLabels,
   pendingGradeLabel,
 } from "../../lib/learning/history-status";
-import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
+import { PracticeArchiveAction } from "./PracticeArchiveAction";
+import { usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
 import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
 import { quickQuestionSelection } from "../../lib/learning/quick-question-selection";
@@ -138,6 +137,7 @@ type Props = {
   onSessionOpen?: (sessionId: string) => void;
   onSessionReady?: (sessionId: string, materialVersionId: string) => void;
   onSessionClose?: () => boolean | void;
+  tasks?: Task[];
   onReviewTaskChanged?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
   onPrepareQuestions?: () => void;
@@ -197,6 +197,7 @@ function BoundPrivateLearningPanel({
   onSessionOpen,
   onSessionReady,
   onSessionClose,
+  tasks,
   onReviewTaskChanged,
   onProtectionChange,
   onPrepareQuestions,
@@ -1094,7 +1095,7 @@ function BoundPrivateLearningPanel({
         current.readOnly
           ? "当前练习已刷新，未保存的作答已保留。材料资格已更新，此练习只读，暂不能保存。"
           : current.state === "archived"
-            ? "当前练习已刷新，未保存的作答已保留。此练习已归档，请先核对并恢复练习。"
+            ? "当前练习已刷新，未保存的作答已保留。此练习已移入回收站，请先核对并恢复练习。"
             : "当前本人练习已刷新，未保存的作答已保留。请核对最新记录，再决定是否保存。",
       );
     } catch {
@@ -1450,7 +1451,10 @@ function BoundPrivateLearningPanel({
         setFollowupRead({ id, message: "错题暂时无法读取，请重试。" });
     }
   };
-  const deleteHistoryRecord = (entry: LearningHistory[number]) => {
+  const deleteHistoryRecord = (
+    entry: LearningHistory[number],
+    reviews?: Task[],
+  ) => {
     if (session?.sessionId === entry.sessionId) {
       if (answer || focusDraft || writing || pending) {
         setNotice("请先保存当前作答，再删除这条记录。");
@@ -1469,6 +1473,9 @@ function BoundPrivateLearningPanel({
       entry.revision,
       entry,
       position < 0 ? undefined : position,
+      undefined,
+      reviews,
+      onReviewTaskChanged,
     );
   };
   if (
@@ -2035,8 +2042,23 @@ function BoundPrivateLearningPanel({
             )}
           </div>
         ))}
+      {scopedHistory.map((entry) => {
+        const message = archives.items.get(entry.sessionId)?.reviewNotice;
+        if (!message || (drillHistory && entry.mode !== "drill")) return null;
+        return (
+          <p key={entry.sessionId} role="alert">
+            {entry.summary?.materialTitle &&
+              `《${entry.summary.materialTitle}》`}
+            {message}
+          </p>
+        );
+      })}
       {historyCard && (
         <SavedPracticeDialog
+          principal={principal}
+          csrfToken={csrfToken}
+          tasks={tasks}
+          onMaterial={onMaterial}
           onPrepareReview={onPrepareReview}
           key={historyCard.sessionId}
           entry={historyCard}
@@ -2114,12 +2136,15 @@ function BoundPrivateLearningPanel({
               onSessionOpen?.(session.sessionId);
             }
           }}
-          onDelete={() => {
+          onDelete={(reviews) => {
             if (session && !answer && !focusDraft && !writing && !pending) {
-              deleteHistoryRecord({
-                ...historyCard,
-                revision: session.revision,
-              });
+              deleteHistoryRecord(
+                {
+                  ...historyCard,
+                  revision: session.revision,
+                },
+                reviews,
+              );
               setHistoryCard(null);
             } else setNotice("请先保存当前作答，再删除这条记录。");
           }}
@@ -2182,7 +2207,7 @@ function BoundPrivateLearningPanel({
                     }
                   }}
                 />{" "}
-                显示已删除记录
+                显示回收站记录
               </label>
             )}
             <button
@@ -2210,7 +2235,7 @@ function BoundPrivateLearningPanel({
           ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
-        ) && <p role="status">正在删除练习记录…</p>}
+        ) && <p role="status">正在将练习移入回收站…</p>}
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
@@ -2529,27 +2554,29 @@ function BoundPrivateLearningPanel({
                       }
                     >
                       <DisclosureSummary>更多操作</DisclosureSummary>
-                      <button
-                        type="button"
-                        disabled={locked}
-                        onClick={() => {
-                          const operation = archives.items.get(entry.sessionId);
-                          if (
-                            operation?.phase === "conflict" ||
-                            operation?.queue.hasPending ||
-                            confirmPracticeArchive(
-                              Boolean(entry.summary?.readOnly),
-                            )
-                          ) {
-                            deleteHistoryRecord(entry);
+                      {archives.items.get(entry.sessionId)?.queue.hasPending ||
+                      archives.items.get(entry.sessionId)?.phase ===
+                        "conflict" ? (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={() => deleteHistoryRecord(entry)}
+                        >
+                          核对移入结果
+                        </button>
+                      ) : (
+                        <PracticeArchiveAction
+                          disabled={locked}
+                          principal={principal}
+                          readOnly={entry.summary?.readOnly ?? true}
+                          sessionId={entry.sessionId}
+                          materialVersionId={entry.summary?.materialVersionId}
+                          tasks={tasks}
+                          onConfirm={(reviews) =>
+                            deleteHistoryRecord(entry, reviews)
                           }
-                        }}
-                      >
-                        <ControlIcon icon={Trash2} />
-                        {archives.items.has(entry.sessionId)
-                          ? "重试删除"
-                          : "删除记录"}
-                      </button>
+                        />
+                      )}
                     </details>
                   )}
                 </div>
@@ -2590,8 +2617,8 @@ function BoundPrivateLearningPanel({
             {session.mode === "drill" ? "错题追问 · " : "回忆练习 · "}
             {session.state === "archived"
               ? session.readOnly
-                ? "此练习已删除，当前资料不可用，暂不能恢复。"
-                : "此练习已删除，可在保留期内恢复。"
+                ? "此练习已移入回收站，请先恢复关联资料。"
+                : "此练习已移入回收站，可在保留期内恢复。"
               : historyOnly
                 ? "已保存的练习与反馈。"
                 : "逐题作答并保存。"}
@@ -2807,33 +2834,41 @@ function BoundPrivateLearningPanel({
                     取消当前批改
                   </button>
                 )}
-                <button
-                  type="button"
-                  disabled={
-                    locked ||
-                    (session.state !== "archived" &&
-                      archiveBlockedByGrade(session.job))
-                  }
-                  onClick={() =>
-                    mutationInput &&
-                    void mutate(
-                      session.state === "archived" ? "restore" : "archive",
-                      mutationInput,
-                    )
-                  }
-                >
-                  {session.state === "archived" ? (
-                    <>
-                      <ControlIcon icon={Undo2} />
-                      恢复练习
-                    </>
-                  ) : (
-                    <>
-                      <ControlIcon icon={Archive} />
-                      归档练习
-                    </>
-                  )}
-                </button>
+                {session.state === "archived" ? (
+                  <button
+                    type="button"
+                    disabled={locked || session.readOnly}
+                    onClick={() =>
+                      mutationInput && void mutate("restore", mutationInput)
+                    }
+                  >
+                    <ControlIcon icon={Undo2} />
+                    恢复练习
+                  </button>
+                ) : (
+                  <PracticeArchiveAction
+                    disabled={locked || archiveBlockedByGrade(session.job)}
+                    readOnly={Boolean(session.readOnly)}
+                    principal={principal}
+                    sessionId={session.sessionId}
+                    materialVersionId={
+                      session.source.selection.materialVersionId
+                    }
+                    tasks={tasks}
+                    onConfirm={(reviews) =>
+                      deleteHistoryRecord(
+                        {
+                          sessionId: session.sessionId,
+                          revision: session.revision,
+                          state: session.state,
+                          createdAt: session.createdAt,
+                          updatedAt: session.updatedAt,
+                        },
+                        reviews,
+                      )
+                    }
+                  />
+                )}
                 {session.state !== "archived" &&
                   archiveBlockedByGrade(session.job) && (
                     <>

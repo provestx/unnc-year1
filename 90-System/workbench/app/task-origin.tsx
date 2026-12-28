@@ -15,13 +15,11 @@ export function TaskOrigin({
     <p className="task-origin">
       {task.reviewLink ? (
         <>
-          <strong>已关联练习</strong> ·
-          来自已保存的复习安排。勾选完成只更新待办状态，复习表现以作答记录为准。
+          <strong>已关联练习</strong> · 复习进度随作答自动更新。
         </>
       ) : imported ? (
         <>
-          <strong>资料待办</strong> ·
-          来自归档时保存的资料任务。可在下方核对来源和日期。
+          <strong>资料待办</strong> · 保存课件时添加，可在下方查看来源。
         </>
       ) : task.notionPageId || source?.url ? (
         <>

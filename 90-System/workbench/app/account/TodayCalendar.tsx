@@ -731,7 +731,11 @@ export function TodayCalendar({
                   : (due?.display ?? "未安排日期")}
                 {!task.reviewLink &&
                   task.due &&
-                  ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
+                  (deadlineBasis[taskRouteId(task)] === "source"
+                    ? " · 来自课件"
+                    : deadlineBasis[taskRouteId(task)] === "proposed"
+                      ? " · 自设截止"
+                      : "")}
               </span>
             </button>
             {reviewKind(task) && onScheduleTask && (
@@ -890,15 +894,16 @@ export function TodayCalendar({
 
           <h3>{selected === today ? "今日明细" : selected}</h3>
           <p className="calendar-summary-overview" role="status">
-            截止 {dated.length} 项 · 复习{" "}
+            北京时间 · 截止 {dated.length} 项 · 复习{" "}
             {reviewTasks.length +
               reviews.filter((item) => item.scheduled).length}{" "}
             项
             {reviews.some((item) => !item.scheduled) &&
               ` · 建议 ${reviews.filter((item) => !item.scheduled).length} 项`}
-            {visibleItems.some(
-              ({ task, due }) => task.completed && due?.date === selected,
-            ) &&
+            {selected !== today &&
+              visibleItems.some(
+                ({ task, due }) => task.completed && due?.date === selected,
+              ) &&
               ` · 已完成 ${visibleItems.filter(({ task, due }) => task.completed && due?.date === selected).length} 项`}
             {carried.length > 0 && ` · 逾期 ${carried.length} 项`}
           </p>
@@ -935,9 +940,7 @@ export function TodayCalendar({
           hidden={module !== "tasks"}
         >
           {selected < today && (
-            <p className="calendar-note">
-              历史状态可能不完整；仅显示当前未完成任务。
-            </p>
+            <p className="calendar-note">仅显示仍未完成的任务。</p>
           )}
           {dated.length ? (
             taskList(dated, "当日待办")
@@ -945,7 +948,7 @@ export function TodayCalendar({
             <p>
               {reviewTasks.length
                 ? `${reviewTasks.length} 项复习安排，见${selected === today ? "上方卡片" : "「复习」"}。`
-                : "当天没有待办截止任务。"}
+                : "当天没有到期的待办。"}
             </p>
           ) : calendar?.sourceUnavailable ? (
             <p>任务来源暂时无法核对，请稍后重试。</p>
@@ -958,7 +961,7 @@ export function TodayCalendar({
           )}
           {carried.length > 0 && (
             <details className="calendar-carried">
-              <summary>历史逾期需关注 · {carried.length} 项</summary>
+              <summary>之前未完成 · {carried.length} 项</summary>
               {taskList(carried, "历史逾期")}
             </details>
           )}
@@ -996,7 +999,7 @@ export function TodayCalendar({
           {pendingReviews.length > 0 && onConfirmPendingReview && (
             <section aria-label="待确认的复习排期">
               <h5>待确认的复习排期</h5>
-              <p>原操作可能已经保存；请先核对，任务后续状态不会被改回。</p>
+              <p>核对后会显示最新安排。</p>
               <ul>
                 {pendingReviews.map((item) => (
                   <PendingReviewConfirmation
@@ -1032,11 +1035,7 @@ export function TodayCalendar({
               {(task) => taskList([task])}
             </ReviewDeck>
           )}
-          {selected < today && (
-            <p>
-              复习建议按当前状态计算，历史日期没有保存当时的建议快照；已有任务安排仍按实际日期显示。
-            </p>
-          )}
+          {selected < today && <p>仅保留当时的安排，建议会随复习进度更新。</p>}
           {!calendar || calendar.reviewCoverage === "loading" ? (
             <p className="calendar-status" role="status">
               正在读取复习建议…
@@ -1144,8 +1143,8 @@ export function TodayCalendar({
                           <div>
                             <p>
                               {item.legacyStatus === "previous"
-                                ? "有一项早期复习安排，请查看旧任务并决定是否完成或归档；处理后刷新复习建议。"
-                                : "可能存在旧复习安排，请查看旧任务核对来源；无法确认时可到任务中心检查记录。"}
+                                ? "已有一项早期安排，请先查看旧任务。"
+                                : "请到任务中心核对之前的复习安排。"}
                             </p>
                             {tasks.find(
                               (task) => taskRouteId(task) === item.legacyTaskId,
@@ -1181,7 +1180,7 @@ export function TodayCalendar({
                                 )
                               }
                             >
-                              调整日期或取消安排
+                              改期或取消安排
                             </button>
                           ) : (
                             <p>已安排复习，任务状态待确认。</p>
@@ -1311,8 +1310,7 @@ export function TodayCalendar({
             <div className="calendar-status calendar-review-empty">
               <p>
                 {selected === today ? "今天" : "当天"}已安排{" "}
-                {reviewTasks.length} 项复习，见上方
-                {selected === today ? "复习卡" : "已安排列表"}。
+                {reviewTasks.length} 项复习。
               </p>
               <p>
                 {calendar.reviewCoverage === "partial"
@@ -1322,14 +1320,12 @@ export function TodayCalendar({
             </div>
           ) : calendar.reviewCoverage === "partial" ? (
             <div className="calendar-status calendar-review-empty">
-              <p>记录覆盖不完整，暂未找到可核实的复习建议。</p>
-              <p>可以先去做检测，或去做回忆练习。</p>
+              <p>部分记录暂时不可用，暂未找到复习建议。</p>
               {reviewEmptyNext}
             </div>
           ) : (
             <div className="calendar-status calendar-review-empty">
               <p>当天暂无复习建议。</p>
-              <p>可以先去做检测，或去做回忆练习。</p>
               {reviewEmptyNext}
             </div>
           )}
@@ -1338,7 +1334,7 @@ export function TodayCalendar({
             <details>
               <summary>复习规则</summary>
               <p>
-                不会或答错，尽快再练；独立答对，间隔逐渐拉长。看过提示后需要独立确认；反馈未完成时等待结果。
+                答错或暂时不会的题会优先安排。独立答对后，复习间隔逐渐拉长。
               </p>
             </details>
           </div>

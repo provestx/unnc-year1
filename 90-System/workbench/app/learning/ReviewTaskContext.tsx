@@ -108,13 +108,11 @@ export function ReviewTaskContext({
             <ControlIcon icon={Eye} />
             查看原资料第 {sourcePage} 页
           </button>
-          <p>看过原资料后，请在复测作答条件中标记参考过资料。</p>
         </>
       )}
       {current?.session && (
-        <details open>
+        <details>
           <DisclosureSummary>回看原作答与反馈</DisclosureSummary>
-          <p>看过后，请在复测作答条件中标记参考过资料。</p>
           {answer?.text?.trim() && (
             <>
               <h3>原作答</h3>

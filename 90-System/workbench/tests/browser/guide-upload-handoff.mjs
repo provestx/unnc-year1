@@ -193,7 +193,7 @@ test(
     const row = page.locator(`[data-guide-intake="${intakeId}"]`);
     await row.waitFor();
     await guide
-      .getByRole("heading", { name: "核对这次上传，再确认归档", exact: true })
+      .getByRole("heading", { name: "核对这次上传，再保存到课程", exact: true })
       .waitFor();
     await guide
       .getByRole("button", { name: "定位当前操作", exact: true })
@@ -215,7 +215,7 @@ test(
       `dialog[open][data-guide-review-intake="${intakeId}"]`,
     );
     await review
-      .getByRole("button", { name: "确认归档", exact: true })
+      .getByRole("button", { name: "保存到课程", exact: true })
       .waitFor();
     await until(() => review.locator("[data-first-practice-target]").count());
     await shots("03-needs-review-dialog");
@@ -227,7 +227,7 @@ test(
     await courseSelect.selectOption("");
     assert.equal(
       await review
-        .getByRole("button", { name: "确认归档", exact: true })
+        .getByRole("button", { name: "保存到课程", exact: true })
         .isDisabled(),
       true,
     );
@@ -239,7 +239,7 @@ test(
     );
     await shots("04-review-course-unselected");
     await courseSelect.selectOption(selected.courseId);
-    await review.getByRole("button", { name: "确认归档", exact: true }).click();
+    await review.getByRole("button", { name: "保存到课程", exact: true }).click();
     const archived = await until(async () => {
       const v = (await api("intake/queue")).items.find(
         (i) => i.intakeId === intakeId,

@@ -7,7 +7,7 @@ import {
 } from "../components/studio/workspace";
 import { SessionModelProvider } from "../components/model-provider-name";
 import { lazyView } from "../components/lazy-view";
-import { DisclosureSummary } from "../components/disclosure-summary";
+
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import { WorkbenchBrand } from "../components/workbench-brand";
 import {
@@ -29,7 +29,8 @@ import {
   type NavigationTransition,
 } from "@/hooks/use-workbench-location";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
-import { isRetiredPracticeEntry, taskRouteId } from "@/lib/workbench-state.mjs";
+import { SessionWriteGate } from "@/lib/session-write-gate.mjs";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { resolvePracticeTheme } from "@/lib/learning/practice-theme";
 import { ControlIcon } from "../components/control-icon";
 import {
@@ -235,7 +236,6 @@ const nav = [
   { id: "sync", label: "状态与设置", icon: Link2 },
 ];
 const secondaryPages = [
-  { id: "exams", label: "考试" },
   { id: "monitor", label: "掌握情况" },
   { id: "processing", label: "处理队列" },
 ];
@@ -295,14 +295,6 @@ export default function Workbench() {
 }
 function WorkbenchContent() {
   const shortFormNavigation = useShortFormNavigation();
-  // Capture the retired entry before navigation normalizes its query string.
-  const [retiredPracticeEntry] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return isRetiredPracticeEntry(
-      window.location.pathname,
-      window.location.search,
-    );
-  });
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -315,6 +307,7 @@ function WorkbenchContent() {
   const workspaceRecoveryCount = useRef(0);
   const workspaceRecoveryPending = useRef(false);
   const [workspaceRecoverySignal, setWorkspaceRecoverySignal] = useState(0);
+  const [sessionWrites] = useState(() => new SessionWriteGate());
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
@@ -330,7 +323,7 @@ function WorkbenchContent() {
     scope: string;
     courses: readonly CourseIdentity[];
   } | null>(null);
-  const [showLegacyHistory, setShowLegacyHistory] = useState(false);
+
   const [nativeLearningTarget, setNativeLearningTarget] = useState<{
     scope: string;
     sequence: number;
@@ -578,9 +571,31 @@ function WorkbenchContent() {
         url.origin === window.location.origin &&
         isLimitedPrivateGet(url.pathname);
       const dispatch = () => previousFetch.call(window, input, scopedInit);
-      const sent = limitPrivateGet
-        ? runLimited(privateGetLimiter, dispatch)
-        : dispatch();
+      const grantAtDispatch = confirmedReadScope.current;
+      const routeAtDispatch = window.location.href;
+      const sent =
+        changesPrivateData && sessionWrites.pending
+          ? sessionWrites.dispatch(
+              dispatch,
+              () =>
+                !document.hidden &&
+                routeAtDispatch === window.location.href &&
+                !sessionEnded.current &&
+                !!writeAccountId &&
+                writeAccountId ===
+                  confirmedAccountSession.current?.account.id &&
+                writeSession?.csrfToken ===
+                  confirmedAccountSession.current?.csrfToken &&
+                grantAtDispatch === confirmedReadScope.current &&
+                !document.documentElement.hasAttribute(
+                  "data-workbench-session-hidden",
+                ),
+              init?.signal ??
+                (input instanceof Request ? input.signal : undefined),
+            )
+          : limitPrivateGet
+            ? runLimited(privateGetLimiter, dispatch)
+            : dispatch();
       return sent
         .finally(() => {
           const settled = finishWrite?.();
@@ -653,6 +668,13 @@ function WorkbenchContent() {
         });
     };
     window.fetch = guardedFetch;
+    const discardHeld = () => sessionWrites.discardHeldWrites();
+    const onVisibility = () => {
+      if (document.hidden) discardHeld();
+    };
+    window.addEventListener("pagehide", discardHeld);
+    window.addEventListener("popstate", discardHeld);
+    document.addEventListener("visibilitychange", onVisibility);
     const interactionEvents = [
       "keydown",
       "beforeinput",
@@ -663,11 +685,15 @@ function WorkbenchContent() {
     for (const name of interactionEvents)
       document.addEventListener(name, guardPrivateInteraction, true);
     return () => {
+      discardHeld();
+      window.removeEventListener("pagehide", discardHeld);
+      window.removeEventListener("popstate", discardHeld);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (window.fetch === guardedFetch) window.fetch = previousFetch;
       for (const name of interactionEvents)
         document.removeEventListener(name, guardPrivateInteraction, true);
     };
-  }, []);
+  }, [sessionWrites]);
   const [leaveNotice, setLeaveNotice] = useState("");
   const registerProtection = useCallback(
     (
@@ -887,6 +913,9 @@ function WorkbenchContent() {
     backFromFollowup,
     backToReviewSource,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  useLayoutEffect(() => {
+    sessionWrites.discardHeldWrites();
+  }, [location, sessionWrites]);
   const sourceBackLabel = (key: string, fallback: string) => {
     const item =
       typeof window === "undefined" ? undefined : window.history.state?.[key];
@@ -1145,12 +1174,23 @@ function WorkbenchContent() {
     [],
   );
   const requiresLogin = data?.storageMode === "cloud" || !!account;
+  const accountReady = Boolean(
+    accountSession &&
+    !sessionValidationPending &&
+    !sessionUnconfirmed &&
+    !loggingOut,
+  );
+  const canBindEmail =
+    accountReady &&
+    accountSession?.account.role === "user" &&
+    accountSession.emailMockAvailable;
+  const canInvite = accountReady && accountSession?.emailInvitesAvailable;
   const canManagePasswords =
     accountSession?.account.canResetPasswords === true &&
     !sessionValidationPending &&
     !sessionUnconfirmed &&
     !loggingOut;
-  const canManageSite = stage2?.principal.role === "platform_owner";
+
   const canOpenAdmin =
     !sessionValidationPending &&
     !sessionUnconfirmed &&
@@ -1185,7 +1225,7 @@ function WorkbenchContent() {
       setAccountSession(null);
       setStage2Confirmation(null);
       setPrivateCourses(null);
-      setShowLegacyHistory(false);
+
       setSessionUnconfirmed(false);
       setSessionValidationPending(true);
     });
@@ -1980,6 +2020,8 @@ function WorkbenchContent() {
       const controller = new AbortController(),
         sequence = ++validationSequence;
       validationController = controller;
+      const finishCheck =
+        silent && confirmedSession.current ? sessionWrites.begin() : undefined;
       const current = () => active && sequence === validationSequence;
       const unavailable = () => {
         if (!current() || sessionEnded.current) return;
@@ -2130,6 +2172,7 @@ function WorkbenchContent() {
           }
           confirmedSession.current = true;
           confirmedAccountSession.current = session;
+          finishCheck?.(true);
           const freshWorkspace = pendingWorkspace.current;
           pendingWorkspace.current = null;
           if (freshWorkspace?.account?.id === session.account.id) {
@@ -2281,6 +2324,7 @@ function WorkbenchContent() {
       } finally {
         clearTimeout(timeout);
         controller.abort();
+        finishCheck?.(false);
         if (validationController === controller) validationController = null;
       }
     };
@@ -2339,7 +2383,14 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-auth-expired", login);
       stopResume();
     };
-  }, [login, refresh, suspendSession, revealSession, concealSession]);
+  }, [
+    login,
+    refresh,
+    suspendSession,
+    revealSession,
+    concealSession,
+    sessionWrites,
+  ]);
   useEffect(() => {
     const context = (
       document as Document & {
@@ -2534,7 +2585,9 @@ function WorkbenchContent() {
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
               <h1>无法确认当前账号</h1>
-              <p>登录已过期，请重新登录（当前未保存的内容已暂存）。</p>
+              <p>
+                暂时无法确认账号。请保留此标签页并重试，关闭页面可能丢失未保存的内容。
+              </p>
               <Button
                 disabled={sessionValidationPending}
                 onClick={() => void retrySessionValidation.current?.()}
@@ -2636,11 +2689,9 @@ function WorkbenchContent() {
                   </Button>
                 </AccountActionDialog>
               )}
-              {accountSession?.emailMockAvailable &&
-                !accountSession.verifiedEmail &&
-                !sessionValidationPending &&
-                !sessionUnconfirmed &&
-                !loggingOut && (
+              {accountSession &&
+                canBindEmail &&
+                !accountSession.verifiedEmail && (
                   <AccountActionDialog
                     session={accountSession}
                     action="binding"
@@ -2655,21 +2706,18 @@ function WorkbenchContent() {
                     </Button>
                   </AccountActionDialog>
                 )}
-              {accountSession?.emailInvitesAvailable &&
-                !sessionValidationPending &&
-                !sessionUnconfirmed &&
-                !loggingOut && (
-                  <AccountActionDialog session={accountSession} action="invite">
-                    <Button
-                      className="account-logout min-h-11"
-                      variant="ghost"
-                      type="button"
-                    >
-                      <Mail size={16} aria-hidden="true" />
-                      指定邮箱邀请
-                    </Button>
-                  </AccountActionDialog>
-                )}
+              {accountSession && canInvite && (
+                <AccountActionDialog session={accountSession} action="invite">
+                  <Button
+                    className="account-logout min-h-11"
+                    variant="ghost"
+                    type="button"
+                  >
+                    <Mail size={16} aria-hidden="true" />
+                    指定邮箱邀请
+                  </Button>
+                </AccountActionDialog>
+              )}
               <Button
                 variant="ghost"
                 className="account-logout"
@@ -2820,7 +2868,9 @@ function WorkbenchContent() {
                   <a
                     className="studio-icon-btn"
                     href="/hub"
-                    title="UNNC 资料与实用工具箱"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="在新标签页打开工具箱"
                   >
                     工具箱
                   </a>
@@ -2835,23 +2885,20 @@ function WorkbenchContent() {
                       管理
                     </button>
                   )}
-                  {accountSession?.emailInvitesAvailable &&
-                    !sessionValidationPending &&
-                    !sessionUnconfirmed &&
-                    !loggingOut && (
-                      <AccountActionDialog
-                        session={accountSession}
-                        action="invite"
+                  {accountSession && canInvite && (
+                    <AccountActionDialog
+                      session={accountSession}
+                      action="invite"
+                    >
+                      <button
+                        type="button"
+                        className="studio-icon-btn"
+                        title="指定邮箱邀请"
                       >
-                        <button
-                          type="button"
-                          className="studio-icon-btn"
-                          title="指定邮箱邀请"
-                        >
-                          邀请
-                        </button>
-                      </AccountActionDialog>
-                    )}
+                        邀请
+                      </button>
+                    </AccountActionDialog>
+                  )}
                   <button
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
@@ -2928,6 +2975,15 @@ function WorkbenchContent() {
               }
             >
               <SiteMaintenance
+                key={stage2ScopeKey}
+                courseScope={
+                  stage2?.principal.kind === "account"
+                    ? {
+                        accountId: stage2.principal.accountId,
+                        grantRevision: stage2.principal.grantRevision,
+                      }
+                    : undefined
+                }
                 courses={
                   privateCourses?.scope === stage2ScopeKey
                     ? privateCourses.courses
@@ -3379,7 +3435,7 @@ function WorkbenchContent() {
                         }
                       />
                     ) : (
-                      <p role="status">请先登录后使用考试功能。</p>
+                      <p role="status">请登录后查看考前讲义与模拟卷。</p>
                     ))}
                   {view === "monitor" &&
                     stage2 &&
@@ -3764,6 +3820,7 @@ function WorkbenchContent() {
                       }
                     >
                       <Stage2Workspace
+                        reviewTasks={data.tasks}
                         onFollowupBack={backFromFollowup}
                         followupBackLabel={sourceBackLabel(
                           "workbenchFollowupSource",
@@ -3828,15 +3885,6 @@ function WorkbenchContent() {
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
                         pentry={location.pentry}
-                        onExams={
-                          learningOpen
-                            ? (course) =>
-                                navigate({
-                                  view: "exams",
-                                  course: course ?? "",
-                                })
-                            : undefined
-                        }
                         onPracticeHistory={(mode) => openHistory("", "", mode)}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey
@@ -4096,6 +4144,9 @@ function WorkbenchContent() {
                           />
                         ) : historicalReadRequested ? null : (
                           <PrivateLearningPanel
+                            tasks={data.tasks}
+                            onReviewTaskChanged={onReviewTasksChanged}
+                            onMaterial={openNativeMaterial}
                             principal={stage2.principal}
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
@@ -4165,29 +4216,60 @@ function WorkbenchContent() {
                         onCourses={() => navigate({ view: "courses" })}
                       />
                     )}{" "}
-                  {view === "sync" && accountSession?.verifiedEmail && (
-                    <section className="settings-card" aria-label="已验证邮箱">
-                      <h2>登录邮箱</h2>
-                      <p>已验证邮箱：{accountSession.verifiedEmail}</p>
-                      {accountSession.emailMockAvailable &&
-                        !sessionValidationPending &&
-                        !sessionUnconfirmed &&
-                        !loggingOut && (
-                          <AccountActionDialog
-                            session={accountSession}
-                            action="binding"
-                          >
-                            <button
-                              type="button"
-                              className="settings-text-button"
-                            >
-                              <ControlIcon icon={Mail} />
-                              更改邮箱
-                            </button>
-                          </AccountActionDialog>
+                  {view === "sync" &&
+                    accountSession &&
+                    accountReady &&
+                    (accountSession.verifiedEmail ||
+                      canBindEmail ||
+                      canManagePasswords ||
+                      canInvite) && (
+                      <section
+                        className="settings-card"
+                        aria-label="账号与安全"
+                      >
+                        <h2>账号与安全</h2>
+                        {accountSession.verifiedEmail && (
+                          <p>已验证邮箱：{accountSession.verifiedEmail}</p>
                         )}
-                    </section>
-                  )}
+                        <div className="flex flex-wrap gap-2">
+                          {canBindEmail && (
+                            <AccountActionDialog
+                              session={accountSession}
+                              action="binding"
+                            >
+                              <Button variant="outline" type="button">
+                                <ControlIcon icon={Mail} />
+                                {accountSession.verifiedEmail
+                                  ? "更改邮箱"
+                                  : "验证邮箱"}
+                              </Button>
+                            </AccountActionDialog>
+                          )}
+                          {canManagePasswords && (
+                            <AccountActionDialog
+                              session={accountSession}
+                              action="reset"
+                            >
+                              <Button variant="outline" type="button">
+                                <ControlIcon icon={KeyRound} />
+                                密码重置
+                              </Button>
+                            </AccountActionDialog>
+                          )}
+                          {canInvite && (
+                            <AccountActionDialog
+                              session={accountSession}
+                              action="invite"
+                            >
+                              <Button variant="outline" type="button">
+                                <ControlIcon icon={Mail} />
+                                指定邮箱邀请
+                              </Button>
+                            </AccountActionDialog>
+                          )}
+                        </div>
+                      </section>
+                    )}
                   {view === "sync" && (
                     <AccountStatusView
                       key={stage2ScopeKey}

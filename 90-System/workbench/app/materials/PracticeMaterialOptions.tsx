@@ -24,7 +24,7 @@ export function MaterialDirectoryLabel({
           {item.displayName && item.displayName !== item.filename && (
             <span>{item.filename} · </span>
           )}
-          {count ? `${count} 题 · ` : ""}已归档{" "}
+          {count ? `${count} 题 · ` : ""}已保存到课程 · 北京时间{" "}
           <time dateTime={item.committedAt}>
             {new Date(item.committedAt).toLocaleDateString("zh-CN", {
               timeZone: "Asia/Shanghai",

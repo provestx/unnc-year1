@@ -3,7 +3,7 @@ import {
   Home,
   BookOpen,
   Lightbulb,
-  PenLine,
+  PenLine,GraduationCap,
   ListTodo,
   History,
   ChartNoAxesCombined,
@@ -25,13 +25,14 @@ export const primarySections = [
   { id: "today", label: "今天", short: "今天", icon: Home },
   { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
   { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
-  { id: "practice", label: "回忆练习", short: "练习", icon: Lightbulb },
-  { id: "study", label: "自习", short: "自习", icon: PenLine },
+  { id: "practice", label: "日常回忆与错题", short: "日常回忆", icon: Lightbulb },
+  { id: "exams", label: "考前讲义与模拟卷", short: "备考", icon: GraduationCap },
+  { id: "study", label: "专注自习", short: "自习", icon: PenLine },
   { id: "history", label: "练习记录", short: "记录", icon: History },
 ];
 export function sectionActive(id: string, view: string) {
   if (id === "courses")
-    return ["courses", "monitor", "processing", "exams"].includes(view);
+    return ["courses", "monitor", "processing"].includes(view);
   if (id === "history") return ["history", "report"].includes(view);
   return id === view;
 }
@@ -73,7 +74,7 @@ export function WorkbenchNavigation({
               title="正在准备回忆练习…"
             >
               <n.icon aria-hidden="true" />
-              <span title={n.label}>{n.short}</span>
+              <span title={n.label}>{n.label}</span>
               <small>加载中</small>
             </SidebarMenuButton>
           ) : (
@@ -83,6 +84,7 @@ export function WorkbenchNavigation({
               className="nav-item"
             >
               <a
+                aria-label={n.label}
                 href={locationHref({
                   ...locationDefaults,
                   view: n.id,
@@ -107,7 +109,7 @@ export function WorkbenchNavigation({
                 }
               >
                 <n.icon aria-hidden="true" />
-                <span title={n.label}>{n.short}</span>
+                <span title={n.label}>{n.label}</span>
               </a>
             </SidebarMenuButton>
           )}
@@ -198,7 +200,7 @@ export function WorkbenchNavigation({
       {isMobile && (
         <SidebarMenuItem>
           <SidebarMenuButton asChild className="nav-item">
-            <a href="/hub">
+            <a href="/hub" target="_blank" rel="noopener noreferrer" title="在新标签页打开工具箱">
               <Toolbox aria-hidden="true" />
               工具箱
             </a>

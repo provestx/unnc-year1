@@ -15,7 +15,7 @@ import {
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { ControlIcon } from "../components/control-icon";
 import {
-  Archive,
+  Trash2,
   CalendarDays,
   CheckCircle2,
   Columns3,
@@ -525,7 +525,7 @@ export function TasksView({
         : location.tshow === "all"
           ? sorted
           : openTasks,
-    // Completed work has its own collapsed section and pagination. It never
+    // Completed work has its own section and pagination. It never
     // takes the place of an actionable task on the current page.
     mainTasks = location.tshow === "done" ? doneTasks : openTasks,
     monthTasks = tasks.filter((t) => dueViews.get(t)?.month === month),
@@ -557,7 +557,8 @@ export function TasksView({
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
   function open(t: Task | null, discardChecked = false, due = data.today) {
-    if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
+    if (!canWrite || t?.reviewLink || (!discardChecked && !mayDiscardEditor()))
+      return;
     editorTrigger.current =
       document.activeElement instanceof HTMLElement &&
       document.activeElement !== document.body
@@ -879,7 +880,11 @@ export function TasksView({
     data.account?.id,
   ]);
   async function mutateTask(t: Task, field: "completed" | "archived") {
-    if (busyRef.current || !(field === "archived" ? canMove(t) : canEdit(t)))
+    if (
+      busyRef.current ||
+      (field === "completed" && t.reviewLink) ||
+      !(field === "archived" ? canMove(t) : canEdit(t))
+    )
       return;
     busyRef.current = true;
     beginPending(() => {
@@ -926,8 +931,8 @@ export function TasksView({
           ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
           : field === "archived"
             ? saved.reviewLink && !saved.completed && saved.archived
-              ? "已取消复习安排，作答保留。可在已归档中恢复。"
-              : `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
+              ? "已取消复习安排，作答已保留。可从回收站恢复。"
+              : `“${saved.title}”${saved.archived ? "已移入回收站，可恢复" : "已恢复"}。`
             : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存。`,
       );
       onChanged();
@@ -961,7 +966,7 @@ export function TasksView({
     }
     if (!t) return undefined;
     if (kind === "remove" && protectedEditor) return "请先保存或关闭编辑";
-    if (t.archived) return "已归档的任务请先恢复";
+    if (t.archived) return "请先从回收站恢复任务";
     if (!canWrite) return "当前不能修改任务";
     if (!t.version || !taskRouteId(t)) return "任务版本尚未确认，请先刷新任务";
     return undefined;
@@ -989,6 +994,30 @@ export function TasksView({
         csrfToken={stage2Access.csrfToken}
         disabled={!canEdit(task) || busy || protectedEditor}
         onChanged={onChanged}
+      />
+    ) : null;
+  const startLinked = (task: Task) =>
+    task.reviewLink &&
+    !task.completed &&
+    !task.archived &&
+    stage2Access?.csrfToken ? (
+      <ReviewLinkedTaskStart
+        compact
+        accountId={stage2Access.accountId}
+        csrfToken={stage2Access.csrfToken}
+        sessionId={task.reviewLink.sessionId}
+        answerId={task.reviewLink.answerId}
+        onOpen={(sessionId) =>
+          navigate({
+            view: "practice",
+            mode: "recall",
+            psid: sessionId,
+            mid: "",
+            pbsid: "",
+            pbaid: "",
+            pbinvalid: false,
+          })
+        }
       />
     ) : null;
   const refreshMaterials = () => {
@@ -1047,7 +1076,7 @@ export function TasksView({
           [data.today, "今天"],
           [tomorrow, "明天"],
           [shiftDay(data.today, 7), "一周后"],
-          ["", editing?.reviewLink ? "清空日期" : "暂不安排"],
+          ["", "暂不安排"],
         ].map(([day, label]) => (
           <button
             type="button"
@@ -1173,7 +1202,7 @@ export function TasksView({
         data-completed={t.completed}
         aria-busy={pending}
       >
-        {!t.archived && (
+        {!t.archived && !t.reviewLink && (
           <ActionControl
             variant="ghost"
             className="task-tick"
@@ -1214,7 +1243,7 @@ export function TasksView({
         <div className="task-card-main">
           {isNext && (
             <span className="task-next-label">
-              {t.reviewLink ? "接下来 · 练习复习" : "接下来"}
+              {t.reviewLink ? "接下来 · 复习安排" : "接下来"}
             </span>
           )}
           {mode === "board" && t === nextTask && (
@@ -1260,7 +1289,7 @@ export function TasksView({
               {dueLabel(t)}
             </span>
             <span>{taskCourseLabel(t, taskCourses)}</span>
-            {t.archived && <span>已归档 · 可恢复</span>}
+            {t.archived && <span>已移入回收站 · 可恢复</span>}
             {t.legacyPending && <span>保存状态待确认</span>}
             {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
           </div>
@@ -1280,8 +1309,9 @@ export function TasksView({
             isNext ? "task-card-actions task-next-actions" : "task-card-actions"
           }
         >
+          {startLinked(t)}
           {reviewAction(t)}
-          {!t.archived && (
+          {!t.archived && !t.reviewLink && (
             <Button
               variant="ghost"
               size="sm"
@@ -1308,10 +1338,15 @@ export function TasksView({
               {isNext && t.reviewLink ? "查看复习安排" : "详情"}
             </Button>
           )}
-          <ArchiveTask
-            {...archiveProps(t)}
-            onClick={() => mutateTask(t, "archived")}
-          />
+          {(!t.reviewLink ||
+            t.completed ||
+            t.archived ||
+            !stage2Access?.csrfToken) && (
+            <ArchiveTask
+              {...archiveProps(t)}
+              onClick={() => mutateTask(t, "archived")}
+            />
+          )}
         </div>
       </article>
     );
@@ -1358,16 +1393,14 @@ export function TasksView({
             options={[
               { value: "all", label: "全部来源" },
               { value: "tasks", label: "普通待办" },
-              { value: "review", label: "练习复习" },
+              { value: "review", label: "复习安排" },
             ]}
           />
           <details>
             <summary>待办从哪里来？</summary>
+            <p>普通待办包括自己添加的任务，以及保存课件时选中的任务。</p>
             <p>
-              用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
-            </p>
-            <p>
-              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。取消安排会归档待办，保留作答，可从已归档列表恢复。
+              安排复习后，进度随作答自动更新。取消安排会保留作答，之后仍可从回收站恢复。
             </p>
           </details>
         </div>
@@ -1423,8 +1456,8 @@ export function TasksView({
                 }
               }}
             >
-              <Archive className="size-4" aria-hidden="true" />
-              {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
+              <Trash2 className="size-4" aria-hidden="true" />
+              {showArchived ? "返回任务" : `回收站（${archivedCount}）`}
             </Button>
           </div>
         </div>
@@ -1511,6 +1544,7 @@ export function TasksView({
                 { value: "calendar", label: "日历", icon: CalendarDays },
               ]}
             />
+            <small className="text-muted-foreground">北京时间</small>
           </div>
           <div className="task-card-actions">
             <button
@@ -1522,7 +1556,7 @@ export function TasksView({
               onClick={() => setFiltersOpen(!filtersOpen)}
             >
               {filtersOpen ? "收起筛选" : "搜索与筛选"}
-              {showArchived ? " · 已归档" : hasFilters ? " · 已筛选" : ""}
+              {showArchived ? " · 回收站" : hasFilters ? " · 已筛选" : ""}
               <span aria-hidden="true">{filtersOpen ? "−" : "＋"}</span>
             </button>
             <ActionControl
@@ -1636,7 +1670,7 @@ export function TasksView({
           <div>
             <span className="task-next-label">
               {nextTask.reviewLink
-                ? "接下来 · 练习复习"
+                ? "接下来 · 复习安排"
                 : dueViews.get(nextTask)
                   ? "接下来 · 最近截止"
                   : "接下来 · 自主安排"}
@@ -1665,6 +1699,7 @@ export function TasksView({
                 完成
               </ActionControl>
             )}
+            {startLinked(nextTask)}
             {reviewAction(nextTask)}
             {canReadDetails && taskRouteId(nextTask) && (
               <Button variant="ghost" onClick={() => openQuick(nextTask)}>
@@ -1672,16 +1707,21 @@ export function TasksView({
                 {nextTask.reviewLink ? "查看复习安排" : "查看任务"}
               </Button>
             )}
-            <ArchiveTask
-              {...archiveProps(nextTask)}
-              onClick={() => mutateTask(nextTask, "archived")}
-            />
+            {(!nextTask.reviewLink ||
+              nextTask.completed ||
+              nextTask.archived ||
+              !stage2Access?.csrfToken) && (
+              <ArchiveTask
+                {...archiveProps(nextTask)}
+                onClick={() => mutateTask(nextTask, "archived")}
+              />
+            )}
           </div>
         </div>
       )}
       {showArchived && (
         <p className="task-archive-note">
-          已归档任务可恢复，课件与练习记录保留。
+          这里的任务可以恢复。课件和练习记录仍然保留。
         </p>
       )}
       {mode === "board" && paged.length > 0 && (
@@ -1972,7 +2012,7 @@ export function TasksView({
             <CalendarDays size={28} aria-hidden="true" />
             <p className="empty-line">
               {showArchived
-                ? "没有匹配的已归档任务。"
+                ? "回收站中没有匹配的任务。"
                 : (course || filter) &&
                     data.tasks.some((t) =>
                       ["missing", "unmapped"].includes(t.courseMapping || ""),
@@ -2057,11 +2097,12 @@ export function TasksView({
             </DialogTitle>
             <DialogDescription>
               {quickTask?.archived
-                ? "已归档 · 可恢复"
+                ? "已移入回收站 · 可恢复"
                 : quickTask?.completed
                   ? "已完成"
                   : "未完成"}{" "}
-              · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""}
+              · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""} ·
+              北京时间
               {quickTask?.reviewLink &&
                 !quickTask.completed &&
                 (quickTask.archived
@@ -2073,7 +2114,7 @@ export function TasksView({
           {quickTask && (
             <>
               <div className="task-card-actions">
-                {!show && (
+                {!show && !quickTask.reviewLink && (
                   <Button
                     variant="outline"
                     disabled={!canEdit(quickTask) || busy || uncertain}
@@ -2146,7 +2187,7 @@ export function TasksView({
                   </div>
                 )}
               </dl>
-              {quickTask.archived && <p>任务已归档</p>}
+              {quickTask.archived && <p>任务已移入回收站</p>}
               {pendingTask?.id === taskRouteId(quickTask) && (
                 <p role="status">正在保存…</p>
               )}
@@ -2297,7 +2338,7 @@ export function TasksView({
               {quickTask.reviewLink &&
                 !quickTask.completed &&
                 !quickTask.archived && (
-                  <p>取消安排会保留作答，可在已归档中恢复。</p>
+                  <p>取消安排会保留作答，可从回收站恢复。</p>
                 )}
               <div className="task-card-actions">
                 <Button
@@ -2308,10 +2349,15 @@ export function TasksView({
                   <ControlIcon icon={FileText} />
                   查看正文与来源
                 </Button>
-                <ArchiveTask
-                  {...archiveProps(quickTask)}
-                  onClick={() => mutateTask(quickTask, "archived")}
-                />
+                {(!quickTask.reviewLink ||
+                  quickTask.completed ||
+                  quickTask.archived ||
+                  !stage2Access?.csrfToken) && (
+                  <ArchiveTask
+                    {...archiveProps(quickTask)}
+                    onClick={() => mutateTask(quickTask, "archived")}
+                  />
+                )}
               </div>
             </>
           )}
@@ -2357,9 +2403,7 @@ export function TasksView({
             <DialogDescription>
               {reviewId
                 ? "写下想再回答的问题，保存为一项独立的复习待办。"
-                : editing?.reviewLink
-                  ? "按北京时间改期。清空日期会保留未定日待办。"
-                  : "按北京时间安排。保存后可在任务列表中查看。"}
+                : "按北京时间安排。保存后可在任务列表中查看。"}
             </DialogDescription>
           </DialogHeader>
           {editorFields}
@@ -2380,13 +2424,13 @@ function ArchiveTask({
   title?: string;
   onClick: () => void;
 }) {
-  const Icon = task.archived ? RotateCcw : Archive;
+  const Icon = task.archived ? RotateCcw : Trash2;
   return (
     <ActionControl
       className={task.archived ? "task-restore" : "task-remove"}
       variant="ghost"
       size="sm"
-      pendingLabel={task.archived ? "正在恢复…" : "正在归档…"}
+      pendingLabel={task.archived ? "正在恢复…" : "正在移入回收站…"}
       {...props}
     >
       <Icon className="size-4" aria-hidden="true" />
@@ -2394,7 +2438,7 @@ function ArchiveTask({
         ? "恢复"
         : task.reviewLink && !task.completed
           ? "取消安排"
-          : "归档"}
+          : "移入回收站"}
     </ActionControl>
   );
 }

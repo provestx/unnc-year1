@@ -609,7 +609,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
   await page.getByRole("button", { name: "保存并检查我的理解" }).click();
   await page
-    .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
+    .getByText("理解已过关，下次独立回忆时再巩固一次。", {
       exact: true,
     })
     .waitFor();

@@ -1052,59 +1052,62 @@ export function RecallAnswerPage(props: Props) {
           <details className="recall-condition">
             <DisclosureSummary>
               {conditions[question.questionId] === "hinted"
-                ? "已标记参考提示或资料"
+                ? "本题参考了资料或提示"
                 : conditions[question.questionId] === "independent"
-                  ? "已标记没有参考"
-                  : "标记作答时是否参考资料（可选）"}
+                  ? "独立回忆"
+                  : "记录回忆方式（可选）"}
             </DisclosureSummary>
-            <label>
-              本次是否参考了提示或资料？
-              <select
-                aria-label={`第 ${index + 1} 题作答条件`}
-                value={conditions[question.questionId] ?? "unknown"}
-                disabled={Boolean(
-                  blocked ||
-                  afterSave ||
-                  conditions[question.questionId] === "hinted" ||
-                  props.pending ||
-                  kinds[question.questionId] === "dont_know" ||
-                  Boolean(saved.get(question.questionId)?.grade),
-                )}
-                onChange={(event) => {
-                  editedQuestions.current.add(question.questionId);
-                  editedAt.current.set(question.questionId, -Infinity);
-                  setSaveFailed(false);
-                  const value = event.target.value as
-                    "unknown" | "independent" | "hinted";
-                  setConditions((current) => ({
-                    ...current,
-                    [question.questionId]: value,
-                  }));
-                }}
-              >
-                <option
-                  value="unknown"
-                  disabled={session.answers.some(
-                    (a) =>
-                      a.questionId === question.questionId &&
-                      (a.grade || a.condition === "hinted"),
+            {conditions[question.questionId] === "hinted" ? (
+              <p>这次借助资料练习，下次可以试着独立回忆。</p>
+            ) : (
+              <label>
+                这次是怎样想起来的？
+                <select
+                  aria-label={`第 ${index + 1} 题作答条件`}
+                  value={conditions[question.questionId] ?? "unknown"}
+                  disabled={Boolean(
+                    blocked ||
+                    afterSave ||
+                    props.pending ||
+                    kinds[question.questionId] === "dont_know" ||
+                    Boolean(saved.get(question.questionId)?.grade),
                   )}
+                  onChange={(event) => {
+                    editedQuestions.current.add(question.questionId);
+                    editedAt.current.set(question.questionId, -Infinity);
+                    setSaveFailed(false);
+                    const value = event.target.value as
+                      "unknown" | "independent" | "hinted";
+                    setConditions((current) => ({
+                      ...current,
+                      [question.questionId]: value,
+                    }));
+                  }}
                 >
-                  未标记
-                </option>
-                <option
-                  value="independent"
-                  disabled={session.answers.some(
-                    (a) =>
-                      a.questionId === question.questionId &&
-                      (a.grade || a.condition === "hinted"),
-                  )}
-                >
-                  没有参考
-                </option>
-                <option value="hinted">参考了提示或资料</option>
-              </select>
-            </label>
+                  <option
+                    value="unknown"
+                    disabled={session.answers.some(
+                      (a) =>
+                        a.questionId === question.questionId &&
+                        (a.grade || a.condition === "hinted"),
+                    )}
+                  >
+                    未标记
+                  </option>
+                  <option
+                    value="independent"
+                    disabled={session.answers.some(
+                      (a) =>
+                        a.questionId === question.questionId &&
+                        (a.grade || a.condition === "hinted"),
+                    )}
+                  >
+                    没有参考
+                  </option>
+                  <option value="hinted">参考了提示或资料</option>
+                </select>
+              </label>
+            )}
           </details>
           <span
             className="recall-question-save-state"
@@ -1265,7 +1268,7 @@ export function RecallAnswerPage(props: Props) {
         {session.job?.state === "unknown" && (
           <>
             <p role="status">
-              发送结果待确认，作答已保留。结束等待不会重发或退回题数，重新检查会另占额度。
+              作答已保留。结束等待不会重新发送，已使用的批改题数保持不变。
             </p>
             {props.onEndUncertainGrade && (
               <button
@@ -1285,7 +1288,7 @@ export function RecallAnswerPage(props: Props) {
           session.answers,
         ) && (
           <p role="status">
-            上次检查结果待确认，题数不退。改写后重新检查会另占额度。
+            上次结果仍在确认。修改后再次检查会使用今天的批改题数。
           </p>
         )}
         {hasGrades && firstIncomplete && (

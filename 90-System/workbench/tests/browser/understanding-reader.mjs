@@ -239,7 +239,7 @@ test(
       await page.locator(".material-understanding").innerText(),
       /正在生成讲解/,
     );
-    await page.getByText(/辅助检查通过/).waitFor();
+    await page.getByText(/理解已过关/).waitFor();
     await button("返回追问").click();
     assert.equal(await ask.inputValue(), "My next question");
     await button("生成追问讲解").click();

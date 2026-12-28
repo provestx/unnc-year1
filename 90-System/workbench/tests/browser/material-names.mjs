@@ -102,6 +102,18 @@ before(async () => {
       const { contractVersion, ...input } = JSON.parse(raw);
       assert.equal(contractVersion, "unnc-stage2-v1");
       s.calls.push(input);
+      if (s.denied) {
+        const [status, code] = s.denied;
+        json(
+          res,
+          {
+            contractVersion: "unnc-stage2-v1",
+            error: { code, retryable: false, requestId: randomUUID() },
+          },
+          status,
+        );
+        return;
+      }
       if (s.reject) {
         s.reject = false;
         json(
@@ -385,4 +397,65 @@ test("unmounting a second editor cannot clear the first editor's pending protect
     ...new Set(window.protectionEvents.map((event) => event.id)),
   ]);
   assert.equal(ids.length, 2);
+});
+
+for (const [status, code] of [
+  [403, "FORBIDDEN"],
+  [404, "NOT_FOUND"],
+]) {
+  test(
+    "verified " + status + " releases pending but keeps the user's input",
+    async (t) => {
+      const { page, s } = await open(t, { denied: [status, code] });
+      await edit(page);
+      const input = page.getByLabel("资料显示名称");
+      await input.fill("Keep this draft");
+      await page.getByRole("button", { name: "保存名称", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(await input.inputValue(), "Keep this draft");
+      assert.ok(await input.isEnabled());
+      assert.ok(
+        await page.getByRole("button", { name: "取消编辑" }).isEnabled(),
+      );
+      assert.equal(await page.locator("[data-pending-reset]").count(), 0);
+      assert.equal(s.calls.length, 1);
+      assert.equal(await page.evaluate(() => window.changed), undefined);
+    },
+  );
+}
+test("lost save can be checked and closed with a GET only", async (t) => {
+  const { page, s } = await open(t, { lose: true });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Read back");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  assert.match(
+    await page.locator("[data-pending-reset]").innerText(),
+    /核对并重试/,
+  );
+  await page.getByRole("button", { name: "查看当前名称" }).click();
+  await page.getByText(/当前名称为“Read back”/).waitFor();
+  assert.equal(await page.evaluate(() => window.protected), true);
+  await page.getByRole("button", { name: "已核对，退出编辑" }).click();
+  await page.waitForFunction(() => !window.protected);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.reads, 2);
+  await page.getByRole("heading", { name: "Read back" }).waitFor();
+});
+test("an unavailable read needs explicit acknowledgement to abandon an uncertain save", async (t) => {
+  const { page, s } = await open(t, { denied: [403, "NOT_FOUND"] });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Unconfirmed");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  s.failRead = true;
+  await page.getByRole("button", { name: "查看当前名称" }).click();
+  const exit = page.getByRole("button", { name: "已核对，退出编辑" });
+  await exit.waitFor();
+  assert.equal(await exit.isDisabled(), true);
+  await page.getByRole("checkbox", { name: /已在课程资料中核对/ }).check();
+  await exit.click();
+  await page.waitForFunction(() => !window.protected);
+  assert.equal(s.calls.length, 1);
+  assert.equal(await page.evaluate(() => window.changed), undefined);
 });

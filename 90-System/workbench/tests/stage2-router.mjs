@@ -1020,6 +1020,6 @@ test("quota-only history reads authenticated remaining questions without loading
     contractVersion: "unnc-stage2-v1",
     remaining,
   });
-  assert.equal((await get("quotaOnly=1&limit=2")).status, 400);
+  assert.equal((await get("quotaOnly=1&limit=2")).status, 422);
   assert.equal(reads, 1);
 });

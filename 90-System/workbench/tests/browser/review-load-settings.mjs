@@ -133,24 +133,46 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.locator("summary").click();
   await page.getByLabel("每天最多题数").fill("8");
+  await page.getByLabel("每天最多分钟").fill("15");
+  await page.getByText(/实际每日上限 6 题，约 15 分钟 · 按时间上限/).waitFor();
   await page.getByLabel("每天最多分钟").fill("20");
   await page.getByRole("button", { name: "保存修改" }).click();
   await page.getByRole("alert").filter({ hasText: "保存未成功" }).waitFor();
   await page.reload();
   await page.locator("summary").click();
   await page.getByRole("button", { name: "保存修改" }).waitFor();
+  const storageOnly = await context.newPage();
+  await storageOnly.addInitScript(() => {
+    delete window.BroadcastChannel;
+  });
+  await storageOnly.goto(page.url());
+  await storageOnly.locator("summary").click();
+  await storageOnly.getByRole("button", { name: "重试上次保存修改" }).waitFor();
+  await other.getByText(/另一标签页提交了 8 题、20 分钟/).waitFor();
+  await other.getByText(/实际每日上限 5 题，约 12.5 分钟/).waitFor();
   await other.getByRole("button", { name: "保存修改" }).click();
-  await other.getByRole("alert").filter({ hasText: "另有未确认" }).waitFor();
+  await other
+    .getByRole("alert")
+    .filter({ hasText: "另一标签页还有未确认" })
+    .waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
   await other.getByRole("status").filter({ hasText: "设置未保存" }).waitFor();
   await other.getByRole("button", { name: "保存修改" }).click();
   await other.getByRole("alert").filter({ hasText: "修改尚未保存" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
   assert.equal(await other.getByLabel("每天最多分钟").inputValue(), "15");
-  await page.getByRole("button", { name: "保存修改" }).click();
-  await page.getByRole("button", { name: "保存修改" }).waitFor();
+  await page.getByText(/网站最新设置为 12 题/).waitFor();
+  await page.getByRole("button", { name: "确认覆盖最新设置" }).waitFor();
+  assert.equal(await page.getByLabel("每天最多题数").inputValue(), "8");
+  assert.equal(await page.getByLabel("每天最多分钟").inputValue(), "20");
+  await storageOnly
+    .getByRole("button", { name: "保存修改", exact: true })
+    .waitFor();
+  assert.equal(await storageOnly.getByLabel("每天最多题数").inputValue(), "12");
+  assert.equal(await storageOnly.getByLabel("每天最多分钟").inputValue(), "30");
+  assert.equal(calls.length, 2);
   assert.deepEqual(calls[0], calls[1]);
-  assert.deepEqual(calls[0], calls[2]);
+  await page.getByRole("button", { name: "使用最新设置" }).click();
   assert.equal(await page.getByLabel("每天最多题数").inputValue(), "12");
   assert.equal(await page.getByLabel("每天最多分钟").inputValue(), "30");
   assert.equal(
@@ -161,6 +183,52 @@ try {
     null,
   );
   console.log("preference response loss + cross-tab pending + refresh: passed");
+  await other.close();
+  await storageOnly.close();
+  const journal = `learning:review-preferences:v1:${account}`;
+  for (const event of ["saved", "conflict", "missed"]) {
+    await page.evaluate(
+      ([key, pending]) => localStorage.setItem(key, JSON.stringify(pending)),
+      [journal, calls[0]],
+    );
+    await page.reload();
+    await page.locator("summary").click();
+    const retry = page.getByRole("button", { name: "重试上次保存修改" });
+    await retry.waitFor();
+    await page.getByLabel("每天最多题数").fill("7");
+    // Same-document removal does not emit a storage event. Exercise the
+    // channel alone, then the lock guard when neither event was delivered.
+    failNextRead = event === "missed";
+    await page.evaluate(
+      ([key, message]) => {
+        localStorage.removeItem(key);
+        if (message !== "missed") {
+          const channel = new BroadcastChannel(key);
+          channel.postMessage(message);
+          channel.close();
+        }
+      },
+      [journal, event],
+    );
+    if (event === "missed") {
+      await retry.click();
+      await page.getByRole("alert").filter({ hasText: "读取失败" }).waitFor();
+      assert.equal(await retry.isDisabled(), true);
+      await page.getByRole("button", { name: "读取最新设置" }).click();
+    }
+    await page.getByText(/网站最新设置为 12 题/).waitFor();
+    assert.equal(await page.getByLabel("每天最多题数").inputValue(), "7");
+    assert.equal(await retry.count(), 0);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), journal),
+      null,
+    );
+    assert.equal(calls.length, 2);
+    await page.getByRole("button", { name: "使用最新设置" }).click();
+  }
+  console.log(
+    "settled pending op never replayed via storage, channel, or stale retry: passed",
+  );
   await context.close();
   conflictScenario = true;
   for (const width of [320, 390, 1280]) {

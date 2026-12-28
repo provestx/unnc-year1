@@ -7,7 +7,6 @@ import {
   Pencil,
   RefreshCw,
   ScanSearch,
-  Trash2,
   Undo2,
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
@@ -19,15 +18,11 @@ import {
   DialogTitle,
   DialogDescription,
 } from "../../components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogCancel,
-  AlertDialogAction,
-  AlertDialogFooter,
-} from "../../components/ui/alert-dialog";
+import { PracticeArchiveAction } from "./PracticeArchiveAction";
+import { RestorePracticeSource } from "./RestorePracticeSource";
+import type { Task } from "../../lib/workbench-types";
+import type { TrustedPrincipal } from "../../lib/stage2-contracts";
+import { canUseMaterialLifecycle } from "../../lib/materials/lifecycle-client";
 import type { LearningHistory } from "../../lib/learning/client";
 import {
   archiveBlockedByGrade,
@@ -52,6 +47,10 @@ export const privatePracticeBlocked = () =>
 
 export function SavedPracticeDialog({
   onPrepareReview,
+  principal,
+  csrfToken,
+  tasks,
+  onMaterial,
   entry,
   session,
   busy,
@@ -78,14 +77,17 @@ export function SavedPracticeDialog({
   onClose: () => void;
   onPrepareReview?: () => boolean;
   onContinue: () => void;
-  onDelete: () => void;
+  tasks?: Task[];
+  principal?: TrustedPrincipal;
+  csrfToken?: string;
+  onMaterial?: (id: string) => void;
+  onDelete: (reviews: Task[]) => void;
   onRestore: () => void;
   onRetry: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onViewReport?: () => void;
   entryButton: React.RefObject<HTMLButtonElement | null>;
 }) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [feedback, setFeedback] = useState(true);
   const locked = busy || pending;
   const archiveBlocked =
@@ -101,7 +103,6 @@ export function SavedPracticeDialog({
       open
       onOpenChange={(open) => {
         if (!open && !writing && !pending) {
-          setConfirmDelete(false);
           onClose();
         }
       }}
@@ -137,14 +138,14 @@ export function SavedPracticeDialog({
           ·{" "}
           {archived
             ? readOnly
-              ? "已删除，当前资料不可用，暂不能恢复"
+              ? "已移入回收站，请先恢复关联资料"
               : session?.retentionUntil
-                ? "已删除，可在 " +
+                ? "已移入回收站，可在 " +
                   new Date(session.retentionUntil).toLocaleString("zh-CN", {
                     timeZone: "Asia/Shanghai",
                   }) +
                   " 前恢复"
-                : "已删除，可在保留期内恢复"
+                : "已移入回收站，可在保留期内恢复"
             : followupStateLabel(
                 session?.followupState ?? entry.summary?.followupState,
               ) || "已保存"}
@@ -275,16 +276,31 @@ export function SavedPracticeDialog({
                   恢复练习
                 </button>
               ) : (
-                <button
-                  type="button"
+                <PracticeArchiveAction
                   disabled={locked || archiveBlocked}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <ControlIcon icon={Trash2} />
-                  删除该练习
-                </button>
+                  readOnly={readOnly}
+                  principal={principal}
+                  tasks={tasks}
+                  sessionId={entry.sessionId}
+                  materialVersionId={session.source.selection.materialVersionId}
+                  onConfirm={onDelete}
+                />
               )}
             </div>
+            {archived &&
+              readOnly &&
+              principal?.kind === "account" &&
+              csrfToken &&
+              canUseMaterialLifecycle(principal) && (
+                <RestorePracticeSource
+                  accountId={principal.accountId}
+                  csrfToken={csrfToken}
+                  disabled={locked}
+                  materialVersionId={session.source.selection.materialVersionId}
+                  onMaterial={onMaterial}
+                  onRestore={onRestore}
+                />
+              )}
             {feedback && (
               <PracticeAnswerHistory
                 session={session}
@@ -295,26 +311,6 @@ export function SavedPracticeDialog({
           </>
         )}
       </DialogContent>
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent className="saved-practice-delete">
-          <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
-          <AlertDialogDescription>
-            {readOnly
-              ? "原资料保留，当前暂不能恢复练习。"
-              : "原资料保留，练习可在 30 天内恢复。"}
-            复习请到任务中心调整，已用题数不退。
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>保留练习</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={locked || archiveBlocked}
-              onClick={onDelete}
-            >
-              确认删除练习
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </Dialog>
   );
 }

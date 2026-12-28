@@ -53,17 +53,17 @@ export function TaskDeadlineEditor({
           }}
         >
           {original?.basis === "source" && (
-            <option value="source">课件默认截止</option>
+            <option value="source">来自课件</option>
           )}
-          <option value="proposed">自定义截止</option>
+          <option value="proposed">自设截止</option>
           <option value="none">暂不设定</option>
           <option value="needs_confirmation">待确认</option>
         </select>
       </label>
       <label>
-        截止日期
+        截止日期 <small>{fields.offset==="+08:00"?"北京时间":`UTC${fields.offset}`}</small>
         <input
-          type="date"
+          aria-label="截止日期" type="date"
           className="intake-deadline-input"
           data-empty={disabled || !fields.date}
           aria-invalid={showValidation && !disabled && !fields.date}
@@ -120,7 +120,7 @@ export function TaskDeadlineEditor({
             {hasSeconds && `截止时间为 ${fields.time}。`}
             {deadline.basis === "proposed" &&
               (deadlineValue(fields)
-                ? "自定义时间将按个人计划保存。"
+                ? "自设时间将按个人计划保存。"
                 : "请补全有效的日期与时间后保存。")}
           </p>
         )}

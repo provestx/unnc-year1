@@ -16,10 +16,6 @@ import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
 import { readSharedLearningHistory } from "../../lib/learning/shared-history";
-import {
-  subscribeForegroundPause,
-  subscribeForegroundResume,
-} from "../../lib/foreground-resume";
 import { uuid } from "../../lib/stage2-contracts";
 import { useFirstPracticeState } from "./first-practice-state";
 import "./first-use-guide.css";
@@ -445,8 +441,8 @@ export function FirstUseGuide({
     step = 3;
     heading = evidence.queue?.error ? "处理状态暂未确认" : "正在核对本次上传";
     detail = acceptedUpload
-      ? "上传已接收，归档结果仍待确认。请查看本次处理状态，无需重复上传。"
-      : "正在核对这次上传的实际状态，尚不能确认已归档。可重新读取或暂停引导。";
+      ? "上传已接收，保存结果仍待确认。请查看本次处理状态，无需重复上传。"
+      : "正在核对这次上传的实际状态，尚不能确认已保存到课程。可重新读取或暂停引导。";
     selector = `[data-guide-upload-status="${selectorId(uploadReference)}"]`;
     destination = () => onProcessing(uploadReference);
     action = "查看本次处理状态";
@@ -460,7 +456,7 @@ export function FirstUseGuide({
   } else if (library?.courses.length || queueItem) {
     step = 2;
     heading = "上传一份课程资料";
-    detail = "选择资料并核对课程，归档确认后继续。";
+    detail = "选择资料并核对课程，保存后继续。";
     selector =
       'dialog.practice-upload-card[open] input[type=file], [data-first-practice="upload"]';
     destination = () => onCourses(courseId);
@@ -470,17 +466,17 @@ export function FirstUseGuide({
       heading = evidence.queue?.error
         ? "处理状态暂未确认"
         : queueItem.state === "needs_review"
-          ? "核对这次上传，再确认归档"
+          ? "核对这次上传，再保存到课程"
           : ["queued", "processing"].includes(queueItem.state)
-            ? "等待资料处理与归档"
+            ? "等待资料处理与保存"
             : "这份资料还需要处理";
       detail = evidence.queue?.error
         ? "暂时无法更新状态，以下是上次读取的结果。请重新核对，无需再次上传。"
         : queueItem.state === "needs_review"
-          ? "资料已接收，还没有归档。打开本次核对，检查课程与资料，再由你确认归档。"
+          ? "资料已接收，还没有保存。打开本次核对，检查课程与资料，再由你保存到课程。"
           : ["queued", "processing"].includes(queueItem.state)
-            ? "处理中，尚未归档。稍后可恢复引导，无需重复上传。"
-            : "尚未归档，请核对本次处理状态。";
+            ? "处理中，尚未保存。稍后可恢复引导，无需重复上传。"
+            : "尚未保存，请核对本次处理状态。";
       const reviewScope = `dialog[open][data-guide-review-intake="${selectorId(queueItem.intakeId)}"]`;
       const processing = ["queued", "processing"].includes(queueItem.state);
       selector = evidence.queue?.error
@@ -535,7 +531,7 @@ export function FirstUseGuide({
     } else if (materialId) {
       step = 4;
       heading = "从这份资料进入练习";
-      detail = "已归档，接着用这份资料练习。";
+      detail = "已保存到课程，接着用这份资料练习。";
       selector = `[data-guide-material="${selectorId(materialId)}"]`;
       if (location.view === "processing")
         selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] [data-first-practice="archived-practice"]`;
@@ -577,7 +573,7 @@ export function FirstUseGuide({
       : questionsReady
         ? "题目已确认可用。选好本轮题目，再开始个人练习。"
         : generation?.state === "empty"
-          ? "资料已归档，但还没有练习题。由你按“生成练习题”，无需重新上传；也可以暂停，资料仍保留。"
+          ? "资料已保存到课程，但还没有练习题。由你按“生成练习题”，无需重新上传；也可以暂停，资料仍保留。"
           : generation?.state === "generating" ||
               generation?.state === "pending"
             ? "本次生成还没有确认可用题目。只核对原操作，不会自动重新生成；未完成前不能作答。"
@@ -828,14 +824,8 @@ export function FirstUseGuide({
     routeAnswer === answer &&
     !answer.ended,
   );
-  useEffect(() => {
-    if (firstQuestion && sessionId)
-      setChoice((previous) =>
-        previous?.status === "active"
-          ? { ...previous, sessionId, status: "started" }
-          : previous,
-      );
-  }, [firstQuestion, sessionId]);
+  if (firstQuestion && sessionId && choice?.status === "active")
+    setChoice({ ...choice, sessionId, status: "started" });
   const finished =
     firstQuestion ||
     choice?.status === "started" ||

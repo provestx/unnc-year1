@@ -70,7 +70,7 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
     : [
         { key: "parse", label: "读取文件" },
         { key: "recognize", label: "识别整理" },
-        { key: "archive", label: "归档资料" },
+        { key: "archive", label: "保存到课程" },
       ];
 
   const scanning =

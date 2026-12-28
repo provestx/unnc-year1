@@ -555,7 +555,7 @@ export function TaskDetailView({
                 {task.archived
                   ? task.reviewLink && !task.completed
                     ? "已取消安排"
-                    : "已归档"
+                    : "已移入回收站"
                   : task.completed
                     ? "已完成"
                     : "未完成"}
@@ -580,7 +580,7 @@ export function TaskDetailView({
                   )}
                 <dl className="task-detail-properties review-task-properties">
                   <div>
-                    <dt>复习日期</dt>
+                    <dt>复习日期（北京时间）</dt>
                     <dd>
                       {task.due
                         ? task.due + (task.due.length === 10 ? " · 全天" : "")
@@ -596,7 +596,6 @@ export function TaskDetailView({
                   </div>
                 </dl>
                 <TaskOrigin task={task} source={detail.source} />
-                {!task.completed && completion}
                 {principal?.kind === "account" && csrfToken ? (
                   <>
                     <ReviewTaskContext
@@ -701,7 +700,7 @@ export function TaskDetailView({
                 <TaskOrigin task={task} source={detail.source} />
                 <dl className="task-detail-properties">
                   <div>
-                    <dt>任务日期</dt>
+                    <dt>任务日期（北京时间）</dt>
                     <dd>
                       {task.due
                         ? task.due + (task.due.length === 10 ? " · 全天" : "")

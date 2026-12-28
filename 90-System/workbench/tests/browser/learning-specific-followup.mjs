@@ -4097,7 +4097,7 @@ test("ending a dont-know round keeps it in ordinary history, report and reopenin
     });
     await inspect.waitFor();
     assert.equal(
-      await page.getByRole("checkbox", { name: "显示已删除记录" }).isChecked(),
+      await page.getByRole("checkbox", { name: "显示回收站记录" }).isChecked(),
       false,
     );
     await page.getByText("不会 1 题", { exact: true }).first().waitFor();

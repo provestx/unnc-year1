@@ -11,18 +11,13 @@ export default function UnncHubPage() {
   return (
     <div className="hub-shell">
       <header className="hub-header">
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- crosses public/authenticated Worker boundary */}
-        <a className="hub-brand" href="/">
+        <span className="hub-brand">
           <span className="hub-brand-mark" aria-hidden="true">
             U
           </span>
           <span>UNNCStudy</span>
-        </a>
+        </span>
         <nav className="hub-nav" aria-label="公开工具箱导航">
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- crosses public/authenticated Worker boundary */}
-          <a className="hub-nav-link" href="/">
-            首页
-          </a>
           <a className="hub-nav-link hub-nav-primary" href="/today">
             进入学习工作台
           </a>
