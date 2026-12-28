@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { FileTypeEmblem } from "@/components/ui/studio";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { Client } from "./client";
-import { PageChoice } from "./PageChoice";
+import { PageChoice, type Coverage, type SetPageTotal } from "./PageChoice";
 import { pageIssue, type Source, type Draft } from "./drafts";
 
 const roles = { mock: "参考模考题", course: "课程资料", syllabus: "考纲" };
@@ -23,6 +23,8 @@ export function Selection({
   filter,
   totals,
   setPageTotal,
+  coverage,
+  scan,
   change,
   choosePages,
   preview,
@@ -38,7 +40,9 @@ export function Selection({
   search: string;
   filter: (text: string) => void;
   totals: Record<string, number | undefined>;
-  setPageTotal: (version: string, total?: number) => void;
+  setPageTotal: SetPageTotal;
+  coverage: Record<string, Coverage | undefined>;
+  scan: (indexes: number[]) => void;
   change: (next: Draft) => void;
   choosePages: (s: Source, total?: number) => void;
   preview: (button: HTMLButtonElement, id: string) => void;
@@ -56,6 +60,19 @@ export function Selection({
     (s) => !visible.some((m) => m.materialVersionId === s.versionId),
   ).length;
   const [undo, restore] = useState<Source[]>();
+  const unread = (id: string) => {
+    const status = coverage[id];
+    return totals[id] &&
+      status &&
+      files.some(
+        (m) => m.materialVersionId === id && /\.pdf$/i.test(m.filename),
+      )
+      ? status.total - status.checked
+      : 0;
+  };
+  const toScan = selected.flatMap((s, i) =>
+    unread(s.versionId) && !s.readableOnly ? [i] : [],
+  );
   const warnings = selected.map((s) => pageIssue(s, totals[s.versionId]));
   const invalid = warnings.findIndex(Boolean);
   const unknown = selected.some((s) => !(s.to ?? totals[s.versionId]));
@@ -246,6 +263,7 @@ export function Selection({
                       courseId={input.courseId}
                       source={s}
                       total={total}
+                      unread={unread(id)}
                       setPageTotal={setPageTotal}
                       choose={(n) => choosePages(s, n)}
                     />
@@ -365,6 +383,13 @@ export function Selection({
           试卷和讲义的选材按课程分开暂存。分析会把所选页的正文交给 {provider}
           ，长资料可能只取节选。
         </small>
+        {!!toScan.length && (
+          <small>
+            OCR
+            仅识别所选范围内尚未处理的页面。页码留空时识别整份资料。完成后将自动分析，计入
+            AI 用量。
+          </small>
+        )}
         <div className="exam-actions">
           <small role="status">
             {reason ||
@@ -385,12 +410,22 @@ export function Selection({
           )}
           <Button
             type="button"
-            variant={reuse ? "outline" : "default"}
+            variant={reuse || toScan.length ? "outline" : "default"}
             disabled={disabled || !!reason}
             onClick={analyze}
           >
             {reuse ? "重新分析资料" : "分析所选资料"}
           </Button>
+          {!!toScan.length && (
+            <Button
+              type="button"
+              variant={reuse ? "outline" : "default"}
+              disabled={disabled || !!reason}
+              onClick={() => scan(toScan)}
+            >
+              识别并分析资料
+            </Button>
+          )}
         </div>
       </div>
     </section>

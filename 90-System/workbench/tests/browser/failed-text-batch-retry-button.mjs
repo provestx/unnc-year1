@@ -259,7 +259,7 @@ async function fixture() {
   };
 }
 
-test("settled failure requires confirmation, supports cancellation and prevents a second dispatch after a conflict", async (t) => {
+test("settled failure discloses the retry inline and prevents a second dispatch after a conflict", async (t) => {
   quoteMode = "eligible";
   delivery = "conflict";
   posts.length = 0;
@@ -278,27 +278,14 @@ test("settled failure requires confirmation, supports cancellation and prevents 
       .count(),
     0,
   );
-  const dialog = v.page.getByRole("alertdialog");
-  const confirm = dialog.getByRole("button", {
-    name: "确认继续处理",
-    exact: true,
-  });
-  await retry.tap();
-  await confirm.waitFor();
-  assert.match(await dialog.innerText(), /新的费用/);
+  assert.equal(await v.page.getByRole("alertdialog").count(), 0);
+  assert.match(await v.card.innerText(), /再次交给 AI/);
   assert.doesNotMatch(
-    await dialog.innerText(),
-    /这一批|json_structure|未转义|发送身份/,
+    await v.card.innerText(),
+    /json_structure|未转义|发送身份|费用/,
   );
   assert.deepEqual(posts, []);
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
-  assert.deepEqual(posts, []);
-  await retry.click();
-  await v.page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
-  assert.deepEqual(posts, []);
-  await retry.click();
-  await confirm.click();
+  await retry.tap();
   await v.status("暂时无法确认处理结果").waitFor();
   assert.equal(posts.length, 1);
   assert.equal(posts[0].method, "POST");
@@ -375,21 +362,15 @@ test("lost reply and reload never auto-post and preserve the same explicit opera
   posts.length = 0;
   const v = await fixture();
   t.after(() => v.context.close());
-  const confirm = v.page.getByRole("button", {
-    name: "确认继续处理",
-    exact: true,
-  });
   await v.action("继续处理").click();
-  await confirm.click();
   await v.status("暂时无法确认处理结果").waitFor();
   assert.equal(posts.length, 1);
   await v.page.reload();
   await v.action("继续处理").waitFor();
   assert.equal(posts.length, 1);
   delivery = "accepted";
-  await v.action("继续处理").click();
   assert.equal(posts.length, 1);
-  await confirm.click();
+  await v.action("继续处理").click();
   await v.status("已继续处理").waitFor();
   assert.deepEqual(posts, [posts[0], posts[0]]);
   assert.deepEqual(v.errors, []);

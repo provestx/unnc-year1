@@ -71,6 +71,8 @@ export function CoursePreferencesPanel({
   }>({ name: "", code: "", academicYear: "", term: "other" });
   const [pending, setPending] = useState<PreferenceRequest | null>(null);
   const [journalError, setJournalError] = useState(false);
+  const brokenRecord = useRef<string | null>(null);
+  const [journalReload, setJournalReload] = useState(0);
   const [journalReady, setJournalReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [needsReview, setNeedsReview] = useState(false);
@@ -88,13 +90,17 @@ export function CoursePreferencesPanel({
       if (!current) return;
       try {
         const stored = sessionStorage.getItem(key);
-        if (stored) {
+        brokenRecord.current = stored;
+        if (stored !== null) {
           const parsed = journalSchema.safeParse(JSON.parse(stored));
           if (!parsed.success) throw new Error();
           setPending(parsed.data);
           setSelected(parsed.data.courseId);
-          setForm(parsed.data);
+          const { name, code, academicYear, term } = parsed.data;
+          setForm({ name, code, academicYear, term });
         }
+        brokenRecord.current = null;
+        setJournalError(false);
       } catch {
         setJournalError(true);
       }
@@ -104,7 +110,7 @@ export function CoursePreferencesPanel({
       current = false;
       alive.current = false;
     };
-  }, [key]);
+  }, [key, journalReload]);
   useEffect(() => {
     let current = true;
     const version = ++readVersion.current;
@@ -112,7 +118,10 @@ export function CoursePreferencesPanel({
       .then((value) => {
         if (current && version === readVersion.current) {
           setCourses(value.courses);
-          if (needsReview) setReviewReady(true);
+          if (needsReview) {
+            setReviewReady(true);
+            setMessage("课程信息已更新，已保留你的输入。");
+          }
           setPreferences(value.preferences);
           onPreferences(value.preferences);
         }
@@ -148,10 +157,13 @@ export function CoursePreferencesPanel({
   const current = preferences?.find(
     (value) => value.course.courseId === selected,
   );
+  const latestCourse =
+    current?.course ?? courses.find((course) => course.courseId === selected);
   const send = async (hidden: boolean, useSaved = false) => {
     if (
       lock.current ||
       !selected ||
+      (needsReview && (!reviewReady || !latestCourse)) ||
       !preferences ||
       journalError ||
       !journalReady
@@ -195,6 +207,8 @@ export function CoursePreferencesPanel({
       if (!alive.current) return;
       sessionStorage.removeItem(key);
       setPending(null);
+      setNeedsReview(false);
+      setReviewReady(false);
       onSaved?.();
       try {
         const next = await readCoursePreferences();
@@ -230,10 +244,11 @@ export function CoursePreferencesPanel({
         if (error.code === "REVISION_CONFLICT") {
           setReviewReady(false);
           setNeedsReview(true);
+          setReload((n) => n + 1);
         }
         setMessage(
           error.code === "REVISION_CONFLICT"
-            ? "课程信息已在别处更改，请重新读取后核对。"
+            ? "课程信息已在别处更改，正在读取最新信息。"
             : "本次更改未保存，请核对信息和登录状态。",
         );
       } else setMessage("保存未成功，当前内容已保留，请点击重试。");
@@ -303,16 +318,33 @@ export function CoursePreferencesPanel({
                 })}
               </select>
             </label>
-            {needsReview && (
-              <p role="alert">
-                请重新读取，然后选择课程加载最新信息再编辑；当前输入会被替换，请先复制需要保留的文字。
+            {needsReview && reviewReady && (
+              <p role="status">
+                {latestCourse ? (
+                  <>
+                    网站最新信息为 {latestCourse.name} ·{" "}
+                    {latestCourse.code || "无课程代码"} ·{" "}
+                    {latestCourse.academicYear || "学年未设置"} ·{" "}
+                    {
+                      {
+                        semester_1: "第一学期",
+                        semester_2: "第二学期",
+                        summer: "暑期",
+                        other: "学期未设置",
+                      }[latestCourse.term]
+                    }{" "}
+                    · {current?.hidden ? "已隐藏" : "已显示"}。
+                  </>
+                ) : (
+                  "原课程不可用，请选择其他课程。"
+                )}
               </p>
             )}
             {needsReview && (
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || !reviewReady}
+                disabled={busy || !reviewReady || !latestCourse || !!pending}
                 onClick={() => {
                   const course = courses.find(
                     (value) => value.courseId === selected,
@@ -321,7 +353,7 @@ export function CoursePreferencesPanel({
                 }}
               >
                 <ControlIcon icon={BookOpen} />
-                加载读取到的课程信息
+                放弃修改，使用最新信息
               </Button>
             )}
             {selected && (
@@ -410,17 +442,21 @@ export function CoursePreferencesPanel({
                         disabled={
                           busy ||
                           journalError ||
-                          needsReview ||
+                          (needsReview && (!reviewReady || !latestCourse)) ||
                           !form.name.trim()
                         }
                       >
                         <ControlIcon icon={Save} />
-                        保存课程信息
+                        {needsReview ? "确认覆盖课程信息" : "保存课程信息"}
                       </Button>
                       <Button
                         type="button"
                         variant="outline"
-                        disabled={busy || journalError || needsReview}
+                        disabled={
+                          busy ||
+                          journalError ||
+                          (needsReview && (!reviewReady || !latestCourse))
+                        }
                         onClick={() =>
                           void send(!(current?.hidden ?? false), true)
                         }
@@ -452,7 +488,33 @@ export function CoursePreferencesPanel({
           </div>
         )}
         {!journalReady && <p role="status">正在同步…</p>}
-        {journalError && <p role="alert">创建状态同步中，请刷新列表核对。</p>}
+        {journalError && (
+          <div role="alert">
+            <p>
+              课程偏好的本地记录无法读取。重置会放弃损坏的记录并重新核对网站信息。
+            </p>
+            <Button
+              type="button"
+              disabled={busy || !journalReady}
+              onClick={() => {
+                try {
+                  if (
+                    brokenRecord.current !== null &&
+                    sessionStorage.getItem(key) === brokenRecord.current
+                  )
+                    sessionStorage.removeItem(key);
+                  setJournalReady(false);
+                  setJournalReload((n) => n + 1);
+                  setReload((n) => n + 1);
+                } catch {
+                  setMessage("请检查浏览器存储权限后重试。");
+                }
+              }}
+            >
+              放弃损坏记录并重置
+            </Button>
+          </div>
+        )}
         {message && <p role="status">{message}</p>}
       </DialogContent>
     </Dialog>

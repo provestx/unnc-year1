@@ -296,8 +296,11 @@ export function Blueprint({
   useEffect(() => {
     onEdit({ ...initial, plan, count, topic, topics });
   }, [onEdit, initial, plan, count, topic, topics]);
+  const [customize, setCustomize] = useState(!!previous);
   const suggestion = batch.plan!;
   const mock = batch.input.mode === "mock";
+  const quick = mock && goal === "quick";
+  const expanded = !quick || customize;
   const selected = batch.sources.reduce((n, s) => n + s.total, 0);
   const used = batch.sources.reduce((n, s) => n + s.used, 0);
   const missing = batch.sources.reduce((n, s) => n + s.missing, 0);
@@ -469,10 +472,11 @@ export function Blueprint({
           </details>
         </div>
       )}
-      <div className="exam-grid">
+      <div className="exam-grid" data-compact={!expanded || undefined}>
         <aside>
           <h2 aria-live="polite">
-            {mock ? "确认考点和题型" : "确认章节"} · {plan.topics.length} 个主题
+            {quick ? "确认考点" : mock ? "确认考点和题型" : "确认章节"} ·{" "}
+            {plan.topics.length} 个主题
           </h2>
           {topicError && (
             <p role="alert" className="exam-field-error">
@@ -551,18 +555,36 @@ export function Blueprint({
                   : "按回车或点击添加，将这个主题纳入范围。"}
             </p>
           )}
-          <label>
-            不考范围
-            <textarea
-              value={plan.excluded}
-              maxLength={800}
-              placeholder="没有明确排除项"
-              onChange={(e) => patch({ excluded: e.target.value })}
-            />
-          </label>
-          <Scope batch={batch} />
+          {expanded && (
+            <label>
+              不考范围
+              <textarea
+                value={plan.excluded}
+                maxLength={800}
+                placeholder="没有明确排除项"
+                onChange={(e) => patch({ excluded: e.target.value })}
+              />
+            </label>
+          )}
+          {expanded && <Scope batch={batch} />}
+          {quick && (
+            <div className="exam-row">
+              <strong>
+                {total} 题 · {score(plan)} 分 · {plan.minutes || "待定"} 分钟
+              </strong>
+              <Button
+                type="button"
+                variant="outline"
+                aria-controls="exam-plan-settings"
+                aria-expanded={expanded}
+                onClick={() => setCustomize(!expanded)}
+              >
+                {expanded ? "收起快练设置" : "调整快练设置"}
+              </Button>
+            </div>
+          )}
         </aside>
-        <section>
+        <section id="exam-plan-settings" hidden={!expanded}>
           <div className="exam-row">
             <h2>
               {mock

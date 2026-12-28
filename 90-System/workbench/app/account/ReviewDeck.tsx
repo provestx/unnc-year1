@@ -34,7 +34,11 @@ export function ReviewDeck<T>({
   function turn(delta: number) {
     const position = index + delta;
     if (items[position])
-      setCursor({ position, id: idFor(items[position]), direction: delta });
+      setCursor({
+        position,
+        id: idFor(items[position]),
+        direction: Math.sign(delta),
+      });
   }
   return (
     <div
@@ -123,7 +127,24 @@ export function ReviewDeck<T>({
             <ChevronLeft size={18} />
           </button>
         )}
-        <output aria-live="polite" aria-atomic="true">
+        {items.length > 1 && (
+          <select
+            aria-label="跳转到复习卡片"
+            value={index}
+            onChange={(event) => turn(Number(event.target.value) - index)}
+          >
+            {items.map((item, i) => (
+              <option key={idFor(item)} value={i}>
+                {i + 1} / {items.length}
+              </option>
+            ))}
+          </select>
+        )}
+        <output
+          className={items.length > 1 ? "sr-only" : undefined}
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {index + 1} / {items.length}
         </output>
         {items.length > 1 && (

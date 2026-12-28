@@ -4,24 +4,17 @@ import { useState } from "react";
 import type { TaskDraft } from "../../lib/stage2-contracts";
 import {
   deadlineFields,
+  deadlineOffsets,
   deadlineValue,
   deadlineEditValue,
   type DeadlineFields,
 } from "../../lib/intake/deadline-input";
 
 type Deadline = TaskDraft["deadline"];
-const basisLabels: Record<Deadline["basis"], string> = {
-  source: "课件默认截止",
-  proposed: "自定义截止",
-  none: "暂不设定",
-  needs_confirmation: "暂不设定",
-};
-
 export function TaskDeadlineEditor({
   deadline,
   original,
   onChange,
-  compact = false,
   showValidation = false,
 }: {
   deadline: Deadline;
@@ -31,6 +24,7 @@ export function TaskDeadlineEditor({
   onChange: (deadline: Deadline) => void;
 }) {
   const [fields, setFields] = useState(() => deadlineFields(deadline.value));
+  const hasSeconds = Number(fields.time.slice(6)) > 0;
   const disabled =
     deadline.basis === "none" || deadline.basis === "needs_confirmation";
   const update = (patch: Partial<DeadlineFields>) => {
@@ -38,9 +32,6 @@ export function TaskDeadlineEditor({
     setFields(next);
     onChange({ basis: "proposed", value: deadlineEditValue(next) });
   };
-  const changed =
-    original &&
-    (deadline.basis !== original.basis || deadline.value !== original.value);
   return (
     <>
       <label>
@@ -66,7 +57,7 @@ export function TaskDeadlineEditor({
           )}
           <option value="proposed">自定义截止</option>
           <option value="none">暂不设定</option>
-          <option value="needs_confirmation">暂不设定</option>
+          <option value="needs_confirmation">待确认</option>
         </select>
       </label>
       <label>
@@ -104,22 +95,35 @@ export function TaskDeadlineEditor({
           </span>
         )}
       </label>
-      <p className="intake-help intake-wide" role="status">
-        {!disabled && `时间偏移：UTC${fields.offset}。`}
-        {!disabled &&
-          fields.time.length > 5 &&
-          `当前完整时间：${fields.time}。`}
-        {changed
-          ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
-          : `当前依据：${basisLabels[deadline.basis]}。`}
-        {deadline.basis === "proposed" &&
-          (compact
-            ? "按个人计划保存，原材料引用保留。"
-            : "日期或时间经你修改，按个人计划保存；原材料引用保留。")}
-        {deadline.basis === "proposed" &&
-          !deadlineValue(fields) &&
-          "请补全有效的日期与时间后保存。"}
-      </p>
+      {!disabled && (
+        <details className="intake-deadline-zone intake-wide">
+          <summary>更改时区</summary>
+          <select
+            aria-label="截止时区（UTC 偏移）"
+            value={fields.offset}
+            onChange={(event) => update({ offset: event.target.value })}
+          >
+            {[...new Set([...deadlineOffsets, fields.offset])].map((offset) => (
+              <option key={offset} value={offset}>
+                {offset === "+08:00" ? "北京时间" : `UTC${offset}`}
+              </option>
+            ))}
+          </select>
+        </details>
+      )}
+      {!disabled &&
+        (deadline.basis === "proposed" ||
+          fields.offset !== "+08:00" ||
+          hasSeconds) && (
+          <p className="intake-help intake-wide" role="status">
+            {fields.offset !== "+08:00" && `时区为 UTC${fields.offset}。`}
+            {hasSeconds && `截止时间为 ${fields.time}。`}
+            {deadline.basis === "proposed" &&
+              (deadlineValue(fields)
+                ? "自定义时间将按个人计划保存。"
+                : "请补全有效的日期与时间后保存。")}
+          </p>
+        )}
     </>
   );
 }

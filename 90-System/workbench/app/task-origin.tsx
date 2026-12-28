@@ -30,7 +30,7 @@ export function TaskOrigin({
       ) : source?.materials?.some((m) => m.origin === "selected") ? (
         "手动关联了资料，关联资料本身不会创建复习计划。"
       ) : (
-        "普通待办 · 没有已核实的练习关联。"
+        "普通待办"
       )}
     </p>
   );

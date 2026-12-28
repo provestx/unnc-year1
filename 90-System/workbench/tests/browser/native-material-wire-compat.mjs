@@ -257,7 +257,7 @@ test(
     });
     await f.openLearning(page, source, { start: false });
     const picker = page.getByRole("combobox", {
-      name: "练习课件",
+      name: "练习资料",
       exact: true,
     });
     assert.equal(

@@ -1,4 +1,5 @@
 "use client";
+import { AccountActionDialog } from "./account/AccountActionDialog";
 import {
   WorkspaceHeader,
   ChoiceBar,
@@ -59,10 +60,23 @@ import {
   WorkbenchAdminLink,
   WorkbenchNavigation,
   primarySections,
+  sectionActive,
+  sectionLocked,
   WorkbenchSettingsLink,
 } from "../components/workbench-navigation";
 import { ContentLoading } from "../components/content-loading";
-import { HomeUploadChooser } from "./home-upload-chooser";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  LeaveSaveProvider,
+  useLeaveSaves,
+} from "@/hooks/use-save-before-leave";
 import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
@@ -152,10 +166,8 @@ const CourseMonitor = lazyView<
   })),
 );
 const AccountTasksView = lazyView<
-  Parameters<typeof import("./account/tasks-view").AccountTasksView>[0]
->(() =>
-  import("./account/tasks-view").then((m) => ({ default: m.AccountTasksView })),
-);
+  Parameters<typeof import("./tasks-view").AccountTasksView>[0]
+>(() => import("./tasks-view").then((m) => ({ default: m.AccountTasksView })));
 const AccountStatusView = lazyView<
   Parameters<typeof import("./account/status-view").AccountStatusView>[0]
 >(() =>
@@ -220,7 +232,7 @@ const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
 );
 const nav = [
   ...primarySections,
-  { id: "sync", label: "我的状态与设置", icon: Link2 },
+  { id: "sync", label: "状态与设置", icon: Link2 },
 ];
 const secondaryPages = [
   { id: "exams", label: "考试" },
@@ -274,7 +286,9 @@ export default function Workbench() {
   return (
     <ShortFormNavigationProvider>
       <FirstPracticeProvider>
-        <WorkbenchContent />
+        <LeaveSaveProvider>
+          <WorkbenchContent />
+        </LeaveSaveProvider>
       </FirstPracticeProvider>
     </ShortFormNavigationProvider>
   );
@@ -329,9 +343,11 @@ function WorkbenchContent() {
     understandingIntent?: string;
   } | null>(null);
   const uploadDialogId = useId();
-  const [uploadChooserScope, setUploadChooserScope] = useState<string | null>(
-    null,
-  );
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [exitScope, setExitScope] = useState<string | null>(null);
+  const [savingExit, setSavingExit] = useState(false);
+  const [exitError, setExitError] = useState("");
+  const leaveSaves = useLeaveSaves();
   const [uploadKind, setUploadKind] = useState<"schedule" | "material">(
     "material",
   );
@@ -800,7 +816,7 @@ function WorkbenchContent() {
           ? "当前回答仍在本页保留。未保存的内容请先保存或导出；刷新、关闭或退出账号可能丢失。"
           : allowed
             ? ""
-            : "已保留当前内容。同一份内容不再重复弹窗；请先保存或导出，再关闭或替换练习。",
+            : "已保留当前内容。保存或导出后可再次尝试离开。",
       );
       return allowed;
     },
@@ -882,7 +898,7 @@ function WorkbenchContent() {
         ? item.location
         : undefined;
     const view = source?.view;
-    if (view === "practice" && source.mode === "drill") return "返回精细追问";
+    if (view === "practice" && source.mode === "drill") return "返回错题追问";
     return (
       (
         {
@@ -913,27 +929,18 @@ function WorkbenchContent() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
-  const settingsLabel = canOpenAdminShell(stage2?.principal)
-    ? "我的状态与设置"
-    : "状态与额度";
+  const settingsLabel = "状态与设置";
   useEffect(() => {
-    const pageTitleMap: Record<string, string> = {
-      today: "今天",
-      study: "自习",
-      tasks: "任务中心",
-      courses: "课程与资料",
-      processing: "处理队列",
-      exams: "考试",
-      monitor: "掌握情况",
-      practice: practiceMode === "drill" ? "精细追问" : "回忆练习",
-      report: "批改报告",
-      history: "练习记录",
-      sync: settingsLabel,
-      admin: "网站管理",
-    };
-    const label = pageTitleMap[view];
+    const label =
+      view === "practice" && practiceMode === "drill"
+        ? "错题追问"
+        : view === "report"
+          ? "批改报告"
+          : [...nav, ...secondaryPages, adminPage].find(
+              (item) => item.id === view,
+            )?.label;
     document.title = label ? `${label} · UNNCStudy` : "UNNCStudy";
-  }, [view, practiceMode, settingsLabel]);
+  }, [view, practiceMode]);
   const visibleLocation = useRef(location);
   useLayoutEffect(() => {
     visibleLocation.current = location;
@@ -1106,7 +1113,8 @@ function WorkbenchContent() {
     (uploadRequest.scope !== uploadScopeKey || uploadRequest.view !== view)
   )
     setUploadRequest(null);
-  if (view !== "today" && uploadChooserScope) setUploadChooserScope(null);
+  if (uploadNotice && uploadNotice !== uploadScopeKey) setUploadNotice(null);
+  if (exitScope && exitScope !== uploadScopeKey) setExitScope(null);
   const uploadOpen =
     uploadRequest?.scope === uploadScopeKey &&
     uploadRequest.view === view &&
@@ -1114,7 +1122,6 @@ function WorkbenchContent() {
   const [workspaceScope, setWorkspaceScope] = useState<string | null>(null);
   const workspaceNeeded =
     uploadOpen ||
-    uploadChooserScope === uploadScopeKey ||
     tutorialMode ||
     ["courses", "practice", "report", "processing", "monitor"].includes(view);
   const retainWorkspace = workspaceNeeded || workspaceScope === uploadScopeKey;
@@ -1782,25 +1789,18 @@ function WorkbenchContent() {
     };
   }, [view, refreshReviewTasks]);
 
-  async function logout() {
+  async function logout(discard = false) {
     if (loggingOut) return;
     if (shortFormNavigation.blocked()) {
       setLeaveNotice("操作结果尚未确认，请先核对原操作再退出。");
       return;
     }
-    if (
-      protection.current &&
-      !leavePrompts.current.request({
-        destructive: true,
-        message: "当前有未保存或仅本页保留的回答。确认退出并丢弃吗？",
-        confirm: (message: string) => window.confirm(message),
-      })
-    ) {
-      setLeaveNotice(
-        "当前回答已保留。请先保存或导出，再退出账号；同一份内容不再重复弹窗。",
-      );
+    if (protection.current && !discard) {
+      setExitError("");
+      setExitScope(uploadScopeKey);
       return;
     }
+    setExitScope(null);
     beginPending(() => {
       setLoggingOut(true);
       setError("");
@@ -1820,6 +1820,8 @@ function WorkbenchContent() {
       if (!sessionResponse.ok)
         throw new Error("无法确认当前会话，请重试退出。");
       const session = (await sessionResponse.json()) as AccountSession;
+      if (session.account.id !== accountSession?.account.id)
+        throw new Error("账号已切换，请刷新页面。");
       if (!session.csrfToken)
         throw new Error("当前会话缺少退出校验，请重新读取后重试。");
       const response = await fetch("/auth/logout", {
@@ -2509,7 +2511,7 @@ function WorkbenchContent() {
   const openModule = (view: string, mode?: string) => {
     if (!navigateRoot(view, mode)) return false;
     onUploadOpenChange(false);
-    setUploadChooserScope(null);
+    setUploadNotice(null);
     setSidebarRootRevision((value) => value + 1);
     return true;
   };
@@ -2623,51 +2625,50 @@ function WorkbenchContent() {
                 onNavigate={() => openModule("sync")}
               />
               {canManagePasswords && (
-                <Button
-                  className="account-logout min-h-11"
-                  variant="ghost"
-                  asChild
-                >
-                  <a href="/auth/accounts">
-                    <ControlIcon icon={KeyRound} />
-                    密码重置
-                  </a>
-                </Button>
-              )}
-              {accountSession?.emailMockAvailable &&
-                !accountSession.verifiedEmail && (
+                <AccountActionDialog session={accountSession} action="reset">
                   <Button
                     className="account-logout min-h-11"
                     variant="ghost"
-                    asChild
+                    type="button"
                   >
-                    <a
-                      href="/auth/email-binding"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        emailReturnPending.current = true;
-                      }}
+                    <ControlIcon icon={KeyRound} />
+                    密码重置
+                  </Button>
+                </AccountActionDialog>
+              )}
+              {accountSession?.emailMockAvailable &&
+                !accountSession.verifiedEmail &&
+                !sessionValidationPending &&
+                !sessionUnconfirmed &&
+                !loggingOut && (
+                  <AccountActionDialog
+                    session={accountSession}
+                    action="binding"
+                  >
+                    <Button
+                      className="account-logout min-h-11"
+                      variant="ghost"
+                      type="button"
                     >
                       <ControlIcon icon={Mail} />
                       验证邮箱
-                    </a>
-                  </Button>
+                    </Button>
+                  </AccountActionDialog>
                 )}
               {accountSession?.emailInvitesAvailable &&
                 !sessionValidationPending &&
                 !sessionUnconfirmed &&
                 !loggingOut && (
-                  <Button
-                    className="account-logout min-h-11"
-                    variant="ghost"
-                    asChild
-                  >
-                    <a href="/auth/email-invites">
+                  <AccountActionDialog session={accountSession} action="invite">
+                    <Button
+                      className="account-logout min-h-11"
+                      variant="ghost"
+                      type="button"
+                    >
                       <Mail size={16} aria-hidden="true" />
                       指定邮箱邀请
-                    </a>
-                  </Button>
+                    </Button>
+                  </AccountActionDialog>
                 )}
               <Button
                 variant="ghost"
@@ -2729,20 +2730,19 @@ function WorkbenchContent() {
                   {identityPending
                     ? "…"
                     : account?.username?.slice(0, 1).toUpperCase() ||
-                      (isPreview ? "预" : "P")}
+                      (isPreview ? "访" : "P")}
                 </div>
                 <span>
                   {identityPending
                     ? "账号"
-                    : account?.username ||
-                      (isPreview ? "预览账号" : "个人账号")}
+                    : account?.username || (isPreview ? "未登录" : "个人账号")}
                   <small>
                     {identityPending
                       ? "正在确认账号"
                       : isAccountPreview
-                        ? "独立账号 · 内测"
+                        ? "个人账号"
                         : isPreview
-                          ? "演示模式（不保存数据）"
+                          ? "请登录后查看"
                           : data?.storageMode === "cloud"
                             ? "云端已同步"
                             : "个人版 · 本机运行"}
@@ -2780,21 +2780,12 @@ function WorkbenchContent() {
                 </button>
                 <div className="studio-nav-links">
                   {primarySections.map((item) => {
-                    const isPracticeLocked =
-                      isAccountPreview &&
-                      item.id === "practice" &&
-                      !learningOpen;
-                    const active =
-                      item.id === "courses"
-                        ? [
-                            "courses",
-                            "monitor",
-                            "processing",
-                            "exams",
-                          ].includes(view)
-                        : item.id === "history"
-                          ? ["history", "report"].includes(view)
-                          : view === item.id;
+                    const isPracticeLocked = sectionLocked(
+                      item.id,
+                      isAccountPreview,
+                      learningOpen,
+                    );
+                    const active = sectionActive(item.id, view);
                     if (isPracticeLocked) {
                       return (
                         <button
@@ -2803,7 +2794,7 @@ function WorkbenchContent() {
                           disabled
                           aria-label={item.label}
                           className="studio-nav-tab is-locked"
-                          title="正在连接学习服务…"
+                          title="正在准备回忆练习…"
                         >
                           <item.icon size={18} aria-hidden="true" />
                           <span>{item.short}</span>
@@ -2838,7 +2829,8 @@ function WorkbenchContent() {
                       type="button"
                       className={`studio-icon-btn${view === "admin" ? " is-active" : ""}`}
                       onClick={() => openModule("admin")}
-                      title="管理员管理"
+                      title="网站管理"
+                      aria-label="网站管理"
                     >
                       管理
                     </button>
@@ -2847,21 +2839,27 @@ function WorkbenchContent() {
                     !sessionValidationPending &&
                     !sessionUnconfirmed &&
                     !loggingOut && (
-                      <a
-                        className="studio-icon-btn"
-                        href="/auth/email-invites"
-                        title="指定邮箱邀请"
+                      <AccountActionDialog
+                        session={accountSession}
+                        action="invite"
                       >
-                        邀请
-                      </a>
+                        <button
+                          type="button"
+                          className="studio-icon-btn"
+                          title="指定邮箱邀请"
+                        >
+                          邀请
+                        </button>
+                      </AccountActionDialog>
                     )}
                   <button
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
                     onClick={() => openModule("sync")}
                     title={settingsLabel}
+                    aria-label={settingsLabel}
                   >
-                    {settingsLabel === "状态与额度" ? "额度" : "设置"}
+                    设置
                   </button>
                   <button
                     type="button"
@@ -2930,6 +2928,11 @@ function WorkbenchContent() {
               }
             >
               <SiteMaintenance
+                courses={
+                  privateCourses?.scope === stage2ScopeKey
+                    ? privateCourses.courses
+                    : undefined
+                }
                 canManage={stage2?.principal.role === "platform_owner"}
                 canBypass={
                   stage2?.principal.role === "platform_owner" ||
@@ -2952,10 +2955,10 @@ function WorkbenchContent() {
                 ))}
               {taskReadError && (
                 <div role="alert" className="error-box">
-                  任务同步失败，当前显示的是离线数据。
+                  任务加载失败，当前显示的是上次保存的内容。
                   <Button variant="outline" onClick={() => void refreshTasks()}>
                     <ControlIcon icon={RefreshCw} />
-                    重新同步
+                    重新加载
                   </Button>
                 </div>
               )}
@@ -2972,9 +2975,116 @@ function WorkbenchContent() {
                   </Button>
                 </div>
               )}
+              <Dialog
+                open={exitScope === uploadScopeKey}
+                onOpenChange={(open) => {
+                  if (!open && !savingExit) setExitScope(null);
+                }}
+              >
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>退出账号前要保存吗？</DialogTitle>
+                    <DialogDescription>
+                      退出会丢失未保存的内容和仅保留在本页的草稿。
+                      {!leaveSaves?.size && "请先返回编辑器保存或导出。"}
+                    </DialogDescription>
+                  </DialogHeader>
+                  {exitError && <p role="alert">{exitError}</p>}
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      disabled={savingExit}
+                      onClick={() => setExitScope(null)}
+                    >
+                      继续编辑
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      disabled={savingExit}
+                      onClick={() => void logout(true)}
+                    >
+                      放弃更改并退出
+                    </Button>
+                    {!!leaveSaves?.size && (
+                      <Button
+                        disabled={savingExit}
+                        onClick={async () => {
+                          setSavingExit(true);
+                          try {
+                            for (const save of Array.from(leaveSaves)) {
+                              if (currentReviewScope.current !== uploadScopeKey)
+                                return;
+                              if (!leaveSaves.has(save) || !(await save()))
+                                throw new Error();
+                            }
+                            await new Promise((resolve) =>
+                              requestAnimationFrame(() =>
+                                requestAnimationFrame(resolve),
+                              ),
+                            );
+                            if (currentReviewScope.current !== uploadScopeKey)
+                              return;
+                            if (
+                              protection.current ||
+                              shortFormNavigation.blocked()
+                            )
+                              throw new Error();
+                            await logout();
+                          } catch {
+                            setExitError(
+                              "仍有内容未确认保存，请继续编辑并核对。",
+                            );
+                          } finally {
+                            setSavingExit(false);
+                          }
+                        }}
+                      >
+                        {savingExit ? "正在保存…" : "保存并退出"}
+                      </Button>
+                    )}
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+              {uploadNotice === uploadScopeKey && view !== "processing" && (
+                <div className="upload-progress-notice" role="status">
+                  <span>已提交上传</span>
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      navigate({ view: "processing" });
+                      setUploadNotice(null);
+                    }}
+                  >
+                    查看处理进度
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    aria-label="关闭上传提示"
+                    onClick={() => setUploadNotice(null)}
+                  >
+                    ×
+                  </Button>
+                </div>
+              )}
               {leaveNotice && (
                 <p className="sync-warning" role="status">
                   {leaveNotice}
+                  {shortFormNavigation.blocked() && (
+                    <Button
+                      variant="link"
+                      onClick={() => {
+                        if (protections.current.intake)
+                          onUploadOpenChange(true);
+                        requestAnimationFrame(() =>
+                          document
+                            .querySelector<HTMLElement>("[data-pending-reset]")
+                            ?.focus(),
+                        );
+                      }}
+                    >
+                      返回核对
+                    </Button>
+                  )}
                 </p>
               )}
               {initialLoading ? (
@@ -3125,9 +3235,13 @@ function WorkbenchContent() {
                               aria-haspopup="dialog"
                               aria-label="上传资料"
                               title="上传资料"
-                              onClick={() =>
-                                setUploadChooserScope(uploadScopeKey)
+                              disabled={
+                                !canUseIntake(
+                                  stage2?.principal ?? null,
+                                  "own:uploads:write",
+                                ) || !accountSession?.csrfToken
                               }
+                              onClick={() => onUploadOpenChange(true)}
                             >
                               <Upload aria-hidden="true" /> 上传
                             </Button>
@@ -3176,7 +3290,7 @@ function WorkbenchContent() {
                         <div>
                           {prepareReview && (
                             <button type="button" onClick={prepareReview}>
-                              给明天留一道题 <PenLine size={17} />
+                              安排明日复习 <PenLine size={17} />
                             </button>
                           )}
                           <button
@@ -3190,7 +3304,7 @@ function WorkbenchContent() {
                             disabled={isAccountPreview && !learningOpen}
                             onClick={() => navigateRoot("practice", "recall")}
                           >
-                            选择练习课件 <Lightbulb size={17} />
+                            选择练习资料 <Lightbulb size={17} />
                           </button>
                           <button
                             type="button"
@@ -3201,36 +3315,6 @@ function WorkbenchContent() {
                         </div>
                       </StudyPanel>
                     </section>
-                  )}
-                  {view === "today" && (
-                    <HomeUploadChooser
-                      key={uploadScopeKey}
-                      open={uploadChooserScope === uploadScopeKey}
-                      onOpenChange={(open) =>
-                        setUploadChooserScope(open ? uploadScopeKey : null)
-                      }
-                      available={
-                        canUseIntake(
-                          stage2?.principal ?? null,
-                          "own:uploads:write",
-                        ) && Boolean(accountSession?.csrfToken)
-                      }
-                      onChoose={(kind) => {
-                        if (
-                          kind !== uploadKind &&
-                          protections.current.intake &&
-                          !confirmLeave(
-                            "intake",
-                            "当前上传还有未保存内容，切换上传类别会替换这份草稿。继续吗？",
-                            true,
-                          )
-                        )
-                          return false;
-                        setUploadKind(kind);
-                        setUploadChooserScope(null);
-                        onUploadOpenChange(true);
-                      }}
-                    />
                   )}
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
@@ -3295,7 +3379,7 @@ function WorkbenchContent() {
                         }
                       />
                     ) : (
-                      <p role="status">请登录并连接个人学习服务后使用考试。</p>
+                      <p role="status">请先登录后使用考试功能。</p>
                     ))}
                   {view === "monitor" &&
                     stage2 &&
@@ -3704,6 +3788,27 @@ function WorkbenchContent() {
                         uploadOpen={uploadOpen}
                         tutorialMode={tutorialMode}
                         uploadKind={uploadKind}
+                        onUploadKindChange={
+                          view === "today"
+                            ? (kind) => {
+                                if (
+                                  kind !== uploadKind &&
+                                  protections.current.intake &&
+                                  !confirmLeave(
+                                    "intake",
+                                    "当前上传还有未保存内容，切换上传类别会替换这份草稿。继续吗？",
+                                    true,
+                                  )
+                                )
+                                  return false;
+                                setUploadKind(kind);
+                              }
+                            : undefined
+                        }
+                        onUploadStarted={() => {
+                          onUploadOpenChange(false);
+                          setUploadNotice(uploadScopeKey);
+                        }}
                         onUploadOpenChange={onUploadOpenChange}
                         uploadDialogId={uploadDialogId}
                         onQueued={(intakeId) => {
@@ -3960,7 +4065,7 @@ function WorkbenchContent() {
                             },
                             {
                               value: "drill",
-                              label: "练错题记录",
+                              label: "错题追问记录",
                               icon: History,
                             },
                             {
@@ -4064,20 +4169,23 @@ function WorkbenchContent() {
                     <section className="settings-card" aria-label="已验证邮箱">
                       <h2>登录邮箱</h2>
                       <p>已验证邮箱：{accountSession.verifiedEmail}</p>
-                      {accountSession.emailMockAvailable && (
-                        <a
-                          className="settings-text-button"
-                          href="/auth/email-binding"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => {
-                            emailReturnPending.current = true;
-                          }}
-                        >
-                          <ControlIcon icon={Mail} />
-                          更改邮箱
-                        </a>
-                      )}
+                      {accountSession.emailMockAvailable &&
+                        !sessionValidationPending &&
+                        !sessionUnconfirmed &&
+                        !loggingOut && (
+                          <AccountActionDialog
+                            session={accountSession}
+                            action="binding"
+                          >
+                            <button
+                              type="button"
+                              className="settings-text-button"
+                            >
+                              <ControlIcon icon={Mail} />
+                              更改邮箱
+                            </button>
+                          </AccountActionDialog>
+                        )}
                     </section>
                   )}
                   {view === "sync" && (

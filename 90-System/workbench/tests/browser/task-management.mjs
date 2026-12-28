@@ -92,7 +92,7 @@ try {
       contents: `
       import React, {useState} from 'react';
       import {createRoot} from 'react-dom/client';
-      import {AccountTasksView} from './app/account/tasks-view.tsx';
+      import {AccountTasksView} from './app/tasks-view.tsx';
       import {locationDefaults} from './lib/workbench-state.mjs';
       const initial = ${JSON.stringify(data)};
       const principal={kind:'account', accountId:'${accountId}',dataOwner:'${accountId}',capabilities:['own:tasks:write'],grantRevision:'1'};
@@ -314,7 +314,10 @@ try {
     );
   await page.goto(origin);
   await page.locator(".task-center-card").first().waitFor();
-  assert.match(await page.getByLabel("下一项任务").innerText(), /overdue/);
+  assert.match(
+    await page.locator(".task-center-card[data-next]").innerText(),
+    /overdue/,
+  );
   assert.equal(
     await page
       .getByRole("region", { name: "临近截止", exact: true })
@@ -347,7 +350,7 @@ try {
   await card("today")
     .getByRole("button", { name: "详情", exact: true })
     .click();
-  assert.match(await page.getByRole("dialog").innerText(), /已保存到网站/);
+  assert.match(await page.getByRole("dialog").innerText(), /已保存/);
   await page.getByRole("button", { name: "查看正文与来源" }).click();
   assert.equal(
     await page.evaluate(() => window.controls.location.troute),
@@ -377,9 +380,9 @@ try {
 
   await reset();
   await page.getByLabel("任务完成状态").selectOption("all");
-  assert.equal(await card("done").isVisible(), false);
-  await page.locator(".task-completed summary").click();
   assert.equal(await card("done").isVisible(), true);
+  await page.locator(".task-completed summary").click();
+  assert.equal(await card("done").isVisible(), false);
   await page.getByLabel("任务完成状态").selectOption("open");
   await card("overdue")
     .getByRole("button", { name: "完成", exact: true })
@@ -388,7 +391,10 @@ try {
     document.querySelector('[aria-busy="true"]'),
   );
   assert.match(await card("overdue").innerText(), /正在保存/);
-  assert.match(await page.getByLabel("下一项任务").innerText(), /overdue/);
+  assert.match(
+    await page.locator(".task-center-card[data-next]").innerText(),
+    /overdue/,
+  );
   reply = { status: 503, json: { error: "合成保存失败，请重试" } };
   release();
   await page.getByRole("alert").waitFor();
@@ -403,7 +409,10 @@ try {
   release();
   await page.getByText(/“合成任务 overdue”已完成/).waitFor();
   assert.equal(await card("overdue").count(), 0);
-  assert.match(await page.getByLabel("下一项任务").innerText(), /today/);
+  assert.match(
+    await page.locator(".task-center-card[data-next]").innerText(),
+    /today/,
+  );
   assert.deepEqual(calls[0], calls[1], "same operation retries after failure");
   await page.getByRole("button", { name: /查看已完成/ }).click();
   assert.equal(await card("overdue").isVisible(), true);
@@ -501,7 +510,7 @@ try {
       .click();
     await page
       .getByRole("dialog")
-      .getByText("正在保存到网站，结果待确认…", { exact: true })
+      .getByText("正在保存…", { exact: true })
       .waitFor();
     release();
     await page.getByText(/“合成任务 overdue”已恢复/).waitFor();
@@ -553,7 +562,7 @@ try {
   );
   assert.deepEqual(calls.at(-1), calls[beforeUncertain]);
   release();
-    await page.getByText(/“合成任务 today”已归档/).waitFor();
+  await page.getByText(/“合成任务 today”已归档/).waitFor();
   checks.push(
     "列表/看板删除即时反馈、防重、失败原项恢复及同 UUID 重试，保留课程/搜索，详情中恢复保持状态；202 不假确认",
   );
@@ -561,10 +570,12 @@ try {
   for (const field of ["completed", "archived"]) {
     await reset();
     const start = calls.length;
-    const button = page.getByLabel("下一项任务").getByRole("button", {
-      name: field === "completed" ? "完成" : "归档",
-      exact: true,
-    });
+    const button = page
+      .locator(".task-center-card[data-next]")
+      .getByRole("button", {
+        name: field === "completed" ? "完成" : "归档",
+        exact: true,
+      });
     await button.evaluate((button) => {
       button.click();
       button.click();
@@ -577,7 +588,10 @@ try {
     reply = { status: 503, json: { error: "推荐卡保存失败" } };
     release();
     await page.getByRole("alert").waitFor();
-    assert.match(await page.getByLabel("下一项任务").innerText(), /overdue/);
+    assert.match(
+      await page.locator(".task-center-card[data-next]").innerText(),
+      /overdue/,
+    );
     reply = null;
     await button.click();
     await page.waitForFunction(() =>
@@ -586,7 +600,10 @@ try {
     assert.deepEqual(calls[start], calls[start + 1]);
     release();
     await card("overdue").waitFor({ state: "detached" });
-    assert.match(await page.getByLabel("下一项任务").innerText(), /today/);
+    assert.match(
+      await page.locator(".task-center-card[data-next]").innerText(),
+      /today/,
+    );
     if (field === "archived") {
       await page
         .getByRole("button", { name: "已归档（1）", exact: true })
@@ -645,7 +662,7 @@ try {
   await releaseSource();
   holdSource = false;
   await dialog
-    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .getByRole("link", { name: "在课程中查看", exact: true })
     .waitFor();
   assert.equal(
     await dialog
@@ -667,7 +684,7 @@ try {
   assert.ok(
     (
       await dialog
-        .getByRole("link", { name: "synthetic.pdf", exact: true })
+        .getByRole("link", { name: "在课程中查看", exact: true })
         .getAttribute("href")
     ).includes(secondCourse),
   );
@@ -677,7 +694,7 @@ try {
     .getByRole("button", { name: "详情", exact: true })
     .click();
   await dialog
-    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .getByRole("link", { name: "在课程中查看", exact: true })
     .waitFor();
   assert.match(
     await dialog
@@ -713,9 +730,7 @@ try {
   await card("today")
     .getByRole("button", { name: "详情", exact: true })
     .click();
-  await dialog
-    .getByRole("link", { name: "synthetic.pdf", exact: true })
-    .click();
+  await dialog.getByRole("link", { name: "在课程中查看", exact: true }).click();
   assert.equal(
     await page.evaluate(() => window.controls.location.view),
     "courses",
@@ -793,7 +808,7 @@ try {
     },
   };
   release();
-    await page.getByText(/“合成任务 page12”已归档/).waitFor();
+  await page.getByText(/“合成任务 page12”已归档/).waitFor();
   assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
   assert.equal(await page.locator(".task-center-card").count(), 12);
   reply = null;

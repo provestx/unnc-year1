@@ -52,7 +52,7 @@ export function ArchivedIntakeDetails({
       <h3>
         {classification?.title
           ? "识别草稿 · " + classification.title
-          : "已归档课件"}
+          : "已归档资料"}
       </h3>
       <dl>
         <dt>归档课程</dt>
@@ -89,17 +89,21 @@ export function ArchivedIntakeDetails({
       ) : (
         <p>此记录没有可展示的识别草稿，仍可核对已归档的原件。</p>
       )}
-      <MaterialNameEditor
-        materialVersionId={version}
-        csrfToken={csrfToken}
-        scopeKey={accountId}
-      />
-      <MaterialPreview
-        materialVersionId={version}
-        csrfToken={csrfToken}
-        isOwned
-        scopeKey={accountId}
-      />
+      {!onMaterial && (
+        <>
+          <MaterialNameEditor
+            materialVersionId={version}
+            csrfToken={csrfToken}
+            scopeKey={accountId}
+          />
+          <MaterialPreview
+            materialVersionId={version}
+            csrfToken={csrfToken}
+            isOwned
+            scopeKey={accountId}
+          />
+        </>
+      )}
     </section>
   );
 }

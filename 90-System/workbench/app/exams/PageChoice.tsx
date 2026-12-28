@@ -1,14 +1,21 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import type { Inputs } from "../../lib/exams/contract";
+import type { Inputs, ScanProgress } from "../../lib/exams/contract";
 import type { Client } from "./client";
 
+export type Coverage = Omit<ScanProgress, "busy">;
+export type SetPageTotal = (
+  version: string,
+  total?: number,
+  coverage?: Coverage,
+) => void;
 export function PageChoice({
   client,
   courseId,
   source,
   choose,
   total,
+  unread,
   setPageTotal,
 }: {
   client: Client;
@@ -16,7 +23,8 @@ export function PageChoice({
   source: Inputs["sources"][number];
   choose: (total?: number) => void;
   total?: number;
-  setPageTotal: (version: string, total?: number) => void;
+  unread?: number;
+  setPageTotal: SetPageTotal;
 }) {
   const { versionId, allPages } = source;
 
@@ -35,6 +43,7 @@ export function PageChoice({
           setPageTotal(
             versionId,
             Number.isInteger(n) && n > 0 && n <= 2000 ? n : 0,
+            coverage,
           );
         }
       })
@@ -55,6 +64,7 @@ export function PageChoice({
           : total === 0
             ? "页数未知，可手动填写"
             : (allPages ? "已全选 " : "共 ") + total + " 页"}
+        {!!unread && " · 全文有 " + unread + " 页待 OCR 识别"}
       </small>
       {total !== undefined ? (
         <Button

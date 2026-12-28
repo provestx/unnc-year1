@@ -29,6 +29,19 @@ export const primarySections = [
   { id: "study", label: "自习", short: "自习", icon: PenLine },
   { id: "history", label: "练习记录", short: "记录", icon: History },
 ];
+export function sectionActive(id: string, view: string) {
+  if (id === "courses")
+    return ["courses", "monitor", "processing", "exams"].includes(view);
+  if (id === "history") return ["history", "report"].includes(view);
+  return id === view;
+}
+export function sectionLocked(
+  id: string,
+  accountPreview: boolean,
+  learningOpen: boolean,
+) {
+  return accountPreview && id === "practice" && !learningOpen;
+}
 export function WorkbenchNavigation({
   view,
   practiceMode,
@@ -52,27 +65,21 @@ export function WorkbenchNavigation({
     <>
       {primarySections.map((n) => (
         <SidebarMenuItem key={n.id}>
-          {accountPreview && n.id === "practice" && !learningOpen ? (
+          {sectionLocked(n.id, accountPreview, learningOpen) ? (
             <SidebarMenuButton
               disabled
               aria-disabled="true"
               className="nav-item account-nav-disabled"
-              title="正在连接学习服务…"
+              title="正在准备回忆练习…"
             >
               <n.icon aria-hidden="true" />
               <span title={n.label}>{n.short}</span>
-              <small>权限待确认</small>
+              <small>加载中</small>
             </SidebarMenuButton>
           ) : (
             <SidebarMenuButton
               asChild
-              isActive={
-                n.id === "courses"
-                  ? ["courses", "monitor", "processing", "exams"].includes(view)
-                  : n.id === "history"
-                    ? ["history", "report"].includes(view)
-                    : view === n.id
-              }
+              isActive={sectionActive(n.id, view)}
               className="nav-item"
             >
               <a
@@ -179,7 +186,7 @@ export function WorkbenchNavigation({
                             : undefined
                         }
                       >
-                        <span>精细追问</span>
+                        <span>错题追问</span>
                       </a>
                     </SidebarMenuSubButton>
                   </SidebarMenuSubItem>
@@ -203,7 +210,7 @@ export function WorkbenchNavigation({
 }
 
 export function WorkbenchSettingsLink({
-  label = "我的状态与设置",
+  label = "状态与设置",
   active,
   onNavigate,
 }: {

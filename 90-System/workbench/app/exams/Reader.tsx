@@ -8,7 +8,7 @@ import {
   sourceQuote,
   valueNote,
 } from "./paper-plan";
-import { withChinese } from "../../lib/exams/language";
+import { examLanguage, withChinese } from "../../lib/exams/language";
 import { StudyText as Text } from "@/components/StudyText";
 import { labels as names } from "./files";
 import {
@@ -354,18 +354,30 @@ export function DocumentPage({
   book,
   reading,
   course,
+  openSource,
+  onRefresh,
 }: {
   batch: Batch;
   part: Part;
   book: number;
   reading: Reading;
   course: string;
+  openSource: (button: HTMLButtonElement, id: string, page: number) => void;
+  onRefresh: () => void;
 }) {
   const { questions, chapter, overview, formulae } = reading;
   if (!currentEdition(batch, book, reading))
-    return <p role="alert">本卷已更新或仍有题目需修正，请重新打开考试记录。</p>;
+    return (
+      <p role="alert">
+        本卷已更新或仍有题目需修正。{" "}
+        <button type="button" className="underline" onClick={onRefresh}>
+          刷新当前版本
+        </button>
+      </p>
+    );
   const plan = documentPlan(batch, part, reading),
     mock = batch.input.mode === "mock";
+  const english = examLanguage(plan.language) === "en";
   const sections = mock
     ? plan.sections.flatMap((s) => Array.from({ length: s.count }, () => s))
     : [];
@@ -425,6 +437,7 @@ export function DocumentPage({
           chapter={chapter}
           excluded={plan.excluded}
           Figure={StudyFigure}
+          openSource={openSource}
         />
       )}
       {part === "formula" &&
@@ -483,7 +496,13 @@ export function DocumentPage({
               (i === 0 ||
                 !!q.options.length !== !!questions[i - 1].options.length) && (
                 <h3>
-                  {q.options.length ? "Multiple choice" : "Written response"}
+                  {english
+                    ? q.options.length
+                      ? "Multiple choice"
+                      : "Written response"
+                    : q.options.length
+                      ? "选择题"
+                      : "简答题"}
                 </h3>
               )}
             <h4 className="exam-marked">

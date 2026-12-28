@@ -345,6 +345,15 @@ async function runOneAutomaticUpload(
           latest.draft &&
           !latest.status.modelJob
         ) {
+          if(!intent.reviewRequired && holdsLease(latest)){
+            if(!secondaryHasWorkWindow(runner,Date.now(),ORIGINAL_ONLY_MIN_WORK_WINDOW_MS)){
+              await finish(latest,"queued");break;
+            }
+            if(await service.confirmOriginalAutomatic(await authorizeAutomaticIntake(repository,latest),latest)){
+              await clearAutomaticTaskStall(repository.db,id);
+              break;
+            }
+          }
           await finish(
             latest,
             "needs_review",

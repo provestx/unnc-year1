@@ -22,7 +22,7 @@ import {
 import { BackgroundUploadList } from "./BackgroundUploadList";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useAutoExpandOnActive } from "../../hooks/use-auto-expand";
-import { createLearningClient } from "../../lib/learning/client";
+import { ArchivedPracticeButton } from "./ArchivedPracticeButton";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { describeIntakeFailure } from "../../lib/intake/failure-diagnostic";
@@ -54,7 +54,6 @@ import {
   Archive,
   BookOpen,
   Check,
-  ClipboardCheck,
   Clock3,
   Copy,
   FileText,
@@ -883,7 +882,7 @@ export function ProcessingQueue({
     try {
       await navigator.clipboard.writeText(item.errorCode);
       setCopiedCodeId(item.intakeId);
-      setNotice("已复制状态代码：" + item.errorCode);
+      setNotice("已复制状态代码。");
       window.setTimeout(
         () =>
           setCopiedCodeId((current) =>
@@ -892,7 +891,7 @@ export function ProcessingQueue({
         2000,
       );
     } catch {
-      setNotice("无法访问剪贴板，请手动复制状态代码：" + item.errorCode);
+      setNotice("复制失败，请在技术详情中手动复制状态代码。");
     }
   };
   const openOriginal = async (item: UploadQueueItem) => {
@@ -1763,6 +1762,19 @@ export function ProcessingQueue({
                   count: summary.archived,
                   tone: "teal",
                 },
+                {
+                  id: "deleted",
+                  label: "已删除",
+                  count: scopedItems.filter((item) => item.state === "deleted")
+                    .length,
+                },
+                {
+                  id: "cancelled",
+                  label: "已取消",
+                  count: scopedItems.filter(
+                    (item) => item.state === "cancelled",
+                  ).length,
+                },
               ]}
             />
           )}
@@ -1837,8 +1849,6 @@ export function ProcessingQueue({
       {!emptyQueue && (
         <QueueControlBar
           hidden={unavailable}
-          filter={filter}
-          onFilterChange={setFilter}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchInputRef={searchInputRef}
@@ -1964,7 +1974,18 @@ export function ProcessingQueue({
               暂未读取到队列。请刷新进度重试。
             </p>
           )
-        ) : !visible.length ? (
+        ) : !visible.length &&
+          !hasActiveFilters &&
+          (background.entries.some(
+            (entry) =>
+              !entry.acknowledged &&
+              (entry.continuationPending ||
+                !entry.intakeId ||
+                !page.items.some((item) => item.intakeId === entry.intakeId)),
+          ) ||
+            background.confirmations.some(
+              (entry) => entry.phase !== "confirmed",
+            )) ? null : !visible.length ? (
           <StudioEmptyState
             className="processing-empty"
             icon={<Clock3 size={24} />}
@@ -2077,7 +2098,8 @@ export function ProcessingQueue({
                     );
                     const archived = item.state === "archived";
                     const quickMenuItems = [
-                      ...(archived || item.state === "needs_review"
+                      ...((archived && !isCompactArchived) ||
+                      item.state === "needs_review"
                         ? [
                             {
                               id: "open-course",
@@ -2097,7 +2119,7 @@ export function ProcessingQueue({
                             },
                           ]
                         : []),
-                      ...(archived
+                      ...(archived && !isCompactArchived
                         ? [
                             {
                               id: "open-original",
@@ -2282,9 +2304,9 @@ export function ProcessingQueue({
                               item.state,
                             ) && (
                               <p className="processing-item-note">
-                                已识别 {item.recognitionProgress.completed}/
+                                已完成 {item.recognitionProgress.completed}/
                                 {item.recognitionProgress.total}{" "}
-                                批，已完成的结果已保留。
+                                部分，已保留识别结果。
                                 {item.errorCode === "UNSAFE_OUTPUT" &&
                                   item.recognitionProgress.kind === "visual" &&
                                   "模型返回的内容未通过检查，重新读取原件无法修复此问题。"}
@@ -2722,7 +2744,7 @@ export function ProcessingQueue({
                                 }
                               >
                                 <ControlIcon icon={BookOpen} />
-                                查看课程资料
+                                查看这份课程资料
                               </Button>
                               <Button
                                 variant="ghost"
@@ -2787,76 +2809,57 @@ export function ProcessingQueue({
                               </>
                             )}
                             {item.errorCode && (
-                              <div className="processing-code-row">
-                                <small className="processing-code">
-                                  状态代码：{item.errorCode}
-                                  {queueFailedParseNote(item)
-                                    ? `，${queueFailedParseNote(item)}`
-                                    : ""}
-                                </small>
-                                <button
-                                  type="button"
-                                  className="processing-copy-code"
-                                  onClick={() => void copyStateCode(item)}
-                                >
-                                  {copiedCodeId === item.intakeId ? (
-                                    <>
-                                      <Check size={12} aria-hidden="true" />
-                                      已复制
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy size={12} aria-hidden="true" />
-                                      复制代码
-                                    </>
-                                  )}
-                                </button>
-                              </div>
+                              <details>
+                                <DisclosureSummary>
+                                  查看技术详情
+                                </DisclosureSummary>
+                                <div className="processing-code-row">
+                                  <small className="processing-code">
+                                    状态代码：{item.errorCode}
+                                    {queueFailedParseNote(item)
+                                      ? `，${queueFailedParseNote(item)}`
+                                      : ""}
+                                  </small>
+                                  <button
+                                    type="button"
+                                    className="processing-copy-code"
+                                    onClick={() => void copyStateCode(item)}
+                                  >
+                                    {copiedCodeId === item.intakeId ? (
+                                      <>
+                                        <Check size={12} aria-hidden="true" />
+                                        已复制
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy size={12} aria-hidden="true" />
+                                        复制代码
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </details>
                             )}
                             <div className="processing-item-actions">
-                              {item.state === "archived" &&
-                                !(
-                                  item.reviewRequired && item.generateExercises
-                                ) && (
-                                  <>
-                                    <Button
-                                      variant="outline"
-                                      disabled={!item.materialVersionId}
-                                      onClick={() =>
-                                        onCourses(
-                                          item.courseId,
-                                          item.materialVersionId ?? undefined,
-                                        )
-                                      }
-                                    >
-                                      <ControlIcon icon={BookOpen} />
-                                      查看这份课程资料
-                                    </Button>
-                                    <Button
-                                      variant="outline"
-                                      onClick={() => void openOriginal(item)}
-                                    >
-                                      <ControlIcon icon={FileText} />
-                                      查看原件
-                                    </Button>
-                                    <ArchivedPracticeButton
-                                      accountId={
-                                        principal.kind === "account"
-                                          ? principal.accountId
-                                          : ""
-                                      }
-                                      csrfToken={csrfToken}
-                                      materialId={item.materialVersionId}
-                                      inspect={
-                                        item.intakeId === currentIntakeId ||
-                                        item.materialVersionId ===
-                                          archivedVersion
-                                      }
-                                      revision={item.updatedAt}
-                                      onPractice={onPractice}
-                                    />
-                                  </>
-                                )}
+                              {isCompactArchived && (
+                                <>
+                                  <ArchivedPracticeButton
+                                    accountId={
+                                      principal.kind === "account"
+                                        ? principal.accountId
+                                        : ""
+                                    }
+                                    csrfToken={csrfToken}
+                                    materialId={item.materialVersionId}
+                                    inspect={
+                                      item.intakeId === currentIntakeId ||
+                                      item.materialVersionId === archivedVersion
+                                    }
+                                    revision={item.updatedAt}
+                                    onPractice={onPractice}
+                                  />
+                                </>
+                              )}
                               {item.materialVersionId &&
                                 ["archived", "deleted"].includes(
                                   item.state,
@@ -3171,68 +3174,3 @@ export function ProcessingQueue({
 
 // Read only the current result's actual questions. Upload intent alone is not
 // proof that a question set exists; this navigation never generates or opens a session.
-function ArchivedPracticeButton({
-  accountId,
-  csrfToken,
-  materialId,
-  inspect,
-  revision,
-  onPractice,
-}: {
-  accountId: string;
-  csrfToken: string;
-  materialId: string | null;
-  inspect: boolean;
-  revision?: string;
-  onPractice: (materialId?: string) => void;
-}) {
-  const [read, setRead] = useState<{
-    materialId: string;
-    state: "ready" | "empty" | "unknown";
-  } | null>(null);
-  useEffect(() => {
-    if (!inspect || !materialId || !accountId) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    void createLearningClient({
-      accountId,
-      csrfToken,
-      signal: controller.signal,
-    })
-      .initial(materialId)
-      .then((value) => {
-        if (!controller.signal.aborted)
-          setRead({
-            materialId,
-            state: value?.questions.length ? "ready" : "empty",
-          });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setRead({ materialId, state: "unknown" });
-      })
-      .finally(() => clearTimeout(timer));
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [accountId, csrfToken, materialId, inspect, revision]);
-  const state = read?.materialId === materialId ? read.state : "unknown";
-  return (
-    <Button
-      data-first-practice="archived-practice"
-      data-question-readiness={state}
-      disabled={!materialId}
-      title={!materialId ? "这份资料还没有可打开的练习入口" : undefined}
-      data-material-version-id={materialId ?? undefined}
-      onClick={() => materialId && onPractice(materialId)}
-    >
-      <ControlIcon icon={state === "empty" ? Sparkles : ClipboardCheck} />
-      {state === "ready"
-        ? "选择题目开始练习"
-        : state === "empty"
-          ? "准备练习"
-          : "查看练习准备"}
-    </Button>
-  );
-}

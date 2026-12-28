@@ -67,23 +67,69 @@ async function authenticationExpired(
 }
 export type PdfEvidence = {
   passages: { page: number; text: string; id: string }[];
-  onPick: (page: number, passageId?: string, excerpt?: string) => void;
+  onPick: (
+    page: number,
+    passageId?: string,
+    excerpt?: string,
+    search?: string,
+  ) => void;
   onQuery: (query: string) => void;
   onTotal: (pages: number) => void;
 };
+
+function HitNavigation({
+  pages,
+  current,
+  onPick,
+}: {
+  pages: number[];
+  current: number;
+  onPick: (page: number) => void;
+}) {
+  if (!pages.length) return null;
+  const position = pages.indexOf(current);
+  const next = pages.find((page) => page > current) ?? pages[0];
+  const previous =
+    pages.findLast((page) => page < current) ?? pages[pages.length - 1];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => onPick(previous)}
+      >
+        上一个命中
+      </Button>
+      <span>
+        {position < 0
+          ? "共 " + pages.length + " 页"
+          : position + 1 + " / " + pages.length}
+      </span>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => onPick(next)}
+      >
+        下一个命中
+      </Button>
+    </div>
+  );
+}
 
 function EvidenceResults({
   evidence,
   query,
   hits,
   total,
-  clear,
+  current,
 }: {
   evidence: PdfEvidence;
   query: string;
   hits: Map<number, string>;
   total: number;
-  clear: () => void;
+  current: number;
 }) {
   const needle = query.toLocaleLowerCase();
   const byNumber =
@@ -107,26 +153,33 @@ function EvidenceResults({
     if (current?.[0]?.id) current.push(item);
     else results.set(passage.page, [item]);
   }
+  const choose = (page: number, id?: string) => {
+    evidence.onQuery("");
+    evidence.onPick(page, id, undefined, query);
+  };
+  const pages = [...results.keys()].sort((a, b) => a - b);
   return (
-    <div className="understanding-search-results" aria-label="原文与讲解依据">
-      <p>
-        {results.size
-          ? "找到 " + results.size + " 页，点选后核对原文。"
-          : "未找到匹配文字，请换个词或页码。"}
-      </p>
-      {[...results]
-        .sort(([a], [b]) => a - b)
-        .map(([page, items]) =>
-          items.map(({ id, preview }, index) => (
+    <>
+      <HitNavigation
+        current={current}
+        pages={pages}
+        onPick={(page) => choose(page, results.get(page)?.[0].id)}
+      />
+      <div className="understanding-search-results" aria-label="原文与讲解依据">
+        <p>
+          {results.size
+            ? "找到 " + results.size + " 页，点选后核对原文。"
+            : "未找到匹配文字，请换个词或页码。"}
+        </p>
+        {pages.map((page) =>
+          results.get(page)!.map(({ id, preview }, index) => (
             <Button
               type="button"
               key={page + ":" + index}
               size="sm"
               variant="outline"
-              onClick={() => {
-                clear();
-                evidence.onPick(page, id);
-              }}
+              aria-current={page === current ? "page" : undefined}
+              onClick={() => choose(page, id)}
             >
               <strong>
                 第 {page} 页 · {id ? "可讲解" : "需补原文"}
@@ -135,7 +188,8 @@ function EvidenceResults({
             </Button>
           )),
         )}
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -331,7 +385,7 @@ export function PdfReader({
     ) {
       const excerpt = selected.toString().replace(/\s+/gu, " ").trim();
       if (!excerpt) return;
-      clearSearch();
+      evidence.onQuery("");
       evidence.onPick(shownPage, undefined, excerpt);
     }
   };
@@ -690,11 +744,11 @@ export function PdfReader({
                 : searchResult.done
                   ? evidence
                     ? searchResult.limited
-                      ? "已检查前 " + searchResult.scanned + " 页文字层。"
+                      ? "已搜索前 " + searchResult.scanned + " 页。"
                       : "已搜索课件和讲解片段。"
-                    : `搜索完成，找到 ${searchResult.pages.length} 个页面。${searchResult.limited ? `已检查前 ${searchResult.scanned} 页，后续页面未搜索。` : ""}`
+                    : `搜索完成，找到 ${searchResult.pages.length} 个页面。${searchResult.limited ? `已搜索前 ${searchResult.scanned} 页，后续页面未搜索。` : ""}`
                   : `正在搜索，已检查 ${searchResult.scanned} 页。`}{" "}
-              扫描图片中没有文字层时无法搜索。
+              扫描图片中的文字可能无法搜索。
             </p>
             {evidence ? (
               <EvidenceResults
@@ -702,20 +756,32 @@ export function PdfReader({
                 query={searchQuery}
                 hits={searchResult.previews}
                 total={doc.numPages}
-                clear={clearSearch}
+                current={shownPage}
               />
             ) : (
-              searchResult.pages.map((resultPage) => (
-                <Button
-                  key={resultPage}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onPageChange(resultPage)}
-                >
-                  <ControlIcon icon={FileText} />第 {resultPage} 页
-                </Button>
-              ))
+              <>
+                <HitNavigation
+                  current={shownPage}
+                  pages={searchResult.pages}
+                  onPick={onPageChange}
+                />
+                <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                  {searchResult.pages.map((resultPage) => (
+                    <Button
+                      key={resultPage}
+                      aria-current={
+                        shownPage === resultPage ? "page" : undefined
+                      }
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onPageChange(resultPage)}
+                    >
+                      <ControlIcon icon={FileText} />第 {resultPage} 页
+                    </Button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         ))}
@@ -735,9 +801,7 @@ export function PdfReader({
         </p>
       )}
       {textWarning && (
-        <p role="status">
-          页面已显示，但文字选择或无障碍文本暂不可用；可尝试重新读取。
-        </p>
+        <p role="status">页面已显示，但暂无法选中文字，可尝试重新加载。</p>
       )}
       <div
         className="pdf-pages"

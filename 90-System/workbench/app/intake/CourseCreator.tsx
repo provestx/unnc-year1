@@ -116,6 +116,44 @@ export function CourseCreator({
     );
   }, [name, code, academicYear, term, pending, onDraftChange]);
   useEffect(() => () => onDraftChange?.(""), [onDraftChange]);
+  function resetPending() {
+    if (
+      lock.current ||
+      busy ||
+      !window.confirm(
+        "请先核对课程列表，避免重复创建。放弃本地重试记录并保留已填写的内容？",
+      )
+    )
+      return;
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw !== null) {
+        let value: unknown;
+        try {
+          value = JSON.parse(raw);
+        } catch {
+          value = null;
+        }
+        const result = courseCreationSchema.safeParse(value);
+        if (
+          result.success
+            ? result.data.operationId !== pending?.operationId
+            : !journalBroken || raw !== snapshot
+        ) {
+          setMessage("创建记录已变化，请刷新并核对课程列表。");
+          return;
+        }
+        sessionStorage.removeItem(storageKey);
+      }
+      markPending(false);
+      setPending(null);
+      setJournalBroken(false);
+      setJournalUnavailable(false);
+      setMessage("已清除本地重试记录。填写内容已保留。");
+    } catch {
+      setMessage("浏览器存储不可用，请允许访问后重试。");
+    }
+  }
   const create = async () => {
     if (
       lock.current ||
@@ -333,7 +371,17 @@ export function CourseCreator({
               {pending ? "重试" : "创建课程"}
             </ActionPendingLabel>
           </button>
-          {onCancel && (
+          {(pending || journalBroken || journalUnavailable) && (
+            <button
+              type="button"
+              data-pending-reset=""
+              disabled={busy}
+              onClick={resetPending}
+            >
+              放弃并重置
+            </button>
+          )}
+          {onCancel && !pending && !journalBroken && (
             <button type="button" onClick={onCancel}>
               <ControlIcon icon={X} />
               取消新建
@@ -341,13 +389,9 @@ export function CourseCreator({
           )}
         </div>
         {!name.trim() && <p className="intake-help">先填写课程名称。</p>}
-        {journalBroken && (
-          <p role="alert">创建状态确认中，请刷新列表核对。</p>
-        )}
+        {journalBroken && <p role="alert">创建状态确认中，请刷新列表核对。</p>}
         {journalUnavailable && (
-          <p role="status">
-            网络不稳定，请点击“重试”以完成创建。
-          </p>
+          <p role="status">网络不稳定，请点击“重试”以完成创建。</p>
         )}
         {message && (
           <p role="status" className="intake-notice">

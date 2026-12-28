@@ -15,8 +15,6 @@ export type QueueSortMode = "uploaded_desc" | "updated_desc" | "name_asc";
 
 export function QueueControlBar({
   hidden,
-  filter,
-  onFilterChange,
   searchQuery,
   onSearchChange,
   searchInputRef,
@@ -36,8 +34,6 @@ export function QueueControlBar({
   onToggleAllGroups,
 }: {
   hidden?: boolean;
-  filter: string;
-  onFilterChange: (value: string) => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -58,9 +54,7 @@ export function QueueControlBar({
 }) {
   const searchId = useId();
   const [expanded, setExpanded] = useState(false);
-  const advanced =
-    courseFilter !== "all" || filter === "deleted" || filter === "cancelled";
-  const statusId = useId();
+  const advanced = courseFilter !== "all";
   const courseId = useId();
   const sortId = useId();
 
@@ -129,23 +123,6 @@ export function QueueControlBar({
                 ? "已排序"
                 : "筛选"}
         </button>
-        <label htmlFor={statusId} className="processing-select-field">
-          <span className="processing-sr-only">查看状态</span>
-          <select
-            id={statusId}
-            aria-label="查看状态"
-            value={filter}
-            onChange={(event) => onFilterChange(event.target.value)}
-          >
-            <option value="all">全部状态</option>
-            <option value="active">排队与处理中</option>
-            <option value="attention">需要处理</option>
-            <option value="archived">已归档</option>
-            <option value="deleted">已移入回收站</option>
-            <option value="cancelled">已取消处理</option>
-          </select>
-        </label>
-
         {courseOptions.length > 1 && (
           <label htmlFor={courseId} className="processing-select-field">
             <span className="processing-sr-only">课程</span>

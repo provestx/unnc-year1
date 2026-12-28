@@ -36,10 +36,16 @@ export class LeavePromptCoordinator {
     const unseen = keys.some(
       (key) => this.shown.get(key) !== this.revisions.get(key).revision,
     );
-    if (!unseen) return !destructive;
+    if (this.confirming) return !destructive && !unseen;
+    if (!unseen && !destructive) return true;
     // Mark every implicated slot before opening the modal, including reentry.
     for (const key of keys)
       this.shown.set(key, this.revisions.get(key).revision);
-    return !!confirm(message);
+    this.confirming = true;
+    try {
+      return !!confirm(message);
+    } finally {
+      this.confirming = false;
+    }
   }
 }

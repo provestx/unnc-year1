@@ -122,7 +122,7 @@ export function reportProgress(
     return status(
       "uncertain",
       "请核对这次检查",
-      "已保留原答，请在练错题中查询原请求和用量。",
+      "已保留原答，请在错题追问中查询原请求和用量。",
     );
   if (state === "failed")
     return status(

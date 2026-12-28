@@ -1,5 +1,9 @@
 "use client";
 import { ChoiceBar, StepRail } from "../components/studio/workspace";
+import {
+  PracticeMaterialOptions,
+  MaterialDirectoryLabel,
+} from "./materials/PracticeMaterialOptions";
 import { FileTypeEmblem } from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../lib/catalog-search";
 import { DisclosureSummary } from "../components/disclosure-summary";
@@ -77,9 +81,7 @@ import {
   resolvePracticeWorkspaceSource,
   preferredPracticeMaterial,
   practiceLaunchState,
-  practiceMaterialLabel,
   rankPracticeMaterials,
-  groupPracticeMaterialsByCourse,
 } from "../lib/materials/practice-source";
 import {
   uuid,
@@ -94,93 +96,8 @@ import "./material-directory.css";
 import "./sidebar-root-navigation.css";
 import "./practice-search.css";
 
-function MaterialDirectoryLabel({
-  item,
-  count,
-}: {
-  item: OwnedMaterial;
-  count?: number;
-}) {
-  return (
-    <>
-      <FileTypeEmblem
-        filename={item.filename}
-        className="material-file-symbol"
-      />
-      <span className="material-file-description">
-        <strong>{item.displayName ?? item.filename}</strong>
-        <small>
-          {item.displayName && item.displayName !== item.filename && (
-            <span>{item.filename} · </span>
-          )}
-          {count ? `${count} 题 · ` : ""}已归档{" "}
-          <time dateTime={item.committedAt}>
-            {new Date(item.committedAt).toLocaleDateString("zh-CN", {
-              timeZone: "Asia/Shanghai",
-              month: "numeric",
-              day: "numeric",
-            })}
-          </time>
-        </small>
-      </span>
-      <span className="material-library-open">查看资料</span>
-    </>
-  );
-}
-
 function drawMaterial(items: readonly OwnedMaterial[]) {
   return items[Math.floor(Math.random() * items.length)];
-}
-
-function PracticeMaterialOptions({
-  items,
-  mode,
-  courses,
-  groupByCourse,
-  count,
-}: {
-  items: readonly OwnedMaterial[];
-  mode: "recall" | "drill";
-  courses: readonly CourseIdentity[];
-  groupByCourse: boolean;
-  count?: (id: string) => number | undefined;
-}) {
-  const label = (item: OwnedMaterial) => {
-    const n = count?.(item.materialVersionId);
-    if (mode !== "drill") return practiceMaterialLabel(item);
-    return (
-      practiceMaterialLabel(item) +
-      " · " +
-      (n === undefined
-        ? "错题待核对"
-        : n === 0
-          ? "暂无可补练的错题"
-          : n + " 道错题可练")
-    );
-  };
-  if (!groupByCourse)
-    return items.map((item) => (
-      <option
-        key={item.materialVersionId}
-        value={item.materialVersionId}
-        disabled={count?.(item.materialVersionId) === 0}
-      >
-        {label(item)}
-      </option>
-    ));
-  return groupPracticeMaterialsByCourse(items, courses, mode).map((group) => (
-    <optgroup key={group.courseId || "ungrouped"} label={group.name}>
-      {group.items.map((item) => (
-        <option
-          key={item.materialVersionId}
-          value={item.materialVersionId}
-          disabled={count?.(item.materialVersionId) === 0}
-        >
-          {label(item)}
-        </option>
-      ))}
-    </optgroup>
-  ));
 }
 
 const course = z
@@ -205,11 +122,13 @@ export type MaterialChange = {
 type WorkspaceProps = {
   // Standalone business previews keep their existing inline presentation.
   presentation?: "courses" | "practice" | "processing" | "home" | "inline";
+  onUploadKindChange?: (kind: "material" | "schedule") => void;
   uploadKind?: "schedule" | "material";
   tutorialMode?: boolean;
   uploadOpen?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
+  onUploadStarted?: () => void;
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
   onMaterialClose?: (materialVersionId: string) => void;
@@ -278,7 +197,7 @@ export function Stage2Workspace(props: WorkspaceProps) {
   if (isLegacyOwnerPrincipal(actor))
     return (
       <section className="stage2-workspace" aria-label="平台主人管理">
-        <h2>平台管理 · Provest</h2>
+        <h2>网站管理</h2>
         <AdminTargetView principal={actor} csrfToken={props.csrfToken} />
         <ConnectedAdminBodyView
           enabled={actor.capabilities.includes("business:body:read")}
@@ -296,11 +215,13 @@ export function Stage2Workspace(props: WorkspaceProps) {
 }
 function WorkspaceSession({
   presentation = "inline",
+  onUploadKindChange,
   uploadKind = "material",
   tutorialMode = false,
   uploadOpen,
   onUploadOpenChange,
   uploadDialogId,
+  onUploadStarted,
   onQueued,
   onMaterial,
   onMaterialClose,
@@ -1063,7 +984,7 @@ function WorkspaceSession({
       .catch(() => {
         if (alive) {
           setLibraryFailureKey(libraryReadKey);
-          setLibraryError("本人课件列表读取未完成，请稍后重试。");
+          setLibraryError("资料列表加载失败，请稍后重试。");
         }
       })
       .finally(() => {
@@ -1415,7 +1336,7 @@ function WorkspaceSession({
         if (alive)
           setOriginalError({
             materialVersionId: previewVersion,
-            message: "本人原件引用读取未完成，请稍后核对。",
+            message: "原文件加载失败，请稍后重试。",
           });
       })
       .finally(() => {
@@ -1633,11 +1554,11 @@ function WorkspaceSession({
     );
   const practiceSearchPicker = (
     <label className="practice-root-picker">
-      搜索练习课件
+      搜索练习资料
       <input
         type="search"
         ref={practiceSearchInput}
-        aria-label="搜索练习课件"
+        aria-label="搜索练习资料"
         data-first-practice={
           searchTerms.length > 0 && matchingPracticeMaterials.length === 0
             ? "adjust-material-search"
@@ -1674,7 +1595,7 @@ function WorkspaceSession({
         <section
           className={`practice-root-entry practice-launchpad${rankedPracticeMaterials.length > 0 ? " has-launchpad-shelf" : ""}`}
           aria-label={
-            practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
+            practiceMode === "drill" ? "错题追问首页" : "回忆练习首页"
           }
         >
           <div className="practice-launchpad-main">
@@ -1700,7 +1621,7 @@ function WorkspaceSession({
                 },
                 {
                   value: "drill",
-                  label: "练错题",
+                  label: "错题追问",
                   icon: MessageCircleQuestion,
                   detail: "系统提问，你来回答",
                 },
@@ -1755,7 +1676,7 @@ function WorkspaceSession({
             )}
             <p className="practice-mode-guide">
               {practiceMode === "drill"
-                ? "练错题时系统提问，你来回答。想接着问 AI，请打开理解记录。"
+                ? "系统会根据错题提问。想接着问 AI，请打开理解记录。"
                 : pentry === "review" || reviewStartBasis
                   ? "按复习安排重做先前的题目，批改后更新掌握进度。"
                   : pentry === "initial"
@@ -1820,9 +1741,9 @@ function WorkspaceSession({
               {library.length > 0 && (
                 <>
                   <label className="practice-root-picker">
-                    <span>练习课件</span>
+                    <span>练习资料</span>
                     <select
-                      aria-label="练习课件"
+                      aria-label="练习资料"
                       value=""
                       onChange={(event) => {
                         if (event.target.value)
@@ -1981,10 +1902,10 @@ function WorkspaceSession({
                       onClick={() => onPracticeHistory("drill")}
                     >
                       <ControlIcon icon={History} />
-                      回看练错题记录
+                      回看错题追问记录
                     </Button>
                   ) : (
-                    <a href="/history?hmode=drill">回看练错题记录</a>
+                    <a href="/history?hmode=drill">回看错题追问记录</a>
                   ))}
                 {onUnderstandingRecord ? (
                   <Button
@@ -2070,7 +1991,7 @@ function WorkspaceSession({
                         ? available === undefined
                           ? "错题数量待核对"
                           : fallback
-                            ? "暂无可补练的错题 · 先练一道题"
+                            ? "暂无可追问的错题 · 先练一道题"
                             : available + " 道错题可练"
                         : count
                           ? count + " 道回忆题"
@@ -2185,7 +2106,7 @@ function WorkspaceSession({
             }}
           >
             <ControlIcon icon={RefreshCw} />
-            {libraryBusy ? "正在重新读取本人课件…" : "重新读取本人课件"}
+            {libraryBusy ? "正在重新读取资料…" : "重新读取资料"}
           </Button>
         </div>
       )}
@@ -2205,11 +2126,12 @@ function WorkspaceSession({
             }}
           >
             <ControlIcon icon={RefreshCw} />
-            {originalBusy ? "正在重新读取原件引用…" : "重新读取原件引用"}
+            {originalBusy ? "正在重新加载原文件…" : "重新加载原文件"}
           </Button>
         </div>
       )}
       <PracticeUploadCard
+        description="关闭卡片后，当前文件与上传草稿仍会保留。"
         title={uploadKind === "schedule" ? "上传日程" : "上传资料"}
         floating={presentation !== "inline"}
         showTrigger={false}
@@ -2217,10 +2139,25 @@ function WorkspaceSession({
         onOpenChange={onUploadOpenChange}
         id={uploadDialogId}
         canUpload={
-          !["practice", "processing"].includes(presentation) &&
+          presentation !== "processing" &&
           canUseIntake(principal, "own:uploads:write")
         }
       >
+        {onUploadKindChange && (
+          <div className="upload-kind" role="group" aria-label="上传内容">
+            {(["material", "schedule"] as const).map((kind) => (
+              <Button
+                type="button"
+                key={kind}
+                aria-pressed={kind === uploadKind}
+                variant={kind === uploadKind ? "default" : "ghost"}
+                onClick={() => onUploadKindChange(kind)}
+              >
+                {kind === "material" ? "上传资料" : "上传日程"}
+              </Button>
+            ))}
+          </div>
+        )}
         {uploadKind === "schedule" && (
           <p className="stage2-preview-notice">
             上传包含日程的
@@ -2270,6 +2207,7 @@ function WorkspaceSession({
               : undefined
           }
           queueUploads={presentation !== "inline"}
+          onUploadStarted={onUploadStarted}
           onQueued={onQueued}
           onPractice={(id) => onPractice?.(undefined, "recall", id)}
           onMaterial={onMaterial}
@@ -2292,6 +2230,11 @@ function WorkspaceSession({
         !previewVersion &&
         onCourseMaterials && (
           <RecallPreparationState
+            onUpload={
+              onUploadOpenChange && canUseIntake(principal, "own:uploads:write")
+                ? () => onUploadOpenChange(true)
+                : undefined
+            }
             state={
               libraryError
                 ? "failed"
@@ -2312,7 +2255,7 @@ function WorkspaceSession({
         library.length > 0 && (
           <section
             className="practice-material-picker"
-            aria-label="选择练习课件"
+            aria-label="选择练习资料"
           >
             {compactRecallSource ? (
               <>
@@ -2349,9 +2292,9 @@ function WorkspaceSession({
               <>
                 {practiceCoursePicker}
                 <label>
-                  练习课件
+                  练习资料
                   <select
-                    aria-label="练习课件"
+                    aria-label="练习资料"
                     value={
                       library.some(
                         (item) => item.materialVersionId === previewVersion,
@@ -2404,11 +2347,11 @@ function WorkspaceSession({
                   </select>
                 </label>
                 <label>
-                  搜索练习课件
+                  搜索练习资料
                   <input
                     type="search"
                     ref={practiceSearchInput}
-                    aria-label="搜索练习课件"
+                    aria-label="搜索练习资料"
                     value={practiceSearch}
                     onChange={(event) => setPracticeSearch(event.target.value)}
                     placeholder="输入课件名称或文件名"
@@ -2578,7 +2521,7 @@ function WorkspaceSession({
                     <input
                       type="search"
                       ref={directorySearch}
-                      aria-label="搜索本人资料"
+                      aria-label="搜索资料"
                       placeholder="查找文件名或资料名称"
                       maxLength={100}
                       value={materialSearch}
@@ -2619,7 +2562,7 @@ function WorkspaceSession({
               </details>
             )}
             {!libraryLoaded && !libraryError && (
-              <p role="status">正在读取本人课件…</p>
+              <p role="status">正在读取资料…</p>
             )}
             {libraryLoaded &&
               !libraryError &&
@@ -2707,6 +2650,10 @@ function WorkspaceSession({
                   )
                 }
                 active={presentation === "courses"}
+                selectionRows={visibleLibrary.map((item) => ({
+                  materialVersionId: item.materialVersionId,
+                  name: item.displayName ?? item.filename,
+                }))}
                 rows={pagedLibrary.map((item) => ({
                   materialVersionId: item.materialVersionId,
                   name: item.displayName ?? item.filename,
@@ -2715,7 +2662,6 @@ function WorkspaceSession({
                   "courses",
                   libraryCourseScope,
                   showAllCourses,
-                  materialPage,
                   materialQuery,
                 ])}
                 disabled={!libraryLoaded || !!libraryError || trashLocked}
@@ -3016,7 +2962,7 @@ function WorkspaceSession({
       {/* Preserve pending work in memory while hiding another course's details. */}
       <div hidden={!previewInCourse || !active}>
         {selectedMaterial && (presentation === "inline" || nameEditing) && (
-          <section aria-label="当前本人课件" hidden={presentation !== "inline"}>
+          <section aria-label="当前资料" hidden={presentation !== "inline"}>
             <h3>{selectedMaterial.displayName ?? selectedMaterial.filename}</h3>
             <MaterialNameEditor
               materialVersionId={selectedMaterial.materialVersionId}
@@ -3031,7 +2977,7 @@ function WorkspaceSession({
             {unavailablePreview === selectedMaterial.materialVersionId ? (
               <p role="alert">
                 {withdrawnPreview === selectedMaterial.materialVersionId
-                  ? "此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。"
+                  ? "此版本已移入回收站，本页作答仍保留。离开前请处理未保存的内容。"
                   : "此资料暂不在本人列表中，原件与题目暂不可用。本页作答仍保留，请先核对资料状态。"}
               </p>
             ) : (
@@ -3048,13 +2994,13 @@ function WorkspaceSession({
         {receipt && (
           <section
             className="stage2-receipt"
-            aria-label="本人入库结果"
+            aria-label="资料保存结果"
             hidden={presentation === "practice"}
           >
-            <h3>入库已确认</h3>
+            <h3>已保存</h3>
             {withdrawnPreview === receipt.materialVersionId ? (
               <p role="alert">
-                此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+                此版本已移入回收站，本页作答仍保留。离开前请处理未保存的内容。
               </p>
             ) : (
               <MaterialPreview

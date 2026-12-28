@@ -36,7 +36,7 @@ before(async () => {
   // other launcher; this case verifies independent pending protections.
   fs.writeFileSync(
     path.join(temp, "entry.tsx"),
-    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second" style={{marginTop:400}}><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
+    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor initialMaterial={data.initial ? {materialVersionId:id,displayName:name,filename:"Original.pdf",nameRevision:null}:undefined} materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second" style={{marginTop:400}}><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
   );
   await build({
     entryPoints: [path.join(temp, "entry.tsx")],
@@ -65,7 +65,12 @@ before(async () => {
       return;
     }
     if (url.pathname === "/fixture") {
-      json(res, { id: s.id, other: s.other, multiple: s.multiple });
+      json(res, {
+        id: s.id,
+        other: s.other,
+        multiple: s.multiple,
+        initial: s.initial,
+      });
       return;
     }
     if (url.pathname === "/api/local/v2/materials/name") {
@@ -294,6 +299,15 @@ for (const failure of ["lose", "wrongHash", "malformedReject"])
     assert.deepEqual(s.calls[1], s.calls[0]);
     assert.equal(s.receipts.size, 1);
   });
+test("current library descriptor and fresh receipt avoid both name GETs", async (t) => {
+  const { page, s } = await open(t, { initial: true });
+  await edit(page);
+  await page.getByLabel("资料显示名称").fill("Fresh name");
+  await page.getByRole("button", { name: "保存名称", exact: true }).click();
+  await page.getByRole("heading", { name: "Fresh name" }).waitFor();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.reads, 0);
+});
 test("a historic operation response cannot replace the current newer server name", async (t) => {
   const { page } = await open(t, { later: true });
   await edit(page);

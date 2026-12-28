@@ -165,7 +165,7 @@ try {
       );
       assert.equal(
         await root
-          .getByRole("combobox", { name: "练习课件", exact: true })
+          .getByRole("combobox", { name: "练习资料", exact: true })
           .inputValue(),
         "",
       );

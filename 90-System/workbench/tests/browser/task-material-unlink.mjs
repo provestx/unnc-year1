@@ -18,7 +18,7 @@ const owner = randomUUID(),
   task = "site_fixture";
 await build({
   stdin: {
-    contents: `import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {TaskMaterialUnlink} from './app/task-material-unlink'; function App(){const [items,setItems]=useState([{materialVersionId:'${material}',filename:'Synthetic material',origin:'selected'}]);window.hideMaterials=()=>setItems([]);return <TaskMaterialUnlink accountId='${owner}' csrfToken='synthetic' taskId='${task}' version='site:1' materials={items} onSaved={()=>setItems([])}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
+    contents: `import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {TaskMaterialUnlink} from './app/task-material-unlink'; function App(){const [items,setItems]=useState([{materialVersionId:'${material}',filename:'Synthetic material',origin:'selected',courseId:null,pages:[],unavailable:false}]);window.hideMaterials=()=>setItems([]);return <TaskMaterialUnlink accountId='${owner}' csrfToken='synthetic' taskId='${task}' version='site:1' title="Task" hasReview={false} source={{state:"ready",materials:items}} onSaved={()=>setItems([])}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
     resolveDir: root,
     sourcefile: "harness.tsx",
     loader: "tsx",
@@ -71,15 +71,15 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByRole("button", { name: "撤销关联" }).click();
-  await page.getByText(/撤销结果尚未确认/).waitFor();
+  await page.getByRole("button", { name: "移除关联" }).click();
+  await page.getByText(/移除结果尚未确认/).waitFor();
   await page.reload();
   await page.evaluate(() => window.hideMaterials());
-  await page.getByRole("button", { name: "重试确认撤销" }).click();
+  await page.getByRole("button", { name: "重试确认移除" }).click();
   await page.getByText(/原操作结果仍待确认/).waitFor();
   await page.reload();
   await page.evaluate(() => window.hideMaterials());
-  await page.getByRole("button", { name: "重试确认撤销" }).click();
+  await page.getByRole("button", { name: "重试确认移除" }).click();
   await page.getByText(/操作已确认/).waitFor();
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[1], calls[0]);

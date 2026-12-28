@@ -177,22 +177,21 @@ async function open(t, width = 1100) {
 }
 const username = (page) =>
   page.getByLabel("完整用户名（正文读取）", { exact: true });
-const kind = (page) => page.getByLabel("正文类型", { exact: true });
+
 const resource = (page) => page.getByLabel("可读取资源", { exact: true });
 const purpose = (page) => page.getByLabel("读取用途", { exact: true });
-const checkbox = (page) => page.getByRole("checkbox");
-const submit = (page) => page.getByRole("button", { name: "确认并读取一次" });
+
+const submit = (page) => page.getByRole("button", { name: "确认并审计读取" });
 const bodyCalls = (calls) =>
   calls.filter((call) => call.path.endsWith("/body"));
 async function lookup(page) {
   await username(page).fill(target.username);
   await page.getByRole("button", { name: "查询用户与资源" }).click();
   await page
-    .getByText("资源目录已核对。请选择正文类型和具体资源。", { exact: true })
+    .getByText("资源目录已核对。请选择具体资源。", { exact: true })
     .waitFor();
 }
 async function select(page, value = original) {
-  await kind(page).selectOption(value.kind);
   await resource(page).selectOption(
     JSON.stringify([value.kind, value.resourceId, value.page]),
   );
@@ -218,43 +217,32 @@ function hold(state, path) {
   };
 }
 
-test("query → native selectors → label/keyboard confirmation → audited owner-bound read", async (t) => {
+test("query → native selectors → grouped resource with keyboard confirmation → audited owner-bound read", async (t) => {
   for (const width of [1100, 390])
     await t.test(`${width}px`, async (t) => {
       const { page, calls } = await open(t, width);
       assert.equal(await page.getByLabel("资源 ID（UUID）").count(), 0);
-      assert.equal(await kind(page).isDisabled(), true);
-      assert.equal(await checkbox(page).isDisabled(), true);
+      assert.equal(await resource(page).isDisabled(), true);
+      assert.equal(await submit(page).isDisabled(), true);
       assert.equal(calls.length, 0);
       await lookup(page);
       assert.equal(bodyCalls(calls).length, 0);
-      await kind(page).click();
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
-      assert.equal(await kind(page).inputValue(), original.kind);
+      assert.equal(await page.getByRole("checkbox").count(), 0);
+      assert.ok((await resource(page).locator("optgroup").count()) > 0);
+      await purpose(page).selectOption("support");
+      assert.equal(await submit(page).isDisabled(), true);
       await resource(page).click();
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
-      await purpose(page).selectOption("support");
-      assert.equal(await checkbox(page).isEnabled(), true);
-      const box = await checkbox(page).evaluate((element) => ({
-        width: element.getBoundingClientRect().width,
-        appearance: getComputedStyle(element).appearance,
-      }));
-      assert.equal(box.width, 20);
-      assert.notEqual(box.appearance, "none");
-      await page
-        .getByText("我已确认目标与用途，同意记录此次读取", { exact: true })
-        .click();
-      assert.equal(await checkbox(page).isChecked(), true);
-      await checkbox(page).focus();
-      await page.keyboard.press("Space");
-      assert.equal(await checkbox(page).isChecked(), false);
-      await page.keyboard.press("Space");
       await page.evaluate(() => window.controls.refresh());
       await drain(page);
-      assert.equal(await checkbox(page).isChecked(), true);
-      assert.equal(await kind(page).inputValue(), original.kind);
+      assert.equal(
+        await resource(page).inputValue(),
+        JSON.stringify([original.kind, original.resourceId, original.page]),
+      );
+      assert.equal(await purpose(page).inputValue(), "support");
+      assert.equal(bodyCalls(calls).length, 0);
+      assert.equal(await submit(page).isEnabled(), true);
       if (process.env.ADMIN_UI_EVIDENCE_DIR) {
         fs.mkdirSync(process.env.ADMIN_UI_EVIDENCE_DIR, { recursive: true });
         await page.screenshot({
@@ -280,8 +268,8 @@ test("query → native selectors → label/keyboard confirmation → audited own
         bodyCalls(calls)[0].headers["x-workbench-csrf"],
         "synthetic-csrf",
       );
-      assert.equal(await checkbox(page).isChecked(), false);
-      assert.equal(await submit(page).isDisabled(), true);
+      assert.equal(await submit(page).isEnabled(), true);
+      assert.equal(await purpose(page).inputValue(), "support");
       assert.ok(
         await username(page).evaluate(
           (element) => element.getBoundingClientRect().height >= 44,
@@ -301,7 +289,7 @@ test("changing user invalidates confirmation/body and discards delayed body resp
   await lookup(page);
   await select(page);
   const release = hold(state, "/body");
-  await checkbox(page).check();
+
   await submit(page).click();
   await page.waitForFunction(
     () => document.querySelector('button[type="submit"]') !== null,
@@ -310,8 +298,8 @@ test("changing user invalidates confirmation/body and discards delayed body resp
   release();
   await drain(page);
   assert.equal(await page.locator(".admin-body-result").count(), 0);
-  assert.equal(await checkbox(page).isDisabled(), true);
-  assert.equal(await kind(page).inputValue(), "");
+  assert.equal(await submit(page).isDisabled(), true);
+  assert.equal(await resource(page).inputValue(), "");
   assert.equal(bodyCalls(calls).length, 1);
 });
 
@@ -324,7 +312,7 @@ test("editing username rejects delayed old lookup and performs no body read", as
   release();
   await drain(page);
   assert.equal(await page.locator(".admin-body-target").count(), 0);
-  assert.equal(await kind(page).isDisabled(), true);
+  assert.equal(await resource(page).isDisabled(), true);
   assert.equal(
     calls.filter((call) => call.path.endsWith("body-resources")).length,
     0,
@@ -342,7 +330,7 @@ test("grant removal rejects delayed metadata and restored scope starts empty", a
   release();
   await drain(page);
   assert.equal(await page.locator(".admin-body-target").count(), 0);
-  assert.equal(await checkbox(page).isDisabled(), true);
+  assert.equal(await submit(page).isDisabled(), true);
   await page.evaluate(() => window.controls.setEnabled(true));
   await drain(page);
   assert.equal(await username(page).inputValue(), "");
@@ -356,11 +344,11 @@ test("original is selected by label and resource pagination remains bound to use
   state.resources = [nextOriginal];
   state.nextCursor = null;
   await page.getByRole("button", { name: "加载更多资源" }).click();
-  await kind(page).waitFor({ state: "visible" });
+  await resource(page).waitFor({ state: "visible" });
   await select(page, nextOriginal);
   assert.match(await resource(page).textContent(), /Lecture 2.pdf/);
   assert.equal(await page.getByLabel("页码（1–2000）").count(), 0);
-  await checkbox(page).check();
+
   await submit(page).click();
   await page.getByText("synthetic audited body", { exact: true }).waitFor();
   assert.deepEqual(
@@ -376,7 +364,7 @@ test("empty and failed directory queries explain disabled confirmation and allow
   await username(page).fill(target.username);
   await page.getByRole("button", { name: "查询用户与资源" }).click();
   await page.getByText(/该账号暂无当前读取接口支持的可读资料/).waitFor();
-  assert.equal(await checkbox(page).isDisabled(), true);
+  assert.equal(await submit(page).isDisabled(), true);
   state.status = 503;
   await page.getByRole("button", { name: "重新核对资源" }).click();
   await page
@@ -386,10 +374,10 @@ test("empty and failed directory queries explain disabled confirmation and allow
   state.resources = [original];
   await page.getByRole("button", { name: "重新核对资源" }).click();
   await page
-    .getByText("资源目录已核对。请选择正文类型和具体资源。", { exact: true })
+    .getByText("资源目录已核对。请选择具体资源。", { exact: true })
     .waitFor();
   await select(page);
-  assert.equal(await checkbox(page).isEnabled(), true);
+  assert.equal(await submit(page).isEnabled(), true);
   assert.equal(bodyCalls(calls).length, 0);
 });
 
@@ -404,17 +392,17 @@ test("existing native practice is selectable and permission revision changes cle
   state.resources = [practice];
   await lookup(page);
   await select(page, practice);
-  await checkbox(page).check();
+
   await page.evaluate(() =>
     window.controls.setAccessKey("synthetic-owner:grant-2"),
   );
   await drain(page);
   assert.equal(await username(page).inputValue(), "");
-  assert.equal(await checkbox(page).isDisabled(), true);
+  assert.equal(await submit(page).isDisabled(), true);
   assert.equal(bodyCalls(calls).length, 0);
   await lookup(page);
   await select(page, practice);
-  await checkbox(page).check();
+
   await submit(page).click();
   await page.getByText("synthetic audited body", { exact: true }).waitFor();
   assert.equal(bodyCalls(calls)[0].body.kind, "practice_body");
@@ -430,13 +418,13 @@ test("a filtered empty catalog page keeps an explicit path to remaining resource
   await page
     .getByText("本批暂无可读资源，可继续加载更多资源。", { exact: true })
     .waitFor();
-  assert.equal(await checkbox(page).isDisabled(), true);
+  assert.equal(await submit(page).isDisabled(), true);
   state.resources = [original];
   state.nextCursor = null;
   await page.getByRole("button", { name: "加载更多资源" }).click();
   await page
-    .getByText("资源目录已核对。请选择正文类型和具体资源。", { exact: true })
+    .getByText("资源目录已核对。请选择具体资源。", { exact: true })
     .waitFor();
   await select(page);
-  assert.equal(await checkbox(page).isEnabled(), true);
+  assert.equal(await submit(page).isEnabled(), true);
 });

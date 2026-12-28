@@ -17,11 +17,11 @@ function computeProgress(item: UploadQueueItem) {
   if (item.stage === "recognize" && item.recognitionProgress) {
     const { completed, total } = item.recognitionProgress;
     return {
-      label: "批次完成",
+      label: "识别",
       detail:
         completed === total
-          ? `已识别 ${total}/${total} 批，正在整理结果`
-          : `已识别 ${completed}/${total} 批`,
+          ? `已完成 ${total}/${total} 部分，正在整理结果`
+          : `已完成 ${completed}/${total} 部分`,
       percent:
         completed === total
           ? 100

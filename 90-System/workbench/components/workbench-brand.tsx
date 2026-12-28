@@ -8,7 +8,7 @@ export function WorkbenchBrand() {
       </span>
       <div className="workbench-brand-copy">
         <span className="workbench-brand-name">UNNCStudy</span>
-        <span className="workbench-brand-sub">个人学习书桌</span>
+        <span className="workbench-brand-sub">个人学习工作台</span>
       </div>
     </div>
   );

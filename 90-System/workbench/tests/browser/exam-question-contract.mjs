@@ -70,6 +70,9 @@ async function blocked(id) {
   assert.equal((await api(id, "&draft=1")).status(), 404);
 }
 async function archive(count, prefix = "") {
+  await page
+    .getByRole("checkbox", { name: "包含答案与解析" })
+    .setChecked(count === 4);
   const wait = page.waitForEvent("download", { timeout: 150000 });
   await button(
     (count === 2 ? "下载空白练习" : "下载含答案完整版") +
@@ -122,7 +125,10 @@ try {
   const seed = await f.seedLearning(page.context());
   await page.goto(f.url + "/");
   await page
-    .locator(".studio-nav-tab[aria-label='课程与资料']:visible")
+    .locator(
+      ".studio-nav-tab[aria-label='课程与资料']:visible, a.nav-item[href='/courses']:visible",
+    )
+    .first()
     .click();
   await button("考试").click();
   await page.waitForURL(/\/exams/u);
@@ -329,6 +335,9 @@ try {
       .getByRole("checkbox", { name: new RegExp(seed.filename) })
       .check();
     await button("分析所选资料").click();
+    await button("确认生成 1 套").waitFor();
+    if (await button("调整快练设置").isVisible())
+      await button("调整快练设置").click();
     await page
       .getByLabel("难度", { exact: true })
       .first()

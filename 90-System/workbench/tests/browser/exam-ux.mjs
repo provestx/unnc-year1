@@ -63,7 +63,12 @@ try {
       posts.push(request.postDataJSON());
   });
   await page.goto(f.url + "/");
-  await page.locator(".studio-nav-tab[aria-label='回忆练习']:visible").click();
+  await page
+    .locator(
+      ".studio-nav-tab[aria-label='回忆练习']:visible, a.nav-item[href='/practice/recall']:visible",
+    )
+    .first()
+    .click();
   await field("练习课程").selectOption(course);
   await screenshot("practice");
   await button("模拟试卷与考前讲义").press("Enter");
@@ -195,6 +200,8 @@ try {
   await page.getByText("筛选外 1 份", { exact: false }).waitFor();
   await button("分析所选资料").click();
   await button("确认生成 1 套").waitFor();
+  assert.ok(await field("时长（分钟）").isHidden());
+  await button("调整快练设置").click();
   assert.equal(posts[0].input.sources.length, 1);
   assert.equal(posts[0].input.sources[0].versionId, seed.materialVersionId);
   assert.equal(await field("时长（分钟）").inputValue(), "15");
@@ -445,7 +452,8 @@ try {
   const checkpoint = await page.locator(".exam-progress").innerText();
   assert.match(checkpoint, /本套已保留 1 题/);
   assert.match(checkpoint, /第 2 题 · 第 1 问 · 评分步骤 · 第 2 项/);
-  assert.match(checkpoint, /本步已尝试 2 次 · 上次用量 1010 tokens/);
+  assert.match(checkpoint, /本步已尝试 2 次/);
+  assert.doesNotMatch(checkpoint, /tokens|上次用量/);
   assert.equal(await button("停止生成").count(), 0);
   await button("核对资料 1 第 1 页").click();
   await page
@@ -510,6 +518,7 @@ try {
   await button("下载空白练习 ZIP · 2 份").click();
   await page.getByText(/练习版 · 试卷已更新或仍有题目需修正/).waitFor();
   assert.equal(filesRead, 2);
+  await button("刷新当前版本").waitFor();
   assert.equal(downloads, 0);
   assert.deepEqual(errors, []);
   console.log(

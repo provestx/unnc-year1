@@ -204,11 +204,20 @@ function OwnedLearningCalendar({
   const [pendingReviewNotice, setPendingReviewNotice] = useState("");
   const isTaskAvailable = (task: Task) =>
     calendarTaskSource(task, actionProvenance.current ?? undefined).visible;
-  const handleTaskSchedule = async (task: Task, due: string | null) => {
+  const handleTaskSchedule = async (
+    task: Task,
+    due: string | null,
+    cancel = false,
+  ) => {
     if (!isTaskAvailable(task))
       throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
     try {
-      return await saveTaskDeadline(task, due, Boolean(task.reviewLink));
+      return await saveTaskDeadline(
+        task,
+        due,
+        Boolean(task.reviewLink),
+        cancel,
+      );
     } finally {
       refreshPendingReviews((revision) => revision + 1);
     }

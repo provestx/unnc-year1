@@ -249,7 +249,7 @@ export function ContinueLearning({
           <div className="today-continuation-meta">
             <span className="today-learning-mode">
               <BookOpen size={16} aria-hidden="true" />
-              {result.session.mode === "drill" ? "练错题" : "回忆练习"}
+              {result.session.mode === "drill" ? "错题追问" : "回忆练习"}
             </span>
             <span className="today-learning-status">{continuation.label}</span>
           </div>
@@ -349,45 +349,8 @@ export function ContinueLearning({
           </button>
         </p>
       )}
-      {choices.length > 0 && (
-        <details className="today-learning-alternatives">
-          <summary>改选本次学习</summary>
-          <label className="today-learning-choice">
-            <span className="sr-only">改选本次学习</span>
-            <select
-              aria-label="改选本次学习"
-              value={effectiveChosen || choices[0]?.sessionId || ""}
-              onChange={(event) => setChosen(event.target.value)}
-            >
-              {choices.map((entry) => (
-                <option key={entry.sessionId} value={entry.sessionId}>
-                  {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
-                  {entry.updatedAt.slice(0, 10)} ·{" "}
-                  {state === "ready" &&
-                  entry.summary &&
-                  entry.summary.dontKnowQuestions !== undefined
-                    ? entry.mode === "drill" &&
-                      entry.summary.status === "needs_correction"
-                      ? "待补答"
-                      : `上次保存剩余 ${Math.max(0, entry.summary.totalQuestions - entry.summary.answeredQuestions - entry.summary.dontKnowQuestions)} 题`
-                    : "进度待核对"}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state === "ready" && result && (
-            <p>
-              {result.session.mode === "drill" &&
-              result.session.continuation.status === "needs_correction"
-                ? "当前追问仍需补答。"
-                : `剩余 ${result.session.remaining} 题待作答。`}
-              {effectiveChosen
-                ? "按你的改选显示本次学习。"
-                : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}
-              改选只切换练习，不修改复习期限。
-            </p>
-          )}
-        </details>
+      {choices.length > 1 && (
+        <p className="muted">切换仅影响此处显示的练习，不会改动复习计划。</p>
       )}
     </div>
   );

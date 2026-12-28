@@ -110,7 +110,7 @@ test("partial controls survive editor remount, original evidence basis can be re
         .inputValue(),
       "+05:45",
     );
-    await page.getByLabel("截止性质", { exact: true }).selectOption("source");
+    await page.getByLabel("时间类型", { exact: true }).selectOption("source");
     assert.deepEqual(await page.evaluate(() => window.__deadline), {
       basis: "source",
       value: "2026-10-20T18:00:00+08:00",

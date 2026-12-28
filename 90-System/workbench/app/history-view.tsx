@@ -44,7 +44,7 @@ import { DrillAttempts } from "./drill-feedback";
 
 const modeName = (mode: string | undefined) =>
   mode === "drill"
-    ? "精细追问"
+    ? "错题追问"
     : mode === "recall"
       ? "回忆练习"
       : mode === "legacy"
@@ -56,7 +56,7 @@ const statuses: Record<string, string> = {
   pending: "待批改",
   grading: "批改中",
   failed: "批改失败",
-  unimported: "已批改 · 待入账",
+  unimported: "已批改",
   imported: "已批改 · 已入账",
 };
 const savedTime = (time: string | undefined) =>
@@ -228,11 +228,11 @@ function Evidence({ result: r }: { result: ReviewItem | undefined }) {
         <p>
           <StudyText>{r.correctionNote}</StudyText>
           {r.cloudOriginal
-            ? `（云端原判：${r.cloudOriginal.verdict || "未判定"}）`
+            ? `（原批改结果：${r.cloudOriginal.verdict || "未判定"}）`
             : ""}
         </p>
       )}
-      {r.drillCompleted === false && <p>本轮精细追问仍有未完成小问。</p>}
+      {r.drillCompleted === false && <p>本轮错题追问仍有未完成小问。</p>}
       {r.guidedPractice && (
         <p className="muted">引导补练，原答与补答均保留。</p>
       )}
@@ -242,10 +242,12 @@ function Evidence({ result: r }: { result: ReviewItem | undefined }) {
 function Answers({
   session: s,
   items,
+  matched,
   onQuestion,
 }: {
   session: Session;
   items: Item[];
+  matched?: Set<string>;
   onQuestion?: (id: string) => void;
 }) {
   const groups = new Map<string, Item[]>();
@@ -269,6 +271,7 @@ function Answers({
         return (
           <article className="history-answer" key={id || n}>
             <div className="history-answer-heading">
+              {matched?.has(id) && <mark>匹配筛选</mark>}
               <span>{id || "题号未标注"}</span>
               <span className={"verdict verdict-" + (r?.verdict || "未判定")}>
                 {r?.verdict || "未判定"}
@@ -401,7 +404,6 @@ export function HistoryView({
     page = location.hpage - 1,
     sessionId = location.hsid,
     questionId = location.hquestion,
-    full = location.hfull,
     timelinePage = location.htpage - 1;
   useLayoutEffect(() => {
     let mounted = true;
@@ -439,10 +441,20 @@ export function HistoryView({
       observer.disconnect();
     };
   }, [tab]);
-  const archiveSupport = useResource<ArchiveCapability>(
-    "/api/local/history/capabilities?readAt=" + encodeURIComponent(data.readAt),
-    !preview && data.storageMode === "cloud",
+  const meta = useResource<
+    HistoryMeta & { archiveCapability?: ArchiveCapability }
+  >(
+    "/api/local/history/meta?" +
+      new URLSearchParams({
+        ...filters,
+        course: "",
+        trash: trash ? "1" : "0",
+        readAt: data.readAt,
+      }),
+    !preview,
+    filters.q,
   );
+  const archiveSupport = { ...meta, data: meta.data?.archiveCapability };
   const archiveReady =
       archiveSupport.data?.version === 1 &&
       archiveSupport.data.state === "ready",
@@ -458,21 +470,10 @@ export function HistoryView({
       ? "正在检查已归档记录可用状态…"
       : archiveSupport.data?.version === 1 &&
           archiveSupport.data.state === "migration-required"
-        ? "已归档记录尚未完成升级，暂时无法读取已归档记录。历史记录与学习证据仍保留。"
+        ? "已归档记录暂不可用，请稍后重试。原有记录仍安全保留。"
         : "暂时无法确认已归档记录是否可用，请重试读取状态。历史记录仍可阅读。";
   const activeTrash = trash,
     readable = !preview && ((!accountUser && !trash) || archiveReadable);
-  const meta = useResource<HistoryMeta>(
-    "/api/local/history/meta?" +
-      new URLSearchParams({
-        ...filters,
-        course: "",
-        trash: trash ? "1" : "0",
-        readAt: data.readAt,
-      }),
-    readable,
-    filters.q,
-  );
   const params = new URLSearchParams({
     ...filters,
     kind: tab,
@@ -482,7 +483,7 @@ export function HistoryView({
   });
   const list = useResource<HistoryPage>(
     "/api/local/history?" + params,
-    readable,
+    !preview,
     filters.q,
   );
   useEffect(() => {
@@ -615,13 +616,14 @@ export function HistoryView({
     ),
   ].sort();
   const currentSession = detail.data?.session,
-    visibleItems = currentSession
-      ? full
-        ? currentSession.items
-        : currentSession.items.filter((i) =>
-            itemMatches(i, currentSession, filters),
+    matched =
+      currentSession && Object.values(filters).some(Boolean)
+        ? new Set(
+            currentSession.items
+              .filter((i) => itemMatches(i, currentSession, filters))
+              .map((i) => i.id),
           )
-      : [];
+        : undefined;
   const records = list.data?.records || [],
     questions = list.data?.questions || [];
   function nextPage() {
@@ -666,8 +668,7 @@ export function HistoryView({
       <section className="history-panel">
         <div className="empty-state">
           <History />
-          <h3>预览模式不保存历史练习</h3>
-          <p>历史记录需要登录本人账号查看；当前预览不会保存或恢复作答。</p>
+          <h3>请登录后查看练习记录</h3>
           <Button
             variant="outline"
             disabled={!canPractice}
@@ -1174,21 +1175,10 @@ export function HistoryView({
                     <p className="history-readonly-note">
                       这份早期记录仅供查看，原答和已保存的反馈保留。继续学习请从当前课程资料开始。
                     </p>
-                    {visibleItems.length < currentSession.items.length && (
-                      <div className="history-scope">
-                        当前显示匹配的{" "}
-                        {new Set(visibleItems.map((i) => i.id)).size} 道题。
-                        <button
-                          className="history-text-button"
-                          onClick={() => navigate({ hfull: true })}
-                        >
-                          查看完整轮次 <ArrowRight size={13} />
-                        </button>
-                      </div>
-                    )}
                     <Answers
                       session={currentSession}
-                      items={visibleItems}
+                      items={currentSession.items}
+                      matched={matched}
                       onQuestion={openQuestion}
                     />
                   </>

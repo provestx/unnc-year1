@@ -1,7 +1,6 @@
 "use client";
-import { StudyText } from "../../components/StudyText";
+import { PracticeAnswerHistory } from "./PracticeAnswerHistory";
 import {
-  BookOpen,
   ChevronUp,
   ClipboardCheck,
   Eye,
@@ -31,14 +30,12 @@ import {
 } from "../../components/ui/alert-dialog";
 import type { LearningHistory } from "../../lib/learning/client";
 import {
-  usableGuidedPrompt,
   archiveBlockedByGrade,
   learningArchiveBlockedMessage,
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import {
-  recordedDontKnow,
   followupStateLabel,
   learningAnswerCounts,
   learningHistoryStatus,
@@ -52,35 +49,6 @@ export const privatePracticeBlocked = () =>
     "data-workbench-session-hidden",
     "data-workbench-maintenance",
   ].some((name) => document.documentElement.hasAttribute(name));
-
-export function PreviousAnswers({
-  answers,
-  index,
-}: {
-  answers: LearningSession["answers"];
-  index: number;
-}) {
-  const earlier = answers
-    .slice(0, index)
-    .map((answer, i) => ({ answer, i }))
-    .filter(({ answer }) => answer.questionId === answers[index].questionId);
-  if (!earlier.length) return null;
-  return (
-    <details className="older-answers">
-      <summary>对照同题的旧回答</summary>
-      {earlier.map(({ answer, i }) => (
-        <blockquote key={answer.answerId}>
-          <small>第 {i + 1} 次保存</small>
-          <StudyText>
-            {answer.kind === "dont_know"
-              ? "不会（已保存选择）"
-              : answer.text || "未作答"}
-          </StudyText>
-        </blockquote>
-      ))}
-    </details>
-  );
-}
 
 export function SavedPracticeDialog({
   onPrepareReview,
@@ -162,7 +130,7 @@ export function SavedPracticeDialog({
         </DialogTitle>
         <DialogDescription>
           {entry.mode === "drill"
-            ? "练错题"
+            ? "错题追问"
             : entry.mode === "recall"
               ? "回忆作答"
               : "作答记录"}{" "}
@@ -242,7 +210,7 @@ export function SavedPracticeDialog({
                       onClose();
                   }}
                 >
-                  给明天留一道题
+                  安排明日复习
                 </button>
               )}
               {onViewReport && (
@@ -318,106 +286,11 @@ export function SavedPracticeDialog({
               )}
             </div>
             {feedback && (
-              <section
-                className="learning-answer-history"
-                aria-label="练习反馈"
-              >
-                <h4>原答与补答记录</h4>
-                {!session.answers.length && <p>这轮尚未保存作答。</p>}
-                {session.answers.map((saved, index) => (
-                  <article key={saved.answerId}>
-                    <PreviousAnswers answers={session.answers} index={index} />
-                    <h4>
-                      第 {index + 1} 次保存 · 第{" "}
-                      {session.source.questions.findIndex(
-                        (q) => q.questionId === saved.questionId,
-                      ) + 1}{" "}
-                      题
-                    </h4>
-                    <p className="learning-question">
-                      <StudyText>
-                        {session.guided?.prompt ||
-                          session.source.questions.find(
-                            (q) => q.questionId === saved.questionId,
-                          )?.prompt}
-                      </StudyText>
-                    </p>
-                    <p className="saved-practice-answer">
-                      <StudyText>
-                        {recordedDontKnow(saved, !!session.guided)
-                          ? "不会（已保存选择）"
-                          : saved.text.trim()
-                            ? saved.text
-                            : "未作答"}
-                      </StudyText>
-                    </p>
-                    {saved.grade?.formatIssues?.length ? (
-                      <p>反馈格式异常，成绩待核对。原答已保留。</p>
-                    ) : saved.grade ? (
-                      <>
-                        <p className="learning-grade">
-                          {
-                            {
-                              correct: "正确",
-                              partial: "部分正确",
-                              incorrect: "需要修正",
-                            }[saved.grade.verdict]
-                          }
-                          。<StudyText>{saved.grade.feedback}</StudyText>
-                        </p>
-                        {saved.grade.keyPoints && (
-                          <ul>
-                            {saved.grade.keyPoints.map((point, n) => (
-                              <li key={n}>
-                                <StudyText>{point}</StudyText>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {onFollowup &&
-                          session.mode !== "drill" &&
-                          saved.grade.verdict !== "correct" &&
-                          usableGuidedPrompt(
-                            saved.grade.nextPrompt,
-                            session.source.questions.find(
-                              (q) => q.questionId === saved.questionId,
-                            )?.prompt ?? "",
-                          ) && (
-                            <button
-                              type="button"
-                              disabled={
-                                locked || Boolean(session.readOnly) || archived
-                              }
-                              onClick={() =>
-                                onFollowup({
-                                  sessionId: session.sessionId,
-                                  answerId: saved.answerId,
-                                })
-                              }
-                            >
-                              <ControlIcon icon={BookOpen} />
-                              练这道错题
-                            </button>
-                          )}
-                      </>
-                    ) : (
-                      <p>
-                        {recordedDontKnow(saved, !!session.guided)
-                          ? "已记录暂时不会，没有提交批改。"
-                          : !saved.text.trim()
-                            ? "未作答"
-                            : session.job?.validatedGrade?.failures?.some(
-                                  (item) =>
-                                    item.answerId === saved.answerId &&
-                                    item.questionId === saved.questionId,
-                                )
-                              ? "该题批改未完成，原答案已保留。"
-                              : "尚未批改"}
-                      </p>
-                    )}
-                  </article>
-                ))}
-              </section>
+              <PracticeAnswerHistory
+                session={session}
+                locked={locked || archived}
+                onFollowup={onFollowup}
+              />
             )}
           </>
         )}
@@ -427,9 +300,9 @@ export function SavedPracticeDialog({
           <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
           <AlertDialogDescription>
             {readOnly
-              ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
-              : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
-            已发送或结果待确认的批改不会自动重发或退额。已安排的复习可能暂时从日历隐藏，仍需在任务中心改期或取消。
+              ? "原资料保留，当前暂不能恢复练习。"
+              : "原资料保留，练习可在 30 天内恢复。"}
+            复习请到任务中心调整，已用题数不退。
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>保留练习</AlertDialogCancel>

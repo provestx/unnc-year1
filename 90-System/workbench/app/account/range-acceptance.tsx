@@ -28,9 +28,12 @@ const allowed = new Set([
 
 // This appears only in owner maintenance controls. The candidate Worker still
 // checks the actual version, owner session, operation and lease for every write.
-export function RangeAcceptance() {
+export function RangeAcceptance({
+  courses,
+}: { courses?: readonly { courseId: string; name: string }[] } = {}) {
   const [context, setContext] = useState("");
   const [course, setCourse] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [state, setState] = useState("等待发布任务信息");
   const [started, setStarted] = useState(false);
   const controlRef = useRef<ReturnType<typeof startRuntimeAcceptance> | null>(
@@ -66,6 +69,7 @@ export function RangeAcceptance() {
       while (Date.now() < deadline) {
         const status = control.status();
         if (status.state === "failed") {
+          setUnconfirmed(true);
           const labels = {
             session: "身份检查",
             fixture: "测试文件准备",
@@ -101,6 +105,7 @@ export function RangeAcceptance() {
       throw Error("timeout");
     } catch {
       controlRef.current?.cancel();
+      setUnconfirmed(true);
       setState("验收未确认。请先核对发布记录，不要重复提交。");
     }
   }
@@ -118,19 +123,51 @@ export function RangeAcceptance() {
         />
       </label>
       <label className="block">
-        测试课程 ID
-        <input
-          className="block w-full rounded border p-2"
-          value={course}
-          disabled={started}
-          onChange={(event) => setCourse(event.target.value)}
-        />
+        测试课程
+        {courses?.length ? (
+          <select
+            className="block w-full rounded border p-2"
+            value={course}
+            disabled={started}
+            onChange={(event) => setCourse(event.target.value)}
+          >
+            <option value="">选择测试课程</option>
+            {courses.map((c) => (
+              <option key={c.courseId} value={c.courseId}>
+                {c.name} · {c.courseId}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            placeholder="测试课程 ID"
+            className="block w-full rounded border p-2"
+            value={course}
+            disabled={started}
+            onChange={(event) => setCourse(event.target.value)}
+          />
+        )}
       </label>
       <button type="button" disabled={started} onClick={() => void run()}>
         <ControlIcon icon={Check} />
         开始验收
       </button>
       <p role="status">{state}</p>
+      {unconfirmed && (
+        <button
+          type="button"
+          onClick={() => {
+            controlRef.current?.cancel();
+            controlRef.current = null;
+            setStarted(false);
+            setContext("");
+            setUnconfirmed(false);
+            setState("等待发布任务信息");
+          }}
+        >
+          已核对发布记录，重新填写
+        </button>
+      )}
     </section>
   );
 }

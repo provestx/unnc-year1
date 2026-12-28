@@ -33,6 +33,8 @@ export function TaskCompletion({
   const request = useRef<AbortController | null>(null);
   const attempt = useRef<TaskSaveInput | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+  const current =
+    settled && settled.base === task.version ? settled.task : task;
   const allowed =
     principal?.kind === "account" &&
     principal.dataOwner === principal.accountId &&
@@ -41,10 +43,10 @@ export function TaskCompletion({
     !!csrfToken &&
     !!task.version &&
     !!taskRouteId(task) &&
-    !task.archived;
+    !current.archived;
   async function save() {
     if (!allowed || request.current) return;
-    if (conflict && attempt.current?.baseVersion === task.version) {
+    if (conflict && conflictVersion === task.version) {
       onSaved();
       return;
     }
@@ -58,8 +60,8 @@ export function TaskCompletion({
       opId: crypto.randomUUID(),
       kind: "update",
       pageId: taskRouteId(task),
-      baseVersion: task.version,
-      patch: { completed: !task.completed },
+      baseVersion: current.version,
+      patch: { completed: !current.completed },
     });
     beginPending(() => {
       setBusy(true);
@@ -84,7 +86,8 @@ export function TaskCompletion({
       if (response.status === 409) {
         setConflict(true);
         setConflictVersion(task.version);
-        setMessage("任务已更新，请读取最新状态后再操作。");
+        setMessage("任务已更新，正在读取最新状态。");
+        onSaved();
         return;
       }
       const saved = confirmedSiteTask(
@@ -97,7 +100,7 @@ export function TaskCompletion({
       if (!controller.signal.aborted) {
         attempt.current = null;
         setUnconfirmed(false);
-        setSettled({ task: saved, base: input.baseVersion });
+        setSettled({ task: saved, base: task.version });
         setMessage(
           saved.completed !== input.patch.completed
             ? "原操作已保存，任务随后又有更新，请核对当前状态。"
@@ -124,14 +127,14 @@ export function TaskCompletion({
         <label className="task-completion-check" htmlFor={controlId}>
           <input
             id={controlId}
-            aria-label={`${task.completed ? "重新打开任务" : "完成任务"}：${task.title}`}
+            aria-label={`${current.completed ? "重新打开任务" : "完成任务"}：${task.title}`}
             type="checkbox"
             checked={
-              settled && settled.base === task.version
-                ? settled.task.completed
-                : task.completed
+              busy
+                ? Boolean(attempt.current?.patch.completed)
+                : current.completed
             }
-            disabled={busy || !!(settled && settled.base === task.version)}
+            disabled={busy}
             onChange={() => void save()}
           />
           <span>
@@ -141,7 +144,7 @@ export function TaskCompletion({
                 ? "读取最新任务"
                 : unconfirmed
                   ? "重试确认"
-                  : task.completed
+                  : current.completed
                     ? "已完成"
                     : "完成任务"}
           </span>
@@ -149,29 +152,22 @@ export function TaskCompletion({
       ) : (
         <button
           type="button"
-          disabled={busy || !!(settled && settled.base === task.version)}
+          disabled={busy}
           {...actionPendingProps(busy)}
           onClick={() => void save()}
         >
           <ActionPendingLabel pending={busy} pendingLabel="正在保存…">
             {conflict && conflictVersion === task.version
               ? "读取最新任务"
-              : settled && settled.base === task.version
-                ? "已保存，正在更新…"
-                : unconfirmed
-                  ? "重试确认"
-                  : task.completed
-                    ? "重新打开"
-                    : "标记完成"}
+              : unconfirmed
+                ? "重试确认"
+                : current.completed
+                  ? "重新打开"
+                  : "标记完成"}
           </ActionPendingLabel>
         </button>
       )}
       {message && <p role="status">{message}</p>}
-      {settled && settled.base === task.version && (
-        <button type="button" onClick={onSaved}>
-          刷新任务列表
-        </button>
-      )}
     </div>
   );
 }

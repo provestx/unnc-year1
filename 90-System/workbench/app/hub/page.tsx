@@ -3,8 +3,8 @@ import { HUB_MODULES, UNNC_CAMPUS_LINKS } from "@/lib/hub/registry";
 import "./hub.css";
 
 export const metadata: Metadata = {
-  title: "UNNC 工具箱 · UNNCStudy",
-  description: "面向 UNNC 学生的公开资料导航与轻量实用小模块，免登录即用。",
+  title: "UNNCStudy · 公共工具箱",
+  description: "面向 UNNC 学生的公开资料导航与实用工具，免登录即用。",
 };
 
 export default function UnncHubPage() {
@@ -39,7 +39,7 @@ export default function UnncHubPage() {
 
         <section aria-labelledby="hub-modules-title">
           <h2 id="hub-modules-title" className="hub-section-title">
-            小模块目录
+            工具目录
           </h2>
           <div className="hub-grid">
             {HUB_MODULES.map((mod) => (
@@ -90,7 +90,7 @@ export default function UnncHubPage() {
       </main>
 
       <footer className="hub-footer">
-        UNNCStudy 公开层 · 零账号数据读取 · 个人课程与 AI 练习请登录工作台使用。
+        UNNCStudy 公共工具箱 · 免登录使用 · 个人课程与 AI 练习请登录学习工作台。
       </footer>
     </div>
   );

@@ -23,9 +23,30 @@ const materialResponse = z
   })
   .strict();
 export function PdfAnnotations(
-  props:
-    { intakeId: string; refreshKey: string } | { materialVersionId: string },
+  props: (
+    { intakeId: string; refreshKey: string } | { materialVersionId: string }
+  ) & { originalId?: string },
 ) {
+  function pageLink(page: number) {
+    const label = "第 " + page + " 页";
+    return props.originalId ? (
+      <a
+        className="underline underline-offset-2"
+        href={
+          "/api/local/v2/materials/original?originalId=" +
+          encodeURIComponent(props.originalId) +
+          "#page=" +
+          page
+        }
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {label}
+      </a>
+    ) : (
+      label
+    );
+  }
   const [loaded, setLoaded] = useState<{
     key: string;
     annotations: z.infer<typeof pdfAnnotationsSchema> | null;
@@ -86,18 +107,19 @@ export function PdfAnnotations(
         <ol>
           {annotations.entries.map((item, index) => (
             <li key={`${item.page}-${index}`}>
-              <strong>第 {item.page} 页文字批注：</strong> {item.text}
+              <strong>{pageLink(item.page)}文字批注：</strong> {item.text}
             </li>
           ))}
         </ol>
       )}
       {annotations.handwritingPages.length > 0 && (
         <p>
-          第 {annotations.handwritingPages.slice(0, 50).join("、")}{" "}
-          页包含手写笔迹；笔迹未转换为文字，请查看原件。
-          {annotations.handwritingPages.length > 50
-            ? `另有 ${annotations.handwritingPages.length - 50} 页。`
-            : ""}
+          手写笔迹未转换为文字，请查看原件。
+          <span className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+            {annotations.handwritingPages.map((page) => (
+              <span key={page}>{pageLink(page)}</span>
+            ))}
+          </span>
         </p>
       )}
       {annotations.partial && <p>部分批注未能完整读取，请对照原件。</p>}

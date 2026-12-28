@@ -1,5 +1,5 @@
 // Actual retained practice component + real client/queue, synthetic loopback service.
-// Gated replies exercise immediate exit while preserving the original save operation.
+// Gated replies exercise direct exit, grading and leave-save with the original save operation.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -75,7 +75,7 @@ await build({
   stdin: {
     resolveDir: app,
     loader: "tsx",
-    contents: `import{createRoot}from'react-dom/client';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{PrivateLearningPanel}from'./app/learning/PrivateLearningPanel';window.reports=[];window.closed=0;createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}'><button id='fullscreen' onClick={()=>document.documentElement.requestFullscreen()}>全屏</button><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='synthetic' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId='${sid}' onViewReport={(...args)=>window.reports.push(args)} onSessionClose={()=>window.closed++} onProtectionChange={value=>window.protected=value}/></ViewReadCacheProvider>);`,
+    contents: `import{createRoot}from'react-dom/client';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{PrivateLearningPanel}from'./app/learning/PrivateLearningPanel';import{LeaveSaveProvider,useLeaveSaves}from'./hooks/use-save-before-leave';function Leave(){const saves=useLeaveSaves();return <button id="leave" onClick={async()=>{window.left=await [...saves][0]?.()}}>保存并离开</button>}window.reports=[];window.closedCount=0;createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}'><button id='fullscreen' onClick={()=>document.documentElement.requestFullscreen()}>全屏</button><LeaveSaveProvider><Leave/><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='synthetic' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId='${sid}' onViewReport={(...args)=>window.reports.push(args)} onSessionClose={()=>window.closedCount++} onProtectionChange={value=>window.protected=value}/></LeaveSaveProvider></ViewReadCacheProvider>);`,
   },
   outfile: temp + "/harness.js",
   bundle: true,
@@ -104,6 +104,8 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }));
   };
+  if (url.pathname.endsWith("/preview"))
+    return json({ materialVersionId: material, personalOriginal: null });
   if (url.pathname.endsWith("/history")) return json({ history: [] });
   if (url.pathname.endsWith("/initial-questions")) {
     res.setHeader("Content-Type", "application/json");
@@ -144,6 +146,7 @@ const server = http.createServer(async (req, res) => {
       answerId: randomUUID(),
       questionId: body.questionId,
       text: body.answer,
+      condition: body.condition,
       savedAt: new Date().toISOString(),
       grade: null,
     });
@@ -210,7 +213,14 @@ const open = async (name, width, preset) => {
 };
 const ends = (page) =>
   page.getByRole("button", { name: "结束本次练习", exact: true });
-const overview = (page) => page.getByRole("region", { name: "本轮练习概览" });
+const waitForPost = async (state, route) => {
+  for (let i = 0; i < 100 && !state.posts.some((p) => p.route === route); i++)
+    await new Promise((r) => setTimeout(r, 30));
+  assert.ok(
+    state.posts.some((p) => p.route === route),
+    "Missing " + route,
+  );
+};
 const addAnswers = (state) => {
   state.session.answers = questions.map((q) => ({
     answerId: randomUUID(),
@@ -221,78 +231,94 @@ const addAnswers = (state) => {
   }));
 };
 try {
-  for (const width of [375, 390, 1280]) {
+  const empty = await open("empty", 390);
+  try {
+    await ends(empty.page).click();
+    await empty.page.waitForFunction(() => window.closedCount === 1);
+    assert.equal(empty.state.posts.length, 0);
+  } finally {
+    await empty.context.close();
+  }
+  for (const [width, action] of [
+    [375, "finish"],
+    [390, "grade"],
+    [1280, "leave"],
+  ]) {
     const f = await open("success-" + width, width),
       { page, state } = f;
     try {
-      await ends(page).first().click();
-      await overview(page).waitFor();
-      assert.equal(state.posts.length, 0);
-      assert.match(await overview(page).innerText(), /已确认保存 0 \/ 2 题/);
-      await page
-        .getByRole("button", { name: "继续本轮作答", exact: true })
-        .click();
       const fields = page.getByRole("textbox");
-      await fields.nth(0).fill("First unsaved synthetic answer");
       state.gate = new Promise((resolve) => (state.release = resolve));
+      await fields.nth(0).fill("First unsaved synthetic answer");
       await fields.nth(1).fill("Second unsaved synthetic answer");
-      await ends(page).first().click();
-      await overview(page).waitFor();
+      const button =
+        action === "finish"
+          ? ends(page)
+          : action === "leave"
+            ? page.locator("#leave")
+            : page.locator(".recall-grade-button");
+      assert.equal(await button.isEnabled(), true);
+      await button.click();
+      await waitForPost(state, "answer");
       assert.equal(await page.evaluate(() => window.protected), true);
-      assert.equal(await overview(page).locator("textarea").count(), 0);
-      assert.equal(state.posts.filter((p) => p.route === "grade").length, 0);
-      assert.equal(state.posts.filter((p) => p.route === "answer").length, 1);
+      assert.deepEqual(await page.evaluate(() => window.reports), []);
+      assert.equal(state.posts.length, 1);
+      assert.equal(await page.evaluate(() => window.left), undefined);
       await page.screenshot({
         path: path.join(dir, `pending-${width}.png`),
         fullPage: true,
       });
       state.gate = null;
       state.release();
-      await overview(page)
-        .getByText("作答已自动保存并确认", { exact: true })
-        .waitFor();
+      if (action === "finish")
+        await page.waitForFunction(() => window.reports.length === 1);
+      else if (action === "leave")
+        await page.waitForFunction(() => window.left === true);
+      else await waitForPost(state, "grade");
       assert.equal(state.session.answers.length, 2);
-      assert.equal(state.posts.filter((p) => p.route === "answer").length, 2);
+      assert.deepEqual(
+        state.posts.map((p) => p.route),
+        action === "grade"
+          ? ["answer", "answer", "grade"]
+          : ["answer", "answer"],
+      );
       assert.equal(state.session.state, "active");
-      assert.equal(state.session.job, null);
-      await page.screenshot({
-        path: path.join(dir, `saved-${width}.png`),
-        fullPage: true,
-      });
+      assert.equal(await page.locator(".recall-ended-overview").count(), 0);
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
         ),
         false,
       );
-      await page
-        .getByRole("button", { name: "继续本轮作答", exact: true })
-        .click();
-      assert.equal(
-        await fields.nth(0).inputValue(),
-        "First unsaved synthetic answer",
-      );
-      assert.equal(
-        await fields.nth(1).inputValue(),
-        "Second unsaved synthetic answer",
-      );
-      await ends(page).last().click();
-      await page.reload();
-      await overview(page).waitFor();
-      assert.equal(state.posts.length, 2);
       assert.deepEqual(f.errors, []);
-      results.push({
-        width,
-        exitBeforeReply: true,
-        queuedAnswers: 2,
-        duplicates: 0,
-        activeRecordRetained: true,
-        reloadOverview: true,
-      });
+      results.push({ width, action, queuedAnswers: 2, duplicates: 0 });
     } finally {
       state.release?.();
       await f.context.close();
     }
+  }
+  const source = await open("source", 390);
+  try {
+    const { page, state } = source;
+    state.gate = new Promise((resolve) => (state.release = resolve));
+    await page
+      .getByRole("button", { name: "参考原资料第 1 页" })
+      .first()
+      .click();
+    await page.getByRole("dialog", { name: "查看题目来源" }).waitFor();
+    await waitForPost(state, "answer");
+    assert.equal(state.posts[0].condition, "hinted");
+    assert.equal(state.session.answers.length, 0);
+    state.gate = null;
+    state.release();
+    await page.waitForFunction(() => window.protected === false);
+    assert.equal(state.session.answers[0].condition, "hinted");
+    assert.equal(state.posts.length, 1);
+    assert.deepEqual(source.errors, []);
+    results.push({ immediateSource: true });
+  } finally {
+    source.state.release?.();
+    await source.context.close();
   }
   const failed = await open("lost-save", 390),
     { page, state } = failed;
@@ -303,8 +329,8 @@ try {
       .first()
       .fill("Retained after lost save receipt");
     await ends(page).first().click();
-    await overview(page).waitFor();
-    const recovery = overview(page).getByRole("button", {
+    await page.getByRole("button", { name: "保存与恢复", exact: true }).click();
+    const recovery = page.getByRole("button", {
       name: "确认上次保存结果",
       exact: true,
     });
@@ -314,15 +340,11 @@ try {
       fullPage: true,
     });
     await recovery.click();
-    await overview(page)
-      .getByText("作答已自动保存并确认", { exact: true })
-      .waitFor();
+    await page.waitForFunction(() => window.protected === false);
     assert.equal(state.posts.length, 2);
     assert.equal(state.posts[0].operationId, state.posts[1].operationId);
     assert.equal(state.session.answers.length, 1);
-    await page
-      .getByRole("button", { name: "继续本轮作答", exact: true })
-      .click();
+    assert.deepEqual(await page.evaluate(() => window.reports), []);
     assert.equal(
       await page.getByRole("textbox").first().inputValue(),
       "Retained after lost save receipt",
@@ -345,24 +367,17 @@ try {
     await page
       .getByRole("button", { name: "开始 AI 批改", exact: true })
       .click();
-    await ends(page).first().click();
-    await overview(page).waitFor();
+    await waitForPost(state, "grade");
+    assert.equal(await ends(page).isDisabled(), true);
     state.gate = null;
     state.release();
-    await overview(page).locator('[data-learning-phase="queued"]').waitFor();
-    assert.deepEqual(await page.evaluate(() => window.reports), []);
+    await page.waitForFunction(() => window.reports.length === 1);
     assert.equal(await page.evaluate(() => !!document.fullscreenElement), true);
     assert.equal(state.posts.filter((p) => p.route === "grade").length, 1);
-    assert.equal(
-      await overview(page)
-        .getByRole("button", { name: "继续本轮作答", exact: true })
-        .isEnabled(),
-      true,
-    );
     assert.deepEqual(grade.errors, []);
     results.push({
       gradingExit: true,
-      lateReceiptDoesNotNavigate: true,
+      singleNavigation: true,
       gradePosts: 1,
     });
   } finally {
@@ -389,7 +404,7 @@ try {
     });
     try {
       await ends(f.page).first().click();
-      await overview(f.page).waitFor();
+      await f.page.waitForFunction(() => window.reports.length === 1);
       assert.equal(f.state.posts.length, 0);
       assert.deepEqual(f.errors, []);
       results.push({ status, exitEnabled: true, posts: 0 });

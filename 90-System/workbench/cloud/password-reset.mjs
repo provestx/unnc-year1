@@ -1,3 +1,4 @@
+import { PROTECTED_RESET_USERNAMES } from "../lib/protected-reset-usernames.mjs";
 import {
   AccountCryptoError,
   hashPassword,
@@ -20,18 +21,7 @@ import {
 import { EmailDefinitelyNotSent } from "./email-delivery-errors.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
-// The single list of accounts that reset links and admin resets must never
-// touch. The admin page and the local CLI import it; SQL is built from it.
-export const PROTECTED_RESET_USERNAMES = Object.freeze([
-  "provest",
-  "destiny",
-  "destinyrr",
-  "admin",
-  "preview",
-  "personal",
-  "root",
-  "system",
-]);
+export { PROTECTED_RESET_USERNAMES };
 const protectedSql = PROTECTED_RESET_USERNAMES.map((n) => `'${n}'`).join(",");
 // auth_users.role deliberately remains 'user' for UUID-backed accounts. New
 // privilege lives in separate trusted tables, so the legacy role alone can

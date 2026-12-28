@@ -158,14 +158,18 @@ test("loaded older active item survives polling, failed tail reads and final com
   const completedReads = reads.length;
   await page.clock.fastForward(10000);
   assert.equal(reads.length, completedReads);
-  await page.getByLabel("查看状态").selectOption("archived");
+  const tab = (name) =>
+    page
+      .getByRole("group", { name: "已读取的资料状态" })
+      .getByRole("button", { name: new RegExp("^" + name + " ") });
+  await tab("已归档").click();
   await page.evaluate(() => window.queueVisible(false));
   hold = true;
   await page.evaluate(() => window.queueVisible(true));
   await page.waitForFunction(
     () => document.querySelectorAll(".processing-item").length === 21,
   );
-  assert.equal(await page.getByLabel("查看状态").inputValue(), "archived");
+  assert.equal(await tab("已归档").getAttribute("aria-pressed"), "true");
   assert.doesNotMatch(
     await page.locator(".processing-summary").innerText(),
     /—/,
@@ -183,12 +187,12 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.evaluate(() => window.queueVisible(true));
   await page.locator(".processing-error").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 21);
-  assert.equal(await page.getByLabel("查看状态").inputValue(), "archived");
+  assert.equal(await tab("已归档").getAttribute("aria-pressed"), "true");
   assert.match(await page.locator(".processing-error").innerText(), /读取失败/);
   // Neither the account's data nor its view choices cross identity boundaries.
   await page.evaluate(() => window.queueScope("account-B"));
   await page.locator(".processing-error").waitFor();
-  assert.equal(await page.getByLabel("查看状态").inputValue(), "all");
+  assert.equal(await tab("全部").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator(".processing-item").count(), 0);
   // Return to A after logout/remount also starts empty.
   await page.evaluate(() => window.queueScope("account-A"));

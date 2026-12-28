@@ -196,7 +196,7 @@ export function canonicalSession(payload, questions, previous = null) {
       seen.set(q.id, n);
       if (mode === "drill") {
         if (!validSubquestions(q.drillQuestions))
-          throw new Error("题目不满足精细追问条件：" + q.id);
+          throw new Error("题目不满足错题追问条件：" + q.id);
         if (
           item.subIndex !== n ||
           item.subTotal !== q.drillQuestions.length ||
@@ -253,7 +253,7 @@ export function canonicalSession(payload, questions, previous = null) {
       (typeof payload.label === "string"
         ? payload.label.slice(0, 100)
         : mode === "drill"
-          ? "精细追问"
+          ? "错题追问"
           : "回忆练习"),
   };
 }

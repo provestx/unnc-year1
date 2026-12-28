@@ -1,15 +1,7 @@
 "use client";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogCancel,
-  AlertDialogAction,
-  AlertDialogFooter,
-} from "../../components/ui/alert-dialog";
+import { IntakeClientError } from "../../lib/intake/client";
 import { Button } from "../../components/ui/button";
 import { ControlIcon } from "../../components/control-icon";
 import type { createIntakeClient } from "../../lib/intake/client";
@@ -49,7 +41,7 @@ function RecoveryAction({
     "checking" | "ready" | "unavailable" | "saving" | "unknown" | "accepted"
   >("checking");
   const [check, setCheck] = useState(0);
-  const [confirming, setConfirming] = useState(false);
+
   const description = useId();
   const attempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const running = useRef(false);
@@ -57,18 +49,29 @@ function RecoveryAction({
   useEffect(() => {
     let active = true;
     mounted.current = true;
-    void client.failedTextBatchRetryQuote(intakeId).then(
-      (value) => {
+    let timer = 0;
+    async function checkQuote(retry: boolean) {
+      try {
+        const value = await client.failedTextBatchRetryQuote(intakeId);
         if (!active) return;
         setQuote(value);
         setPhase("ready");
-      },
-      () => {
-        if (active) setPhase("unavailable");
-      },
-    );
+      } catch (error) {
+        if (!active) return;
+        if (
+          retry &&
+          (error instanceof TypeError ||
+            (error instanceof IntakeClientError &&
+              (error.retryable || (error.status ?? 0) >= 500)))
+        ) {
+          timer = window.setTimeout(() => void checkQuote(false), 800);
+        } else setPhase("unavailable");
+      }
+    }
+    void checkQuote(true);
     return () => {
       active = false;
+      clearTimeout(timer);
       mounted.current = false;
     };
   }, [client, intakeId, check]);
@@ -85,7 +88,7 @@ function RecoveryAction({
     )
       return;
     running.current = true;
-    setConfirming(false);
+
     setPhase("saving");
     // The server fingerprint binds the owner, source, revision and retry
     // policy. Reloads recheck that proof before offering an explicit retry.
@@ -120,7 +123,19 @@ function RecoveryAction({
   if (phase === "checking") return <span role="status">正在核对处理进度…</span>;
   if (phase === "saving") return <span role="status">正在恢复处理进度…</span>;
   if (phase === "accepted")
-    return <span role="status">已继续处理，已完成的内容会保留。</span>;
+    return (
+      <>
+        <span role="status">已继续处理，已完成的内容会保留。</span>
+        <Button
+          type="button"
+          disabled={disabled}
+          variant="outline"
+          onClick={onRefresh}
+        >
+          查看进度
+        </Button>
+      </>
+    );
   if (
     phase === "ready" &&
     !quote?.eligible &&
@@ -155,39 +170,20 @@ function RecoveryAction({
     <>
       <span role="status" id={description}>
         {copy.description}
+        {mode === "settled" && copy.newCharge}
       </span>
       <Button
         type="button"
         variant="outline"
         disabled={disabled}
         aria-describedby={description}
-        aria-haspopup={mode === "settled" ? "dialog" : undefined}
+
         data-failed-text-batch-retry=""
-        onClick={() => {
-          if (mode === "settled") setConfirming(true);
-          else void submit();
-        }}
+        onClick={() => void submit()}
       >
         <ControlIcon icon={RefreshCw} />
         {copy.title}
       </Button>
-      {mode === "settled" && (
-        <AlertDialog open={confirming} onOpenChange={setConfirming}>
-          <AlertDialogContent>
-            <AlertDialogTitle>继续处理这份资料？</AlertDialogTitle>
-            <AlertDialogDescription>{copy.newCharge}</AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{copy.cancel}</AlertDialogCancel>
-              <AlertDialogAction
-                disabled={disabled}
-                onClick={() => void submit()}
-              >
-                {copy.confirm}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
     </>
   );
 }

@@ -41,8 +41,8 @@ const pages = {
     "recall-before",
     `<div class="workspace practice-page"><section class="practice-material-picker">
       <label>课程<select><option>合成课程-回忆</option></select></label>
-      <label>练习课件<select><option>合成课件-B.pdf</option></select></label>
-      <label>搜索练习课件<input value="" placeholder="输入课件名称或文件名"></label>
+      <label>练习资料<select><option>合成课件-B.pdf</option></select></label>
+      <label>搜索练习资料<input value="" placeholder="输入课件名称或文件名"></label>
       <div class="practice-preferred-source"><button>用最近可用资料开始：合成课件-A.pdf</button></div>
     </section>
     <section class="private-learning-panel"><h3>选择本轮题目</h3>

@@ -38,7 +38,7 @@ const failures: Record<string, string> = {
   USAGE_LIMIT: "本次生成未开始：AI 服务当前无法受理请求，请稍后查看状态。",
   MODEL_DISABLED: "本次生成未开始：AI 暂未开放，请稍后再试。",
   UNSAFE_OUTPUT: "本次没有生成可用的回忆题。",
-  RECLAIMED: "此资料已撤回或暂不可用，请返回资料列表核对。",
+  RECLAIMED: "此资料已移入回收站或暂不可用，请返回资料列表核对。",
   REVISION_CONFLICT:
     "此资料的确认状态暂不支持补题。已保存资料和待办保留，请返回资料列表核对。",
   SOURCE_UNAVAILABLE:
@@ -106,9 +106,7 @@ function BoundQuestionRegeneration(props: Props) {
     setCanRetryRejected(false);
     setEmptySettled(true);
     setPending(true);
-    setMessage(
-      "上次出题已计费，但没有生成题目。原件已保存，无需重新上传。再次生成会产生新费用。",
-    );
+    setMessage("上次未生成题目。原件已保存，无需重新上传。");
   }, []);
   const ocrKey = JSON.stringify([accountId, materialVersionId, pageText]);
   const [ocrFor, setOcrFor] = useState<string | null>(null);
@@ -397,9 +395,7 @@ function BoundQuestionRegeneration(props: Props) {
         setCanRetryRejected(true);
         setPending(true);
         rememberOperation(status.modelJob?.operationId ?? operation.current);
-        setMessage(
-          "AI 服务商拒绝了这次请求，费用状态仍待核对。再次生成可能产生新费用。",
-        );
+        setMessage("AI 服务未接受这次请求，请核对后重试。");
         return;
       }
       setCanRetryRejected(false);
@@ -594,9 +590,7 @@ function BoundQuestionRegeneration(props: Props) {
           setCanRecoverCaptured(false);
           setCanRetryRejected(true);
           rememberOperation(status.modelJob?.operationId ?? operation.current);
-          setMessage(
-            "AI 服务商拒绝了这次请求，费用状态仍待核对。再次生成可能产生新费用。",
-          );
+          setMessage("AI 服务未接受这次请求，请核对后重试。");
           return;
         }
         setCanRetryRejected(false);
@@ -754,57 +748,46 @@ function BoundQuestionRegeneration(props: Props) {
               : complete
                 ? "正在读取生成的题目"
                 : needsOcr
-                  ? "这份资料需要先补识别"
+                  ? "识别扫描页文字"
                   : "生成练习题"}
         </h3>
       )}
       {!showProgress && !needsOcr && (
         <small className="learning-preparation-detail">
-          生成练习题会调用模型并产生费用，查看进度不重复计费。
+          生成练习题会将资料交给 AI，查看进度不会重新提交。
         </small>
       )}
-      {needsOcr && !pending && (
-        <p className="learning-preparation-detail">
-          当前没有可提取的文字，不能直接生成练习题。补识别会把页面截图交给
-          AI，原件会保留。
-        </p>
-      )}
       <div className="learning-preparation-actions">
-        <Button
-          ref={onControl}
-          data-first-practice="generate-questions"
-          type="button"
-          variant={needsOcr && !pending && !complete ? "outline" : "default"}
-          disabled={busy || (needsOcr && !pending && !complete)}
-          {...actionPendingProps(busy)}
-          title={
-            busy
-              ? "正在处理，请稍候"
-              : needsOcr && !pending && !complete
-                ? "需要先补识别，才能生成练习题"
-                : undefined
-          }
-          onClick={() => {
-            if (emptySettled) setConfirming(true);
-            else void generate();
-          }}
-        >
-          <ControlIcon icon={pending || complete ? RefreshCw : Sparkles} />
-          <ActionPendingLabel
-            pending={busy}
-            pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
+        {(!needsOcr || pending || complete) && (
+          <Button
+            ref={onControl}
+            data-first-practice="generate-questions"
+            type="button"
+            disabled={busy}
+            {...actionPendingProps(busy)}
+            title={busy ? "正在处理，请稍候" : undefined}
+            onClick={() => {
+              if (emptySettled) setConfirming(true);
+              else void generate();
+            }}
           >
-            {emptySettled
-              ? "重新生成练习题"
-              : pending
-                ? "查看生成进度"
-                : complete
-                  ? "重新读取练习题"
-                  : needsOcr
-                    ? "需要先补识别"
-                    : "生成练习题"}
-          </ActionPendingLabel>
-        </Button>
+            <ControlIcon icon={pending || complete ? RefreshCw : Sparkles} />
+            <ActionPendingLabel
+              pending={busy}
+              pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
+            >
+              {emptySettled
+                ? "重新生成练习题"
+                : pending
+                  ? "查看生成进度"
+                  : complete
+                    ? "重新读取练习题"
+                    : needsOcr
+                      ? "需要先补识别"
+                      : "生成练习题"}
+            </ActionPendingLabel>
+          </Button>
+        )}
         {pending && canRecoverCaptured && (
           <Button
             type="button"
@@ -835,10 +818,8 @@ function BoundQuestionRegeneration(props: Props) {
           <AlertDialogContent>
             <AlertDialogTitle>重新生成练习题？</AlertDialogTitle>
             <AlertDialogDescription>
-              {emptySettled
-                ? "上次生成已计费，但没有生成题目。"
-                : "上次请求被拒绝，费用状态仍待核对。"}
-              确认后会再次将资料交给 AI，可能产生新的费用。取消不会发送。
+              {emptySettled ? "上次未生成题目。" : "上次请求未被接受。"}
+              确认后会再次将资料交给 AI。取消不会发送。
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel>取消</AlertDialogCancel>
@@ -858,8 +839,9 @@ function BoundQuestionRegeneration(props: Props) {
           </AlertDialogContent>
         </AlertDialog>
       )}
-      {needsOcr && !pending && (
+      {needsOcr && !pending && !complete && (
         <ArchivedOcrControl
+          onControl={onControl}
           accountId={accountId}
           csrfToken={csrfToken}
           materialVersionId={materialVersionId}

@@ -23,7 +23,7 @@ function selectionError(file: File, largeUploads: boolean) {
   if (file.size > MAX_NEW_UPLOAD_BYTES)
     return "文件超过 90 MB。请拆分或压缩后重新选择。";
   if (!largeUploads && requiresLargeUpload(file))
-    return "直接上传的图片最多 8 MiB，其他文件最多 20 MiB。请压缩或拆分后重新选择。";
+    return "直接上传的图片最多 8 MB，其他文件最多 20 MB。请压缩或拆分后重新选择。";
   return "";
 }
 

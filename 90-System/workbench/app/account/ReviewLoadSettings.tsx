@@ -65,6 +65,7 @@ function OwnedReviewLoadSettings({
   const [draftState, setDraftState] = useState<
     "none" | "saved" | "unavailable"
   >("none");
+  const [brokenRecord, setBrokenRecord] = useState<string | null>(null);
   const preserveDraft = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const key = `learning:review-preferences:v1:${accountId}`;
@@ -111,7 +112,19 @@ function OwnedReviewLoadSettings({
           .parse(await boundedLearningJson(response)).preferences;
         if (abort.signal.aborted) return;
         const raw = window.localStorage.getItem(key);
-        const stored = raw ? pendingSchema.parse(JSON.parse(raw)) : null;
+        let stored: Pending | null = null;
+        try {
+          if (raw !== null) stored = pendingSchema.parse(JSON.parse(raw));
+        } catch {
+          setBrokenRecord(raw);
+          setValues(null);
+          setError(
+            "本地保存记录损坏，无法确认上次修改。重置后将重新读取网站设置。",
+          );
+          return;
+        }
+        setBrokenRecord(null);
+        setError("");
         let draft: { items: string; minutes: string } | null = null;
         let draftUnavailable = false;
         let rawDraft: string | null = null;
@@ -176,7 +189,14 @@ function OwnedReviewLoadSettings({
     };
   }, [accountId, key, draftKey, reload]);
   async function save() {
-    if (controller.current || !values || needsRefresh || refreshing) return;
+    if (
+      controller.current ||
+      !values ||
+      needsRefresh ||
+      refreshing ||
+      brokenRecord !== null
+    )
+      return;
     if (
       !pending &&
       (!Number.isInteger(Number(items)) ||
@@ -290,10 +310,7 @@ function OwnedReviewLoadSettings({
           ) {
             setItems(String(value.preferences.maxItems));
             setMinutes(String(value.preferences.maxMinutes));
-            if (!clearDraft())
-              setError(
-                "已保存，但暂存输入未能清除。",
-              );
+            if (!clearDraft()) setError("已保存，但暂存输入未能清除。");
           } else {
             setError("上次设置已确认；你输入的修改尚未保存。");
           }
@@ -302,10 +319,19 @@ function OwnedReviewLoadSettings({
         },
       );
     } catch (cause) {
+      if (
+        !abort.signal.aborted &&
+        cause instanceof Error &&
+        cause.message === "CONFLICT"
+      ) {
+        preserveDraft.current = true;
+        setRefreshing(true);
+        setReload((n) => n + 1);
+      }
       if (!abort.signal.aborted)
         setError(
           cause instanceof Error && cause.message === "CONFLICT"
-            ? "设置已在别处更新，请先读取最新设置。"
+            ? "设置已在别处更新，正在读取最新设置。"
             : cause instanceof Error && cause.message === "OTHER_PENDING"
               ? "另有未确认的设置，请先确认。"
               : cause instanceof Error && cause.message === "STORAGE"
@@ -335,7 +361,7 @@ function OwnedReviewLoadSettings({
               min="1"
               max="50"
               value={items}
-              disabled={busy || !!pending}
+              disabled={busy}
               onChange={(e) => {
                 setItems(e.target.value);
                 retainDraft(e.target.value, minutes);
@@ -349,7 +375,7 @@ function OwnedReviewLoadSettings({
               min="5"
               max="120"
               value={minutes}
-              disabled={busy || !!pending}
+              disabled={busy}
               onChange={(e) => {
                 setMinutes(e.target.value);
                 retainDraft(items, e.target.value);
@@ -362,19 +388,39 @@ function OwnedReviewLoadSettings({
           {savedNotice && !pending && draftState === "none" && (
             <p role="status">已保存</p>
           )}
-          {draftState !== "none" && !pending && !busy && !needsRefresh && (
-            <button
-              type="button"
-              onClick={() => {
-                if (clearDraft()) {
-                  setItems(String(values.maxItems));
-                  setMinutes(String(values.maxMinutes));
-                } else setError("未能清除暂存输入，请稍后重试。");
-              }}
-            >
-              取消
-            </button>
+          {pending && (
+            <p role="status">
+              上次保存的 {pending.maxItems} 题、{pending.maxMinutes}{" "}
+              分钟待确认。可继续修改，重试时仅核对上次保存。
+            </p>
           )}
+          {refreshed && (
+            <p role="status">
+              网站最新设置为 {values.maxItems} 题、{values.maxMinutes}{" "}
+              分钟。已保留你的修改。
+            </p>
+          )}
+          {(draftState !== "none" || refreshed || pending) &&
+            !busy &&
+            !needsRefresh && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (clearDraft()) {
+                    setRefreshed(false);
+                    setError("");
+                    setItems(String(values.maxItems));
+                    setMinutes(String(values.maxMinutes));
+                  } else setError("未能清除暂存输入，请稍后重试。");
+                }}
+              >
+                {pending
+                  ? "放弃草稿，保留待确认操作"
+                  : refreshed
+                    ? "使用最新设置"
+                    : "取消"}
+              </button>
+            )}
           {needsRefresh && (
             <button
               type="button"
@@ -396,10 +442,38 @@ function OwnedReviewLoadSettings({
             onClick={() => void save()}
           >
             <ActionPendingLabel pending={busy} pendingLabel="保存中…">
-              保存修改
+              {pending
+                ? "重试上次保存修改"
+                : refreshed
+                  ? "确认覆盖最新设置"
+                  : "保存修改"}
             </ActionPendingLabel>
           </button>
         </div>
+      ) : brokenRecord !== null ? (
+        <button
+          type="button"
+          disabled={refreshing}
+          onClick={async () => {
+            setRefreshing(true);
+            try {
+              await navigator.locks.request(
+                key,
+                { mode: "exclusive" },
+                async () => {
+                  if (window.localStorage.getItem(key) === brokenRecord)
+                    window.localStorage.removeItem(key);
+                },
+              );
+              setReload((n) => n + 1);
+            } catch {
+              setRefreshing(false);
+              setError("本地记录无法重置，请检查浏览器存储权限。");
+            }
+          }}
+        >
+          放弃损坏记录并重置
+        </button>
       ) : error ? (
         <button
           type="button"

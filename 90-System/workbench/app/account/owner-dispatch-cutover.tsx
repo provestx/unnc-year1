@@ -9,6 +9,7 @@ import {
 export function OwnerDispatchCutover({ csrfToken }: { csrfToken: string }) {
   const [value, setValue] = useState("");
   const [attempted, setAttempted] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [state, setState] = useState("等待发布任务信息");
   async function install() {
     if (attempted) return;
@@ -24,6 +25,7 @@ export function OwnerDispatchCutover({ csrfToken }: { csrfToken: string }) {
       await installOwnerDispatchCutover(value, csrfToken);
       setState("扫描切换已确认，发布任务将继续。");
     } catch {
+      setUnconfirmed(true);
       setState("扫描切换结果未确认，请先核对发布记录，不要重复操作。");
     }
   }
@@ -45,6 +47,19 @@ export function OwnerDispatchCutover({ csrfToken }: { csrfToken: string }) {
         确认扫描切换
       </button>
       <p role="status">{state}</p>
+      {unconfirmed && (
+        <button
+          type="button"
+          onClick={() => {
+            setAttempted(false);
+            setValue("");
+            setUnconfirmed(false);
+            setState("等待发布任务信息");
+          }}
+        >
+          已核对发布记录，重新填写
+        </button>
+      )}
     </section>
   );
 }

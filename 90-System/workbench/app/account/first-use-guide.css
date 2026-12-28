@@ -136,113 +136,28 @@
   cursor: default;
 }
 
-.first-practice-overlay {
-  position: fixed;
-  z-index: 9999;
-  pointer-events: none;
-  border: 3px solid rgba(250, 248, 241, 0.9);
-  border-radius: 8px;
-  box-shadow: 0 0 0 9999px rgba(21, 47, 71, 0.58);
-}
-.first-practice-context {
-  position: fixed;
-  z-index: 10000;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0;
-  padding: 4px 10px;
-  min-height: 72px;
-  border: 1px solid var(--academic-border-strong, #c4bfb2);
-  border-left: 4px solid var(--academic-primary, #193d5b);
-  border-radius: 12px;
-  background: var(--academic-paper, #faf8f1);
-  color: var(--academic-ink, #152f47);
-  box-shadow: var(--shadow-floating);
-  font-size: 13px;
-  line-height: 1.35;
-}
-.first-practice-context-host {
-  display: contents;
-}
-.first-practice-context-heading {
+.first-practice-stages {
+  list-style: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  color: var(--primary, #34559a);
-  font-weight: 700;
-}
-.first-practice-context-heading button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground, #586778);
-  cursor: pointer;
-}
-.first-practice-context-heading button:focus-visible {
-  outline: 2px solid var(--ring, #34559a);
-  outline-offset: 2px;
-}
-.first-practice-context strong {
-  overflow-wrap: anywhere;
-}
-.first-practice-context-measure {
-  top: -10000px;
-  left: -10000px;
-  width: min(300px, calc(100vw - 24px));
-  height: auto;
-  visibility: hidden;
-  pointer-events: none;
-}
-.first-practice-context-message {
-  display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
-}
-.first-practice-context-message span {
-  color: var(--primary, #34559a);
-}
-.first-practice-spotlight {
-  fill: none;
-  stroke: rgba(255, 252, 239, 0.85);
-  stroke-width: 3px;
-  filter: drop-shadow(0 2px 6px rgba(255, 250, 228, 0.4));
-}
-.paper-workbench .first-use-guide.first-practice-focus {
-  position: relative;
-  z-index: 10000;
-}
-.first-practice-progress {
-  height: 3px;
-  margin: 12px 0 16px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--muted);
-}
-.first-practice-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--primary);
-  transition: width 200ms ease-out;
-}
-.first-practice-instruction {
-  min-height: 22px;
+  gap: 8px 18px;
+  padding: 0;
+  margin: 8px 0 14px;
+  color: var(--muted-foreground);
   font-size: 13px;
-  line-height: 22px;
-  font-weight: 600;
+}
+.first-practice-stages li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.first-practice-stages [aria-current] {
   color: var(--primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 5px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .first-practice-progress span {
-    transition: none;
-  }
-}
-
 .paper-workbench .first-practice-complete {
   display: flex;
   align-items: center;

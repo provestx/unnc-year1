@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, Upload } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import "./recall-preparation.css";
@@ -11,11 +11,13 @@ export function RecallPreparationState({
   state,
   materialCount,
   onCourses,
+  onUpload,
   title = "准备回忆练习",
 }: {
   state: "loading" | "ready" | "failed";
   materialCount: number;
   onCourses: () => void;
+  onUpload?: () => void;
   title?: string;
 }) {
   if (materialCount > 0 || state === "failed") return null;
@@ -33,10 +35,18 @@ export function RecallPreparationState({
         </p>
       ) : (
         <>
-          <p>
-            当前没有可选的练习资料。请先前往课程资料上传或打开一份资料，归档后就可以在这里生成练习题。
-          </p>
-          <Button type="button" onClick={onCourses}>
+          <p>还没有可练习的资料。上传并归档后，就可以生成练习题。</p>
+          {onUpload && (
+            <Button type="button" onClick={onUpload}>
+              <ControlIcon icon={Upload} />
+              上传资料
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant={onUpload ? "outline" : "default"}
+            onClick={onCourses}
+          >
             <ControlIcon icon={FolderOpen} />
             前往课程资料
           </Button>

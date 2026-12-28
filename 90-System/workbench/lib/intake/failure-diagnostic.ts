@@ -7,7 +7,7 @@ export const intakeFailureDiagnosticMessages: Record<
   z.infer<typeof intakeFailureDiagnosticSchema>,
   string
 > = {
-  recall_empty_settled: "上次出题已计费，但没有生成题目。原件已保存，无需重新上传。再次生成会产生新费用。",
+  recall_empty_settled: "上次没有生成题目。原件已保存，重新生成会再次提交给 AI。",
   source_characters:
     "提取的文字超过自动整理上限。请查看处理状态，或拆分文件后重新上传。",
   request_bytes:

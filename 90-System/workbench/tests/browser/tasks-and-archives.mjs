@@ -400,7 +400,7 @@ try {
           .locator(".task-center-card")
           .filter({ hasText: "Synthetic new task" })
           .innerText(),
-        /已保存到网站/,
+        /已保存/,
       );
       await page.unroute("**/api/local/tasks/save");
     },
@@ -794,7 +794,7 @@ try {
           .filter({ hasText: title });
       await card.waitFor();
       assert.equal(await card.count(), 1);
-      assert.match(await card.innerText(), /已保存到网站/);
+      assert.match(await card.innerText(), /已保存/);
       await nativePage.reload();
       await card.waitFor();
       assert.equal(await card.count(), 1);

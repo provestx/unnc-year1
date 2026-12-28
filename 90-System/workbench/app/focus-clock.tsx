@@ -50,9 +50,7 @@ export function FocusClock({
         <ChoiceBar
           label="专注时长"
           value={minutes}
-          disabled={
-            Boolean(end) || (remaining > 0 && remaining !== sessionLength)
-          }
+          disabled={Boolean(end)}
           options={durations.map((value) => ({
             value,
             label: value + " 分钟",
@@ -145,7 +143,7 @@ export function FocusClock({
           : remaining === 0
             ? "可以休息片刻，或选择下一轮时长。"
             : remaining !== sessionLength
-              ? "继续当前计时，或重置后更改时长。"
+              ? "可继续计时。选择新时长会重新计时。"
               : "选择时长后开始。离开自习页，仍可通过计时入口返回。"}
       </p>
     </StudyPanel>

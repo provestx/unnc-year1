@@ -322,7 +322,7 @@ async function revealSource(page) {
 }
 async function selectLong(page) {
   await page
-    .locator(".practice-root-entry select[aria-label='练习课件']")
+    .locator(".practice-root-entry select[aria-label='练习资料']")
     .selectOption(longId);
   await revealSource(page);
   await page
@@ -348,7 +348,7 @@ test("an unselected recall page can choose a material and does not offer exit", 
     0,
   );
   const picker = page.locator(
-    ".practice-root-entry select[aria-label='练习课件']",
+    ".practice-root-entry select[aria-label='练习资料']",
   );
   assert.equal(await picker.inputValue(), "");
   assert.ok((await picker.locator("option").count()) > 20);
@@ -395,15 +395,15 @@ test("exit, search, course changes, and a second click return to the unselected 
   await selectLong(page);
   await page.getByRole("button", { name: "更换", exact: true }).click();
   const menu = page.locator(
-    ".practice-material-picker select[aria-label='练习课件']",
+    ".practice-material-picker select[aria-label='练习资料']",
   );
   const search = page.locator(
-    ".practice-material-picker input[aria-label='搜索练习课件']",
+    ".practice-material-picker input[aria-label='搜索练习资料']",
   );
   await search.fill("唯一检索词");
   await page.waitForFunction(() => {
     const select = document.querySelector(
-      ".practice-material-picker select[aria-label='练习课件']",
+      ".practice-material-picker select[aria-label='练习资料']",
     );
     return [...select.options].some((option) =>
       option.textContent.includes("唯一检索词"),

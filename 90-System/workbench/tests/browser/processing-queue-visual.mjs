@@ -320,8 +320,8 @@ try {
       });
       screenshots.push(`queue-${width}.png`);
       await page
-        .getByRole("combobox", { name: "查看状态" })
-        .selectOption("attention");
+        .getByRole("button", { name: /^需处理 / })
+        .click();
       assert.equal(await page.locator(".processing-item").count(), 3);
       checks.push(
         `seven honest states, attention filter, mobile overflow and motion at ${width}`,
@@ -364,7 +364,7 @@ try {
           .click();
         await go(page, "回忆练习");
         await page
-          .getByRole("combobox", { name: "练习课件", exact: true })
+          .getByRole("combobox", { name: "练习资料", exact: true })
           .selectOption(source.materialVersionId);
         allowPracticeOpen = true;
         await page

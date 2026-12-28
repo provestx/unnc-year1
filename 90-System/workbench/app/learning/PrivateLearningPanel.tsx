@@ -10,6 +10,7 @@ import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
+import { PracticeAnswerHistory } from "./PracticeAnswerHistory";
 import { StudyText } from "../../components/StudyText";
 import { ContentLoading } from "../../components/content-loading";
 import { Button } from "../../components/ui/button";
@@ -36,7 +37,6 @@ import {
   Layers,
   ListChecks,
   ListOrdered,
-  MessageCircleQuestion,
   Pencil,
   Play,
   RefreshCw,
@@ -60,7 +60,6 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import {
-  usableGuidedPrompt,
   archiveBlockedByGrade,
   learningArchiveBlockedMessage,
   sameAnswersAsUncertainJob,
@@ -90,7 +89,6 @@ import {
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   SavedPracticeDialog,
-  PreviousAnswers,
   privatePracticeBlocked,
 } from "./SavedPracticeDialog";
 import {
@@ -230,7 +228,6 @@ function BoundPrivateLearningPanel({
     requestId: number;
     materialVersionId?: string;
   } | null>(null);
-  const practiceEnded = useRef(false);
   // A read may finish after the learner has moved elsewhere. The click that
   // starts a read is intentional; only later interactions cancel its focus.
   const interactedSincePracticeRequest = useRef(false);
@@ -250,17 +247,8 @@ function BoundPrivateLearningPanel({
   }, []);
   const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
-    visiblePractice.current =
-      !practiceEnded.current && presentation !== "history" && !suspended;
+    visiblePractice.current = presentation !== "history" && !suspended;
   }, [presentation, suspended]);
-  const onPracticeEndChange = useCallback(
-    (ended: boolean) => {
-      practiceEnded.current = ended;
-      visiblePractice.current =
-        !ended && presentation !== "history" && !suspended;
-    },
-    [presentation, suspended],
-  );
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
   const reviewTaskPending = useRef(false);
@@ -500,6 +488,10 @@ function BoundPrivateLearningPanel({
   const [gradeOperationId, setGradeOperationId] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
+  const [followupRead, setFollowupRead] = useState<{
+    id: string;
+    message?: string;
+  }>();
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
   const resumeReadNeeded = useRef(false);
@@ -1160,7 +1152,7 @@ function BoundPrivateLearningPanel({
       }
       if (!fromCard && presentation !== "history" && value.mode === "drill") {
         setSessionRead({ sessionId, state: "unavailable" });
-        setError("这份记录属于精细追问，请从精细追问入口继续。");
+        setError("这份记录属于错题追问，请从错题追问入口继续。");
         return;
       }
       showSession(value, scope);
@@ -1422,6 +1414,42 @@ function BoundPrivateLearningPanel({
             ((!drillHistory || entry.mode === "drill") &&
               (showDeleted || entry.state !== "archived")),
         );
+  const startHistoryFollowup = async (entry: LearningHistory[number]) => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      !onFollowup ||
+      locked ||
+      privatePracticeBlocked() ||
+      !entry.summary
+    )
+      return;
+    const id = entry.sessionId;
+    const current = () =>
+      scopeRef.current === scope &&
+      !scope.controller.signal.aborted &&
+      !privatePracticeBlocked();
+    setFollowupRead({ id });
+    try {
+      const { candidates } = await scope.client.followupRound(
+        id,
+        entry.summary.materialVersionId,
+      );
+      if (!current()) return;
+      if (!candidates.length) {
+        setFollowupRead({
+          id,
+          message: "本轮没有待追问的错题，可查看批改报告。",
+        });
+        return;
+      }
+      setFollowupRead(undefined);
+      onFollowup(candidates[0].basis);
+    } catch {
+      if (current())
+        setFollowupRead({ id, message: "错题暂时无法读取，请重试。" });
+    }
+  };
   const deleteHistoryRecord = (entry: LearningHistory[number]) => {
     if (session?.sessionId === entry.sessionId) {
       if (answer || focusDraft || writing || pending) {
@@ -1469,14 +1497,18 @@ function BoundPrivateLearningPanel({
         grading={Boolean(grading)}
         gradeRequestPending={writing && operationRoute === "grade"}
         gradeOperationId={gradeOperationId}
-        aiEnabled={mode !== "disabled"}
+        aiEnabled={
+          mode !== "disabled" &&
+          principal.kind === "account" &&
+          principal.capabilities.includes("own:learning:grade")
+        }
         withdrawn={Boolean(
           withdrawnMaterialVersionId &&
           session.source.selection.materialVersionId ===
             withdrawnMaterialVersionId,
         )}
         onDraftChange={onFocusDraftChange}
-        onEndChange={onPracticeEndChange}
+        suspended={suspended}
         operationAttention={Boolean(
           error ||
           resumeReadFailed === session.sessionId ||
@@ -1540,7 +1572,7 @@ function BoundPrivateLearningPanel({
             {error && <p role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
             {session.readOnly && (
-              <p role="status">材料资格已更新，此练习只读。</p>
+              <p role="status">对应资料已更新或暂不可用，这份记录仅供查看。</p>
             )}
             {mode === "disabled" && (
               <p>AI 批改暂未启用，已保存的作答可以稍后继续。</p>
@@ -1569,7 +1601,7 @@ function BoundPrivateLearningPanel({
             )}
             {session.job?.state === "unknown" && (
               <p role="status">
-                发送和额度待核对。作答已保留，提交新版本会使用新的检查额度。
+                发送和额度待核对。作答已保留，提交新版本会占用新的批改额度。
               </p>
             )}
             {session.job?.state !== "unknown" &&
@@ -1583,7 +1615,7 @@ function BoundPrivateLearningPanel({
   }
   const historyModeLabel = (entry: LearningHistory[number]) =>
     entry.mode === "drill"
-      ? "练错题"
+      ? "错题追问"
       : entry.mode === "understanding"
         ? "帮我理解"
         : "回忆作答";
@@ -1670,11 +1702,16 @@ function BoundPrivateLearningPanel({
       <details className="learning-secondary-details">
         <DisclosureSummary>
           {historyOnly ? "记录说明" : "保存、批改与额度"}
-          {!historyOnly && remaining && ` · 剩余 ${remaining.questions} 题`}
+          {!historyOnly &&
+            !temporaryQuota &&
+            remaining &&
+            ` · 剩余 ${remaining.questions} 题`}
         </DisclosureSummary>
-        {!historyOnly && !openingReview && initial?.questions.length && (
+        {!historyOnly && !openingReview && (
           <div className="learning-quota" role="status">
-            {remaining && remainingReadAt ? (
+            {temporaryQuota ? (
+              <p>{temporaryQuota}</p>
+            ) : remaining && remainingReadAt ? (
               <p>
                 截至{" "}
                 {new Date(remainingReadAt).toLocaleString("zh-CN", {
@@ -1688,10 +1725,9 @@ function BoundPrivateLearningPanel({
             ) : (
               <p>额度暂未读取，请刷新练习记录后核对。</p>
             )}
-            {temporaryQuota && <p>{temporaryQuota}</p>}
-            <p>
-              题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
-            </p>
+            {!temporaryQuota && (
+              <p>每日最多批改 100 题，按北京时间重置。额度用尽仍可保存作答。</p>
+            )}
             <button
               type="button"
               title={
@@ -1699,7 +1735,7 @@ function BoundPrivateLearningPanel({
                   ? "练习记录仍在读取，额度会一并更新"
                   : remaining
                     ? undefined
-                    : "点此读取今日题额"
+                    : "读取今日批改额度"
               }
               {...actionPendingProps(historyState === "loading")}
               onClick={() => {
@@ -1731,12 +1767,6 @@ function BoundPrivateLearningPanel({
           <>
             <p>
               开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
-            </p>
-            <p role="status" className="learning-quota">
-              {temporaryQuota ||
-                (remaining
-                  ? `${remaining.day} 剩余 ${remaining.questions}/100 题。`
-                  : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
             </p>
             {mode === "synthetic" ? (
               <p role="note">
@@ -2356,7 +2386,7 @@ function BoundPrivateLearningPanel({
                   <p>原资料当前不可用于继续练习，原答与结果仍保留。</p>
                 )}
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
-                  <p>资料资格已变化，此练习只读。</p>
+                  <p>对应资料已更新或暂不可用，这份记录仅供查看。</p>
                 )}
                 {entry.summary && entry.summary.totalQuestions > 0 && (
                   <progress
@@ -2367,6 +2397,35 @@ function BoundPrivateLearningPanel({
                   />
                 )}
                 <div className="history-row-actions">
+                  {historyOnly &&
+                    onFollowup &&
+                    entry.mode === "recall" &&
+                    entry.state === "active" &&
+                    entry.summary?.sourceAvailable &&
+                    !entry.summary.readOnly &&
+                    Boolean(
+                      entry.summary.incorrectQuestions ||
+                      entry.summary.dontKnowQuestions,
+                    ) && (
+                      <button
+                        type="button"
+                        disabled={
+                          locked ||
+                          Boolean(followupRead && !followupRead.message)
+                        }
+                        onClick={() => void startHistoryFollowup(entry)}
+                      >
+                        <ControlIcon icon={Pencil} />
+                        {followupRead?.id === entry.sessionId &&
+                        !followupRead.message
+                          ? "正在读取错题…"
+                          : "错题追问"}
+                      </button>
+                    )}
+                  {followupRead?.id === entry.sessionId &&
+                    followupRead.message && (
+                      <span role="status">{followupRead.message}</span>
+                    )}
                   {entry.mode === "drill" &&
                     entry.state === "active" &&
                     entry.summary &&
@@ -2388,7 +2447,7 @@ function BoundPrivateLearningPanel({
                                 entry.summary.status ?? "",
                               )
                             ? "查看检查进度"
-                            : "继续练错题"}
+                            : "继续错题追问"}
                       </button>
                     )}
                   <button
@@ -2528,7 +2587,7 @@ function BoundPrivateLearningPanel({
           className="learning-current"
         >
           <p>
-            {session.mode === "drill" ? "精细追问 · " : "回忆练习 · "}
+            {session.mode === "drill" ? "错题追问 · " : "回忆练习 · "}
             {session.state === "archived"
               ? session.readOnly
                 ? "此练习已删除，当前资料不可用，暂不能恢复。"
@@ -2566,84 +2625,11 @@ function BoundPrivateLearningPanel({
           )}
           {historyOnly ? (
             <div className="learning-answer-history">
-              <h4>原答与补答记录</h4>
-              {session.answers.length === 0 ? (
-                <p>这轮尚未保存作答。</p>
-              ) : (
-                session.answers.map((saved, index) => (
-                  <article key={saved.answerId}>
-                    <PreviousAnswers answers={session.answers} index={index} />
-                    <h4>
-                      第 {index + 1} 次保存 ·{" "}
-                      {session.source.questions.findIndex(
-                        (q) => q.questionId === saved.questionId,
-                      ) + 1}{" "}
-                      题
-                    </h4>
-                    <p className="learning-question">
-                      <StudyText>
-                        {session.guided?.prompt ||
-                          session.source.questions.find(
-                            (q) => q.questionId === saved.questionId,
-                          )?.prompt}
-                      </StudyText>
-                    </p>
-                    <p style={{ whiteSpace: "pre-wrap" }}>
-                      <StudyText>{saved.text}</StudyText>
-                    </p>
-                    {saved.grade?.formatIssues?.length ? (
-                      <p>反馈格式异常，成绩待核对。原答已保留。</p>
-                    ) : saved.grade ? (
-                      <>
-                        <p className="learning-grade">
-                          {
-                            {
-                              correct: "正确",
-                              partial: "部分正确",
-                              incorrect: "需要修正",
-                            }[saved.grade.verdict]
-                          }
-                          。<StudyText>{saved.grade.feedback}</StudyText>
-                        </p>
-                        {onFollowup &&
-                          session.mode !== "drill" &&
-                          saved.grade.verdict !== "correct" &&
-                          usableGuidedPrompt(
-                            saved.grade.nextPrompt,
-                            session.source.questions.find(
-                              (item) => item.questionId === saved.questionId,
-                            )?.prompt ?? "",
-                          ) && (
-                            <button
-                              type="button"
-                              disabled={locked || Boolean(session.readOnly)}
-                              onClick={() =>
-                                onFollowup({
-                                  sessionId: session.sessionId,
-                                  answerId: saved.answerId,
-                                })
-                              }
-                            >
-                              <ControlIcon icon={MessageCircleQuestion} />
-                              针对这题精细追问
-                            </button>
-                          )}
-                        {saved.grade.keyPoints && (
-                          <ul>
-                            {saved.grade.keyPoints.map((point, n) => (
-                              <li key={n}>
-                                <StudyText>{point}</StudyText>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
-                    ) : (
-                      <p>尚未批改</p>
-                    )}
-                  </article>
-                ))
-              )}
+              <PracticeAnswerHistory
+                session={session}
+                locked={locked}
+                onFollowup={onFollowup}
+              />
               {onContinue && (
                 <button
                   type="button"
@@ -2747,7 +2733,7 @@ function BoundPrivateLearningPanel({
             principal.grantRevision &&
             session.job.authorizationRevision !== principal.grantRevision && (
               <p role="status">
-                本次批改使用的账号授权已变化，原排队可能无法继续。可返回练习核对并取消当前排队，再按当前权限决定是否重新提交。
+                账号状态已更新，本次批改可能已中断。请先核对进度，取消排队后再重新提交。
               </p>
             )}
           {!historyOnly && (
@@ -2865,7 +2851,7 @@ function BoundPrivateLearningPanel({
               </div>
               {session.job?.state === "unknown" ? (
                 <p role="status" className="learning-job-state">
-                  发送和额度待核对。结束等待不会重发，提交新版本会使用新的检查额度。
+                  发送和额度待核对。结束等待不会重发，提交新版本会占用新的批改额度。
                 </p>
               ) : session.job?.delivery === "possibly_sent" ? (
                 <p role="status" className="learning-job-state">
@@ -2879,7 +2865,7 @@ function BoundPrivateLearningPanel({
                   session.answers,
                 ) ? (
                 <p role="status" className="learning-job-state">
-                  上次检查结果与额度待核对。提交新版本会使用新的检查额度。
+                  上次检查结果与额度待核对。提交新版本会占用新的批改额度。
                 </p>
               ) : session.job?.state === "failed" &&
                 session.job.delivery === "not_sent" ? (

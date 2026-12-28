@@ -37,7 +37,7 @@ try {
   await page
     .getByRole("heading", { name: result.task.title, exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "关联练习资料", exact: true }).click();
+  await page.getByRole("button", { name: "关联资料", exact: true }).click();
   const selector = page.getByRole("region", { name: "选择练习资料" });
   await selector
     .getByLabel("选择资料")
@@ -46,7 +46,7 @@ try {
     .waitFor({ state: "attached" });
   await selector.getByRole("button", { name: "取消", exact: true }).click();
   assert.equal(await selector.count(), 0);
-  await page.getByRole("button", { name: "关联练习资料", exact: true }).click();
+  await page.getByRole("button", { name: "关联资料", exact: true }).click();
   await selector.getByLabel("选择资料").selectOption(source.materialVersionId);
   const operations = [];
   await page.route("**/api/local/v2/tasks/save", async (route) => {
@@ -70,7 +70,7 @@ try {
     .filter({ hasText: "关联结果尚未确认" })
     .waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "关联练习资料", exact: true }).click();
+  await page.getByRole("button", { name: "关联资料", exact: true }).click();
   await selector
     .getByRole("button", { name: "重试确认", exact: true })
     .waitFor();
@@ -88,9 +88,9 @@ try {
   assert.equal((await response).status(), 200);
   assert.deepEqual(operations[0], operations[1]);
   assert.deepEqual(operations[0], operations[2]);
-  await page.getByText("本人选择的练习资料", { exact: true }).waitFor();
+  await page.getByText("手动关联", { exact: true }).waitFor();
   await page.reload();
-  await page.getByText("本人选择的练习资料", { exact: true }).waitFor();
+  await page.getByText("手动关联", { exact: true }).waitFor();
   const original = page.getByRole("link", { name: /打开原资料：/ });
   assert.match(
     await original.getAttribute("href"),
@@ -102,7 +102,7 @@ try {
     `.task-center-card:has([data-task-open="${result.task.id}"])`,
   );
   await card.getByRole("button", { name: "详情", exact: true }).click();
-  await page.getByText("本人选择的练习资料", { exact: true }).waitFor();
+  await page.getByText("手动关联", { exact: true }).waitFor();
   await page.getByRole("button", { name: "关闭任务详情", exact: true }).click();
   await call("materials/withdraw", {
     operationId: randomUUID(),

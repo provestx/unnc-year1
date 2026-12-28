@@ -142,21 +142,21 @@ test(
       .waitFor();
     await button("固定这段原文").click();
     await jump(7);
-    assert.equal(await send.isDisabled(), true);
-    await question.press("Control+Enter");
+    assert.equal(await send.isEnabled(), true);
+    await page.getByText(/本次仍引用第 4 页/).waitFor();
     assert.equal(posts.length, 0);
     assert.ok(
       await unobscured(button("下一页")),
       "reader toolbar is visible under the drawer header",
     );
     await capture("conflict");
-    await button("确认引用第 4 页").click();
+    assert.equal(await button("确认引用第 4 页").count(), 0);
     assert.equal(await send.isEnabled(), true);
     await question.fill("请再解释第 4 页");
     assert.equal(
-      await send.isDisabled(),
+      await send.isEnabled(),
       true,
-      "a changed question invalidates the confirmation",
+      "editing a question keeps its fixed citation available",
     );
     await button("跟随当前页").click();
     assert.match(
@@ -164,16 +164,21 @@ test(
       /Source from page 7/,
     );
     assert.equal(
-      await send.isDisabled(),
+      await send.isEnabled(),
       true,
-      "the question still names the old page",
+      "mentioning a different page is a nonblocking hint",
     );
     await button("改用第 4 页").click();
     await search.fill("CHOLESTEROL");
-    assert.equal(await send.isDisabled(), true);
+    assert.equal(await send.isEnabled(), true);
     await search.press("Enter");
     await matches.getByText("第 1 页 · 可讲解").waitFor();
     await capture("search");
+    await matches.getByText("第 4 页 · 可讲解").click();
+    assert.equal(await search.inputValue(), "CHOLESTEROL");
+    await button("上一个命中").click();
+    await button("下一个命中").click();
+    await page.getByText("4 / 12", { exact: true }).waitFor();
     await matches.getByText("第 4 页 · 可讲解").click();
     assert.equal(await send.isEnabled(), true);
     assert.equal(posts.length, 0);
@@ -207,7 +212,7 @@ test(
     await answer.fill("My check draft");
     assert.equal(await ask.isVisible(), false);
     await answer.press("Control+Enter");
-    await button("接着问 AI").click();
+    await button("返回追问").click();
     assert.equal(await ask.inputValue(), "My next question");
     assert.equal(posts.length, 3);
     page.once("dialog", (d) => d.accept());
@@ -221,10 +226,10 @@ test(
     await answer.waitFor();
     assert.equal(await answer.inputValue(), "My check draft");
     assert.equal(posts.length, 3);
-    const newButton = await button("问新问题").boundingBox();
+    const newButton = await button("开始新提问").boundingBox();
     assert.ok(newButton.y >= 0 && newButton.y + newButton.height <= 727);
     assert.ok(
-      await unobscured(button("问新问题")),
+      await unobscured(button("开始新提问")),
       "sticky action is below the top navigation",
     );
     await capture("history");
@@ -235,7 +240,7 @@ test(
       /正在生成讲解/,
     );
     await page.getByText(/辅助检查通过/).waitFor();
-    await button("接着问 AI").click();
+    await button("返回追问").click();
     assert.equal(await ask.inputValue(), "My next question");
     await button("生成追问讲解").click();
     await page

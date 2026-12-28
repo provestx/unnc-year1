@@ -25,7 +25,12 @@ import { Popover, PopoverTrigger } from "../../components/ui/popover";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import "../short-form-cards.css";
 
+import type { OwnedMaterial } from "../../lib/materials/display";
 type Props = {
+  initialMaterial?: Pick<
+    OwnedMaterial,
+    "materialVersionId" | "displayName" | "filename" | "nameRevision"
+  >;
   materialVersionId: string;
   csrfToken: string;
   scopeKey: string;
@@ -49,6 +54,7 @@ export function MaterialNameEditor(props: Props) {
   );
 }
 function Editor({
+  initialMaterial,
   materialVersionId,
   csrfToken,
   scopeKey,
@@ -142,6 +148,22 @@ function Editor({
       editButton.current?.closest<HTMLDialogElement>("dialog[open]") ??
         undefined,
     );
+    const initial = materialNameViewSchema.safeParse({
+      materialVersionId: initialMaterial?.materialVersionId,
+      displayName: initialMaterial?.displayName ?? initialMaterial?.filename,
+      originalFilename: initialMaterial?.filename,
+      revision: initialMaterial?.nameRevision,
+    });
+    if (
+      initial.success &&
+      initial.data.materialVersionId === materialVersionId
+    ) {
+      setView(initial.data);
+      setInput(initial.data.displayName);
+      setEditing(true);
+      setError("");
+      return;
+    }
     running.current = true;
     beginPending(() => {
       setBusy(true);
@@ -168,6 +190,17 @@ function Editor({
   };
   const save = async () => {
     if (running.current || disabled || !view) return;
+    const retrying = !!mutation.current;
+    const canUseReceipt =
+      !retrying &&
+      initialMaterial?.materialVersionId === materialVersionId &&
+      initialMaterial.nameRevision !== undefined;
+    let concurrent = false;
+    const checkActivity = (event: Event) => {
+      const activity = (event as CustomEvent).detail;
+      if (activity?.accountId === scopeKey && activity.active)
+        concurrent = true;
+    };
     if (!mutation.current) {
       const valid = materialDisplayNameSchema.safeParse(input);
       if (!valid.success) {
@@ -193,7 +226,7 @@ function Editor({
     });
     const request = ++sequence.current;
     try {
-      const response = await fetch("/api/local/v2/materials/name", {
+      const responsePromise = fetch("/api/local/v2/materials/name", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -210,6 +243,11 @@ function Editor({
           ...operation,
         }),
       });
+      // The fetch guard has synchronously registered this write. A further
+      // active event means another write overlapped it.
+      window.addEventListener("workbench-write-activity", checkActivity);
+      const response = await responsePromise;
+      const responseEpoch = deviceReadEpoch(scopeKey);
       if (!response.ok) {
         const rejection = materialNameRejectionSchema.safeParse(
           await response.json().catch(() => null),
@@ -254,8 +292,13 @@ function Editor({
       )
         throw Error();
       receiptConfirmed.current = true;
-      // A replay receipt can predate another rename. Only a fresh current read updates display.
-      const { current, epoch } = await read();
+      // Replays, older descriptors and overlapping writes still require verification.
+      const { current, epoch } =
+        canUseReceipt &&
+        !concurrent &&
+        deviceReadEpoch(scopeKey) === responseEpoch
+          ? { current: receipt.material, epoch: responseEpoch }
+          : await read();
       if (scope.current.signal.aborted || request !== sequence.current) return;
       if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
       mutation.current = null;
@@ -285,6 +328,7 @@ function Editor({
             : "保存结果尚未核对。输入已保留，请重试同一次保存。",
         );
     } finally {
+      window.removeEventListener("workbench-write-activity", checkActivity);
       running.current = false;
       if (!scope.current.signal.aborted) {
         setBusy(false);

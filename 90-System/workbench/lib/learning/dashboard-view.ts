@@ -7,7 +7,7 @@ import type {
 export const masteryTaskLabels: Record<MasteryTaskKey, string> = {
   understand: "帮我理解",
   check: "检测",
-  followup: "精细追问",
+  followup: "错题追问",
   review: "复习/复测",
   recall: "回忆练习",
   questions: "补题",

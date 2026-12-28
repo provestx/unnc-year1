@@ -125,10 +125,25 @@ try {
       await page.getByLabel("起始页").fill("1");
       await page.getByLabel("末页").fill("5");
     }
-    await button("分析所选资料").tap();
+    await page.getByText(/4 页待 OCR 识别/).waitFor();
+    if (allPages) {
+      await button("识别并分析资料").tap();
+      await region.getByText(/识别暂时中断/).waitFor();
+    } else await button("分析所选资料").tap();
     await progress.waitFor();
     assert.equal(posts.length, before + 1);
-    const selected = posts.at(-1).input.sources[0];
+    const selected = allPages
+      ? await page.evaluate(
+          () =>
+            JSON.parse(
+              sessionStorage.getItem(
+                Object.keys(sessionStorage).find((k) =>
+                  k.startsWith("exam-scan:"),
+                ),
+              ),
+            ).input.sources[0],
+        )
+      : posts.at(-1).input.sources[0];
     assert.equal(selected.versionId, versionId);
     assert.equal(Boolean(selected.allPages), allPages);
     assert.deepEqual(
@@ -141,8 +156,6 @@ try {
       ),
     );
     if (allPages) {
-      await button("识别所选页面文字").tap();
-      await region.getByText(/识别暂时中断/).waitFor();
       assert.equal(posts.at(-1).action, "scan");
       const count = posts.length;
       await refresh();

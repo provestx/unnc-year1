@@ -7,7 +7,11 @@ export type UndatedTasksDockProps = {
   today: string;
   selected: string;
   onTask: (task: Task) => void;
-  onScheduleTask?: (task: Task, due: string | null) => Promise<Task>;
+  onScheduleTask?: (
+    task: Task,
+    due: string | null,
+    cancel?: boolean,
+  ) => Promise<Task>;
   onTasks?: () => void;
   taskSnapshot?: Task[];
   sourceLabel?: (task: Task) => string;
@@ -169,7 +173,7 @@ export function UndatedTasksDock({
   if (!eligible.length && !toast && !pendingEntries.length && !error)
     return null;
   return (
-    <div className="undated-dock" aria-label="随身备忘箱">
+    <div className="undated-dock" aria-label="未定日待办">
       <button
         type="button"
         className="undated-dock-header"
@@ -177,17 +181,12 @@ export function UndatedTasksDock({
         onClick={() => setIsOpen(!isOpen)}
       >
         <span className="undated-dock-title">
-          <span>随身备忘箱</span>
-          <span className="dock-count-badge">{eligible.length}/7</span>
-          {eligible.length >= 7 && (
-            <span className="dock-cap-pill">建议容量提醒</span>
-          )}
+          <span>未定日待办（{eligible.length}）</span>
         </span>
         <span>{isOpen ? "收起" : "展开"}</span>
       </button>
       {isOpen && (
         <>
-          <p className="calendar-note">七项是整理提示，不限制添加或安排。</p>
           <ul className="dock-items-list">
             {eligible.map((task) => (
               <li key={taskRouteId(task)} className="dock-item">
@@ -207,9 +206,7 @@ export function UndatedTasksDock({
                     {sourceLabel?.(task) ?? "来源待确认"}
                   </p>
                   {(undatedAgeDays(task.savedAt, today) ?? -1) >= 14 && (
-                    <p className="dock-stagnant-badge">
-                      已放置超过两周
-                    </p>
+                    <p className="dock-stagnant-badge">已放置超过两周</p>
                   )}
                 </div>
                 <div className="dock-schedule-actions">
@@ -274,25 +271,15 @@ export function UndatedTasksDock({
                       required
                       value={datePicker.date}
                       disabled={busy || !!pending[taskRouteId(task)]}
-                      onChange={(event) =>
-                        setDatePicker({
-                          taskId: taskRouteId(task),
-                          date: event.target.value,
-                        })
-                      }
+                      onChange={(event) => {
+                        const date = event.currentTarget.value;
+                        setDatePicker({ taskId: taskRouteId(task), date });
+                        if (date && event.currentTarget.validity.valid)
+                          void handleSchedule(task, date);
+                      }}
                     />
                     <div>
-                      <button
-                        type="submit"
-                        className="dock-pill"
-                        disabled={
-                          busy ||
-                          !datePicker.date ||
-                          !!pending[taskRouteId(task)]
-                        }
-                      >
-                        确认安排
-                      </button>
+                      <small>选好日期后自动保存</small>
                       <button
                         type="button"
                         className="dock-pill"

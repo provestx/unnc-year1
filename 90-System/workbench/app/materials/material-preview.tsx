@@ -1,5 +1,10 @@
 "use client";
-import { ClipboardCheck, FileText, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  ClipboardCheck,
+  FileText,
+  LoaderCircle,
+  RefreshCw,
+} from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { PdfAnnotations } from "./PdfAnnotations";
 import { StudyText } from "../../components/StudyText";
@@ -83,7 +88,7 @@ function BoundPreview({
         setAccess(value.personalOriginal);
     } catch {
       if (accessRequest.current === controller)
-        setAccessError("本人资料状态读取未完成，请稍后重试。");
+        setAccessError("资料状态读取未完成，请稍后重试。");
     } finally {
       if (accessRequest.current === controller) {
         accessRequest.current = null;
@@ -181,16 +186,19 @@ function BoundPreview({
       </div>
       <p>
         {(display.originalId || personalOriginal || isOwned) &&
-          "本人课件优先查看私人原件。"}
+          "资料优先查看私人原件。"}
         本人待办、作答与评分保持私有。
       </p>
       {display.originalId && (
-        <PdfAnnotations materialVersionId={materialVersionId} />
+        <PdfAnnotations
+          materialVersionId={materialVersionId}
+          originalId={display.originalId}
+        />
       )}
       {accessBusy && (
         <p role="status">
           <LoaderCircle className="spin" size={14} aria-hidden="true" />{" "}
-          正在读取本人资料状态。
+          正在读取资料状态。
         </p>
       )}
       {!accessBusy && !accessError && isOwned && !display.originalId && (
@@ -210,7 +218,7 @@ function BoundPreview({
             }}
           >
             <ControlIcon icon={RefreshCw} />
-            重新读取本人资料状态
+            重新读取资料状态
           </button>
         </div>
       )}

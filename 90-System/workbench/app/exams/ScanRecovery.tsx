@@ -4,12 +4,29 @@ import { Button } from "@/components/ui/button";
 import type { Inputs, ScanProgress } from "../../lib/exams/contract";
 import { type Client, ExamError } from "./client";
 
+export async function scanRange(
+  client: Client,
+  request: Parameters<Client["scan"]>[0],
+  signal: AbortSignal,
+  report: (state: ScanProgress) => void,
+) {
+  while (true) {
+    signal.throwIfAborted();
+    const state = await client.scan(request, signal);
+    signal.throwIfAborted();
+    report(state);
+    if (state.checked === state.total) return state;
+    if (state.busy) await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
 export function ScanRecovery({
   client,
   courseId,
   source,
   title,
   restored,
+  interrupted,
   onBusy,
   adjust,
   singlePage,
@@ -23,6 +40,7 @@ export function ScanRecovery({
   source: Inputs["sources"][number];
   title: string;
   restored: boolean;
+  interrupted?: string;
   onBusy: (value: boolean) => void;
   adjust: () => void;
   singlePage: boolean;
@@ -36,13 +54,10 @@ export function ScanRecovery({
   const [last, setLast] = useState(source.to);
   const [progress, report] = useState<ScanProgress>();
   const [running, setRunning] = useState(false);
-  const [notice, tell] = useState("");
+  const [notice, tell] = useState(interrupted ?? "");
   const region = useRef<HTMLDivElement>(null);
   const task = useRef<AbortController | null>(null);
-  const to =
-    source.to ??
-    (explicit ? last : undefined) ??
-    Math.min(from + 7, last ?? from + 7);
+  const to = source.to ?? last ?? from;
   const range =
     from === to ? "第 " + from + " 页" : "第 " + from + "–" + to + " 页";
   const complete = progress && progress.checked === progress.total;
@@ -137,22 +152,15 @@ export function ScanRecovery({
           controller.signal,
         );
         setLast(preview.total);
-        end = explicit ? preview.total : Math.min(end, preview.total);
+        end = preview.total;
       }
-      while (!controller.signal.aborted) {
-        const state = await client.scan(
-          { versionId, courseId, from, to: end },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        report(state);
-        if (state.checked === state.total) {
-          if (state.readable) resume();
-          return;
-        }
-        if (state.busy)
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-      }
+      const state = await scanRange(
+        client,
+        { versionId, courseId, from, to: end },
+        controller.signal,
+        report,
+      );
+      if (state.readable && !controller.signal.aborted) resume();
     } catch (error) {
       if (controller.signal.aborted) return;
       tell(
@@ -219,9 +227,9 @@ export function ScanRecovery({
                         "，跳过已有文字和已处理的页面，完成后继续分析资料。")
                   : notice ||
                     (last
-                      ? (last > to
-                          ? "共 " + last + " 页，先识别" + range + "。"
-                          : "将识别" + range + "。") +
+                      ? "将分批识别" +
+                        range +
+                        "。" +
                         "OCR 会跳过已有文字的页面，完成后继续分析资料。"
                       : "正在读取页数…")}
       </p>

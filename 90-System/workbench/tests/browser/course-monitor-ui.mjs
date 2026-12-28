@@ -766,7 +766,7 @@ for (const width of [320, 390, 1280])
       fullPage: true,
     });
     await upload.click();
-    const chooser = page.getByRole("dialog", { name: "选择上传内容" });
+    const chooser = page.getByRole("dialog", { name: "上传资料" });
     await chooser.waitFor();
     await chooser.getByRole("button", { name: /上传资料/ }).click();
     const materialDialog = page.getByRole("dialog", {
@@ -782,7 +782,7 @@ for (const width of [320, 390, 1280])
     await materialDialog.getByRole("button", { name: "关闭上传卡片" }).click();
     await upload.click();
     await page
-      .getByRole("dialog", { name: "选择上传内容" })
+      .getByRole("dialog", { name: "上传资料" })
       .getByRole("button", { name: /上传日程/ })
       .click();
     const scheduleDialog = page.getByRole("dialog", {
@@ -945,7 +945,7 @@ test("home selected upload survives modal close and guards navigation to tasks",
     .click();
   await page.getByRole("button", { name: "上传资料" }).click();
   await page
-    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("dialog", { name: "上传资料" })
     .getByRole("button", { name: /上传资料/ })
     .click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
@@ -974,7 +974,7 @@ test("home selected upload survives modal close and guards navigation to tasks",
     .click();
   await page.getByRole("button", { name: "上传资料" }).click();
   await page
-    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("dialog", { name: "上传资料" })
     .getByRole("button", { name: /上传资料/ })
     .click();
   await dialog.waitFor();
@@ -994,7 +994,7 @@ test("upload draft remains protected after moving through course monitoring", as
     .click();
   await page.getByRole("button", { name: "上传资料" }).click();
   await page
-    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("dialog", { name: "上传资料" })
     .getByRole("button", { name: /上传资料/ })
     .click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
@@ -1032,7 +1032,7 @@ test("upload draft remains protected after moving through course monitoring", as
     .click();
   await page.getByRole("button", { name: "上传资料" }).click();
   await page
-    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("dialog", { name: "上传资料" })
     .getByRole("button", { name: /上传资料/ })
     .click();
   await dialog.waitFor();
@@ -1497,13 +1497,13 @@ test("homepage starts one course read while choosing upload and shows loading in
   };
   const { page, requests } = await open(t, "user", display);
   await page.getByRole("button", { name: "上传资料" }).click();
-  const chooser = page.getByRole("dialog", { name: "选择上传内容" });
+  const chooser = page.getByRole("dialog", { name: "上传资料" });
   await chooser.waitFor();
   await page.waitForTimeout(500);
   assert.equal(
     typeof display.releaseCourses,
     "function",
-    "course read should start while the chooser is open",
+    "course read should start when the upload dialog opens",
   );
   await chooser.getByRole("button", { name: /上传资料/ }).click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
@@ -1538,7 +1538,7 @@ test("course loading failure clears after a confirmed catalog refresh", async (t
   const { page } = await open(t, "user", display);
   await page.getByRole("button", { name: "上传资料" }).click();
   await page
-    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("dialog", { name: "上传资料" })
     .getByRole("button", { name: /上传资料/ })
     .click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });

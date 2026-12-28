@@ -728,7 +728,7 @@ test("guided drill checks one subquestion, stays on it until correct, stores ret
   assert.equal(s.items[1].answer, "");
   assert.equal(s.items[0].drillAttempts[0].answer, "first raw answer");
   assert.deepEqual(s.items[0].drillAttempts[0].keyPoints, ["synthetic key"]);
-  assert.match(modelInputs[0].messages[1].content, /只检查一个精细追问小问/);
+  assert.match(modelInputs[0].messages[1].content, /只检查一个错题追问小问/);
   assert.match(modelInputs[0].messages[1].content, /本次题干：解释 B？/);
   assert.ok(!modelInputs[0].messages[1].content.includes("本次题干：解释 C？"));
   assert.equal(

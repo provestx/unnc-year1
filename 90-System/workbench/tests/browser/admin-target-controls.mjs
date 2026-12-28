@@ -187,7 +187,7 @@ async function open(t, width = 1100) {
   await page.getByRole("heading", { name: "平台管理员账号查询" }).waitFor();
   return { page, calls, state };
 }
-const action = (page) => page.getByLabel("任免动作", { exact: true });
+const action = (page) => page.getByRole("checkbox");
 const username = (page) => page.getByLabel("完整用户名", { exact: true });
 const query = (page) => page.getByRole("button", { name: /查询账号|正在查询/ });
 async function lookup(page, name = target.username) {
@@ -243,19 +243,15 @@ test("visible query controls and reachable enabled select at desktop and mobile 
       await lookup(page);
       assert.equal(calls.length, 1);
       assert.equal(calls[0].query, target.username);
-      const selectBox = await geometry(action(page));
-      assert.equal(selectBox.hit, true, "No overlay intercepts the select");
-      await action(page).click();
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
-      assert.equal(await action(page).inputValue(), "appoint");
-      t.diagnostic(
-        JSON.stringify({
-          width,
-          selectBox,
-          selectedAction: await action(page).inputValue(),
-        }),
+      assert.equal(
+        await page.getByLabel("任免动作", { exact: true }).count(),
+        0,
       );
+      assert.match(
+        await page.getByLabel("待确认动作").textContent(),
+        /SyntheticTarget.*任命为管理员/,
+      );
+      assert.equal((await geometry(action(page))).hit, true);
       await page.getByRole("checkbox").check();
       assert.equal(
         await page
@@ -286,11 +282,17 @@ test("visible query controls and reachable enabled select at desktop and mobile 
 test("same identity host refresh preserves selected action and confirmation", async (t) => {
   const { page } = await open(t);
   await lookup(page);
-  await action(page).selectOption("dismiss");
+  assert.match(
+    await page.getByLabel("待确认动作").textContent(),
+    /任命为管理员/,
+  );
   await page.getByRole("checkbox").check();
   await page.evaluate(() => window.controls.refresh());
   await drain(page);
-  assert.equal(await action(page).inputValue(), "dismiss");
+  assert.match(
+    await page.getByLabel("待确认动作").textContent(),
+    /任命为管理员/,
+  );
   assert.equal(await page.getByRole("checkbox").isChecked(), true);
   await username(page).fill("DifferentTarget");
   assert.equal(await action(page).isDisabled(), true);
@@ -366,7 +368,10 @@ test("permission loss rejects a late assignment receipt without refreshing the r
   state.assignmentDelay = new Promise((resolve) => {
     release = resolve;
   });
-  await action(page).selectOption("appoint");
+  assert.match(
+    await page.getByLabel("待确认动作").textContent(),
+    /任命为管理员/,
+  );
   await page.getByRole("checkbox").check();
   const submitted = page.waitForRequest((request) =>
     request.url().includes("/admins/assign"),
@@ -400,7 +405,10 @@ test("permission loss rejects a late assignment receipt without refreshing the r
 test("synthetic assignment retry preserves operation, revision and CSRF then refreshes target", async (t) => {
   const { page, calls, state } = await open(t);
   await lookup(page);
-  await action(page).selectOption("appoint");
+  assert.match(
+    await page.getByLabel("待确认动作").textContent(),
+    /任命为管理员/,
+  );
   state.assignmentStatus = 503;
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "确认任免", exact: true }).click();
@@ -408,9 +416,9 @@ test("synthetic assignment retry preserves operation, revision and CSRF then ref
   await page.evaluate(() => window.controls.refresh());
   await drain(page);
   assert.equal(
-    await action(page).isDisabled(),
+    await action(page).isChecked(),
     true,
-    "Unknown result locks the original action",
+    "Unknown result keeps the original confirmation",
   );
   state.assignmentStatus = 201;
   state.target = {
@@ -418,13 +426,16 @@ test("synthetic assignment retry preserves operation, revision and CSRF then ref
     role: "administrator",
     grantRevision: "g:confirmed.o:-",
   };
-  await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "用原操作重试" }).click();
-  await page.waitForFunction(
-    () =>
-      !document.querySelector("fieldset").disabled &&
-      document.querySelector("select").value === "",
+  await page
+    .getByLabel("待确认动作")
+    .filter({ hasText: "撤销管理员权限" })
+    .waitFor();
+  assert.match(
+    await page.locator(".admin-assignment-result").innerText(),
+    /任命操作已确认/,
   );
+  assert.equal(await action(page).isChecked(), false);
   const assignments = calls.filter((call) => call.method === "POST");
   assert.equal(assignments.length, 2);
   assert.deepEqual(assignments[0].body, assignments[1].body);

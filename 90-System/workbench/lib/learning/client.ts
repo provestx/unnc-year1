@@ -683,6 +683,11 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data;
     },
+    async quota(){
+      const result=z.object({...envelope,remaining:practiceRemainingSchema.nullable()}).strict().safeParse(await request("learning/history?quotaOnly=1"));
+      if(!result.success)throw invalid();
+      return result.data.remaining;
+    },
     async history(
       understanding = false,
       before?: { updatedAt: string; sessionId: string },

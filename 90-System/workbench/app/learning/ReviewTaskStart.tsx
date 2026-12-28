@@ -1,15 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { History, Play, RefreshCw } from "lucide-react";
+import { History, RefreshCw } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
-import { ActionPendingLabel } from "../../components/action-control";
 import { selectionSchema } from "../../lib/learning/domain";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
-import { useStartReview } from "./useStartReview";
-import { actionPendingProps } from "../../lib/action-feedback";
+import { ReviewLinkedTaskStart } from "./ReviewLinkedTaskStart";
 import "./review-surface.css";
 
 // Older tasks have no stored structured link. The server recovers their
@@ -34,11 +32,6 @@ export function ReviewTaskStart({
     [unavailable, setUnavailable] = useState(false),
     [sourceUnavailable, setSourceUnavailable] = useState(false),
     [retry, setRetry] = useState(0);
-  const { startReview, busy, error } = useStartReview({
-    accountId,
-    csrfToken,
-    onOpen,
-  });
   useEffect(() => {
     if (!uuid.safeParse(answerId).success) return;
     const controller = new AbortController();
@@ -106,7 +99,7 @@ export function ReviewTaskStart({
   if (unavailable || !uuid.safeParse(answerId).success)
     return (
       <section className="review-schedule" role="status">
-        <p>无法确认这项旧复测的原题，未开启其他练习。</p>
+        <p>无法确认这项旧复习的原题，未开启其他练习。</p>
         {onHistory && (
           <Button onClick={onHistory}>
             <ControlIcon icon={History} />
@@ -117,12 +110,9 @@ export function ReviewTaskStart({
     );
   return (
     <section className="review-schedule">
-      <p className="atelier-kicker">独立复测</p>
-      <h2>开始独立复测</h2>
-      <p>使用对应资料中的同一题目独立作答。不会再抽出正在复习的同一道题。</p>
-      {reading && <p role="status">正在读取复测安排…</p>}
+      {reading && <p role="status">正在读取复习安排…</p>}
       {sourceUnavailable && (
-        <p role="status">对应练习或资料当前不可用于复测，请查看练习记录。</p>
+        <p role="status">对应练习或资料当前不可用于复习，请查看练习记录。</p>
       )}
       {sourceUnavailable && onHistory && (
         <Button onClick={onHistory}>
@@ -131,16 +121,13 @@ export function ReviewTaskStart({
         </Button>
       )}
       {target && (
-        <Button
-          disabled={busy}
-          {...actionPendingProps(busy)}
-          onClick={() => void startReview(target.sessionId, answerId)}
-        >
-          <ControlIcon icon={Play} />
-          <ActionPendingLabel pending={busy} pendingLabel="正在开启复测…">
-            开始复测
-          </ActionPendingLabel>
-        </Button>
+        <ReviewLinkedTaskStart
+          accountId={accountId}
+          csrfToken={csrfToken}
+          sessionId={target.sessionId}
+          answerId={answerId}
+          onOpen={onOpen}
+        />
       )}
       {readError && (
         <Button onClick={() => setRetry((value) => value + 1)}>
@@ -148,7 +135,7 @@ export function ReviewTaskStart({
           重试读取
         </Button>
       )}
-      {(readError || error) && <p role="alert">{readError || error}</p>}
+      {readError && <p role="alert">{readError}</p>}
     </section>
   );
 }

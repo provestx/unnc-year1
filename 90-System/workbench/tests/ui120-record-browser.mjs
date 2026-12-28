@@ -88,8 +88,8 @@ try {
     await page.getByRole("heading", { name: /开始回忆练习/ }).count(),
     0,
   );
-  const picker = page.getByRole("combobox", { name: "练习课件", exact: true });
-  const materialSearch = page.getByLabel("搜索练习课件", { exact: true });
+  const picker = page.getByRole("combobox", { name: "练习资料", exact: true });
+  const materialSearch = page.getByLabel("搜索练习资料", { exact: true });
   await materialSearch.fill("no-matching-practice");
   await button("清空搜索").click();
   assert.ok(

@@ -392,6 +392,7 @@ export function MaterialActionsCard({
           </Button>
         </header>
         <MaterialNameEditor
+          initialMaterial={material}
           materialVersionId={material.materialVersionId}
           csrfToken={csrfToken}
           scopeKey={principal.accountId ?? ""}
@@ -488,20 +489,20 @@ export function MaterialActionsCard({
                 drillReady
                   ? undefined
                   : drillCount === 0
-                    ? "暂无可补练的错题"
+                    ? "暂无可追问的错题"
                     : practiceReason
               }
               onClick={() => practice("drill")}
             >
               {!drillReady && <Lock aria-hidden="true" size={14} />}
-              练错题
+              错题追问
             </Button>
             <small>
               {practiceReady
                 ? drillCount === undefined
-                  ? "查看可练错题"
+                  ? "查看可追问的错题"
                   : drillCount === 0
-                    ? "暂无可补练的错题"
+                    ? "暂无可追问的错题"
                     : drillCount + " 道错题可练"
                 : practiceReason}
             </small>

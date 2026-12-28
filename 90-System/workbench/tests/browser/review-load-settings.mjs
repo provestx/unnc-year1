@@ -142,10 +142,7 @@ try {
   await other.getByRole("button", { name: "保存修改" }).click();
   await other.getByRole("alert").filter({ hasText: "另有未确认" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
-  await other
-    .getByRole("status")
-    .filter({ hasText: "设置未保存" })
-    .waitFor();
+  await other.getByRole("status").filter({ hasText: "设置未保存" }).waitFor();
   await other.getByRole("button", { name: "保存修改" }).click();
   await other.getByRole("alert").filter({ hasText: "修改尚未保存" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
@@ -185,26 +182,20 @@ try {
     await conflictPage.getByLabel("每天最多题数").fill("8");
     await conflictPage.getByLabel("每天最多分钟").fill("20");
     current = { revision: bRevision, maxItems: 12, maxMinutes: 30 };
+    failNextRead = width === 320;
     await conflictPage.getByRole("button", { name: "保存修改" }).click();
-    await conflictPage
-      .getByRole("alert")
-      .filter({ hasText: "设置已在别处更新" })
-      .waitFor();
-    assert.equal(
-      await conflictPage.getByRole("button", { name: "保存修改" }).isDisabled(),
-      true,
-    );
-    failNextRead = true;
-    await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
-    await conflictPage
-      .getByRole("alert")
-      .filter({ hasText: "读取失败" })
-      .waitFor();
-    assert.equal(
-      await conflictPage.getByLabel("每天最多题数").inputValue(),
-      "8",
-    );
-    await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
+    if (width === 320) {
+      await conflictPage
+        .getByRole("alert")
+        .filter({ hasText: "读取失败" })
+        .waitFor();
+      assert.equal(
+        await conflictPage.getByLabel("每天最多题数").inputValue(),
+        "8",
+      );
+      await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
+    }
+    await conflictPage.getByText(/网站最新设置为 12 题/).waitFor();
     await conflictPage
       .getByRole("status")
       .filter({ hasText: "设置未保存" })
@@ -213,7 +204,9 @@ try {
       await conflictPage.getByLabel("每天最多分钟").inputValue(),
       "20",
     );
-    await conflictPage.getByRole("button", { name: "保存修改" }).click();
+    await conflictPage
+      .getByRole("button", { name: "确认覆盖最新设置" })
+      .click();
     await conflictPage
       .getByRole("button", { name: "保存修改" })
       .waitFor({ state: "visible" });

@@ -8,6 +8,7 @@ import {
 } from "@/lib/materials/wire-format";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
+import { ReviewTaskAction } from "./account/ReviewTaskDialog";
 import { TaskMaterialUnlink } from "./task-material-unlink";
 import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
@@ -237,6 +238,50 @@ class TaskReadError extends Error {
   }
 }
 
+function TaskMaterialsSection({
+  detail,
+  taskId,
+  accountId,
+  csrfToken,
+  onSaved,
+}: {
+  detail: TaskDetail;
+  taskId: string;
+  accountId?: string;
+  csrfToken?: string | null;
+  onSaved: () => void;
+}) {
+  const { task, source } = detail;
+  const access =
+    accountId && csrfToken && task.version
+      ? { accountId, csrfToken, taskId, version: task.version, onSaved }
+      : null;
+  const props = {
+    title: task.title,
+    source,
+    hasReview: Boolean(task.reviewLink),
+  };
+  if (
+    !access &&
+    !source.materials?.length &&
+    source.state !== "unavailable" &&
+    (task.reviewLink || !/^\s*practice\s*[:：]/i.test(task.title))
+  )
+    return null;
+  return (
+    <section className="task-detail-summary" aria-label="练习与关联资料">
+      <h2>练习与关联资料</h2>
+      {access ? (
+        <>
+          <TaskMaterialLink key={taskId + access.version} {...access} />
+          <TaskMaterialUnlink {...access} {...props} />
+        </>
+      ) : (
+        <TaskPracticeSource {...props} />
+      )}
+    </section>
+  );
+}
 export function TaskDetailView({
   taskId,
   data,
@@ -441,8 +486,7 @@ export function TaskDetailView({
       {preview ? (
         <section className="task-detail-state" role="status">
           <FileText />
-          <h2>私人任务详情仅对所属账号开放</h2>
-          <p>预览账号可以查看获准展示的任务摘要。</p>
+          <h2>请登录后查看任务详情</h2>
         </section>
       ) : loading ? (
         <section className="task-detail-state" role="status" aria-busy="true">
@@ -552,7 +596,7 @@ export function TaskDetailView({
                   </div>
                 </dl>
                 <TaskOrigin task={task} source={detail.source} />
-                {completion}
+                {!task.completed && completion}
                 {principal?.kind === "account" && csrfToken ? (
                   <>
                     <ReviewTaskContext
@@ -570,6 +614,7 @@ export function TaskDetailView({
                       )}
                     {task.completed && (
                       <ReviewTaskRecords
+                        reopen={completion}
                         sessionId={task.reviewLink.sessionId}
                         answerId={task.reviewLink.answerId}
                       />
@@ -620,17 +665,35 @@ export function TaskDetailView({
                     <p>关联资料暂时无法确认。</p>
                   )}
                 </section>
-                {onReviewCalendar && !task.archived && !task.completed && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (sourceView === "today") onBack();
-                      else onReviewCalendar();
+                {principal?.kind === "account" &&
+                principal.accountId === principal.dataOwner &&
+                principal.capabilities.includes("own:tasks:write") &&
+                csrfToken &&
+                !preview ? (
+                  <ReviewTaskAction
+                    task={task}
+                    accountId={principal.accountId}
+                    csrfToken={csrfToken}
+                    onChanged={() => {
+                      read.refresh();
+                      onChanged?.();
                     }}
-                  >
-                    <ControlIcon icon={CalendarDays} />
-                    在日历调整日期
-                  </button>
+                  />
+                ) : (
+                  onReviewCalendar &&
+                  !task.archived &&
+                  !task.completed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (sourceView === "today") onBack();
+                        else onReviewCalendar();
+                      }}
+                    >
+                      <ControlIcon icon={CalendarDays} />
+                      在日历调整日期
+                    </button>
+                  )
                 )}
               </>
             ) : (
@@ -645,12 +708,6 @@ export function TaskDetailView({
                         : "未设置或待确认"}
                     </dd>
                   </div>
-                  {task.due && (
-                    <div>
-                      <dt>日期依据</dt>
-                      <dd>请核对原任务或资料，确认是否为正式截止。</dd>
-                    </div>
-                  )}
                   <div>
                     <dt>开始时间</dt>
                     <dd>
@@ -673,57 +730,24 @@ export function TaskDetailView({
                   </div>
                   <div>
                     <dt>参加要求</dt>
-                    <dd>
-                      {task.optional
-                        ? "按需参加"
-                        : "未标为按需，请核对原任务要求"}
-                    </dd>
+                    <dd>{task.optional ? "选修 / 按需" : "常规要求"}</dd>
                   </div>
                 </dl>
                 <section className="task-detail-summary">
                   <h2>任务摘要</h2>
                   <p>{task.next || "尚无任务摘要。"}</p>
                 </section>
-                {principal?.kind === "account" && csrfToken && task.version && (
-                  <TaskMaterialLink
-                    key={taskId + task.version}
-                    accountId={principal.accountId}
-                    csrfToken={csrfToken}
-                    taskId={taskId}
-                    version={task.version}
-                    onSaved={() => read.refresh()}
-                  />
-                )}
-                {detail.source.state === "unavailable" ||
-                detail.source.materials?.length ||
-                (!task.reviewLink &&
-                  /^\s*practice\s*[:：]/i.test(task.title)) ? (
-                  <section
-                    className="task-detail-summary"
-                    aria-label="练习与关联资料"
-                  >
-                    <h2>练习与关联资料</h2>
-                    <TaskPracticeSource
-                      title={task.title}
-                      source={detail.source}
-                      hasReview={Boolean(task.reviewLink)}
-                    />
-                  </section>
-                ) : null}
-                {principal?.kind === "account" && csrfToken && task.version && (
-                  <TaskMaterialUnlink
-                    accountId={principal.accountId}
-                    csrfToken={csrfToken}
-                    taskId={taskId}
-                    version={task.version}
-                    materials={
-                      detail.source.state === "ready"
-                        ? (detail.source.materials ?? [])
-                        : []
-                    }
-                    onSaved={() => read.refresh()}
-                  />
-                )}
+                <TaskMaterialsSection
+                  detail={detail}
+                  taskId={taskId}
+                  accountId={
+                    principal?.kind === "account"
+                      ? principal.accountId
+                      : undefined
+                  }
+                  csrfToken={csrfToken}
+                  onSaved={() => read.refresh()}
+                />
                 <section
                   className="task-detail-content"
                   aria-label="原始任务正文"

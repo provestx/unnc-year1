@@ -194,29 +194,9 @@ export function GradingAnswerFeedback({
       </section>
       {malformed ? (
         <section className="report-section report-raw-format">
-          <h4>返回格式异常</h4>
+          <h4>批改结果暂无法完整显示</h4>
           <div>
-            <p>
-              {issues?.length
-                ? "无法核对的反馈字段：" +
-                  Array.from(
-                    new Set(
-                      issues.map(
-                        ({ field }) =>
-                          ({
-                            keyPoints: "答案要点",
-                            missingPoints: "遗漏要点",
-                            allPoints: "完整要点",
-                            report: "批改报告",
-                            other: "其他反馈",
-                          })[field],
-                      ),
-                    ),
-                  ).join("、") +
-                  "。"
-                : "本次返回的内容无法解析。"}
-              结果待确认，原回答已保留。
-            </p>
+            <p>你的作答已保留，请返回作答页核对批改状态。</p>
             <StudioDisclosure
               summary="查看技术详情"
               className="report-tech-details"
@@ -431,6 +411,9 @@ export function GradingReportPage({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
+  const [manualPlans, setManualPlans] = useRetainedState<
+    Record<string, boolean>
+  >(`ui:review-manual:${sessionId}`, {});
   const [planRevision, refreshPlan] = useState(0);
   const viewKey = `ui:report:${sessionId}:${operationId ?? ""}:${answerId ?? ""}`;
   const [needsReviewOnly, setNeedsReviewOnly] = useRetainedState(
@@ -1193,7 +1176,7 @@ export function GradingReportPage({
                               {report.followupState === "ended" ? (
                                 "查看已结束的练习"
                               ) : report.followupState === "paused" ? (
-                                "继续练错题"
+                                "继续错题追问"
                               ) : guidedNeedsCorrection ? (
                                 <>
                                   <ControlIcon icon={MessageCircleQuestion} />
@@ -1306,14 +1289,16 @@ export function GradingReportPage({
                         <div className="report-followup-status">
                           {followupRead?.revision !== report.revision && (
                             <p role="status">
-                              <InlinePending>正在核对可用补练…</InlinePending>
+                              <InlinePending>
+                                正在核对可用错题追问…
+                              </InlinePending>
                             </p>
                           )}
                           {followupRead?.revision === report.revision &&
                             followupRead.state === "failed" && (
                               <div>
                                 <p role="status">
-                                  补练资格尚未确认，报告与其他操作仍可使用。
+                                  错题追问资格尚未确认，报告与其他操作仍可使用。
                                 </p>
                                 <button
                                   type="button"
@@ -1323,7 +1308,7 @@ export function GradingReportPage({
                                   }}
                                 >
                                   <ControlIcon icon={ScanSearch} />
-                                  重新核对补练资格
+                                  重新核对错题追问资格
                                 </button>
                               </div>
                             )}
@@ -1372,11 +1357,8 @@ export function GradingReportPage({
           </section>
           {report?.formatUnmatched && (
             <section className="report-question report-raw-format">
-              <h3>本次批改返回格式异常</h3>
-              <p>
-                AI
-                返回的结构未能可靠匹配到具体题目，未计入成绩。你的作答已完整保留，可返回作答页重新批改。
-              </p>
+              <h3>批改结果暂无法完整显示</h3>
+              <p>本次未计入成绩。你的作答已保留，可返回作答页重新批改。</p>
               <StudioDisclosure
                 summary="查看技术详情"
                 className="report-tech-details"
@@ -1407,7 +1389,36 @@ export function GradingReportPage({
                   report.state === "active" &&
                   (!operationId || report.jobOperationId === operationId) && (
                     <ReviewOverview
-                      key={report.sessionId}
+                      key={
+                        accountId +
+                        ":" +
+                        report.sessionId +
+                        ":" +
+                        report.revision
+                      }
+                      accountId={accountId}
+                      materialVersionId={report.materialVersionId ?? ""}
+                      allAnswers={
+                        state === "ready" && !processing
+                          ? report.questions.flatMap((q) => {
+                              const answer = reportAnswer(
+                                report,
+                                q,
+                                operationId,
+                                undefined,
+                              );
+                              return answer &&
+                                !failedFor(answer) &&
+                                !manualPlans[answer.answerId]
+                                ? [answer]
+                                : [];
+                            })
+                          : []
+                      }
+                      onScheduled={() => {
+                        refreshPlan((v) => v + 1);
+                        onScheduled?.();
+                      }}
                       revision={report.revision + ":" + planRevision}
                       sessionId={report.sessionId}
                       csrfToken={csrfToken}
@@ -1752,7 +1763,7 @@ export function GradingReportPage({
                                     ?.answerId === answer.answerId
                                     ? "首次未答对"
                                     : "原答未答对"}{" "}
-                                  · 补练已通过（有提示）
+                                  · 错题追问已通过（有提示）
                                 </strong>
                               ) : canStartFollowup(question, answer) ? (
                                 <button
@@ -1798,6 +1809,13 @@ export function GradingReportPage({
                                 }
                                 answer={answer}
                                 unconfirmed={failedFor(answer)}
+                                planRevision={planRevision}
+                                onManualPlan={(manual) =>
+                                  setManualPlans((current) => ({
+                                    ...current,
+                                    [answer.answerId]: manual,
+                                  }))
+                                }
                                 csrfToken={csrfToken}
                                 accountId={accountId}
                                 tasks={tasks}
@@ -1886,7 +1904,7 @@ export function GradingReportPage({
                   {report.mode === "understanding"
                     ? "帮我理解（有讲解辅助）"
                     : report.mode === "drill"
-                      ? "练错题"
+                      ? "错题追问"
                       : "回忆练习"}{" "}
                   ·{" "}
                   {new Date(report.updatedAt).toLocaleString("zh-CN", {

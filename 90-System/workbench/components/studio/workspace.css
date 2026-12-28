@@ -1326,7 +1326,8 @@
 }
 
 #workbench-main .studio-flow-queue .studio-queue-summary {
-  flex: 1 1 520px;
+  flex: 1 1 700px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   display: grid;
   align-items: stretch;
   gap: 4px;

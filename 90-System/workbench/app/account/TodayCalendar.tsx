@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { reviewDateIssue } from "@/lib/learning/review-date";
+import { ReviewTaskDialog } from "./ReviewTaskDialog";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
@@ -110,7 +111,7 @@ function PendingReviewConfirmation({
   item,
   onConfirm,
 }: {
-  item: { taskId: string; title: string; due: string | null };
+  item: { taskId: string; title: string; due: string | null; cancel?: boolean };
   onConfirm: (id: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
@@ -118,7 +119,8 @@ function PendingReviewConfirmation({
   return (
     <li>
       <span>
-        {item.title} · 原排期 {item.due ?? "无截止日期"}
+        {item.title} ·{" "}
+        {item.cancel ? "取消安排" : "原排期 " + (item.due ?? "无截止日期")}
       </span>{" "}
       <button
         type="button"
@@ -141,85 +143,6 @@ function PendingReviewConfirmation({
       </button>
       {message && <p role="status">{message}</p>}
     </li>
-  );
-}
-
-function ReviewTaskReschedule({
-  task,
-  onSchedule,
-  available,
-  onBlockChange,
-}: {
-  task: Task;
-  onSchedule: (task: Task, due: string | null) => Promise<Task>;
-  available: boolean;
-  onBlockChange: (blocked: boolean) => void;
-}) {
-  const initialDate = taskDuePresentation(task.due)?.date ?? "";
-  const [date, setDate] = useState(initialDate);
-  const [confirmedDate, setConfirmedDate] = useState(initialDate);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  return (
-    <div>
-      <label>
-        复习日期{" "}
-        <input
-          type="date"
-          value={date}
-          onChange={(event) => {
-            setDate(event.target.value);
-            onBlockChange(event.target.value !== confirmedDate);
-          }}
-          disabled={busy}
-        />
-      </label>
-      <button
-        type="button"
-        disabled={busy || !available}
-        onClick={() => {
-          setBusy(true);
-          onBlockChange(true);
-          setMessage("");
-          void onSchedule(task, date || null)
-            .then(
-              (saved) => {
-                if (!mounted.current) return;
-                const confirmed = taskDuePresentation(saved.due)?.date ?? "";
-                setDate(confirmed);
-                setConfirmedDate(confirmed);
-                onBlockChange(false);
-                setMessage(
-                  saved.due === (date || null)
-                    ? confirmed
-                      ? "复习日期已保存。"
-                      : "日期已清空，待办保留在未定日。"
-                    : "已确认原排期，任务当前状态以最新记录为准。",
-                );
-              },
-              (error) =>
-                setMessage(
-                  error instanceof Error
-                    ? error.message
-                    : "日期未确认，请重试。",
-                ),
-            )
-            .finally(() => setBusy(false));
-        }}
-      >
-        保存日期
-      </button>
-      <p>清空日期会保留未定日待办。要取消安排，请到任务中心选择“取消安排”。</p>
-      {!available && <p role="status">任务来源未确认，请稍候或刷新。</p>}
-      {message && <p role="status">{message}</p>}
-    </div>
   );
 }
 
@@ -298,7 +221,12 @@ export function TodayCalendar({
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
   isTaskAvailable?: (task: Task) => boolean;
   reviewTarget?: { date: string; sessionId: string; answerId: string };
-  pendingReviews?: Array<{ taskId: string; title: string; due: string | null }>;
+  pendingReviews?: Array<{
+    taskId: string;
+    title: string;
+    due: string | null;
+    cancel?: boolean;
+  }>;
   onConfirmPendingReview?: (taskId: string) => Promise<void>;
   pendingReviewNotice?: string;
 }) {
@@ -581,7 +509,7 @@ export function TodayCalendar({
     : undefined;
   const carried = selected === today ? carriedTasks : [];
 
-  const undated = selected === today ? allUndated : [];
+  const undated = allUndated;
   const dueByTask = useMemo(
     () =>
       new Map(pendingItems.map((item) => [taskRouteId(item.task), item.due])),
@@ -646,7 +574,7 @@ export function TodayCalendar({
           ? [
               {
                 kind: "ddl",
-                text: `DDL ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
+                text: `截止 ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
                 short: `待办${deadlines.length}`,
               },
             ]
@@ -821,6 +749,16 @@ export function TodayCalendar({
   );
   return (
     <section className="today-calendar today-surface" aria-label="学习日历">
+      {editingReviewTask && onScheduleTask && (
+        <ReviewTaskDialog
+          key={editingReviewTaskId}
+          task={editingReviewTask}
+          onSchedule={onScheduleTask}
+          available={isTaskAvailable?.(editingReviewTask) ?? true}
+          onBlockChange={setTaskDraftBlocking}
+          onClose={() => setEditingReviewTaskId(null)}
+        />
+      )}
       {selected === today &&
         !calendar?.provenance &&
         (!calendar || calendar.coverage === "loading") && (
@@ -838,11 +776,6 @@ export function TodayCalendar({
             onScheduleTask
               ? (task) => {
                   setEditingReviewTaskId(taskRouteId(task));
-                  setModuleState("review");
-                  onViewChange?.({ selected, module: "review", followToday });
-                  requestAnimationFrame(() =>
-                    document.getElementById(moduleId + "-edit")?.focus(),
-                  );
                 }
               : undefined
           }
@@ -1075,31 +1008,6 @@ export function TodayCalendar({
               </ul>
             </section>
           )}
-          {editingReviewTask && onScheduleTask && (
-            <section
-              id={moduleId + "-edit"}
-              tabIndex={-1}
-              aria-label="调整复习日期"
-            >
-              <h5>调整复习日期：{editingReviewTask.title}</h5>
-              <ReviewTaskReschedule
-                key={editingReviewTaskId}
-                task={editingReviewTask}
-                onSchedule={onScheduleTask}
-                available={isTaskAvailable?.(editingReviewTask) ?? true}
-                onBlockChange={setTaskDraftBlocking}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingReviewTaskId(null);
-                  setTaskDraftBlocking(false);
-                }}
-              >
-                关闭日期调整
-              </button>
-            </section>
-          )}
           {calendar &&
             reviewTarget &&
             selected === reviewTarget.date &&
@@ -1145,6 +1053,17 @@ export function TodayCalendar({
                 preferred={preferredReview?.id}
               >
                 {(item) => {
+                  const scheduledTask =
+                    item.scheduled && item.taskId
+                      ? tasks.find(
+                          (task) =>
+                            taskRouteId(task) === item.taskId &&
+                            task.reviewLink?.sessionId === item.sessionId &&
+                            task.reviewLink.answerId === item.answerId &&
+                            !task.completed &&
+                            !task.archived,
+                        )
+                      : undefined;
                   const chosenDate = scheduleDates[item.id]?.date ?? item.date;
                   const dateIssue = reviewDateIssue(chosenDate, today);
                   const pending =
@@ -1253,7 +1172,20 @@ export function TodayCalendar({
                             )}
                           </div>
                         ) : item.scheduled ? (
-                          <p>已加入任务中心，可在那里改期或取消。</p>
+                          scheduledTask && onScheduleTask ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingReviewTaskId(
+                                  taskRouteId(scheduledTask),
+                                )
+                              }
+                            >
+                              调整日期或取消安排
+                            </button>
+                          ) : (
+                            <p>已安排复习，任务状态待确认。</p>
+                          )
                         ) : (
                           onSchedule && (
                             <div className="calendar-scheduling">

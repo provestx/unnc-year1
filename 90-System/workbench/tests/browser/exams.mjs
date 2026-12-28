@@ -130,6 +130,9 @@ const zipButton = (n, mock = true, answers = false) =>
       " 份",
   );
 async function saveZip(mock, answers, one, retry = false) {
+  await page
+    .getByRole("checkbox", { name: "包含答案与解析" })
+    .setChecked(answers);
   const expected = expectedFiles(mock, answers, one);
   const name =
     (mock ? "mock" : "notes") +
@@ -152,7 +155,7 @@ async function saveZip(mock, answers, one, retry = false) {
     "application/zip",
   );
   page.off("request", record);
-  await files.getByText("文件已交给浏览器，请在下载列表查看。").waitFor();
+  await files.getByText("已开始下载，请在浏览器下载列表中查看。").waitFor();
   assert.match(zip.name, answers ? /含答案\.zip$/u : /练习版\.zip$/u);
   assert.equal(zip.data.readUInt32LE(0), 0x04034b50);
   assert.equal(zip.data.readUInt32LE(zip.data.length - 22), 0x06054b50);
@@ -240,9 +243,8 @@ async function checkDownloads(mock) {
     );
   }
   await saveZip(mock, false, false);
-  await archives.click();
   await saveZip(mock, true, false);
-  await archives.click();
+  assert.equal(await archives.getAttribute("aria-expanded"), "false");
   const nav = files.getByRole("navigation", {
     name: mock ? "模拟卷目录" : "讲义目录",
   });
@@ -401,7 +403,10 @@ try {
   const seed = await f.seedLearning(page.context());
   await page.goto(f.url + "/");
   await page
-    .locator(".studio-nav-tab[aria-label='课程与资料']:visible")
+    .locator(
+      ".studio-nav-tab[aria-label='课程与资料']:visible, a.nav-item[href='/courses']:visible",
+    )
+    .first()
     .click();
   await button("考试").click();
   await page.waitForURL(/\/exams/);
@@ -572,6 +577,19 @@ try {
   await view.getByText(/缺少可变成本的资料/).waitFor();
   await view.getByText(/样题未指定难度/).waitFor();
   await page.locator(".exam-progress[data-complete]").waitFor();
+  await button("展开全部答案与原文").click();
+  assert.ok(
+    await view.locator(".notes-questions li .notes-detail").first().isVisible(),
+  );
+  assert.equal(
+    await view.locator('.notes-reveal[aria-expanded="false"]').count(),
+    0,
+  );
+  await button("收起全部").click();
+  assert.equal(
+    await view.locator('.notes-reveal[aria-expanded="true"]').count(),
+    0,
+  );
   await snap("notes");
   await mobile("notes");
   await pdf("notes");

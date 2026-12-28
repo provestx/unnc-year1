@@ -529,7 +529,7 @@ test("practice keeps the requested course while its catalog loads", async () => 
   try {
     await page.evaluate((id) => window.__practiceRoot(id), B);
     const course = page.locator('select[aria-label="练习课程"]:visible');
-    const materials = page.locator('select[aria-label="练习课件"]:visible');
+    const materials = page.locator('select[aria-label="练习资料"]:visible');
     await materials.waitFor();
     assert.equal(await course.inputValue(), B);
     assert.deepEqual(await materials.locator("option").allTextContents(), [
@@ -559,8 +559,8 @@ test("practice searches course materials locally without losing selection or fet
     await page.addStyleTag({ content: css.css });
     await page.evaluate(() => window.__practiceRoot());
     const course = page.locator('select[aria-label="练习课程"]:visible');
-    const materials = page.locator('select[aria-label="练习课件"]:visible');
-    const search = page.getByRole("searchbox", { name: "搜索练习课件" });
+    const materials = page.locator('select[aria-label="练习资料"]:visible');
+    const search = page.getByRole("searchbox", { name: "搜索练习资料" });
     await materials.locator("option").nth(3).waitFor({ state: "attached" });
     for (const width of [375, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
@@ -647,7 +647,7 @@ test("practice materials follow the selected course and preserve the current cou
     await page.addStyleTag({ content: css.css });
     await page.evaluate(() => window.__practiceRoot());
     const course = page.locator('select[aria-label="练习课程"]:visible'),
-      materials = page.locator('select[aria-label="练习课件"]:visible');
+      materials = page.locator('select[aria-label="练习资料"]:visible');
     await course.locator("option").nth(2).waitFor({ state: "attached" });
     for (const width of [375, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });

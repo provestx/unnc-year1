@@ -5,7 +5,7 @@ import { FileDropGuard } from "@/components/file-drop-guard";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: "UNNC 学习工作台",
+  title: "UNNCStudy · 个人学习工作台",
   description: "课程、任务与主动回忆的个人桌面工作台",
   other: {
     "codex-preview": "development",

@@ -57,10 +57,7 @@ test("action feedback primitives keep press, pending, and route progress togethe
   assert.match(queue, /刷新进度/);
   assert.match(queue, /pendingLabel="正在刷新…"/);
   assert.doesNotMatch(queue, /busy \? "正在读取…" : "刷新进度"/);
-  assert.match(
-    source("../app/intake/LegacyIntakeList.tsx"),
-    /pendingLabel="正在读取…"/,
-  );
+  assert.match(queue, /pendingLabel="正在移除…"/);
   assert.match(
     followup,
     /pendingLabel=\{loaded \? "正在更新…" : "正在读取…"\}/,
