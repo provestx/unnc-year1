@@ -104,10 +104,31 @@ export function SprintPreview({
         minutes,
     ),
   );
-  const free = days.filter((day) => !blocked.has(day));
+  // Ordinary task titles are editable. The visible exam and step label
+  // only recognises this template for display; it never grants write access.
+  const byDay = new Map<string, Task[]>();
+  const savedSteps = new Set<number>();
+  for (const task of tasks) {
+    if (
+      task.archived ||
+      task.reviewLink ||
+      !(task.courseIds?.includes(course) || task.course === course)
+    )
+      continue;
+    const match = /^备考 (\d{4}-\d{2}-\d{2}) · ([1-7])\/7 · /.exec(task.title);
+    const day = taskDuePresentation(task.due)?.date;
+    if (!match || match[1] !== exam || !day) continue;
+    savedSteps.add(Number(match[2]) - 1);
+    byDay.set(day, [...(byDay.get(day) ?? []), task]);
+  }
+  const free = days.filter((day) => !blocked.has(day) && !byDay.has(day));
   const priorities = [0, 6, 5, 4, 2, 1, 3]
+    .filter((i) => !savedSteps.has(i))
     .slice(0, free.length)
     .sort((a, b) => a - b);
+  const remaining = phases.filter(
+    (_, i) => !savedSteps.has(i) && !priorities.includes(i),
+  );
   return (
     <details
       className="exam-sprint"
@@ -152,8 +173,7 @@ export function SprintPreview({
           </label>
         </div>
         <p>
-          按北京时间安排考试前最多 7
-          天。取消勾选可留出休息日。这里只调整建议，打开待办并保存后才会写入日历。
+          按北京时间预览考前一周。取消勾选可留出休息日，保存待办后才写入日历。保留标题开头的考试日期和步骤编号，预览就能识别已安排的任务。
         </p>
         {!valid ? (
           <p role="status">请选择今天之后的考试日期。</p>
@@ -161,12 +181,8 @@ export function SprintPreview({
           <>
             <ol>
               {dates.map((day) => {
-                const planned = tasks.filter(
-                  (t) =>
-                    !t.archived &&
-                    (t.courseIds?.includes(course) || t.course === course) &&
-                    taskDuePresentation(t.due)?.date === day,
-                );
+                const pinned = byDay.get(day) ?? [];
+                const added = pinned.length > 0;
                 const count = linked.filter(
                   (t) => taskDuePresentation(t.due)?.date === day,
                 ).length;
@@ -179,20 +195,24 @@ export function SprintPreview({
                       ? "核对样题中的重点"
                       : phases[phase];
                 const taskTitle = (
-                  title +
+                  "备考 " +
+                  exam +
                   " · " +
+                  (phase + 1) +
+                  "/7 · " +
                   action +
                   "（" +
                   budget +
-                  " 分钟）"
+                  " 分钟） · " +
+                  title
                 ).slice(0, 180);
-                const added = planned.find((t) => t.title === taskTitle);
                 return (
                   <li key={day}>
                     <label>
                       <input
                         type="checkbox"
-                        checked={!rest.includes(day)}
+                        disabled={added}
+                        checked={added || !rest.includes(day)}
                         aria-label={day + " 安排学习"}
                         onChange={(e) =>
                           edit({
@@ -209,19 +229,31 @@ export function SprintPreview({
                     </label>
                     <div>
                       <strong>
-                        {rest.includes(day)
-                          ? "休息日"
-                          : blocked.has(day)
-                            ? "先完成已排复测"
-                            : action}
+                        {added
+                          ? pinned
+                              .map((t) =>
+                                t.title.split(" · ").slice(2).join(" · "),
+                              )
+                              .join("、")
+                          : rest.includes(day)
+                            ? "休息日"
+                            : blocked.has(day)
+                              ? "先完成已排复测"
+                              : action}
                       </strong>
                       <small>
                         {count > 0 ? "已有复测 " + count + " 题 · " : ""}
-                        {action ? "建议 " + budget + " 分钟" : "不新增安排"}
+                        {added
+                          ? "已保存，改期请到任务中心"
+                          : action
+                            ? "建议 " + budget + " 分钟"
+                            : "不新增安排"}
                       </small>
                     </div>
                     {added ? (
-                      <span>{added.completed ? "已完成" : "已安排"}</span>
+                      <span>
+                        {pinned.every((t) => t.completed) ? "已完成" : "已安排"}
+                      </span>
                     ) : (
                       action &&
                       onPlanTask && (
@@ -241,12 +273,10 @@ export function SprintPreview({
                 );
               })}
             </ol>
-            {free.length < 7 && (
+            {remaining.length > 0 && (
               <details className="sprint-rest">
-                <summary>未排入的建议 · {7 - free.length} 项</summary>
-                <p>
-                  {phases.filter((_, i) => !priorities.includes(i)).join("、")}
-                </p>
+                <summary>未排入的建议 · {remaining.length} 项</summary>
+                <p>{remaining.join("、")}</p>
               </details>
             )}
             {practice && onPractice && (

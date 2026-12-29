@@ -677,6 +677,43 @@ export function ReviewSchedule({
   );
 }
 
+const shortGroupSchema = z
+  .object({
+    anchor: z.string().uuid(),
+    ids: z.array(z.string().uuid()).min(1).max(2),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .strict()
+  .refine(
+    (group) =>
+      group.anchor === group.ids[0] &&
+      new Set(group.ids).size === group.ids.length,
+  );
+
+type BatchProgress = {
+  total: number;
+  saved: number;
+  done: boolean;
+  short?: z.infer<typeof shortGroupSchema>;
+};
+
+function restoreShortGroup(key: string): BatchProgress | undefined {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    const parsed = shortGroupSchema.safeParse(JSON.parse(raw));
+    if (parsed.success)
+      return {
+        total: parsed.data.ids.length,
+        saved: 0,
+        done: true,
+        short: parsed.data,
+      };
+  } catch {
+    // No browser storage: the durable per-answer receipt is still authoritative.
+  }
+}
+
 export function ReviewOverview({
   accountId,
   materialVersionId,
@@ -730,12 +767,28 @@ export function ReviewOverview({
   const results =
     snapshot?.revision === revision ? snapshot.results : undefined;
   const running = useRef(false);
-  const [progress, setProgress] = useState<{
-    total: number;
-    saved: number;
-    done: boolean;
-    short?: { anchor: string; ids: string[]; date: string };
-  }>();
+  const groupKey =
+    "short-review:v1:" +
+    accountId +
+    ":" +
+    sessionId +
+    ":" +
+    revision.split(":")[0];
+  const [progress, setProgress] = useState<BatchProgress | undefined>(() =>
+    restoreShortGroup(groupKey),
+  );
+  const [groupError, setGroupError] = useState("");
+  function remember(group?: BatchProgress["short"]) {
+    try {
+      if (group) sessionStorage.setItem(groupKey, JSON.stringify(group));
+      else sessionStorage.removeItem(groupKey);
+      setGroupError("");
+      return true;
+    } catch {
+      setGroupError("无法保存复测进度，请检查浏览器存储后重试。");
+      return false;
+    }
+  }
   const scope = useRef<AbortController | null>(null);
   useEffect(() => {
     const current = new AbortController();
@@ -820,6 +873,17 @@ export function ReviewOverview({
   )?.nextReview;
   const savedCount = prior && results ? verified.length : progress?.saved;
   const shortDone = prior && savedCount === prior.ids.length;
+  // The session hint only pins the originally selected IDs. After a reload,
+  // only the server's matching task receipts count. Never resume a write on mount.
+  useEffect(() => {
+    if (shortDone && results) {
+      try {
+        sessionStorage.removeItem(groupKey);
+      } catch {
+        /* readback still wins */
+      }
+    }
+  }, [shortDone, groupKey, results]);
   const arrangeAll = async (short = false) => {
     const requests = short ? selected : proposed;
     const group =
@@ -840,6 +904,7 @@ export function ReviewOverview({
       !requests.length
     )
       return;
+    if ((group || prior) && !remember(group)) return;
     running.current = true;
     const total = group?.ids.length ?? requests.length;
     let saved = short && retryShort ? verified.length : 0;
@@ -1029,10 +1094,16 @@ export function ReviewOverview({
           </details>
         </div>
       )}
+      {groupError && <p role="alert">{groupError}</p>}
       {changed ? (
         <p role="status">
           安排或日期已变化，没有添加其他题目。
-          <button type="button" onClick={() => setProgress(undefined)}>
+          <button
+            type="button"
+            onClick={() => {
+              if (remember()) setProgress(undefined);
+            }}
+          >
             查看新建议
           </button>
         </p>

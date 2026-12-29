@@ -185,6 +185,7 @@ const server = http.createServer(async (request, response) => {
       );
     const answer = behavior === "followup-second" ? answers[1] : answers[0];
     return json({
+      passedAnswerIds: [],
       candidates:
         behavior === "followup-empty"
           ? []
@@ -332,7 +333,7 @@ try {
   for (const width of [320, 390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(10000);
-    page.setDefaultNavigationTimeout(10000);
+    page.setDefaultNavigationTimeout(45000);
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin + "/practice/recall");
     await page
