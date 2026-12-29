@@ -93,6 +93,9 @@ import "./native-followup.css";
 import { learningProgress } from "../../lib/learning/progress";
 import { subscribeForegroundResume } from "../../lib/foreground-resume";
 
+const lookupWithoutReceipt =
+  "尚未读到这次检查的结果，请稍后再次核对。没有重新发送检查。";
+
 type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -1615,7 +1618,7 @@ function BoundFollowupPanel({
           setNotice(
             current.job
               ? "已读取当前批改状态，没有重新发送检查。"
-              : "尚未读到这次检查的结果，请稍后再次核对。没有重新发送检查。",
+              : lookupWithoutReceipt,
           );
         return;
       }
@@ -2782,7 +2785,11 @@ function BoundFollowupPanel({
                         ? "正在检查已保存的作答，请稍候。"
                         : progress.phase === "submitting"
                           ? "正在确认这次检查请求，请保留本页，稍候核对。"
-                          : progress.detail}
+                          : progress.phase === "uncertain" &&
+                              pending &&
+                              notice === lookupWithoutReceipt
+                            ? notice
+                            : progress.detail}
                     </p>
                   </>
                 )}
