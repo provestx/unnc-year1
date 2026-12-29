@@ -1,10 +1,11 @@
+import { versionEndpoint } from "../lib/study-sites.mjs";
 // Fixed post-publication runner action; importing this file performs no IO.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const endpoint =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/schedules";
-const publicVersion = "https://unncstudy.online/api/public/app-version";
+const publicVersion = versionEndpoint;
 const minute = "* * * * *";
 class SafeFailure extends Error {}
 const stop = (code) => {

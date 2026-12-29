@@ -24,6 +24,8 @@ const harness = `
 import { createRoot } from "react-dom/client";
 import { useWorkbenchLocation } from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 import { MaterialActionsCard } from ${JSON.stringify(path.join(app, "app/materials/MaterialActionsCard.tsx"))};
+import { WorkbenchBrand } from ${JSON.stringify(path.join(app, "components/workbench-brand.tsx"))};
+import ${JSON.stringify(path.join(app, "app/design-tokens.css"))};
 import ${JSON.stringify(path.join(app, "app/paper-workbench.css"))};
 import ${JSON.stringify(path.join(app, "app/warm-study-atelier.css"))};
 import ${JSON.stringify(path.join(app, "app/stage2-workspace.css"))};
@@ -57,13 +59,7 @@ function App() {
       <nav className="studio-topbar" aria-label="书桌主导航">
         <div className="studio-topbar-inner">
           <button type="button" className="studio-brand-trigger" aria-label="返回今天">
-            <span className="workbench-brand">
-              <span className="workbench-brand-icon">U</span>
-              <span className="workbench-brand-copy">
-                <span className="workbench-brand-name">UNNCStudy</span>
-                <span className="workbench-brand-sub">个人学习书桌</span>
-              </span>
-            </span>
+            <WorkbenchBrand />
           </button>
           <div className="studio-nav-links">
             <button
@@ -95,7 +91,7 @@ function App() {
           </div>
         </div>
       </nav>
-      <main className="workspace course-workspace">
+      <main id="workbench-main" className="workspace course-workspace">
         <section id="owned-material-library" aria-label="资料目录">
           <h3>资料目录</h3>
           <p>{material.filename}</p>
@@ -310,7 +306,7 @@ test("an intentional materials detail sits with the list below the studio bar", 
   await page.close();
 });
 
-test("a narrow materials detail stays a bottom sheet under the hidden studio bar", async () => {
+test("a narrow materials detail stays above the mobile dock with the desktop brand hidden", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -329,7 +325,12 @@ test("a narrow materials detail stays a bottom sheet under the hidden studio bar
       close.top + Math.min(close.height / 2, 8),
     );
     return {
-      topbarDisplay: getComputedStyle(topbar).display,
+      brandDisplay: getComputedStyle(
+        topbar.querySelector(".studio-brand-trigger"),
+      ).display,
+      dockPosition: getComputedStyle(topbar).position,
+      dockTop: topbar.getBoundingClientRect().top,
+      dockBottom: topbar.getBoundingClientRect().bottom,
       cardTop: card.top,
       cardBottom: card.bottom,
       cardLeft: card.left,
@@ -345,10 +346,12 @@ test("a narrow materials detail stays a bottom sheet under the hidden studio bar
       scrollWidth: document.documentElement.scrollWidth,
     };
   });
-  assert.equal(layout.topbarDisplay, "none", JSON.stringify(layout));
+  assert.equal(layout.brandDisplay, "none", JSON.stringify(layout));
+  assert.equal(layout.dockPosition, "fixed", JSON.stringify(layout));
+  assert.equal(layout.dockBottom, layout.innerHeight, JSON.stringify(layout));
   assert.ok(layout.cardTop > 40, JSON.stringify(layout));
   assert.ok(
-    layout.innerHeight - layout.cardBottom < 24,
+    Math.abs(layout.dockTop - layout.cardBottom) <= 1,
     JSON.stringify(layout),
   );
   assert.ok(layout.cardLeft <= 1, JSON.stringify(layout));

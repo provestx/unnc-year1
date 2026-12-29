@@ -187,3 +187,51 @@ test("default inherited email binding preserves addresses and enable flag exactl
       false,
     );
 });
+
+test("a site domain change never switches From or expands a sender allowlist", () => {
+  const address = "noreply@salistudy.com";
+  const nextEmail = { ...email, allowed_sender_addresses: [address] };
+  const nextFrom = { ...from, text: address };
+  const explicit = { addEmailBinding: true, emailRecipient: recipient };
+  for (const [mail, identity] of [
+    [email, from],
+    [nextEmail, nextFrom],
+  ]) {
+    const current = [...flags, mail, identity];
+    const declarations = bindingDeclarations(current);
+    assert.deepEqual(
+      declarations.filter((r) => ["EMAIL", "EMAIL_FROM"].includes(r.name)),
+      [
+        { name: "EMAIL", type: "inherit" },
+        { name: "EMAIL_FROM", type: "inherit" },
+      ],
+    );
+    assert.equal(
+      candidateConfiguration(version(current), version(current), explicit)
+        .valid,
+      true,
+    );
+    assert.equal(
+      bindingDeclarations(current, explicit).find(
+        (r) => r.name === "EMAIL_FROM",
+      ).type,
+      "inherit",
+    );
+  }
+  for (const pair of [
+    [email, nextFrom],
+    [nextEmail, from],
+    [{ ...email, allowed_sender_addresses: [from.text, address] }, nextFrom],
+  ])
+    assert.throws(
+      () => bindingDeclarations([...flags, ...pair], explicit),
+      /conflicts/,
+    );
+  assert.equal(
+    candidateConfiguration(
+      version([...flags, email, from]),
+      version([...flags, nextEmail, nextFrom]),
+    ).valid,
+    false,
+  );
+});

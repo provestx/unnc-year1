@@ -400,7 +400,7 @@ export function DocumentPage({
       <div className={cover ? "exam-cover" : undefined}>
         <header>
           <small>
-            UNNC Study　/　{mock ? "MOCK" : "STUDY"}{" "}
+            SaliStudy　/　{mock ? "MOCK" : "STUDY"}{" "}
             {overview ? "INDEX" : String(book).padStart(2, "0")}
             　·　自主练习，非官方
             {reading.questionVersion &&

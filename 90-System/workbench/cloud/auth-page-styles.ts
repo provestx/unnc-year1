@@ -53,7 +53,7 @@ body {
   text-decoration: none;
 }
 .site-header a::before {
-  content: "U";
+  content: "S";
   display: inline-grid;
   place-items: center;
   width: 28px;

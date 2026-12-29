@@ -1,3 +1,4 @@
+import { primaryDomain, legacyDomain } from "../lib/study-sites.mjs";
 // Production configuration only; importing this module never reads study files or initializes local state.
 import fs from "node:fs";
 import os from "node:os";
@@ -347,7 +348,26 @@ export function patchConfig({
     throw new Error(
       "缺少 data/cloud-settings.json 中的 domain 或 database_id，已停止，避免发布后丢失自定义域名或数据库绑定。",
     );
-  config.routes = [{ pattern: settings.domain, custom_domain: true }];
+  // Full Wrangler config only. Retained version uploads do not change routes.
+  // Refuse a half-configured migration instead of dropping the other domain.
+  const domains = [settings.domain];
+  if (
+    settings.domain === legacyDomain &&
+    settings.legacy_domain === undefined
+  ) {
+    domains.unshift(primaryDomain);
+  } else if (
+    settings.domain === primaryDomain ||
+    settings.legacy_domain !== undefined
+  ) {
+    if (
+      settings.domain !== primaryDomain ||
+      settings.legacy_domain !== legacyDomain
+    )
+      throw new Error("Unexpected production domain pair");
+    domains.push(legacyDomain);
+  }
+  config.routes = domains.map((pattern) => ({ pattern, custom_domain: true }));
   // Existing schedules also drive current upload/background processing. Preserve
   // them here; Notion task reconciliation has been retired.
   config.triggers = {

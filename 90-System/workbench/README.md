@@ -1,10 +1,10 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# UNNC 学习工作台
+# SaliStudy
 
 <!-- workbench-status: {"published":"1.0","candidate":"1.1","notion":"disabled","observedAt":"2026-10-16","observationOnly":true} -->
 
-入口为 `https://unncstudy.online`，桌面与手机使用同一网站，package SemVer 为 `1.2.0`。上方状态标记只保留历史观测：2026-10-16 对[公开版本接口](https://unncstudy.online/api/public/app-version)的无认证只读回读为 `{"version":"1.0","commit":"53ae713d14d40202ebfe6c1bc4a970d597020685"}`；当时文档写“候选 1.1 尚未发布”，不据此断言当前仍是该状态。当前部署身份与验收状态分别以对应发布回执、公开版本回读和本人验收结果核对；下面列仓库功能范围，不自动代表已发布或已验收。
+主入口为 `https://salistudy.com`，旧入口 `https://unncstudy.online` 继续可用。新域需重新登录。原来的草稿、邀请和重置链接请在原域处理。桌面与手机使用同一网站，package SemVer 为 `1.2.0`。上方状态标记只保留历史观测：2026-10-16 对[公开版本接口](https://unncstudy.online/api/public/app-version)的无认证只读回读为 `{"version":"1.0","commit":"53ae713d14d40202ebfe6c1bc4a970d597020685"}`；当时文档写“候选 1.1 尚未发布”，不据此断言当前仍是该状态。当前部署身份与验收状态分别以对应发布回执、公开版本回读和本人验收结果核对；下面列仓库功能范围，不自动代表已发布或已验收。
 
 | 环境或批次 | 状态与范围 |
 |---|---|
@@ -12,6 +12,15 @@
 | 仓库 1.1 功能范围 | 本人课程、新建课程、上传识别、核对确认、来源可追溯的初始题、练习批改和记录；另含 owner 绑定、删除 preview、维护模式、每日题额与新发布通道；具体交付状态按候选证据分别判断 |
 | 第二批，尚未启用 | owner 结果额外同步到本地 Git／Notion、网页调整题数上限、网站内容清空及 R2 字节备份方案 |
 | 本机开发与合成预览 | 只使用隔离的本地数据；本机 SQLite、合成 D1 与生产 D1 分开，loopback 地址不是可分享的线上链接 |
+
+## SaliStudy 域名兼容
+
+- 对外入口为 `https://salistudy.com`。网页、`/hub`、`/auth/*`、`/api/*` 和下载使用相对路径。登录、CSRF、草稿、跨标签广播和设备标识留在原站点，新域需重新登录。校方名称、历史内容、模型协议、版本注释、发布租约、数据库、桶和 Worker 名称保持不变。
+- 主站继续使用同一个 Worker 和原存储。`/public/inscpvp` 与 `/public/inscpvp/*` 两条路径由独立文件 Worker 服务，保留同一个 FILES 桶。旧文件的删除权取决于原浏览器的 `inscpvp-device`，不能把它放在跨域链接中。双域期应保留原网址管理入口。
+- 发布前先绑定主站根域并确认 TLS 及两条文件路由。普通发布仅选择保留资产的版本，不会部署域名、路由或调度。`node scripts/verify-study-origins.mjs` 只读核对新旧主入口及公开版本。普通发布仍会检查远端迁移，须先确认没有意外待执行项。不要借用历史邮件发布模式切换域名或模型。
+- 网站改名不切换发件身份。保留原 EMAIL、EMAIL_FROM、EMAIL_VERIFICATION_ENABLED 和 DeepSeek 配置。仅在 Cloudflare 出站验证、实际投递与回退条件均确认后，才可单独将发件人和唯一允许地址一并改为 `noreply@salistudy.com`。不增加新子域，不重发历史公告。
+- 新域验收通过后再由边缘层把 `unncstudy.online` 和 `an.unncstudy.online` 直接跳至固定的 `https://salistudy.com`，保留完整路径和原查询串，排除新域自身。先使用可撤销的临时跳转。切换前分别核实已发邀请、重置链接、在途上传与回执、旧标签和文件删除权。含令牌的片段不得转为查询参数。不得跨域重放写请求或转发 Cookie。对尚在使用的操作保留最小临时例外，先核对回执再重试。
+- 待兼容例外撤销后，用 `node scripts/verify-study-origins.mjs --redirects` 检查两个旧入口的单跳位置、重复查询参数、公开版本及文件入口。该检查不登录、不写数据，也不取代真实账号验收。若需撤回，先由入口负责人停用跳转，复核双域仍指向同一后端。任何版本回滚均按现有授权边界处理。
 
 ## 1.1 账号与学习流程
 

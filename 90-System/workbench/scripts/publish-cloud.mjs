@@ -1,4 +1,4 @@
-// 发布到 unncstudy.online。
+// 发布到 salistudy.com，保留旧域 unncstudy.online。
 //   node scripts/publish-cloud.mjs                 只列出与上次发布的差异，不上传
 //   node scripts/publish-cloud.mjs --yes           已停用：不再导入本地学习目录
 //   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照

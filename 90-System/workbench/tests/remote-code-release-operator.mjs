@@ -190,7 +190,7 @@ for (const metadataDrift of [false, true])
       const url = new URL(input),
         method = options.method ?? "GET";
       calls.push({ url: url.href, method });
-      if (url.origin === "https://unncstudy.online") return publicResponse(url);
+      if (url.origin === "https://salistudy.com") return publicResponse(url);
       assert.ok(url.href.startsWith(apiRoot + "/"));
       const route = url.href.slice(apiRoot.length);
       if (route === "/d1/database/" + databaseId + "/query") {
@@ -230,6 +230,8 @@ for (const metadataDrift of [false, true])
         assert.equal(options.body instanceof FormData, true);
         postedMetadata = JSON.parse(options.body.get("metadata"));
         assert.equal(postedMetadata.keep_assets, true);
+        assert.equal(postedMetadata.routes, undefined);
+        assert.equal(postedMetadata.triggers, undefined);
         assert.deepEqual(postedMetadata.assets, {
           config: { run_worker_first: true },
         });
@@ -271,9 +273,7 @@ for (const metadataDrift of [false, true])
           schedules: [{ cron: settingsChanged ? "0 0 * * *" : "30 14 * * *" }],
         });
       if (route === environment + "/routes?show_zonename=true")
-        return ok([
-          { pattern: "unncstudy.online/*", zone_name: "unncstudy.online" },
-        ]);
+        return ok([{ pattern: "salistudy.com/*", zone_name: "salistudy.com" }]);
       if (
         route ===
         "/workers/domains?service=" + workerName + "&environment=production"
@@ -404,6 +404,12 @@ for (const metadataDrift of [false, true])
         "deploy",
       ]);
       assert.ok([newId + "@100%", oldId + "@100%"].includes(args[3]));
+      const selection = JSON.parse(
+        fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
+      );
+      assert.equal(selection.name, workerName);
+      assert.equal(selection.routes, undefined);
+      assert.equal(selection.triggers, undefined);
       if (args[3] === newId + "@100%") {
         events.push("deploy");
         activeId = newId;
@@ -541,7 +547,11 @@ for (const metadataDrift of [false, true])
     };
     write(
       "data/cloud-settings.json",
-      JSON.stringify({ domain: "unncstudy.online", database_id: databaseId }),
+      JSON.stringify({
+        domain: "salistudy.com",
+        legacy_domain: "unncstudy.online",
+        database_id: databaseId,
+      }),
     );
     const initialData = await migrationDataSnapshot(ports.db);
     await ports.lease("acquire", ports.leaseOwner);
@@ -604,7 +614,8 @@ for (const metadataDrift of [false, true])
           },
           verifyPublicRelease: () =>
             verifyPublicRelease({
-              domain: "unncstudy.online",
+              domain: "salistudy.com",
+              legacy_domain: "unncstudy.online",
               expectedVersion: "1.0",
               expectedCommit,
               fetchImpl: request,

@@ -31,7 +31,7 @@ test("runtime-only identity reads three fields and never enables network or cook
       Response.json([
         {
           type: "page",
-          url: "https://unncstudy.online/",
+          url: "https://salistudy.com/",
           webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/ABC",
         },
       ]),
@@ -89,7 +89,7 @@ test("rejects remote endpoints, ambiguous pages and unexpected identity fields",
         Response.json([
           {
             type: "page",
-            url: "https://unncstudy.online/",
+            url: "https://salistudy.com/",
             webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/ABC",
           },
         ]),

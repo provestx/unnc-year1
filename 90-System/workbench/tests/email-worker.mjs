@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { Miniflare, NoOpLog } from "miniflare";
 import { chromium } from "playwright";
-import { pdfjsCmapsPlugin } from "../build/pdfjs-cmaps-plugin.mjs";
+import { workerCmaps } from "./fixtures/worker-cmaps.mjs";
 import { hashPassword, tokenHash } from "../cloud/account-crypto.mjs";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
@@ -18,17 +18,6 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
-// Bundle the same packed CMaps as production. The Node fallback needs
-// filesystem access that the isolated Worker does not have.
-const cmaps = pdfjsCmapsPlugin();
-const workerCmaps = {
-  name: cmaps.name,
-  setup(builder) {
-    builder.onLoad({ filter: /[/\\]pdfjs-cmaps\.ts$/ }, () => ({
-      contents: cmaps.load(cmaps.resolveId("./pdfjs-cmaps")),
-    }));
-  },
-};
 const bundle = path.join(temp, "worker.mjs");
 await build({
   stdin: {

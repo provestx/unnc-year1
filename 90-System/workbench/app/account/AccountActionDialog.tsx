@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { PROTECTED_RESET_USERNAMES } from "@/lib/protected-reset-usernames.mjs";
+import { isStudyOrigin } from "@/lib/study-sites.mjs";
 import "../short-form-cards.css";
 
 const actions = {
@@ -102,7 +103,7 @@ function checkedLink(value: string, kind: "invite" | "reset") {
   const invite = kind === "invite";
   if (
     (url.origin !== location.origin &&
-      !(invite && url.origin === "https://unncstudy.online")) ||
+      !(invite && isStudyOrigin(url.origin))) ||
     url.username ||
     url.password ||
     url.search ||

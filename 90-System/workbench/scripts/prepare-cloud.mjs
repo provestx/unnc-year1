@@ -111,7 +111,7 @@ export function prepare() {
   fs.writeFileSync(path.join(state, "snapshot.json"), payload);
   fs.writeFileSync(
     path.join(state, "upload-review.md"),
-    `# 云端发布内容\n\n目标：用户自己的 Cloudflare 账户与 unncstudy.online。\n\n${files.length} 份课程资料，${(bytes / 1024 / 1024).toFixed(1)} MB；课程、任务、回忆题及反馈状态快照。\n\n资料通过个人密码登录读取；不上传 .env、凭据、原项目系统日志或系统规则，不导入功能测试回答。\n\n${files.map((f) => "- " + f.path).join("\n")}\n`,
+    `# 云端发布内容\n\n目标：用户自己的 Cloudflare 账户与 salistudy.com（兼容 unncstudy.online）。\n\n${files.length} 份课程资料，${(bytes / 1024 / 1024).toFixed(1)} MB；课程、任务、回忆题及反馈状态快照。\n\n资料通过个人密码登录读取；不上传 .env、凭据、原项目系统日志或系统规则，不导入功能测试回答。\n\n${files.map((f) => "- " + f.path).join("\n")}\n`,
   );
   patchConfig();
   console.log(

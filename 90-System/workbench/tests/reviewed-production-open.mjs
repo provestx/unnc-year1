@@ -383,7 +383,7 @@ test("complete operator wiring keeps a synthetic token in R2 children only and o
   const fetchImpl = async (url) => {
     assert.equal(
       String(url),
-      "https://unncstudy.online/api/public/app-version",
+      "https://salistudy.com/api/public/app-version",
     );
     return new Response(
       JSON.stringify({ version: "1.0", commit: sourceRevision }),

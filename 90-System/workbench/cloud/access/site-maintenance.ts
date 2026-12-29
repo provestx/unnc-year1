@@ -225,7 +225,7 @@ export function siteMaintenanceResponse(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>网站正在升级 · UNNC 学习工作台</title>
+  <title>网站正在升级 · SaliStudy</title>
   <style>
     * { box-sizing: border-box; }
     html { color-scheme: light; }
@@ -279,7 +279,7 @@ export function siteMaintenanceResponse(
     <div class="content">
       <div class="brand">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5C8.5 3.5 5 4 3 5v14c3-1.5 6-1 9 1 3-2 6-2.5 9-1V5c-2-1-5.5-1.5-9 .5Z"/><path d="M12 5.5V20"/></svg>
-        <span>UNNC 学习工作台</span>
+        <span>SaliStudy</span>
       </div>
       <p class="status">维护中</p>
       <h1 id="maintenance-title">网站正在升级，预计${escape(state.estimatedRestoreAt)}恢复</h1>

@@ -126,7 +126,7 @@ try {
           );
           assert.equal(
             await page.locator("header strong").textContent(),
-            "UNNCStudy",
+            "SaliStudy",
           );
           assert.equal(
             await page
@@ -473,6 +473,9 @@ try {
         await page.emulateMedia({ reducedMotion: "no-preference" });
         await page.clock.runFor(15000);
         assert.equal(await timers(page), 0);
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator(":focus").textContent(), "UNNC 工具箱");
+        assert.equal(await page.locator(":focus").getAttribute("href"), "/hub");
         await page.keyboard.press("Tab");
         assert.equal(await page.locator(":focus").textContent(), "如何使用");
         await page.keyboard.press("Tab");

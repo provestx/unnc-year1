@@ -222,7 +222,7 @@ article>span{min-width:0;overflow-wrap:anywhere}em{white-space:normal;overflow-w
 <path d="M102 7h36v51h-36zM105 32q15-18 30 0-15 18-30 0zM120 12v8m-7-5 2 5m12-5-2 5m-5 24v9m-7-4 2-5m12 5-2-5"/>
 <circle cx="120" cy="32" r="5" fill="currentColor"/></svg>
 <h1>${title}</h1><i>Contributed by 迟暮</i></header>
-<section><nav><span>文件</span><button disabled>＋ 上传文件</button><input type=file hidden></nav><output role=status></output><div id="list"><p>正在读取…</p></div></section></main>
+<section><small>删除文件需使用上传时的浏览器和网址。旧站上传的文件请回到 <a href="https://unncstudy.online/public/inscpvp" rel="noreferrer" style="color:inherit">原文件页</a> 管理。</small><nav><span>文件</span><button disabled>＋ 上传文件</button><input type=file hidden></nav><output role=status></output><div id="list"><p>正在读取…</p></div></section></main>
 <dialog aria-label="上传文件"><form method="dialog">
 <b></b>
 <label>版本号（选填）<input id="version" autocomplete="off" placeholder="留空自动编号" maxlength="33" autofocus></label>

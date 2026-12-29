@@ -1,9 +1,9 @@
 ---
 version: 6.0
-name: UNNCStudy Warm Academic Studio (偏暖蓝学术工作室体系 · 第二代)
+name: SaliStudy Warm Academic Studio (偏暖蓝学术工作室体系 · 第二代)
 description: >-
   Complete Round-2 structural UI/UX design system and live page layout contract
-  for UNNCStudy. Enforces one unified warm paper & ink surface language
+  for SaliStudy. Enforces one unified warm paper & ink surface language
   (#FAF8F1 ivory canvas, #FDFDFB porcelain sheets, #F5F2E8 warm parchment,
   #EDF3FA warm ice, #193D5B warm academic blue, #9B4426 antique brass,
   #2D5C57 campus teal, #85571E deep ochre, #B83B32 warm crimson) with zero
@@ -53,7 +53,7 @@ layout:
     desktop-spread: ">= 981px"
 ---
 
-# UNNCStudy Design System v6.0 — Warm Academic Studio
+# SaliStudy Design System v6.0 — Warm Academic Studio
 
 ## 1. 视觉原则与第二轮换代铁律
 

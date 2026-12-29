@@ -1,3 +1,4 @@
+import { legacySender, primarySender } from "../lib/study-sites.mjs";
 import { localEmailMock } from "./local-email-mock";
 
 type EmailMessage = { email: string; code: string; purpose: string };
@@ -30,7 +31,7 @@ export function emailSender(env: EmailSenderEnv, request: Request) {
     new TextEncoder().encode(env.EMAIL_CODE_SECRET).length < 32 ||
     env.EMAIL_CODE_SECRET.startsWith("synthetic-") ||
     typeof env.EMAIL_FROM !== "string" ||
-    !/^[a-z0-9._+-]+@unncstudy\.online$/i.test(env.EMAIL_FROM) ||
+    (env.EMAIL_FROM !== legacySender && env.EMAIL_FROM !== primarySender) ||
     typeof env.EMAIL?.send !== "function"
   )
     return null;
@@ -52,7 +53,7 @@ export function emailSender(env: EmailSenderEnv, request: Request) {
       await sender.send({
         from,
         to: message.email,
-        subject: `UNNC Study ${purpose}验证码`,
+        subject: `SaliStudy ${purpose}验证码`,
         text: `您的${purpose}验证码是 ${message.code}，10 分钟内有效。请勿将验证码告知他人。`,
       });
     },

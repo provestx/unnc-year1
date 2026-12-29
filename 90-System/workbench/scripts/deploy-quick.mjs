@@ -10,16 +10,14 @@ import {
   assertNoUnfinishedLargeRelease,
   recordUnverifiedCodeRelease,
 } from "./large-release-interlock.mjs";
-import {
-  productionOrigin,
-  releaseConfig,
-  wrangler,
-} from "./release-backup.mjs";
+import { releaseConfig, wrangler } from "./release-backup.mjs";
 import {
   readActiveVersion,
   uploadRetained,
   selectVersion,
 } from "./release-retained-upload.mjs";
+
+import { verifySiteOrigins } from "./verify-study-origins.mjs";
 
 // Keep the existing bindings and private assets while publishing the new build.
 export async function deployQuick({
@@ -58,13 +56,8 @@ export async function deployQuick({
           status: "selected",
         });
         if (pending.selection.sourceSha === sha) {
-          const response = await request(productionOrigin + "/", {
-            redirect: "manual",
-            signal: AbortSignal.timeout(30000),
-          });
-          if (response.status !== 200)
-            throw new Error(`Homepage returned HTTP ${response.status}`);
-          return { version: current.id, homepageStatus: response.status };
+          const homepageStatus = await verifySiteOrigins(request, sha);
+          return { version: current.id, homepageStatus };
         }
         pending = { unverifiedVersionId: current.id, checkpointPayload };
       } else if (current?.id !== pending.unverifiedVersionId) {
@@ -115,12 +108,7 @@ export async function deployQuick({
       });
     }
     await select(id, config);
-    const response = await request(productionOrigin + "/", {
-      redirect: "manual",
-      signal: AbortSignal.timeout(30000),
-    });
-    if (response.status !== 200)
-      throw new Error(`Homepage returned HTTP ${response.status}`);
+    const homepageStatus = await verifySiteOrigins(request, sha);
     if (pending?.unverifiedVersionId) {
       await lock("assert", owner);
       if ((await active())?.id !== id)
@@ -132,7 +120,7 @@ export async function deployQuick({
         status: "selected",
       });
     }
-    return { version: id, homepageStatus: response.status };
+    return { version: id, homepageStatus };
   } finally {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
     await lock("release", owner);
@@ -153,6 +141,7 @@ if (
   if (!process.env.CLOUDFLARE_API_TOKEN)
     throw new Error("CLOUDFLARE_API_TOKEN is required");
   const prepareRangeBrowser = rangeBrowserPreparationFromEnv();
+  await verifySiteOrigins(fetch);
   const build = spawnSync(
     process.platform === "win32" ? "npm.cmd" : "npm",
     ["run", "build"],

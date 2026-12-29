@@ -968,7 +968,7 @@ function WorkbenchContent() {
           : [...nav, ...secondaryPages, adminPage].find(
               (item) => item.id === view,
             )?.label;
-    document.title = label ? `${label} · UNNCStudy` : "UNNCStudy";
+    document.title = label ? `${label} · SaliStudy` : "SaliStudy";
   }, [view, practiceMode]);
   const visibleLocation = useRef(location);
   useLayoutEffect(() => {
@@ -2811,9 +2811,9 @@ function WorkbenchContent() {
               />
               <span className="workbench-mobile-title">
                 <span className="workbench-monogram" aria-hidden="true">
-                  U
+                  S
                 </span>
-                UNNCStudy
+                SaliStudy
               </span>
             </header>
             <nav className="studio-topbar" aria-label="书桌主导航">
@@ -4178,7 +4178,7 @@ function WorkbenchContent() {
                     <section className="retired-feature-note" role="status">
                       <h2>登录个人账号开启回忆练习</h2>
                       <p>
-                        请登录你的 UNNCStudy
+                        请登录你的 SaliStudy
                         账号，从「课程与资料」中选择课件发起主动回忆与批改。
                       </p>
                       <a href="/auth/login?returnTo=%2Fpractice%2Frecall">

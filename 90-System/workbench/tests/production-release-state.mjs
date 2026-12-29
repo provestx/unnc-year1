@@ -20,7 +20,7 @@ const token = "synthetic-token-never-log";
 const privateUrl = "https://private.invalid/private-study-material.pdf";
 const sensitive = "synthetic-private-response-never-log";
 const sql = "SELECT payload FROM workbench_snapshot WHERE id='personal'";
-const publicUrl = "https://unncstudy.online/api/public/app-version";
+const publicUrl = "https://salistudy.com/api/public/app-version";
 const newBuild = { version: "v0.5.12", commit: candidateCommit };
 const oldBuild = { version: "v0.5.11", commit: oldCommit };
 
@@ -91,7 +91,7 @@ function fixture() {
       result = remote.snapshot;
     else if (url.startsWith(root + worker + "/versions/"))
       result = remote.details[url.slice((root + worker + "/versions/").length)];
-    else if (url === "https://unncstudy.online/api/public/app-version")
+    else if (url === "https://salistudy.com/api/public/app-version")
       return { ok: true, json: async () => remote.publicData };
     else assert.fail("unexpected endpoint");
     return { ok: true, json: async () => ({ success: true, result }) };

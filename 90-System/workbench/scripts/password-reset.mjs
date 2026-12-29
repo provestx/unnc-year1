@@ -1,13 +1,14 @@
+import { primaryOrigin } from "../lib/study-sites.mjs";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 import { PROTECTED_RESET_USERNAMES } from "../cloud/password-reset.mjs";
 
-export const DEFAULT_ORIGIN = "https://unncstudy.online";
+export const DEFAULT_ORIGIN = primaryOrigin;
 const PROTECTED = new Set(PROTECTED_RESET_USERNAMES);
 const HEX_TOKEN = /^[a-f0-9]{64}$/;
 const HELP = `用法：node scripts/password-reset.mjs [--origin HTTPS源地址]
 
-默认地址：https://unncstudy.online
+默认地址：${DEFAULT_ORIGIN}
 仅接受 --help 和非敏感的 --origin；隔离测试可用 http://localhost:端口、
 http://127.0.0.1:端口 或 http://[::1]:端口。地址必须是源地址，不含路径、查询或片段。
 必须在真实交互终端运行。provest 密码及本人新密码只在终端隐蔽输入，
