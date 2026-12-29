@@ -6,6 +6,9 @@
 - 10:32 UTC 首次匿名复查时，主站与 an.unncstudy.online 返回新版本，unncstudy.online 仍返回旧版 `6db73f81`。已确认核对时入口之间存在版本差异。日志未记录首次失败时主站具体哪一个响应头或版本字段不匹配，不能据此确定缓存层或节点。
 - 未重复发布或切换流量。10:33 UTC 再运行 `node scripts/verify-study-origins.mjs` 并把上述提交传给 `verifySiteOrigins`，三个首页与公开版本接口均为 HTTP 200，版本正文和响应头均一致，公开维护状态均为关闭。遇到同类情况，先核对实际 checkout 和这六个匿名响应，再决定是否需要进一步处理。
 
+- PR [#530](https://github.com/provestx/unnc-year1/pull/530) 的 [Publish site 52541826949](https://github.com/provestx/unnc-year1/actions/runs/52541826949) 候选和实际 checkout 均为 `da54e8b3c390b25ae638eaad46373cae0d61c0aa`。14:32:32 UTC 版本选择调用已返回，`deploy-quick.mjs` 在核对主站时抛出 `VersionMismatch`，运行失败。日志未给出不匹配的字段，无法判定是哪个响应或节点导致。
+- 14:32:49 UTC 主站版本接口已显示新提交。随后两次运行 `node scripts/verify-study-origins.mjs` 并用该提交调用 `verifySiteOrigins`，主站及两个旧入口的首页、版本接口均为 HTTP 200，响应头和版本正文均匹配。主站公开维护状态关闭。未重复部署或切换流量。
+
 ## 2026-11-06：上传字节额度调整后的旧测试断言
 
 - PR #354 的 [42258045981](https://github.com/provestx/unnc-year1/actions/runs/42258045981)，候选及实际 checkout `5016cc67767e9b67a865ea3770cf199ef5455a26`：格式、类型、lint 和构建通过；相关 Node 批次 195/196，浏览器阶段未执行。`stage2-intake-lifecycle` 仍要求同日上传字节达到旧上限后拒绝上传，而用户此前已授权暂时取消该总字节上限；主线原测试存在同一旧断言。
