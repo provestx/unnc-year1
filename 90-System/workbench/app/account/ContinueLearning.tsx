@@ -1,6 +1,7 @@
 "use client";
 import { IndexCardDeck } from "@/components/ui/studio";
-import { useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
+import { PublishResume } from "./TodayResume";
 import {
   useMemoryRead,
   useRetainedOperation,
@@ -203,6 +204,28 @@ export function ContinueLearning({
   const state =
     read.value?.state ?? (read.error || !read.loading ? "failed" : "loading");
   const continuation = result?.session.continuation;
+  const publish = useContext(PublishResume);
+  useLayoutEffect(() => {
+    if (!publish) return;
+    if (state === "loading") publish("loading");
+    else if (
+      result &&
+      !read.error &&
+      !result.session.readOnly &&
+      result.session.remaining > 0 &&
+      continuation?.action === "resume" &&
+      continuation.position
+    ) {
+      const { sessionId, mode } = result.session;
+      publish({
+        title: result.title,
+        progress: continuation.detail,
+        action: continuation.actionLabel,
+        open: () => onResume(sessionId, mode === "drill" ? "drill" : "recall"),
+      });
+    } else publish(null);
+    return () => publish(null);
+  }, [publish, result, state, read.error, continuation, onResume]);
   const source =
     result && Array.isArray(materials)
       ? materials.find(

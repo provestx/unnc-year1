@@ -285,7 +285,9 @@
 
 @media (max-width: 768px) {
   .paper-workbench {
-    --workbench-dock-space: calc(var(--studio-dock-h) + env(safe-area-inset-bottom));
+    --workbench-dock-space: calc(
+      var(--studio-dock-h) + env(safe-area-inset-bottom)
+    );
   }
 
   .paper-workbench .workbench-mobile-bar {
@@ -321,7 +323,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 700 18.5px Georgia, "Liberation Serif", serif;
+    font:
+      700 18.5px Georgia,
+      "Liberation Serif",
+      serif;
     letter-spacing: -0.02em;
     color: var(--academic-ink);
   }
@@ -516,6 +521,11 @@
   color: var(--academic-ink);
 }
 
+.workbench-settings-link small {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
 [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
   .profile {
   gap: 10px;
@@ -568,7 +578,10 @@
 }
 
 .workbench-brand-name {
-  font: 700 18.5px Georgia, "Liberation Serif", serif;
+  font:
+    700 18.5px Georgia,
+    "Liberation Serif",
+    serif;
   letter-spacing: -0.03em;
   color: var(--academic-ink);
 }

@@ -279,6 +279,15 @@
   line-height: 1.65;
 }
 
+.intake-panel .intake-destination {
+  margin: 6px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}
+.intake-panel .intake-destination strong {
+  color: var(--academic-primary);
+}
 .practice-upload-card .intake-upload-ready > .intake-actions {
   /* Keep actions after the disclosure in the dialog’s own scroll flow. */
   display: flex;

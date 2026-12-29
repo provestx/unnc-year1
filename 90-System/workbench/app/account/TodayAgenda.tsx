@@ -1,5 +1,6 @@
 import { ReviewDeck } from "./ReviewDeck";
-import { useState, type ReactNode } from "react";
+import { TodayResume } from "./TodayResume";
+import { useContext, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -86,18 +87,24 @@ export function TodayAgenda({
   );
   const focus = reviewFirst ? undefined : next?.task;
   const showSuggestions = !focus && !reviewFirst && suggestions > 0;
+  const bookmark = useContext(TodayResume);
+  const vacant = !focus && !reviewFirst && !showSuggestions;
+  const resume = vacant && bookmark !== "loading" ? bookmark : null;
+  const reading = vacant && bookmark === "loading";
   const action = focus
     ? () => onTask(focus)
     : showSuggestions
       ? onSuggestions
-      : onCreate && (() => onCreate(today));
+      : (resume?.open ?? (onCreate && (() => onCreate(today))));
   const focusText = focus
     ? titleFor(focus)
     : showSuggestions
       ? `今天有 ${suggestions} 项复习建议`
-      : planned
-        ? "今天的安排已完成"
-        : "今天还没有安排";
+      : resume
+        ? resume.title
+        : planned
+          ? "今天的安排已完成"
+          : "今天还没有安排";
   const summary =
     groups[1].length || groups[0].length
       ? [
@@ -121,9 +128,12 @@ export function TodayAgenda({
               ? next?.due?.date === today
                 ? "今日重点"
                 : "待补事项"
-              : "今日进度"}
+              : resume
+                ? "继续上次学习"
+                : "今日进度"}
         </strong>
-        {planned > 0 && (
+        {resume && <span>{resume.progress}</span>}
+        {planned > 0 && !resume && (
           <span>
             今日到期 · 已完成 {done} / {planned}
           </span>
@@ -136,22 +146,32 @@ export function TodayAgenda({
           </time>
         )}
       </div>
-      {!reviewFirst && (
-        <button
-          className="day-lead"
-          data-create={(!focus && !showSuggestions && !!onCreate) || undefined}
-          type="button"
-          disabled={!action}
-          onClick={action}
-        >
-          <strong>{focusText}</strong>
-          {action && (
-            <span>
-              {focus ? "打开" : showSuggestions ? "去复习" : "新增待办"}
-              <ArrowRight size={17} />
-            </span>
-          )}
-        </button>
+      {reading ? (
+        <p role="status" className="day-reading">
+          正在读取最近保存的练习…
+        </p>
+      ) : (
+        !reviewFirst && (
+          <button
+            className="day-lead"
+            data-create={(vacant && !resume && !!onCreate) || undefined}
+            type="button"
+            disabled={!action}
+            onClick={action}
+          >
+            <strong>{focusText}</strong>
+            {action && (
+              <span>
+                {focus
+                  ? "打开"
+                  : showSuggestions
+                    ? "去复习"
+                    : (resume?.action ?? "新增待办")}
+                <ArrowRight size={17} />
+              </span>
+            )}
+          </button>
+        )
       )}
       {planned > 0 && (
         <progress

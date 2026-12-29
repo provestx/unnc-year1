@@ -960,7 +960,7 @@ export default function Exams({
     <StudioPage className="exam-space">
       <StudioMasthead
         illustration="tower"
-        title="考试"
+        title="备考 · 讲义与模拟卷"
         actions={
           <Button
             variant="outline"

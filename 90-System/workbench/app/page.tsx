@@ -152,7 +152,7 @@ import "./warm-study-atelier.css";
 import "./academic-folio.css";
 import "./folio-entries.css";
 import "../components/studio/workspace.css";
-import { FocusClock } from "./focus-clock";
+import { clearFocusClock, FocusClock } from "./focus-clock";
 import { PenLine, Lightbulb } from "lucide-react";
 const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
@@ -1197,6 +1197,7 @@ function WorkbenchContent() {
     !loggingOut &&
     canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
+    clearFocusClock();
     clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
@@ -2674,6 +2675,7 @@ function WorkbenchContent() {
               )}
               <WorkbenchSettingsLink
                 label={settingsLabel}
+                showQuota={isAccountPreview && learningOpen}
                 active={view === "sync"}
                 onNavigate={() => openModule("sync")}
               />
@@ -2903,7 +2905,11 @@ function WorkbenchContent() {
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
                     onClick={() => openModule("sync")}
-                    title={settingsLabel}
+                    title={
+                      isAccountPreview && learningOpen
+                        ? "状态与设置 · 今日批改额度"
+                        : settingsLabel
+                    }
                     aria-label={settingsLabel}
                   >
                     设置
@@ -3307,7 +3313,8 @@ function WorkbenchContent() {
                     }
                   />
                   <FocusClock
-                    key={uploadScopeKey}
+                    key={accountSession?.account.id}
+                    accountId={accountSession?.account.id}
                     active={view === "study"}
                     onOpen={() => navigate({ view: "study" })}
                   />

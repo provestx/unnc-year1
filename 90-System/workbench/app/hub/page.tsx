@@ -28,38 +28,8 @@ export default function UnncHubPage() {
         <section className="hub-hero" aria-labelledby="hub-title">
           <h1 id="hub-title">UNNC 资料与实用工具箱</h1>
           <p>
-            这里的公共资料与轻量工具对所有同学免登录开放，不读取任何个人账号数据。需要管理课件、任务与主动回忆练习时，可随时进入个人学习工作台。
+            校园入口免登录使用，不读取个人账号数据。学校网站将在新标签页打开。
           </p>
-        </section>
-
-        <section aria-labelledby="hub-modules-title">
-          <h2 id="hub-modules-title" className="hub-section-title">
-            工具目录
-          </h2>
-          <div className="hub-grid">
-            {HUB_MODULES.map((mod) => (
-              <article key={mod.slug} className="hub-card">
-                <div className="hub-card-top">
-                  <h3>{mod.title}</h3>
-                  <span
-                    className={
-                      mod.status === "live"
-                        ? "hub-badge"
-                        : "hub-badge hub-badge-planned"
-                    }
-                  >
-                    {mod.status === "live" ? "可用" : "规划中"}
-                  </span>
-                </div>
-                <p>{mod.summary}</p>
-                {mod.status === "live" && mod.slug === "campus-links" && (
-                  <a className="hub-jump" href="#hub-links-title">
-                    查看常用入口 <span aria-hidden="true">↓</span>
-                  </a>
-                )}
-              </article>
-            ))}
-          </div>
         </section>
 
         <section aria-labelledby="hub-links-title">
@@ -82,6 +52,22 @@ export default function UnncHubPage() {
             ))}
           </div>
         </section>
+        <details className="hub-plans">
+          <summary className="hub-section-title">规划中的工具</summary>
+          <div className="hub-grid">
+            {HUB_MODULES.filter((mod) => mod.status === "planned").map(
+              (mod) => (
+                <article key={mod.slug} className="hub-card">
+                  <div className="hub-card-top">
+                    <h3>{mod.title}</h3>
+                    <span className="hub-badge hub-badge-planned">规划中</span>
+                  </div>
+                  <p>{mod.summary}</p>
+                </article>
+              ),
+            )}
+          </div>
+        </details>
       </main>
 
       <footer className="hub-footer">

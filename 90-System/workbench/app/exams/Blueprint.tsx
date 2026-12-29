@@ -1,5 +1,5 @@
 import { examLanguage } from "../../lib/exams/language";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { startPlan, suggestedPlan, type EditedPlan, type Goal } from "./drafts";
 import { Button } from "@/components/ui/button";
 import { FieldGroup, Field } from "@/components/ui/field";
@@ -34,6 +34,17 @@ export function Citations({
     </div>
   );
 }
+function pages(source: Batch["input"]["sources"][number]) {
+  if (source.allPages) return `全部 ${source.to} 页`;
+  if (!source.from && !source.to) return "已有文字";
+  const from = source.from ?? 1;
+  const range =
+    source.to === from
+      ? `第 ${from} 页`
+      : `第 ${from} 至 ${source.to ?? "末"} 页`;
+  return source.readableOnly ? range + "（可读部分）" : range;
+}
+
 export function Scope({ batch }: { batch: Batch }) {
   return (
     <div className="exam-scope">
@@ -41,12 +52,8 @@ export function Scope({ batch }: { batch: Batch }) {
         <div key={i}>
           <strong>{s.title}</strong>
           <p>
-            {s.used} / {s.total} 个来源页
-            {batch.input.sources[i].allPages
-              ? " · 已全选"
-              : batch.input.sources[i].from
-                ? " · 从 " + batch.input.sources[i].from + " 开始"
-                : ""}
+            {pages(batch.input.sources[i])} · 已读取 {s.used} / {s.total}{" "}
+            个来源页
             {s.scan ? " · 含 OCR 识别文字，请核对原文" : ""}
             {s.partial ? " · 仅选取部分原文" : ""}
             {s.missing ? " · " + s.missing + " 页缺少正文" : ""}
@@ -296,6 +303,8 @@ export function Blueprint({
   useEffect(() => {
     onEdit({ ...initial, plan, count, topic, topics });
   }, [onEdit, initial, plan, count, topic, topics]);
+  const topicHeading = useRef<HTMLHeadingElement>(null);
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
   const [customize, setCustomize] = useState(!!previous);
   const suggestion = batch.plan!;
   const mock = batch.input.mode === "mock";
@@ -474,7 +483,7 @@ export function Blueprint({
       )}
       <div className="exam-grid" data-compact={!expanded || undefined}>
         <aside>
-          <h2 aria-live="polite">
+          <h2 ref={topicHeading} tabIndex={-1} aria-live="polite">
             {quick ? "确认考点" : mock ? "确认考点和题型" : "确认章节"} ·{" "}
             {plan.topics.length} 个主题
           </h2>
@@ -586,7 +595,7 @@ export function Blueprint({
         </aside>
         <section id="exam-plan-settings" hidden={!expanded}>
           <div className="exam-row">
-            <h2>
+            <h2 ref={settingsHeading} tabIndex={-1}>
               {mock
                 ? goal === "quick"
                   ? "快练设置"
@@ -965,6 +974,38 @@ export function Blueprint({
           )}
         </section>
       </div>
+      <details className="exam-final-scope">
+        <summary>
+          核对范围 · {batch.sources.length} 份资料
+          {batch.sources.length === 1
+            ? " · " + pages(batch.input.sources[0])
+            : ` · 已读 ${used}/${selected} 页`}
+          {mock
+            ? ` · ${plan.minutes || "待定"} 分钟 · ${count || "待定"} 套`
+            : ` · ${plan.topics.length} 章`}
+        </summary>
+        <Scope batch={batch} />
+        <p>已选主题 · {plan.topics.join("、") || "未选择"}</p>
+        <div className="exam-row">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => topicHeading.current?.focus()}
+          >
+            调整主题
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setCustomize(true);
+              requestAnimationFrame(() => settingsHeading.current?.focus());
+            }}
+          >
+            {mock ? "调整试卷设置" : "调整讲义设置"}
+          </Button>
+        </div>
+      </details>
       <div className="exam-actions">
         <small>
           {draft

@@ -3,28 +3,106 @@ import { ChoiceBar, StudyPanel } from "../components/studio/workspace";
 import { useEffect, useState } from "react";
 
 const durations = ["15", "25", "45"] as const;
+type Minutes = (typeof durations)[number];
+type Clock = { minutes: Minutes; remaining: number; end: number | null };
+const clockKey = "salistudy:focus-clock:v1";
+const resetClock = (minutes: Minutes): Clock => ({
+  minutes,
+  remaining: Number(minutes) * 60,
+  end: null,
+});
+
+export function clearFocusClock() {
+  try {
+    sessionStorage.removeItem(clockKey);
+  } catch {
+    // Storage can be disabled. The in-memory clock still works.
+  }
+}
+
+function secondsLeft(clock: Clock) {
+  return clock.end === null
+    ? clock.remaining
+    : Math.min(
+        clock.remaining,
+        Math.max(0, Math.ceil((clock.end - Date.now()) / 1000)),
+      );
+}
+
+function readClock(accountId?: string): Clock {
+  if (accountId) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(clockKey) ?? "null");
+      if (
+        saved?.accountId === accountId &&
+        durations.includes(saved.minutes) &&
+        Number.isInteger(saved.remaining) &&
+        saved.remaining >= 0 &&
+        saved.remaining <= Number(saved.minutes) * 60 &&
+        (saved.end === null ||
+          (Number.isSafeInteger(saved.end) && saved.end > 0))
+      ) {
+        const remaining = secondsLeft(saved);
+        return {
+          minutes: saved.minutes,
+          remaining,
+          end: remaining ? saved.end : null,
+        };
+      }
+    } catch {
+      // Invalid or blocked session storage starts a fresh clock.
+    }
+  }
+  return resetClock("25");
+}
+
 export function FocusClock({
   active,
+  accountId,
   onOpen,
 }: {
   active: boolean;
+  accountId?: string;
   onOpen: () => void;
 }) {
-  const [minutes, setMinutes] = useState<(typeof durations)[number]>("25");
+  // The parent remounts this component whenever the confirmed account changes.
+  const [clock, setClock] = useState(() => readClock(accountId));
+  const { minutes, end } = clock;
   const sessionLength = Number(minutes) * 60;
-  const [remaining, setRemaining] = useState(sessionLength);
-  const [end, setEnd] = useState<number | null>(null);
+  const [remaining, setRemaining] = useState(clock.remaining);
+  const change = (next: Clock) => {
+    setRemaining(next.remaining);
+    setClock(next);
+  };
   useEffect(() => {
-    if (end === null) return;
+    if (!accountId) return;
+    if (clock.minutes === "25" && !clock.end && clock.remaining === 1500) {
+      clearFocusClock();
+      return;
+    }
+    try {
+      // Persist only transitions. Running time always comes from the deadline.
+      sessionStorage.setItem(clockKey, JSON.stringify({ accountId, ...clock }));
+    } catch {
+      clearFocusClock();
+    }
+  }, [clock, accountId]);
+  useEffect(() => {
+    if (clock.end === null) return;
     const tick = () => {
-      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      const seconds = secondsLeft(clock);
       setRemaining(seconds);
-      if (!seconds) setEnd(null);
+      if (!seconds)
+        setClock({ minutes: clock.minutes, remaining: 0, end: null });
     };
     tick();
     const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [end]);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [clock]);
   const time = [Math.floor(remaining / 60), remaining % 60]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
@@ -56,8 +134,7 @@ export function FocusClock({
             label: value + " 分钟",
           }))}
           onChange={(value) => {
-            setMinutes(value);
-            setRemaining(Number(value) * 60);
+            change(resetClock(value));
           }}
         />
       }
@@ -111,11 +188,15 @@ export function FocusClock({
         <button
           type="button"
           onClick={() => {
-            if (end) setEnd(null);
+            if (end)
+              change({ minutes, end: null, remaining: secondsLeft(clock) });
             else {
               const duration = remaining || sessionLength;
-              setRemaining(duration);
-              setEnd(Date.now() + duration * 1000);
+              change({
+                minutes,
+                remaining: duration,
+                end: Date.now() + duration * 1000,
+              });
             }
           }}
         >
@@ -127,13 +208,7 @@ export function FocusClock({
                 ? "继续"
                 : "再来一轮"}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEnd(null);
-            setRemaining(sessionLength);
-          }}
-        >
+        <button type="button" onClick={() => change(resetClock(minutes))}>
           重置
         </button>
       </div>

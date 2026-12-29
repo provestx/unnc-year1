@@ -382,6 +382,56 @@
   > .material-direct-practice:hover:not(:disabled) {
   background: var(--academic-primary-hover);
 }
+#workbench-main #owned-material-library .material-directory-row-actions {
+  gap: 8px;
+}
+#workbench-main #owned-material-library .material-direct-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  color: var(--academic-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-md, 8px);
+}
+#workbench-main #owned-material-library .material-direct-open[aria-disabled] {
+  opacity: 0.55;
+}
+#workbench-main #owned-material-library .material-direct-open[href]:hover {
+  background: var(--academic-ice);
+}
+#workbench-main
+  #owned-material-library
+  .material-directory-row-actions
+  > .material-direct-practice {
+  min-height: 44px;
+  gap: 6px;
+  justify-content: center;
+}
+@media (max-width: 768px) {
+  #workbench-main
+    #owned-material-library
+    .material-directory-row-actions
+    > button:first-child {
+    flex-basis: 100%;
+  }
+  #workbench-main
+    #owned-material-library
+    .material-directory-row-actions
+    > :is(.material-direct-open, .material-direct-practice) {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    padding-inline: 5px;
+    margin: 0;
+    font-size: 14px;
+  }
+}
 .material-batch-management {
   margin: 12px 0;
   border-bottom: 1px solid var(--border);
