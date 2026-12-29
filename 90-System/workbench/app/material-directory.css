@@ -416,6 +416,11 @@
 @media (max-width: 768px) {
   #workbench-main
     #owned-material-library
+    .material-directory-row-actions:has(.material-direct-open) {
+    gap: 6px 8px;
+  }
+  #workbench-main
+    #owned-material-library
     .material-directory-row-actions
     > button:first-child {
     flex-basis: 100%;

@@ -69,7 +69,7 @@ try {
       return route.continue();
     },
   );
-  const start = button("开始个人练习");
+  const start = button(/^开始作答 · \d+ 题$/);
   await start.waitFor();
   await start.evaluate((el) => {
     el.click();

@@ -106,6 +106,8 @@ export function ContinueLearning({
             !entry.summary.readOnly &&
             entry.summary.followupState !== "ended" &&
             entry.summary.sourceAvailable &&
+            (!entry.summary.continuation ||
+              entry.summary.continuation.action === "resume") &&
             (entry.summary.followupState === "paused" ||
               entry.summary.answeredQuestions +
                 (entry.summary.dontKnowQuestions ?? 0) <

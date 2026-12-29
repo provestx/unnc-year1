@@ -201,7 +201,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     mimeType: "image/png",
     buffer: Buffer.from(screenshotPng()),
   });
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.getByRole("alert").filter({ hasText: "HTTP 429" }).waitFor();
   assert.equal(await page.locator("input[type=file]").isDisabled(), false);
   assert.match(
@@ -212,7 +212,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     await page.getByRole("alert").textContent(),
     /AI 额度|像素|清理/,
   );
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.getByRole("alert").filter({ hasText: "HTTP 503" }).waitFor();
   assert.equal(await page.locator("input[type=file]").isDisabled(), true);
   assert.match(
@@ -229,7 +229,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     true,
   );
   assert.equal(
-    await page.getByRole("checkbox", { name: "同时生成练习题" }).isDisabled(),
+    await page.getByRole("checkbox", { name: "识别扫描页文字与整理资料" }).isDisabled(),
     true,
   );
   assert.match(
@@ -246,7 +246,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     mimeType: "image/png",
     buffer: Buffer.from(screenshotPng()),
   });
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.getByRole("alert").filter({ hasText: "HTTP 403" }).waitFor();
   assert.equal(await page.locator("input[type=file]").isDisabled(), false);
   assert.equal(
@@ -256,7 +256,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     false,
   );
   assert.equal(
-    await page.getByRole("checkbox", { name: "同时生成练习题" }).isDisabled(),
+    await page.getByRole("checkbox", { name: "识别扫描页文字与整理资料" }).isDisabled(),
     false,
   );
   assert.equal(
@@ -268,7 +268,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     mimeType: "image/png",
     buffer: Buffer.from(screenshotPng().subarray(0, 16)),
   });
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.getByRole("alert").filter({ hasText: "HTTP 422" }).waitFor();
   const alert = await page.getByRole("alert").textContent();
   assert.match(alert, /错误编号/);
@@ -291,9 +291,9 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
       mimeType,
       buffer: Buffer.from(screenshotPng()),
     });
-    await page.getByRole("checkbox", { name: "同时生成练习题" }).check();
+    await page.getByRole("checkbox", { name: "识别扫描页文字与整理资料" }).check();
     loseResponse = mimeType === "image/x-png";
-    await page.getByRole("button", { name: "上传并加入队列" }).click();
+    await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
     if (mimeType === "image/x-png") {
       await page
         .getByRole("alert")
@@ -324,7 +324,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     buffer: Buffer.from(active),
   });
   const beforeUnsafe = trace.length;
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.getByRole("alert").filter({ hasText: "UNSAFE_OUTPUT" }).waitFor();
   assert.match(
     await page.getByRole("alert").textContent(),
@@ -341,7 +341,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
       ),
     ),
   });
-  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/ }).click();
   await page.waitForFunction(() => Boolean(document.body.dataset.queued));
   assert.equal(trace.length, 9);
   assert.equal(trace.filter((row) => row.status === 200).length, 6);

@@ -87,7 +87,7 @@ try {
     buffer: Buffer.from("SYNTHETIC"),
   });
   await dialog
-    .getByRole("button", { name: "上传并加入队列", exact: true })
+    .getByRole("button", { name: "直接保存到课程", exact: true })
     .click();
   // The request is still gated: feedback and unrelated actions cannot wait for it.
   await dialog

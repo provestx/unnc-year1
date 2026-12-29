@@ -34,7 +34,7 @@ export function MaterialDirectoryLabel({
           </time>
         </small>
       </span>
-      <span className="material-library-open">查看资料</span>
+      <span className="material-library-open">资料详情</span>
     </>
   );
 }

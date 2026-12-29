@@ -698,7 +698,7 @@ test(
     const { page, control } = await subject(t);
     await selected(page, "SYNTHETIC_SCOPE_SELECTED.pdf");
     const upload = page.getByRole("button", {
-      name: "上传并加入队列",
+      name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
       exact: true,
     });
     await upload.scrollIntoViewIfNeeded();

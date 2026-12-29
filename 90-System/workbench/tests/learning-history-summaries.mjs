@@ -11,6 +11,7 @@ import {
   answered,
   mutation,
   op,
+  syntheticGrade,
 } from "./stage3-learning-fixture.mjs";
 const { Miniflare, Log, LogLevel } = createRequire(import.meta.url)(
   "miniflare",
@@ -38,6 +39,132 @@ function withMetadata(f, resolve) {
     },
   });
 }
+
+test("history counts only the owner's current, confirmed, usable and unpassed followups", async (t) => {
+  let verdict = "partial",
+    prompt = "Which synthetic condition did you miss?";
+  const f = await setup(t, {
+    async send(request) {
+      const output = syntheticGrade(request);
+      for (const item of output.items) {
+        if (request.guided) item.keyPoints = ["The synthetic condition"];
+        else {
+          item.verdict = verdict;
+          item.errorKind = verdict === "partial" ? "minor" : "core";
+          item.nextPrompt = prompt;
+        }
+      }
+      return { output, usage: { inputTokens: 20, outputTokens: 10 } };
+    },
+  });
+  const service = withMetadata(f);
+  const historyWithCounts = () =>
+    service.readHistory(f.alice, 50, true, false, undefined, true, true);
+  async function grade(saved) {
+    const operation = mutation(saved);
+    await service.requestGrade(f.alice, operation);
+    const result = await service.executeGrade(
+      f.alice,
+      saved.sessionId,
+      operation.operationId,
+    );
+    assert.equal(result.state, "complete");
+  }
+  async function compare(id, expected) {
+    const history = await historyWithCounts();
+    const { summary } = history.find((row) => row.sessionId === id);
+    const { candidates } = await service.readFollowupRound(f.alice, id);
+    assert.equal(candidates.length, expected);
+    assert.equal(summary.availableFollowups, expected);
+    for (const candidate of candidates) {
+      assert.ok(!JSON.stringify(history).includes(candidate.basis.answerId));
+      assert.ok(!JSON.stringify(history).includes(candidate.feedback));
+    }
+    return candidates;
+  }
+  const first = await answered(f);
+  await grade(first);
+  const database = f.repository.db;
+  const prepare = database.prepare.bind(database);
+  let eligibilityReads = 0;
+  database.prepare = (sql) => {
+    if (sql.includes("WITH graded AS")) eligibilityReads++;
+    return prepare(sql);
+  };
+  const legacy = await service.readHistory(
+    f.alice,
+    50,
+    true,
+    false,
+    undefined,
+    true,
+  );
+  assert.equal("availableFollowups" in legacy[0].summary, false);
+  assert.equal(eligibilityReads, 0);
+  const current = await historyWithCounts();
+  assert.equal(current[0].summary.availableFollowups, 1);
+  assert.equal(eligibilityReads, 1);
+  await compare(first.sessionId, 1);
+  verdict = "incorrect";
+  const second = await answered(f);
+  await grade(second);
+  await compare(first.sessionId, 0);
+  // The later grade supersedes this answer even if it is on another page.
+  const page = (before) =>
+    service.readHistory(f.alice, 1, true, false, before, true, true);
+  const [one] = await page();
+  const [two] = await page({
+    updatedAt: one.updatedAt,
+    sessionId: one.sessionId,
+  });
+  assert.deepEqual(
+    Object.fromEntries(
+      [one, two].map(({ sessionId, summary }) => [
+        sessionId,
+        summary.availableFollowups,
+      ]),
+    ),
+    { [first.sessionId]: 0, [second.sessionId]: 1 },
+  );
+  const [candidate] = await compare(second.sessionId, 1);
+  const guided = await service.open(f.alice, {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  });
+  const saved = await service.saveAnswer(f.alice, {
+    ...mutation(guided),
+    questionId: candidate.questionId,
+    answer: "The synthetic condition",
+  });
+  await grade(saved);
+  await compare(second.sessionId, 0);
+  const unknown = await service.open(f.alice, {
+    operationId: op(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  await service.saveAnswer(f.alice, {
+    ...mutation(unknown),
+    questionId: "SYN-Q1",
+    answerKind: "dont_know",
+    answer: "",
+  });
+  await compare(unknown.sessionId, 0);
+  prompt = "This is not a question.";
+  const unusable = await answered(f);
+  await grade(unusable);
+  await compare(unusable.sessionId, 0);
+  assert.deepEqual(await service.readHistory(f.bob, 50, true), []);
+  f.eligible(false);
+  const unavailable = await historyWithCounts();
+  assert.ok(
+    unavailable.every(
+      (entry) => entry.summary.availableFollowups === undefined,
+    ),
+  );
+  assert.equal(f.counters.sends, 4);
+});
 
 test("history omits only exactly duplicated grade items and validates reconstructed records", async (t) => {
   const f = await setup(t);

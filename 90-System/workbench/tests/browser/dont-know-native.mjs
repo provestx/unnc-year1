@@ -138,7 +138,7 @@ try {
         .getByText("本轮 4 题 · 可用 4 题", { exact: true })
         .waitFor();
       await preparation
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .click();
       await field(1).waitFor();
 

@@ -496,6 +496,7 @@ export type LearningHistorySummary = {
   followupPrompt?: string;
   followupState?: FollowupState;
   incorrectQuestions?: number;
+  availableFollowups?: number;
   understandingPage?: number;
   understandingTopic?: string;
   understandingAssistance?: Answer["condition"];
@@ -524,6 +525,7 @@ export type LearningHistorySnapshot = {
   followupPrompt?: string;
   followupState?: FollowupState;
   incorrectQuestions?: number;
+  availableFollowups?: number;
   understandingPage?: number;
   understandingTopic?: string;
   understandingAssistance?: Answer["condition"];
@@ -666,6 +668,7 @@ export interface LearningRepository {
       materialVersionId?: string;
       cursor?: FollowupHistoryCursor;
       activeOnly?: boolean;
+      includeFollowups?: boolean;
       before?: { updatedAt: string; sessionId: string };
     },
   ): Promise<readonly LearningHistorySnapshot[]>;

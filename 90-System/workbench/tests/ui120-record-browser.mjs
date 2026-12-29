@@ -81,7 +81,7 @@ try {
           .first()
           .innerText()
       ).trim(),
-      "开始练习",
+      "选择题目",
     );
   }
   assert.equal(
@@ -96,7 +96,7 @@ try {
     await materialSearch.evaluate((el) => el === document.activeElement),
   );
   await picker.selectOption(source.materialVersionId);
-  await button("开始个人练习").click();
+  await button(/^开始作答 · \d+ 题$/).click();
   await visibleEditor("scroll");
   await button("单题聚焦").click();
   await visibleEditor("focus");

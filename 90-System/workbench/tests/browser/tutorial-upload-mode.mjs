@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { chromium } from "playwright";
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 import { screenshotPng } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
@@ -46,6 +47,21 @@ function App(){const[tutorial,setTutorial]=useState(false);window.setTutorial=se
     format: "iife",
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "pdfjs-cmaps",
+        setup(build) {
+          const plugin = pdfjsCmapsPlugin();
+          build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+            path: "pdfjs-cmaps",
+            namespace: "cmaps",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+            contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+          }));
+        },
+      },
+    ],
     nodePaths: [app + "/node_modules"],
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -80,14 +96,26 @@ function App(){const[tutorial,setTutorial]=useState(false);window.setTutorial=se
     });
     await page.goto(origin + "/?" + mode);
     await page.locator("input[type=file]").waitFor();
-    const choice = page.getByRole("checkbox", { name: /同时生成练习题/ });
+    const choice = page.getByRole("checkbox", {
+      name: /识别扫描页文字与整理资料/,
+    });
     const toggle = async (value) => {
       await page.evaluate((next) => window.setTutorial(next), value);
       await page.waitForTimeout(30);
     };
     if (mode !== "schedule") {
       assert.equal(await choice.isChecked(), false);
+      assert.ok(
+        await page
+          .getByRole("button", { name: "直接保存到课程", exact: true })
+          .isVisible(),
+      );
       await choice.check();
+      assert.ok(
+        await page
+          .getByRole("button", { name: "上传并识别", exact: true })
+          .isVisible(),
+      );
       await toggle(true);
       assert.equal(await choice.isChecked(), true);
       assert.equal(await choice.isDisabled(), true);
@@ -109,7 +137,15 @@ function App(){const[tutorial,setTutorial]=useState(false);window.setTutorial=se
       buffer: Buffer.from(screenshotPng()),
     });
     await page
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", {
+        name:
+          mode === "schedule"
+            ? "上传并加入队列"
+            : mode === "pending"
+              ? "直接保存到课程"
+              : "上传并识别",
+        exact: true,
+      })
       .click();
     if (mode === "background") {
       await page.waitForFunction(

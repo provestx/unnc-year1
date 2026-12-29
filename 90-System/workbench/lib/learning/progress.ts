@@ -15,6 +15,7 @@ export type LearningProgress = {
     | "partial";
   title: string;
   detail: string;
+  needsReview?: boolean;
 };
 
 // These labels describe only a previously validated persisted session. An
@@ -54,8 +55,49 @@ export function learningProgress(
       title: "正在确认批改请求",
       detail: "正在等待服务端确认，请保留本页；本次批改的阶段尚未确认。",
     };
+  if ((!job || job.state === "complete") && session?.answers) {
+    const latest = new Map(
+      session.answers.map((answer) => [answer.questionId, answer]),
+    );
+    const answers = [...latest.values()];
+    const failed = job?.validatedGrade?.failures?.filter(
+      (item) => latest.get(item.questionId)?.answerId === item.answerId,
+    );
+    const needsReview =
+      answers.filter((answer) => answer.grade && !hasConfirmedGrade(answer))
+        .length + (failed?.length ?? 0);
+    if (needsReview) {
+      const confirmed = answers.filter(hasConfirmedGrade).length;
+      return {
+        phase: "partial",
+        needsReview: true,
+        title: confirmed
+          ? `${confirmed} 题反馈已确认，${needsReview} 题待核对`
+          : "批改反馈待核对",
+        detail: "原答已保存。异常反馈不计入已批改题数，不会自动重新批改。",
+      };
+    }
+    if (!job || answers.some((answer) => answer.text.trim() && !answer.grade))
+      return null;
+    if (
+      session.source?.questions.some(
+        (q) => !hasConfirmedGrade(latest.get(q.questionId)),
+      )
+    ) {
+      if (!answers.some(hasConfirmedGrade)) return null;
+      return {
+        phase: "partial",
+        title: "已保存部分题目反馈",
+        detail: "不会、未作答与待批改分别保留；未展示的反馈不表示答对。",
+      };
+    }
+  }
   if (!job) return null;
-  if (job.state === "complete" && job.validatedGrade?.failures?.length) {
+  if (
+    job.state === "complete" &&
+    !session?.answers &&
+    job.validatedGrade?.failures?.length
+  ) {
     const valid = job.validatedGrade.items.filter((grade) =>
       hasConfirmedGrade({ grade }),
     ).length;
@@ -67,31 +109,6 @@ export function learningProgress(
       detail:
         "已写答案仍保留，异常题没有被当作未作答或答错；系统不会自动重新批改。",
     };
-  }
-  if (job.state === "complete" && session?.answers) {
-    const latest = new Map<string, LearningSession["answers"][number]>();
-    for (const answer of session.answers) latest.set(answer.questionId, answer);
-    if (
-      [...latest.values()].some((answer) => answer.grade?.formatIssues?.length)
-    )
-      return {
-        phase: "partial",
-        title: "批改反馈待核对",
-        detail: "异常反馈不计入已批改题数。原答已保存，可在报告中核对。",
-      };
-    if (
-      [...latest.values()].some((answer) => answer.text.trim() && !answer.grade)
-    )
-      return null;
-    if (
-      session.source &&
-      session.source.questions.some((q) => !latest.get(q.questionId)?.grade)
-    )
-      return {
-        phase: "partial",
-        title: "已保存部分题目反馈",
-        detail: "不会、未作答与待批改分别保留；未展示的反馈不表示答对。",
-      };
   }
   if (
     job.state === "unknown" ||

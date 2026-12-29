@@ -132,7 +132,7 @@ test(
     holdInitial = false;
     releaseInitial();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor();
     await guide
       .getByRole("heading", { name: "开始本轮练习", exact: true })
@@ -166,7 +166,7 @@ test(
     );
     holdUpload = true;
     await upload
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: "上传并识别", exact: true })
       .click();
     await upload
       .getByRole("heading", { name: "正在上传", exact: true })

@@ -216,7 +216,9 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.6;
-  scroll-margin-top: calc(var(--recall-action-height, 100px) + 24px);
+  scroll-margin-top: calc(
+    var(--studio-chrome, 0px) + var(--recall-switch-height, 0px) + 16px
+  );
 }
 
 .recall-answer-page .recall-question-prompt {
@@ -529,12 +531,6 @@
   padding: 12px 0;
   border-bottom: 1px solid var(--border, #e3e1d9);
 }
-@media (max-width: 700px) {
-  .recall-answer-page .recall-floating-actions {
-    position: static;
-  }
-}
-
 .recall-view-switch {
   display: flex;
   flex-wrap: wrap;
@@ -573,10 +569,19 @@
     justify-content: center;
     padding-inline: 4px;
   }
-  .recall-answer-page .recall-question-number {
-    scroll-margin-top: 16px;
+  .recall-answer-page .recall-floating-actions {
+    padding: 6px 8px;
+    gap: 4px;
+    justify-content: space-between;
   }
-  .recall-answer-page .recall-floating-actions,
+  .recall-answer-page .recall-floating-actions .recall-grade-button {
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .recall-action-count {
+    min-width: 0;
+  }
+  .recall-answer-page:has(textarea:focus) .recall-floating-actions,
   .recall-answer-page:focus-within:has(textarea:focus) .recall-view-switch {
     position: static;
   }
@@ -613,9 +618,6 @@
   min-height: 44px;
 }
 @media (max-width: 768px) {
-  .recall-answer-page:has([data-focus-mode]) .recall-question-number {
-    scroll-margin-top: 148px;
-  }
   .recall-answer-page .recall-view-switch {
     gap: 4px;
   }

@@ -311,11 +311,15 @@ function BoundPrivateLearningPanel({
     accountId,
     history,
   });
+  const [checkedFollowups, setCheckedFollowups] = useState(
+    () => new Map<LearningHistory[number], number>(),
+  );
   if (
     historyIdentity.accountId !== accountId ||
     historyIdentity.history !== history
   ) {
     setHistoryIdentity({ accountId, history });
+    setCheckedFollowups(new Map());
     setOlderHistory([]);
     setOlderCursor(null);
     setOlderExhausted(false);
@@ -341,6 +345,7 @@ function BoundPrivateLearningPanel({
           sessionId: last.sessionId,
         },
         controller.signal,
+        presentation === "history",
       );
       if (
         controller.signal.aborted ||
@@ -563,7 +568,13 @@ function BoundPrivateLearningPanel({
     const completed = archives.completed();
     void reconcileRead(
       beginHistoryRead,
-      () => scope.client.history(),
+      () =>
+        scope.client.history(
+          false,
+          undefined,
+          undefined,
+          presentation === "history",
+        ),
       () => !signal.aborted && historyRead === scope.historyRead,
     )
       .then((rows) => {
@@ -585,6 +596,7 @@ function BoundPrivateLearningPanel({
     csrfToken,
     materialVersionId,
     beginHistoryRead,
+    presentation,
     suspended,
     archives,
   ]);
@@ -664,7 +676,13 @@ function BoundPrivateLearningPanel({
     try {
       const rows = await reconcileRead(
         beginHistoryRead,
-        () => scope.client.history(),
+        () =>
+          scope.client.history(
+            false,
+            undefined,
+            undefined,
+            presentation === "history",
+          ),
         current,
       );
       if (current()) {
@@ -994,6 +1012,9 @@ function BoundPrivateLearningPanel({
             result.session.source.selection.materialVersionId
               ? {
                   ...prior.summary,
+                  // This revision has not been checked against newer feedback
+                  // and passed drills in other rounds.
+                  availableFollowups: undefined,
                   ...learningAnswerCounts(result.session),
                   status: learningHistoryStatus(result.session),
                   ...(prior.summary.continuation
@@ -1415,6 +1436,8 @@ function BoundPrivateLearningPanel({
             ((!drillHistory || entry.mode === "drill") &&
               (showDeleted || entry.state !== "archived")),
         );
+  const followupCount = (entry: LearningHistory[number]) =>
+    checkedFollowups.get(entry) ?? entry.summary?.availableFollowups;
   const startHistoryFollowup = async (entry: LearningHistory[number]) => {
     const scope = scopeRef.current;
     if (
@@ -1426,6 +1449,7 @@ function BoundPrivateLearningPanel({
     )
       return;
     const id = entry.sessionId;
+    const checkOnly = followupCount(entry) === undefined;
     const current = () =>
       scopeRef.current === scope &&
       !scope.controller.signal.aborted &&
@@ -1437,6 +1461,10 @@ function BoundPrivateLearningPanel({
         entry.summary.materialVersionId,
       );
       if (!current()) return;
+      if (checkOnly || !candidates.length)
+        setCheckedFollowups((previous) =>
+          new Map(previous).set(entry, candidates.length),
+        );
       if (!candidates.length) {
         setFollowupRead({
           id,
@@ -1445,7 +1473,7 @@ function BoundPrivateLearningPanel({
         return;
       }
       setFollowupRead(undefined);
-      onFollowup(candidates[0].basis);
+      if (!checkOnly) onFollowup(candidates[0].basis);
     } catch {
       if (current())
         setFollowupRead({ id, message: "错题暂时无法读取，请重试。" });
@@ -1674,6 +1702,32 @@ function BoundPrivateLearningPanel({
       : searchedHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   const available = initial?.questions.length ?? 0;
+  const resumePractice =
+    presentation === "practice" &&
+    !practiceSessionId &&
+    theme.key === "recall" &&
+    initial &&
+    historyState === "ready"
+      ? scopedHistory.find(
+          (entry) =>
+            entry.state === "active" &&
+            (entry.mode === "recall" || !entry.mode) &&
+            !needsArchiveRecovery(entry) &&
+            entry.summary?.materialVersionId === initial.materialVersionId &&
+            entry.summary.sourceAvailable &&
+            !entry.summary.readOnly &&
+            entry.summary.continuation?.action === "resume" &&
+            [
+              "awaiting_answers",
+              "awaiting_grade",
+              "partial",
+              "not_known",
+            ].includes(entry.summary.continuation.status) &&
+            entry.summary.answeredQuestions +
+              (entry.summary.dontKnowQuestions ?? 0) >
+              0,
+        )
+      : undefined;
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
   if (
@@ -1888,6 +1942,19 @@ function BoundPrivateLearningPanel({
             选择本轮题目 · 可用 {available} 题
             {available > 20 ? "（每轮最多 20 题）" : ""}
           </legend>
+          {resumePractice && (
+            <div className="learning-resume-practice">
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => void restoreHistory(resumePractice.sessionId)}
+              >
+                <ControlIcon icon={Pencil} />
+                继续上次作答
+              </button>
+              <span>{resumePractice.summary?.continuation?.detail}</span>
+            </div>
+          )}
           <div
             className="learning-round-options"
             role="group"
@@ -1959,9 +2026,15 @@ function BoundPrivateLearningPanel({
             <ControlIcon icon={Play} />
             <ActionPendingLabel
               pending={busy && operationRoute === "open"}
-              pendingLabel={`正在${theme.startButton}…`}
+              pendingLabel={
+                theme.key === "recall"
+                  ? "正在准备作答…"
+                  : `正在${theme.startButton}…`
+              }
             >
-              {theme.startButton}
+              {theme.key === "recall"
+                ? `开始作答 · ${selected.length} 题`
+                : theme.startButton}
             </ActionPendingLabel>
           </button>
           <details ref={questionList} className="learning-question-list">
@@ -2424,14 +2497,17 @@ function BoundPrivateLearningPanel({
                 <div className="history-row-actions">
                   {historyOnly &&
                     onFollowup &&
-                    entry.mode === "recall" &&
+                    (entry.mode === "recall" || !entry.mode) &&
                     entry.state === "active" &&
                     entry.summary?.sourceAvailable &&
                     !entry.summary.readOnly &&
-                    Boolean(
-                      entry.summary.incorrectQuestions ||
-                      entry.summary.dontKnowQuestions,
-                    ) && (
+                    (followupCount(entry) === undefined
+                      ? Boolean(
+                          entry.summary.gradedQuestions ||
+                          entry.summary.hasFeedback ||
+                          entry.summary.incorrectQuestions,
+                        )
+                      : followupCount(entry)! > 0) && (
                       <button
                         type="button"
                         disabled={
@@ -2443,8 +2519,10 @@ function BoundPrivateLearningPanel({
                         <ControlIcon icon={Pencil} />
                         {followupRead?.id === entry.sessionId &&
                         !followupRead.message
-                          ? "正在读取错题…"
-                          : "错题追问"}
+                          ? "正在核对追问资格…"
+                          : followupCount(entry) === undefined
+                            ? "核对追问资格"
+                            : `继续追问 · ${followupCount(entry)} 题`}
                       </button>
                     )}
                   {followupRead?.id === entry.sessionId &&
@@ -2502,9 +2580,15 @@ function BoundPrivateLearningPanel({
                       void restoreHistory(entry.sessionId, true, true);
                     }}
                   >
-                    {["partial", "not_known"].includes(
-                      entry.summary?.status ?? "",
-                    ) ? (
+                    {entry.summary?.status === "not_known" &&
+                    entry.mode !== "drill" ? (
+                      <>
+                        <ControlIcon icon={Eye} />
+                        回看原题
+                      </>
+                    ) : ["partial", "not_known"].includes(
+                        entry.summary?.status ?? "",
+                      ) ? (
                       <>
                         <ControlIcon icon={Eye} />
                         查看本轮结果

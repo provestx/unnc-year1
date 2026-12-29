@@ -554,6 +554,7 @@ export function ProcessingQueue({
   const queueWindow = useRef({
     pages: Math.max(1, Math.ceil((page?.items.length ?? 0) / 20)),
     oldestId: page?.items.at(-1)?.intakeId ?? null,
+    nextCursor: page?.nextCursor ?? null,
   });
   const protectedSlots = useRef(
     new Map<string, { id: string; content: string }>(),
@@ -575,21 +576,32 @@ export function ProcessingQueue({
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
   const pendingVisibleRefresh = useRef(false);
+  // Keep one request for the next page across a background read. Its cursor
+  // belongs to the last accepted window and can change while the poll runs.
+  const moreRequested = useRef(false);
+  const [moreState, setMoreState] = useState<"idle" | "loading" | "error">(
+    "idle",
+  );
   // Only an explicit refresh needs a success announcement. A first read or
   // a background reconciliation should not displace the list or its receipt.
   const refreshRequested = useRef(false);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
+      if (cursor) {
+        if (reading.current !== null && moreRequested.current) return;
+        moreRequested.current = true;
+      }
+      if (!silent)
+        beginPending(() => {
+          setBusy(true);
+          if (cursor) setMoreState("loading");
+        });
       if (reading.current !== null) {
-        if (!silent) {
-          pendingVisibleRefresh.current = true;
-          beginPending(() => setBusy(true));
-        }
+        if (!silent && !cursor) pendingVisibleRefresh.current = true;
         return;
       }
       const request = ++revision.current;
       reading.current = request;
-      if (!silent) beginPending(() => setBusy(true));
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const confirmPage = beginPageRead();
@@ -600,6 +612,8 @@ export function ProcessingQueue({
             loaded < windowSize ? Math.min(50, windowSize - loaded) : 20;
           let next = await client.queue(cursor, batchSize(0));
           if (!mounted.current || request !== revision.current) return;
+          if (cursor && next.nextCursor === cursor)
+            throw new Error("Queue cursor did not advance");
           let pages = 1;
           const seenCursors = new Set<string>();
           // A poll must cover the already visible older rows. New uploads can
@@ -637,6 +651,7 @@ export function ProcessingQueue({
             pages++;
           }
           const nextWindow = {
+            nextCursor: next.nextCursor ?? null,
             pages: cursor
               ? queueWindow.current.pages + 1
               : Math.max(pages, Math.ceil(next.items.length / 20)),
@@ -690,8 +705,9 @@ export function ProcessingQueue({
             continue;
           }
           queueWindow.current = nextWindow;
-          setError("");
-          if (!silent) {
+          if (!cursor) setError("");
+          if (cursor || !next.nextCursor) setMoreState("idle");
+          if (!silent && !cursor) {
             setRefreshResult(
               refreshRequested.current
                 ? { tone: "status", message: "进度已更新" }
@@ -703,6 +719,10 @@ export function ProcessingQueue({
         }
       } catch {
         if (mounted.current && request === revision.current) {
+          if (cursor) {
+            setMoreState("error");
+            return;
+          }
           setError(
             "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
           );
@@ -718,9 +738,22 @@ export function ProcessingQueue({
       } finally {
         if (reading.current === request) reading.current = null;
         if (!mounted.current || request !== revision.current) return;
+        if (cursor) moreRequested.current = false;
         if (pendingVisibleRefresh.current) {
           pendingVisibleRefresh.current = false;
           void refresh();
+          return;
+        }
+        if (moreRequested.current) {
+          const next = queueWindow.current.nextCursor;
+          if (next) {
+            void refresh(next);
+            return;
+          }
+          // The poll already covered the end of the queue.
+          moreRequested.current = false;
+          setMoreState("idle");
+          setBusy(false);
           return;
         }
         if (!silent) setBusy(false);
@@ -737,6 +770,8 @@ export function ProcessingQueue({
     return () => {
       current = false;
       mounted.current = false;
+      moreRequested.current = false;
+      pendingVisibleRefresh.current = false;
       invalidateReads();
       onProtectionChange(false, []);
     };
@@ -1687,7 +1722,7 @@ export function ProcessingQueue({
         <StudioResponsiveSheet
           open
           title="核对本批保存"
-          description="包含筛选结果的所有页。仅保存下列原件，不生成练习题或待办。每份资料独立确认。"
+          description="包含已读取资料中符合筛选条件的所有页。仅保存下列原件，不生成练习题或待办。每份资料独立确认。"
           onOpenChange={(open) => {
             if (!open) closePreview();
           }}
@@ -1992,14 +2027,18 @@ export function ProcessingQueue({
             kind={hasActiveFilters ? "no-match" : "first-time"}
             title={
               items.length || hasActiveFilters
-                ? "当前筛选条件下暂时没有资料"
+                ? page.nextCursor
+                  ? `已读取的 ${items.length} 份资料中没有匹配项`
+                  : "当前筛选条件下暂时没有资料"
                 : background.entries.length
                   ? "上传完成后会在这里继续整理"
                   : "队列里还没有资料"
             }
             description={
               items.length || hasActiveFilters
-                ? "可以重置筛选或清空搜索关键词，查看全部资料的进度。"
+                ? page.nextCursor
+                  ? "可继续读取较早的资料，或调整筛选条件。"
+                  : "可以重置筛选或清空搜索关键词，查看全部资料的进度。"
                 : "在课程页选择课程并上传，资料会自动进入处理队列。"
             }
             action={
@@ -3007,13 +3046,28 @@ export function ProcessingQueue({
         )}
         {page?.nextCursor && (
           <div className="processing-more">
+            {normalizedSearch.length > 0 && visible.length > 0 && (
+              <p>目前仅搜索了已读取的 {items.length} 份资料。</p>
+            )}
+            {moreState === "error" && (
+              <p role="alert" className="processing-error">
+                较早的资料读取失败，已读取的资料和筛选条件仍保留。
+              </p>
+            )}
             <Button
               variant="outline"
               disabled={busy}
+              {...actionPendingProps(moreState === "loading", { spinner: "icon" })}
               onClick={() => void refresh(page.nextCursor!)}
             >
-              <ControlIcon icon={RefreshCw} />
-              读取更多资料
+              <RefreshCw
+                size={15}
+                aria-hidden="true"
+                className={moreState === "loading" ? "spin" : ""}
+              />
+              <ActionPendingLabel pending={moreState === "loading"} pendingLabel="正在读取更多资料…">
+                {moreState === "error" ? "重试读取更多资料" : "读取更多资料"}
+              </ActionPendingLabel>
             </Button>
           </div>
         )}

@@ -56,7 +56,7 @@ try {
       const panel = await f.openLearning(p, source, { start: false });
       held = true;
       const start = panel.getByRole("button", {
-        name: "开始个人练习",
+        name: /^开始作答 · \d+ 题$/,
         exact: true,
       });
       await start.click();

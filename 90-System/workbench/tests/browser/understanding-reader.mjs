@@ -95,7 +95,7 @@ test(
     const question = page.getByLabel("针对当前资料的问题");
     await question.waitFor();
     const send = page.getByRole("button", {
-      name: /^(解释这段资料|解释这句话|生成合成讲解)/,
+      name: /^(解释这段资料|解释这句话|生成演示讲解)/,
     });
     const jump = async (n) => {
       await page.getByLabel("跳转页码").fill(String(n));
@@ -140,8 +140,35 @@ test(
       .locator(".understanding-excerpt")
       .getByText(/已选择：Cholesterol/)
       .waitFor();
+    const reopen = async (readingPage) => {
+      page.once("dialog", (dialog) => dialog.accept());
+      await button("关闭资料操作").click();
+      await page
+        .getByRole("button")
+        .filter({ hasText: file.filename })
+        .first()
+        .click();
+      await button("帮我理解").click();
+      await page.getByText(readingPage + " / 12", { exact: true }).waitFor();
+      await page
+        .locator(".understanding-excerpt")
+        .getByText(/已选择：Cholesterol/)
+        .waitFor();
+      assert.match(
+        await page.locator(".understanding-citation").innerText(),
+        /将引用第 4 页/,
+      );
+      assert.equal(
+        await question.inputValue(),
+        "我正在看第 4 页，讲的是什么？",
+      );
+      assert.equal(await send.isEnabled(), true);
+      assert.equal(posts.length, 0);
+    };
+    await reopen(4);
     await button("固定这段原文").click();
     await jump(7);
+    await reopen(7);
     assert.equal(await send.isEnabled(), true);
     await page.getByText(/本次仍引用第 4 页/).waitFor();
     assert.equal(posts.length, 0);

@@ -131,7 +131,7 @@ try {
   assert.equal(await picker.locator("input:checked").count(), 0);
   assert.equal(
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .isDisabled(),
     true,
   );
@@ -159,7 +159,7 @@ try {
   });
   await page.getByRole("button", { name: "快速 3 题", exact: true }).click();
   await shot("short-setup-desktop");
-  await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
+  await page.getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true }).click();
   await page
     .getByRole("textbox", { name: "第 1 题作答", exact: true })
     .waitFor();

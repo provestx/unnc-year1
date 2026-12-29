@@ -1,6 +1,9 @@
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import type { LearningSession } from "../../lib/learning/domain";
-import { learningProgress } from "../../lib/learning/progress";
+import {
+  learningProgress,
+  type LearningProgress,
+} from "../../lib/learning/progress";
 
 export function LearningProgressStatus({
   session,
@@ -13,7 +16,21 @@ export function LearningProgressStatus({
   unconfirmedInput?: boolean;
   operationId?: string | null;
 }) {
-  const progress = learningProgress(session, { requestPending, operationId });
+  return (
+    <LearningProgressMessage
+      progress={learningProgress(session, { requestPending, operationId })}
+      unconfirmedInput={unconfirmedInput}
+    />
+  );
+}
+
+export function LearningProgressMessage({
+  progress,
+  unconfirmedInput = false,
+}: {
+  progress: LearningProgress | null;
+  unconfirmedInput?: boolean;
+}) {
   if (!progress) return null;
   return (
     <div
@@ -25,7 +42,7 @@ export function LearningProgressStatus({
     >
       <strong>{progress.title}</strong>
       {unconfirmedInput && <p>还有作答待确认保存。</p>}
-      <details className="learning-progress-details" open>
+      <details key={progress.phase} className="learning-progress-details" open>
         <DisclosureSummary>状态详情</DisclosureSummary>
         <p>{progress.detail}</p>
         {progress.phase === "complete" && !unconfirmedInput ? (

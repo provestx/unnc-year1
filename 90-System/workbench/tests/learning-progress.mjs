@@ -163,3 +163,33 @@ test("legacy end-wait flags do not imply that an uncertain request was unsent or
   assert.match(progress.detail, /额度待核对/);
   assert.doesNotMatch(progress.title + progress.detail, /未发送|额度不退|已扣/);
 });
+
+test("format issues and failed items only apply to the latest saved answer", () => {
+  const old = {
+    questionId: "Q1",
+    answerId: "old",
+    text: "Old",
+    grade: { formatIssues: [{}] },
+  };
+  const value = {
+    ...session("complete", "returned"),
+    answers: [old],
+    source: { questions: [{ questionId: "Q1" }] },
+  };
+  assert.equal(learningProgress(value).needsReview, true);
+  assert.equal(learningProgress({ ...value, job: null }).needsReview, true);
+  assert.equal(
+    learningProgress({ ...value, ...session("unknown", "possibly_sent") })
+      .phase,
+    "uncertain",
+  );
+  value.answers.push({ ...old, answerId: "new", grade: null });
+  assert.equal(learningProgress(value), null);
+  value.job.validatedGrade = {
+    items: [],
+    failures: [{ questionId: "Q1", answerId: "old" }],
+  };
+  assert.equal(learningProgress(value), null);
+  value.answers.at(-1).grade = { verdict: "correct" };
+  assert.equal(learningProgress(value).phase, "complete");
+});

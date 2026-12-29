@@ -129,7 +129,7 @@ try {
     );
   assert.deepEqual(
     controls.map(({ label }) => label),
-    ["新建课程", "考试", "处理队列", "搜索课程", "更多课程操作"],
+    ["新建课程", "备考", "处理队列", "搜索课程", "更多课程操作"],
   );
   assert.equal(new Set(controls.map((button) => button.top)).size, 1);
   assert.ok(
@@ -319,7 +319,7 @@ try {
   await sheet.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 568 });
   const filters = page.locator(".material-directory-filters");
-  const input = filters.getByLabel("搜索本人资料");
+  const input = filters.getByLabel("搜索资料", { exact: true });
   if (!(await input.isVisible())) await filters.locator("summary").click();
   await input.fill("ＤＯＣＸ native");
   await launch.waitFor();

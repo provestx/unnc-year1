@@ -13,6 +13,7 @@ import {
   learningHistoryStatus,
 } from "../../lib/learning/history-status";
 import { learningContinuation } from "../../lib/learning/continuation";
+import { followupFeedback } from "../../lib/learning/followup-context";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
@@ -163,6 +164,49 @@ type StoredOperation = {
   receipt: Receipt;
   evidence: Evidence;
 };
+
+// Rank across the owner's active rounds *before* limiting to one history
+// page or session. Otherwise an older answer could revive a completed drill.
+const followupEligibilitySQL = (forHistory = false) => `WITH graded AS (
+  SELECT s.rowid AS sessionRow,s.owner_id,s.session_id,s.revision,
+    json_extract(a.value,'$.answerId') AS answerId,
+    json_extract(a.value,'$.grade.verdict') AS verdict,
+    ROW_NUMBER() OVER (
+      PARTITION BY json_extract(s.payload,'$.source.selection.materialVersionId'),
+        json_extract(s.payload,'$.source.selection.setId'),json_extract(a.value,'$.questionId')
+      -- Receipt order identifies the feedback event; archive/restore updates
+      -- session.updated_at but must not revive superseded feedback.
+      ORDER BY (SELECT MAX(o.rowid) FROM private_learning_operations o,
+        json_each(o.evidence,'$.session.answers') prior
+        WHERE o.owner_id=s.owner_id AND o.session_id=s.session_id AND o.route='grade.complete'
+          AND json_extract(prior.value,'$.answerId')=json_extract(a.value,'$.answerId')
+          AND json_extract(prior.value,'$.grade') IS NOT NULL) DESC,
+        json_extract(a.value,'$.savedAt') DESC,s.rowid DESC,CAST(a.key AS INTEGER) DESC
+    ) AS rank
+  FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+  WHERE s.owner_id=? AND s.state='active' AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
+    AND json_extract(a.value,'$.grade') IS NOT NULL
+    ${
+      forHistory
+        ? `AND (json_extract(s.payload,'$.source.selection.materialVersionId'),
+      json_extract(s.payload,'$.source.selection.setId'),json_extract(a.value,'$.questionId')) IN (
+        SELECT json_extract(target.value,'$[0]'),json_extract(target.value,'$[1]'),q.value
+        FROM json_each(?) target,json_each(target.value,'$[2]') q
+      )`
+        : ""
+    }
+), passed AS MATERIALIZED (
+  SELECT done.owner_id,
+    json_extract(done.payload,'$.guided.basis.sessionId') AS parentSession,
+    json_extract(done.payload,'$.guided.basis.answerId') AS parentAnswer
+  FROM private_learning_sessions done
+  WHERE done.owner_id=? AND done.state='active' AND json_extract(done.payload,'$.guided.state')='passed'
+), eligible AS (
+  SELECT s.* FROM graded s
+  WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
+  AND NOT EXISTS (SELECT 1 FROM passed p WHERE p.owner_id=s.owner_id
+    AND p.parentSession=s.session_id AND p.parentAnswer=s.answerId)
+)`;
 
 // Canonical snapshots make readback independent of object property order.
 function json(value: unknown): string {
@@ -848,42 +892,18 @@ export class D1LearningRepository implements LearningRepository {
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
-          `
-      WITH graded AS (
-        SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
-          json_extract(a.value,'$.answerId') AS answerId,
-          json_extract(a.value,'$.grade.verdict') AS verdict,
-          ROW_NUMBER() OVER (
-            PARTITION BY json_extract(s.payload,'$.source.selection.materialVersionId'),
-              json_extract(s.payload,'$.source.selection.setId'),json_extract(a.value,'$.questionId')
-            -- Receipt order identifies the feedback event; archive/restore updates
-            -- session.updated_at but must not revive superseded feedback.
-            ORDER BY (SELECT MAX(o.rowid) FROM private_learning_operations o,
-              json_each(o.evidence,'$.session.answers') prior
-              WHERE o.owner_id=s.owner_id AND o.session_id=s.session_id AND o.route='grade.complete'
-                AND json_extract(prior.value,'$.answerId')=json_extract(a.value,'$.answerId')
-                AND json_extract(prior.value,'$.grade') IS NOT NULL) DESC,
-              json_extract(a.value,'$.savedAt') DESC,s.rowid DESC,CAST(a.key AS INTEGER) DESC
-          ) AS rank
-        FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
-        WHERE s.owner_id=? AND s.state='active' AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
-          AND json_extract(a.value,'$.grade') IS NOT NULL
-      )
-      SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
-      FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
-        AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
+          `${followupEligibilitySQL()}
+      SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,e.answerId
+      FROM eligible e JOIN private_learning_sessions s ON s.rowid=e.sessionRow AND s.owner_id=e.owner_id
+        WHERE (? IS NULL OR (s.session_id=? AND e.answerId=?))
         AND (? IS NULL OR json_extract(s.payload,'$.source.selection.materialVersionId')=?)
         AND (? IS NULL OR s.session_id=?)
-        AND (? IS NULL OR s.updated_at < ? OR (s.updated_at = ? AND s.session_id > ?) OR (s.updated_at = ? AND s.session_id = ? AND s.answerId > ?))
-        AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id AND done.state='active'
-
-          AND json_extract(done.payload,'$.guided.state')='passed'
-          AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
-          AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
-      ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
+        AND (? IS NULL OR s.updated_at < ? OR (s.updated_at = ? AND s.session_id > ?) OR (s.updated_at = ? AND s.session_id = ? AND e.answerId > ?))
+      ORDER BY s.updated_at DESC,s.session_id,e.answerId LIMIT 20
     `,
         )
         .bind(
+          ownerId,
           ownerId,
           basis?.sessionId ?? null,
           basis?.sessionId ?? null,
@@ -1305,6 +1325,7 @@ export class D1LearningRepository implements LearningRepository {
       materialVersionId?: string;
       cursor?: import("../../lib/learning/domain").FollowupHistoryCursor;
       activeOnly?: boolean;
+      includeFollowups?: boolean;
       before?: { updatedAt: string; sessionId: string };
     },
   ): Promise<readonly LearningHistorySnapshot[]> {
@@ -1372,7 +1393,9 @@ export class D1LearningRepository implements LearningRepository {
           .all<SessionRow & { item_indices: string | null }>(),
       );
       if (!result.success) throw unavailable();
-      return result.results.map((row) => {
+      const possible = new Map<string, Set<string>>();
+      const targets: [string, string, string[]][] = [];
+      const snapshots: LearningHistorySnapshot[] = result.results.map((row) => {
         let session: LearningSession;
         if (row.item_indices === null) session = this.decodeSession(row);
         else {
@@ -1397,6 +1420,32 @@ export class D1LearningRepository implements LearningRepository {
         }
         const { sessionId, revision, state, createdAt, updatedAt, mode } =
           session;
+        // Match readFollowupRound's latest graded answer for each question.
+        // Preserve old drafts without promoting them to a graded response.
+        const checkFollowups =
+          options?.includeFollowups &&
+          kind === "practice" &&
+          state === "active" &&
+          mode !== "drill" &&
+          mode !== "understanding";
+        if (checkFollowups) {
+          const ids = new Set<string>();
+          const questions: string[] = [];
+          for (const { questionId } of session.source.questions) {
+            const answer = session.answers.findLast(
+              (item) => item.questionId === questionId && item.grade,
+            );
+            if (answer && followupFeedback(session, answer.answerId)) {
+              ids.add(answer.answerId);
+              questions.push(questionId);
+            }
+          }
+          if (ids.size) {
+            possible.set(sessionId, ids);
+            const { materialVersionId, setId } = session.source.selection;
+            targets.push([materialVersionId, setId, questions]);
+          }
+        }
         return {
           entry: {
             sessionId,
@@ -1450,8 +1499,44 @@ export class D1LearningRepository implements LearningRepository {
               }
             : {}),
           ...learningAnswerCounts(session),
+          ...(checkFollowups && !possible.has(sessionId)
+            ? { availableFollowups: 0 }
+            : {}),
         };
       });
+      if (possible.size) {
+        // One bounded, ID-only read for the page. If qualification cannot be
+        // verified, keep history readable and leave its count unknown.
+        const candidates = await timeLearning("db_read", () =>
+          this.db
+            .prepare(
+              `${followupEligibilitySQL(true)}
+              SELECT session_id, revision, answerId FROM eligible
+              WHERE session_id IN (SELECT value FROM json_each(?))`,
+            )
+            .bind(
+              ownerId,
+              JSON.stringify(targets),
+              ownerId,
+              JSON.stringify([...possible.keys()]),
+            )
+            .all<{ session_id: string; revision: string; answerId: string }>(),
+        ).catch(() => null);
+        if (candidates?.success) {
+          for (const snapshot of snapshots) {
+            const { sessionId, revision } = snapshot.entry;
+            const ids = possible.get(sessionId);
+            if (ids)
+              snapshot.availableFollowups = candidates.results.filter(
+                (item) =>
+                  item.session_id === sessionId &&
+                  item.revision === revision &&
+                  ids.has(item.answerId),
+              ).length;
+          }
+        }
+      }
+      return snapshots;
     } catch {
       throw unavailable();
     }

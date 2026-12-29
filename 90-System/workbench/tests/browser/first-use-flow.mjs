@@ -204,12 +204,12 @@ test(
       .selectOption(course.courseId);
     assert.equal(
       await upload
-        .getByRole("checkbox", { name: /同时生成练习题/ })
+        .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
         .isChecked(),
       false,
     );
     await upload
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: "直接保存到课程", exact: true })
       .click();
     await page.locator(".processing-queue").waitFor();
     const intakeId = new URL(page.url()).searchParams.get("intake");
@@ -258,10 +258,10 @@ test(
       .getByRole("button", { name: "重新生成回忆题", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor({ timeout: 45000 });
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     const first = page.getByRole("textbox", {
       name: "第 1 题作答",
@@ -342,7 +342,7 @@ test(
       .waitFor();
     await material.getByRole("button", { name: "练习本资料", exact: true }).click();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     await first.waitFor();
     const original = (await api("learning/session?sessionId=" + sessionId))

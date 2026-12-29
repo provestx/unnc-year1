@@ -86,11 +86,11 @@ export function TodayAgenda({
     (groups[0].length && !next),
   );
   const focus = reviewFirst ? undefined : next?.task;
-  const showSuggestions = !focus && !reviewFirst && suggestions > 0;
   const bookmark = useContext(TodayResume);
-  const vacant = !focus && !reviewFirst && !showSuggestions;
+  const vacant = !focus && !reviewFirst;
   const resume = vacant && bookmark !== "loading" ? bookmark : null;
   const reading = vacant && bookmark === "loading";
+  const showSuggestions = vacant && !resume && !reading && suggestions > 0;
   const action = focus
     ? () => onTask(focus)
     : showSuggestions
@@ -154,7 +154,9 @@ export function TodayAgenda({
         !reviewFirst && (
           <button
             className="day-lead"
-            data-create={(vacant && !resume && !!onCreate) || undefined}
+            data-create={
+              (vacant && !resume && !showSuggestions && !!onCreate) || undefined
+            }
             type="button"
             disabled={!action}
             onClick={action}

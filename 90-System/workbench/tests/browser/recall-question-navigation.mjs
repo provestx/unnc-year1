@@ -53,16 +53,17 @@ fs.writeFileSync(
 import {useState,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
 import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
+import {gradableAnswers} from ${JSON.stringify(path.join(app, "lib/learning/completion.ts"))};
 function Harness(){
  const[session,setSession]=useState(window.initialSession);
  const[locked,setLocked]=useState(false);
  window.refreshSession=async()=>setSession(await (await fetch('/session'+location.search)).json());
  const onDraftChange=useCallback(()=>{},[]);
  return <RecallAnswerPage session={session} locked={locked} pending={false} conflict={false}
- gradeable={session.source.questions.every(q=>session.answers.findLast(a=>a.questionId===q.questionId)?.text.trim()) && session.answers.some(a=>!a.grade)}
+ gradeable={gradableAnswers(session).length>0}
  grading={['queued','running','validated'].includes(session.job?.state)} aiEnabled initialShowFeedback={new URLSearchParams(location.search).has('feedback')}
  messages={null} onDraftChange={onDraftChange} onGrade={()=>window.gradeCalls++} onRefresh={()=>{}} onBack={()=>{}}
- onSave={async(questionId,text)=>{setLocked(true);try{const response=await fetch('/answer'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questionId,text})});if(!response.ok)return;const value=await response.json();setSession(value);return value;}finally{setLocked(false);}}}/>;
+ onSave={async(questionId,text,kind)=>{setLocked(true);try{const response=await fetch('/answer'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questionId,text,kind})});if(!response.ok)return;const value=await response.json();setSession(value);return value;}finally{setLocked(false);}}}/>;
 }
 window.gradeCalls=0;
 createRoot(document.getElementById('root')).render(<Harness/>);`,
@@ -115,6 +116,7 @@ const server = http.createServer(async (request, response) => {
       answerId: randomUUID(),
       questionId: body.questionId,
       text: body.text,
+      kind: body.kind,
       savedAt: new Date().toISOString(),
       grade: null,
     };
@@ -132,7 +134,7 @@ const server = http.createServer(async (request, response) => {
     response.setHeader("Content-Type", "application/json");
     return response.end(JSON.stringify(session));
   }
-  response.setHeader("Content-Type", "text/html");
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.end(
     `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:16px;font:16px/1.5 sans-serif}</style><link rel="stylesheet" href="/harness.css"><div id="root"></div><script>window.initialSession=${JSON.stringify(session)}</script><script src="/harness.js"></script>`,
   );
@@ -172,8 +174,20 @@ async function assertFocus(page, number) {
   assert.ok(
     await heading.evaluate((element) => {
       const rect = element.getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom < innerHeight;
+      const switcher = document.querySelector(
+        ".recall-view-switch[data-focus-mode]",
+      );
+      const top = switcher?.getBoundingClientRect().bottom ?? 0;
+      const bottom = document
+        .querySelector(".recall-floating-actions")
+        .getBoundingClientRect().top;
+      return rect.top >= top && rect.bottom < Math.min(bottom, innerHeight);
     }),
+    `Question ${number} must be visible between the controls`,
+  );
+  assert.equal(
+    (await page.locator('[aria-current="step"]').textContent()).trim(),
+    String(number),
   );
 }
 try {
@@ -227,6 +241,7 @@ try {
     assert.equal(await page.locator(".recall-question:visible").count(), 1);
     assert.equal(await page.locator(".recall-question").count(), 20);
     await page.getByRole("button", { name: "下一题", exact: true }).click();
+    await assertFocus(page, 3);
     assert.equal(await page.locator(".recall-question:visible").count(), 1);
     const beforePrevious = await page.evaluate(() => window.scrollY);
     await page.getByRole("button", { name: "上一题", exact: true }).click();
@@ -234,15 +249,20 @@ try {
       Math.abs((await page.evaluate(() => window.scrollY)) - beforePrevious) <=
         2,
     );
-    assert.equal(
-      await page
-        .getByRole("button", { name: "上一题", exact: true })
-        .evaluate((node) => node === document.activeElement),
-      true,
-    );
+    await assertFocus(page, 2);
     await page.getByRole("button", { name: "下一题", exact: true }).click();
     await page.getByRole("button", { name: "全景滚动", exact: true }).click();
     assert.equal(await page.locator(".recall-question:visible").count(), 20);
+    await assertFocus(page, 3);
+    for (const number of [1, 6, 20]) {
+      await page
+        .getByRole("button", { name: new RegExp(`^第 ${number} 题，`) })
+        .click();
+      await page.getByRole("button", { name: "单题聚焦", exact: true }).click();
+      await assertFocus(page, number);
+      await page.getByRole("button", { name: "全景滚动", exact: true }).click();
+      await assertFocus(page, number);
+    }
     const trace = await page.evaluate(async () => {
       const positions = [];
       for (let i = 0; i <= 8; i++) {
@@ -273,6 +293,98 @@ try {
     );
   }
   assert.equal(requests.length, 0, "navigation must not read, save or grade");
+  for (const width of [320, 390, 1280]) {
+    const practice = await open(width, `switch-${width}`);
+    const toggle = (name) =>
+      practice.getByRole("button", { name, exact: true }).click();
+    const draft = practice.getByRole("textbox", {
+      name: "第 5 题作答",
+      exact: true,
+    });
+    await draft.fill("Kept through focus changes");
+    await toggle("单题聚焦");
+    await assertFocus(practice, 5);
+    await toggle("下一题");
+    await assertFocus(practice, 6);
+    await toggle("全景滚动");
+    await assertFocus(practice, 6);
+    assert.equal(await draft.inputValue(), "Kept through focus changes");
+    await toggle("第 9 题选择不会");
+    await toggle("单题聚焦");
+    await assertFocus(practice, 9);
+    await toggle("全景滚动");
+    await assertFocus(practice, 9);
+    await practice
+      .getByRole("button", { name: "第 9 题改为作答", exact: true })
+      .waitFor();
+    assert.equal(await practice.evaluate(() => window.gradeCalls), 0);
+    if (width < 768) {
+      await practice
+        .getByRole("textbox", { name: "第 6 题作答", exact: true })
+        .focus();
+      await practice.setViewportSize({ width, height: 480 });
+      assert.equal(
+        await practice
+          .locator(".recall-floating-actions")
+          .evaluate((element) => getComputedStyle(element).position),
+        "static",
+      );
+    }
+    await practice.close();
+  }
+  for (const type of ["confirmed", "some-issues", "all-issues", "uncertain"]) {
+    const scenario = `feedback-${type}`;
+    const value = makeSession("all-graded");
+    value.job =
+      type === "uncertain"
+        ? { state: "unknown", delivery: "possibly_sent" }
+        : { state: "complete", delivery: "returned" };
+    if (type === "some-issues" || type === "all-issues") {
+      for (const answer of value.answers.slice(type === "some-issues" ? 1 : 0))
+        answer.grade.formatIssues = [
+          { field: "other", raw: "Synthetic", truncated: false },
+        ];
+    }
+    sessions.set(scenario, value);
+    const feedback = await open(390, scenario);
+    const footer = feedback.locator(".recall-answer-next");
+    const message = await footer.innerText();
+    if (type === "confirmed") {
+      assert.match(message, /本轮反馈已保存/);
+      assert.doesNotMatch(message, /待核对/);
+    } else {
+      assert.doesNotMatch(
+        message,
+        /本轮批改已完成|本轮反馈已保存|已确认保存，可从练习记录回看/,
+      );
+      if (type === "uncertain") {
+        assert.match(message, /批改结果待确认/);
+        assert.equal(
+          await footer.getByRole("link", { name: "查看待核对题目" }).count(),
+          0,
+        );
+      } else {
+        assert.match(
+          message,
+          type === "some-issues"
+            ? /1 题反馈已确认，19 题待核对/
+            : /批改反馈待核对/,
+        );
+        assert.match(message, /原答已保存/);
+        const link = footer.getByRole("link", { name: "查看待核对题目" });
+        assert.equal(
+          await link.getAttribute("href"),
+          `/practice/reports/${value.sessionId}`,
+        );
+      }
+    }
+    assert.equal(await feedback.evaluate(() => window.gradeCalls), 0);
+    assert.equal(
+      requests.some((r) => r.scenario === scenario),
+      false,
+    );
+    await feedback.close();
+  }
   const page = pages[1],
     nav = page.getByRole("navigation", { name: "本轮题号导航" });
   let releaseSave;
@@ -285,18 +397,20 @@ try {
   await nav
     .getByRole("button", { name: "第 2 题，已填写", exact: true })
     .waitFor();
-  assert.equal(
-    await page
-      .getByRole("button", { name: "开始 AI 批改", exact: true })
-      .isDisabled(),
-    true,
-  );
+  // A partial round can be submitted. Actual grading must wait for the
+  // pending save, and repeated submits must be disabled while it drains.
+  const submit = page.locator(".recall-grade-button");
+  await submit.click();
+  assert.equal(await submit.isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.gradeCalls), 0);
   await nav
     .getByRole("button", { name: "跳到首道未完成题", exact: true })
     .click();
   await assertFocus(page, 3);
+  assert.equal(await page.evaluate(() => window.gradeCalls), 0);
   releaseSave();
   saveGate = Promise.resolve();
+  await page.waitForFunction(() => window.gradeCalls === 1);
   await page.waitForFunction(() =>
     document
       .querySelector('header [role="status"]')

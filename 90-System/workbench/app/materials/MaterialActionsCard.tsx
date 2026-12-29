@@ -99,7 +99,6 @@ export function MaterialActionsCard({
     contents: Array<{ id: string; content: string }>,
   ) => void;
 }) {
-  const [readingPage, setReadingPage] = useState(1);
   const dialog = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const understandingHeading = useRef<HTMLHeadingElement>(null);
@@ -680,12 +679,7 @@ export function MaterialActionsCard({
               materialName={displayName}
               originalId={material.originalId ?? undefined}
               mode={mode}
-              readerPage={readingPage}
-              onLocatePage={
-                material.originalId && /\.pdf$/i.test(material.filename)
-                  ? setReadingPage
-                  : undefined
-              }
+              showPdfReader={/\.pdf$/i.test(material.filename)}
               onViewRecord={onUnderstandingRecord}
               onPrepareQuestions={
                 canRegenerate ? () => chooseDetail("questions") : undefined

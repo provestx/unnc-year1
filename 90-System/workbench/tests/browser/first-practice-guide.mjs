@@ -208,7 +208,7 @@ test(
           new URL(r.url()).pathname === "/api/local/v2/intake/upload",
       );
       await dialog
-        .getByRole("button", { name: "上传并加入队列", exact: true })
+        .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
         .click();
       const sent = await request;
       assert.ok(
@@ -291,13 +291,13 @@ test(
       .click();
     await step(4);
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor({ timeout: 45000 });
     await guide
       .getByRole("heading", { name: "开始本轮练习", exact: true })
       .waitFor();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     await page
       .getByRole("textbox", { name: "第 1 题作答", exact: true })

@@ -809,7 +809,7 @@ for (const width of [320, 390, 1280])
       ),
       JSON.stringify(layout),
     );
-    await go("考前讲义与模拟卷");
+    await go("备考 · 讲义与模拟卷");
     await page.waitForURL(/\/exams/);
     await go("今天");
     await page.locator("h1[data-today-greeting]").waitFor();

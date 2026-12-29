@@ -30,6 +30,11 @@ const questions = [1, 2].map((n) => ({
   prompt: `ORIGINAL_QUESTION_${n}`,
   sources,
 }));
+const pickerQuestions = Array.from({ length: 8 }, (_, index) => ({
+  questionId: "Q" + (index + 1),
+  prompt: "Synthetic question " + (index + 1),
+  sources,
+}));
 const selection = {
   materialVersionId: material,
   setId,
@@ -184,6 +189,11 @@ window.__clearCache=()=>clearResultQueries();
 window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
 window.__refreshReport=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["learning:reports:session:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
+const readPicker = async () => ({
+  materialVersionId:parent.source.selection.materialVersionId,
+  setId:parent.source.selection.setId,revision:"one",
+  questions:${JSON.stringify(pickerQuestions)}
+});
 function CrossPageState(){
   const [view,setView]=useState('editor');
   const [target,setTarget]=useState(parent.sessionId);window.__selectCrossSession=setTarget;
@@ -197,6 +207,7 @@ function CrossPageState(){
 }
 function App(){
   if(location.pathname==='/cross-state')return <CrossPageState/>;
+  if(location.pathname==='/picker')return <PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='practice' initialQuestionReader={readPicker} materialVersionId={parent.source.selection.materialVersionId} onSessionOpen={id=>window.__opened=id}/>;
   const [preparation,setPreparation]=useState({state:'loading',materialCount:0});
   window.__setPreparation=setPreparation;
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
@@ -309,6 +320,80 @@ const server = http.createServer(async (request, response) => {
     execution: request.headers["x-learning-execution"],
   });
   if (url.pathname.endsWith("/review-results")) return json({ results: [] });
+  if (
+    (scenario.startsWith("entry-availability") ||
+      scenario.startsWith("picker-")) &&
+    url.pathname.endsWith("/history") &&
+    !url.searchParams.has("followupPage")
+  ) {
+    const row = (title, overrides = {}, id = randomUUID()) => ({
+      sessionId: id,
+      revision: parent.revision,
+      state: "active",
+      createdAt: date,
+      updatedAt: date,
+      summary: {
+        materialVersionId: material,
+        materialTitle: title,
+        answeredQuestions: 1,
+        totalQuestions: 1,
+        gradedQuestions: 1,
+        hasFeedback: true,
+        status: "graded",
+        sourceAvailable: true,
+        readOnly: false,
+        ...overrides,
+      },
+    });
+    if (scenario.startsWith("picker-"))
+      return json({
+        history: [
+          row(
+            "可继续的练习",
+            {
+              gradedQuestions: 0,
+              hasFeedback: false,
+              totalQuestions: 2,
+              status: "awaiting_answers",
+              continuation: {
+                action: "resume",
+                status: "awaiting_answers",
+                label: "待继续作答",
+                detail: "已确认保存 1/2 题",
+                position: "第 2/2 题",
+                actionLabel: "继续作答",
+              },
+            },
+            parentId,
+          ),
+        ],
+      });
+    if (request.headers["x-learning-followups"] !== "1")
+      return json({ history: [] });
+    return json({
+      history: [
+        row("只标记不会", {
+          answeredQuestions: 0,
+          gradedQuestions: 0,
+          hasFeedback: false,
+          status: "not_known",
+          dontKnowQuestions: 1,
+          availableFollowups: 0,
+        }),
+        row("部分正确", { availableFollowups: 1 }, parentId),
+        row("回答错误", {
+          availableFollowups: 2,
+          incorrectQuestions: 2,
+          totalQuestions: 2,
+          answeredQuestions: 2,
+          gradedQuestions: 2,
+        }),
+        row("已通过追问", { availableFollowups: 0, incorrectQuestions: 1 }),
+        row("旧记录", { incorrectQuestions: 1 }, otherParent),
+        row("只读记录", { readOnly: true, incorrectQuestions: 1 }),
+      ],
+    });
+  }
   if (url.pathname.endsWith("/followup-check")) {
     const item = state.session.answers.find(
       (a) => a.answerId === url.searchParams.get("answerId"),
@@ -598,6 +683,11 @@ const server = http.createServer(async (request, response) => {
     });
   }
   if (url.pathname.endsWith("/followups")) {
+    if (
+      scenario.startsWith("entry-availability") &&
+      url.searchParams.get("sourceSessionId") === otherParent
+    )
+      return json({ candidates: [], passedAnswerIds: [] });
     if (switching) {
       const passedAnswerIds =
         state.session?.guided.state === "passed" ? [basis.answerId] : [];
@@ -671,6 +761,13 @@ const server = http.createServer(async (request, response) => {
   }
   if (url.pathname.endsWith("/session")) {
     const id = url.searchParams.get("sessionId");
+    if (scenario === "picker-resume" && id === parentId)
+      return json({
+        session: {
+          ...parent,
+          answers: [{ ...parent.answers[0], grade: null }],
+        },
+      });
     if (switching && id === parentId) return json({ session: twoErrors });
     if (scenario === "reopen-history" && id === drillId && !state.session)
       state.session = fresh();
@@ -869,7 +966,24 @@ const server = http.createServer(async (request, response) => {
     assert.equal(body.source.materialVersionId, otherMaterial);
     return failure("REVISION_CONFLICT", 409);
   }
-  if (route === "open" && switching && body.basis.answerId === answers[0]) {
+  if (route === "open" && scenario === "picker-start") {
+    state.session = {
+      ...parent,
+      sessionId: randomUUID(),
+      answers: [],
+      source: {
+        ...parent.source,
+        selection: body.source,
+        questions: pickerQuestions.filter((q) =>
+          body.source.questionIds.includes(q.questionId),
+        ),
+      },
+    };
+  } else if (
+    route === "open" &&
+    switching &&
+    body.basis.answerId === answers[0]
+  ) {
     state.previousSession = state.session;
     state.session = fresh(body.basis);
     state.session.sessionId = secondDrillId;
@@ -1978,6 +2092,117 @@ test("a draft cannot be abandoned when local storage is unavailable", async () =
     await f.context.close();
   }
 });
+for (const width of [390, 1280])
+  test(`history uses server-confirmed followups and rechecks old records at ${width}px`, async () => {
+    const scenario = "entry-availability-" + width;
+    const f = await open(scenario, "/history");
+    const { page } = f;
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      const card = (name) =>
+        page
+          .locator(".learning-history-card")
+          .filter({ has: page.getByRole("heading", { name, exact: true }) });
+      await card("只标记不会")
+        .getByRole("button", { name: "回看原题" })
+        .waitFor();
+      await card("回答错误")
+        .getByRole("button", { name: "继续追问 · 2 题" })
+        .waitFor();
+      for (const name of ["只标记不会", "已通过追问", "只读记录"])
+        assert.equal(
+          await card(name)
+            .getByRole("button", { name: /继续追问|核对追问资格/ })
+            .count(),
+          0,
+        );
+      assert.equal(
+        requests.filter(
+          (r) => r.scenario === scenario && r.path.endsWith("/followups"),
+        ).length,
+        0,
+      );
+      await card("旧记录")
+        .getByRole("button", { name: "核对追问资格" })
+        .click();
+      await card("旧记录")
+        .getByText(/本轮没有待追问的错题/)
+        .waitFor();
+      assert.equal(
+        await card("旧记录")
+          .getByRole("button", { name: /继续追问|核对追问资格/ })
+          .count(),
+        0,
+      );
+      assert.equal(posts(scenario).length, 0);
+      await card("部分正确")
+        .getByRole("button", { name: "继续追问 · 1 题" })
+        .click();
+      const start = page.getByRole("button", { name: "开始这题追问" });
+      await start.waitFor();
+      assert.equal(posts(scenario).length, 0);
+      await start.click();
+      await page
+        .getByRole("textbox", { name: "我的作答", exact: true })
+        .waitFor();
+      assert.deepEqual(
+        posts(scenario).map((item) => item.route),
+        ["open"],
+      );
+      assert.deepEqual(posts(scenario)[0].body.basis, basis);
+      assert.deepEqual(f.errors, []);
+      assert.deepEqual(f.external, []);
+    } finally {
+      await f.context.close();
+    }
+  });
+
+for (const action of ["resume", "start"])
+  test(`recall picker counts actual selection before ${action}`, async () => {
+    const scenario = "picker-" + action;
+    const f = await open(scenario, "/picker");
+    const { page } = f;
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("继续上次作答").waitFor();
+      for (const [label, size] of [
+        ["快速 3 题", 3],
+        ["标准 5 题", 5],
+        ["全部 8 题", 8],
+        ["自选题目", 0],
+      ]) {
+        await button(label).click();
+        assert.equal(
+          await button(`开始作答 · ${size} 题`).isDisabled(),
+          size === 0,
+        );
+      }
+      await page.getByRole("checkbox", { name: /第 4 题/ }).check();
+      await button("开始作答 · 1 题").waitFor();
+      assert.equal(posts(scenario).length, 0);
+      await button(
+        action === "resume" ? "继续上次作答" : "开始作答 · 1 题",
+      ).click();
+      await page.waitForFunction(() => Boolean(window.__opened));
+      if (action === "resume") {
+        assert.equal(await page.evaluate(() => window.__opened), parentId);
+        assert.equal(posts(scenario).length, 0);
+        assert.equal(
+          await page.getByRole("textbox", { name: "第 1 题作答" }).inputValue(),
+          parent.answers[0].text,
+        );
+      } else {
+        assert.deepEqual(
+          posts(scenario).map((item) => item.route),
+          ["open"],
+        );
+        assert.deepEqual(posts(scenario)[0].body.source.questionIds, ["Q4"]);
+      }
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.context.close();
+    }
+  });
 for (const entry of ["feedback", "history"])
   test(`${entry} individual feedback opens the exact answer in one click and resumes by drill psid`, async () => {
     const scenario = "entry-" + entry,

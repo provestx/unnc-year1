@@ -188,10 +188,36 @@ try {
     await workspace
       .getByText("搜索完成，找到 1 个页面。", { exact: false })
       .waitFor();
+    // Both axes overflow on a zoomed page. A search-result jump must
+    // reveal the beginning of the new page without resetting the zoom.
+    for (let step = 0; step < 3; step++) {
+      await workspace
+        .getByRole("button", { name: "放大", exact: true })
+        .click();
+      await at(first, 1);
+    }
+    const zoomWidth = await first.evaluate((region) => {
+      region.scrollTop = region.scrollHeight;
+      region.scrollLeft = region.scrollWidth;
+      return (
+        region.scrollTop &&
+        region.scrollLeft &&
+        region.querySelector("canvas").width
+      );
+    });
+    assert.ok(zoomWidth);
     await workspace
       .getByRole("button", { name: "第 3 页", exact: true })
       .click();
     await at(first, 3);
+    assert.deepEqual(
+      await first.evaluate((region) => [
+        region.scrollTop,
+        region.scrollLeft,
+        region.querySelector("canvas").width,
+      ]),
+      [0, 0, zoomWidth],
+    );
     await workspace.getByRole("button", { name: "取消搜索" }).click();
     assert.equal(
       await workspace
@@ -308,7 +334,7 @@ try {
     await page.getByLabel("搜索课件文字").fill("page 501");
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await page
-      .getByText("已检查前 500 页，后续页面未搜索。", { exact: false })
+      .getByText("已搜索前 500 页，后续页面未搜索。", { exact: false })
       .waitFor({ timeout: 30000 });
     assert.equal(
       await page
@@ -321,7 +347,7 @@ try {
     await page.waitForTimeout(300);
     assert.equal(
       await page
-        .getByText("已检查前 500 页，后续页面未搜索。", { exact: false })
+        .getByText("已搜索前 500 页，后续页面未搜索。", { exact: false })
         .count(),
       0,
     );

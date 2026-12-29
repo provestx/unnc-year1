@@ -117,7 +117,7 @@ function decide(page, accept) {
 async function dirtyPractice(page, text) {
   await learning(page).locator('input[type="checkbox"]').first().check();
   await learning(page)
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .click();
   const answer = learning(page).locator("textarea");
   await answer.waitFor();

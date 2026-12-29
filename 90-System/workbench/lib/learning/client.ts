@@ -163,6 +163,7 @@ const historyEntry = z
         followupPrompt: z.string().min(1).max(360).optional(),
         followupState: followupStateSchema.optional(),
         incorrectQuestions: z.number().int().min(0).max(20).optional(),
+        availableFollowups: z.number().int().min(0).max(20).optional(),
         understandingPage: z.number().int().positive().max(2000).optional(),
         understandingTopic: z.string().max(240).optional(),
         understandingAssistance: z
@@ -194,6 +195,7 @@ const historyEntry = z
           summary.answeredQuestions + (summary.dontKnowQuestions ?? 0) <=
             summary.totalQuestions &&
           (summary.gradedQuestions ?? 0) <= summary.answeredQuestions &&
+          (summary.availableFollowups ?? 0) <= summary.totalQuestions &&
           (!summary.hasFeedback ||
             summary.answeredQuestions === summary.totalQuestions) &&
           (!["graded", "needs_correction"].includes(summary.status ?? "") ||
@@ -459,6 +461,7 @@ export function createLearningClient(options: {
     backgroundGrade = false,
     understandingHistory = false,
     readSignal?: AbortSignal,
+    includeFollowups = false,
   ): Promise<unknown> => {
     const signal = readSignal
       ? AbortSignal.any([options.signal, readSignal])
@@ -480,6 +483,9 @@ export function createLearningClient(options: {
                   ? "understanding-summary"
                   : "summary",
                 "X-Learning-Continuation": "1",
+                ...(!understandingHistory && includeFollowups
+                  ? { "X-Learning-Followups": "1" }
+                  : {}),
               },
             }
           : {}),
@@ -683,15 +689,19 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data;
     },
-    async quota(){
-      const result=z.object({...envelope,remaining:practiceRemainingSchema.nullable()}).strict().safeParse(await request("learning/history?quotaOnly=1"));
-      if(!result.success)throw invalid();
+    async quota() {
+      const result = z
+        .object({ ...envelope, remaining: practiceRemainingSchema.nullable() })
+        .strict()
+        .safeParse(await request("learning/history?quotaOnly=1"));
+      if (!result.success) throw invalid();
       return result.data.remaining;
     },
     async history(
       understanding = false,
       before?: { updatedAt: string; sessionId: string },
       cancel?: AbortSignal,
+      includeFollowups = false,
     ): Promise<LearningHistory> {
       const parsed = z
         .object({ ...envelope, history: z.array(historyEntry).max(100) })
@@ -713,6 +723,7 @@ export function createLearningClient(options: {
             cancel
               ? AbortSignal.any([cancel, AbortSignal.timeout(15000)])
               : AbortSignal.timeout(15000),
+            includeFollowups,
           ),
         );
       if (

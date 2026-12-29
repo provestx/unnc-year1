@@ -78,6 +78,8 @@ function fixture(states = []) {
     mounted: { current: true },
     reading: { current: null },
     pendingVisibleRefresh: { current: false },
+    moreRequested: { current: false },
+    moreState: "idle",
     refreshRequested: { current: false },
     active: queueItemIsBackgroundWork,
     revision: { current: 0 },
@@ -122,7 +124,7 @@ function fixture(states = []) {
       },
     },
   };
-  for (const name of ["Page", "Busy", "Error", "RefreshResult"]) {
+  for (const name of ["Page", "Busy", "Error", "RefreshResult", "MoreState"]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context[`set${name}`] = (value) => {
       context[key] = typeof value === "function" ? value(context[key]) : value;
@@ -260,10 +262,10 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
   assert.match(
     fs.readFileSync(path.join(app, "app/intake/IntakePanel.tsx"), "utf8"),
-    /所选待办仅在确认归档后保存/,
+    /所选待办仅在保存到课程后保存/,
   );
   assert.match(source, /查看结果/);
-  assert.match(source, /确认归档/);
+  assert.match(source, /保存到课程/);
   assert.match(source, /继续读取/);
   assert.match(source, /重新处理/);
   assert.match(source, /queueFailedParseNote/);
@@ -276,7 +278,7 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(source, /仍有一次读取在进行/);
   assert.match(source, /后台仍在处理这份资料，请稍候/);
   assert.match(source, /状态已变，请刷新后查看最新进度/);
-  assert.match(source, /正在确认归档 \$\{index \+ 1\}\/\$\{targets.length\}/);
+  assert.match(source, /正在保存到课程 \$\{index \+ 1\}\/\$\{targets.length\}/);
   assert.match(source, /refresh\(undefined, true\)/);
   assert.match(source, /pendingVisibleRefresh/);
   assert.match(source, /for \(const \[index, entry\] of targets.entries\(\)\)/);
@@ -308,6 +310,63 @@ test("visible refresh queued during a silent poll runs after the lock releases",
   f.requests[1].resolve({ items: [{ state: "processing", intakeId: "0" }] });
   await tick();
   assert.equal(f.context.busy, false);
+});
+
+test("one request for more during a poll follows the new cursor and deduplicates the boundary", async () => {
+  const f = fixture(["processing"]);
+  const first = f.context.page.items[0];
+  const poll = f.operations.refresh(undefined, true);
+  f.operations.refresh("old");
+  f.operations.refresh("old");
+  assert.equal(f.context.busy, true);
+  assert.equal(f.context.moreState, "loading");
+  assert.equal(f.requests.length, 1);
+  f.requests[0].resolve({ items: [first], nextCursor: "new" });
+  await poll;
+  await tick();
+  assert.equal(f.requests[1].cursor, "new");
+  f.operations.refresh("new");
+  const tail = { state: "archived", intakeId: "1" };
+  f.requests[1].resolve({ items: [first, tail], nextCursor: "last" });
+  await tick();
+  assert.deepEqual(f.context.page.items, [first, tail]);
+  assert.equal(f.context.page.nextCursor, "last");
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.context.busy, false);
+  assert.equal(f.context.moreState, "idle");
+});
+
+test("a poll that reaches the end satisfies a pending request without a redundant read", async () => {
+  const f = fixture(["processing"]);
+  const poll = f.operations.refresh(undefined, true);
+  f.operations.refresh("old");
+  f.requests[0].resolve({ items: f.context.page.items, nextCursor: null });
+  await poll;
+  await tick();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.context.busy, false);
+  assert.equal(f.context.moreState, "idle");
+});
+
+test("failed load-more keeps the last confirmed cursor and allows a retry", async () => {
+  const f = fixture(["processing"]);
+  const saved = f.context.page;
+  saved.nextCursor = "older";
+  const read = f.operations.refresh("older");
+  f.requests[0].reject(new Error("offline"));
+  await read;
+  assert.equal(f.context.moreState, "error");
+  assert.equal(f.context.busy, false);
+  assert.equal(f.context.page, saved);
+  const retry = f.operations.refresh(f.context.page.nextCursor);
+  assert.equal(f.requests[1].cursor, "older");
+  f.requests[1].resolve({
+    items: [{ state: "archived", intakeId: "1" }],
+    nextCursor: null,
+  });
+  await retry;
+  assert.equal(f.context.moreState, "idle");
+  assert.equal(f.context.page.items.length, 2);
 });
 
 test("refresh reads the loaded window and retains the older active item and polling", async () => {

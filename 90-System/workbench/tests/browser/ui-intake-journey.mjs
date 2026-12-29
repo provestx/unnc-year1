@@ -129,7 +129,7 @@ try {
       .getByLabel("课程", { exact: true })
       .selectOption("22222222-2222-4222-8222-222222222222");
     await page
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
       .click();
     await page.waitForFunction(() => window.__uploads.length === 1);
     assert.equal(await page.locator("button[form]").isDisabled(), true);

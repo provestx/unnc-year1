@@ -39,7 +39,6 @@ import {
   mutationSchema,
   followupCursorSchema,
   followupHistoryCursorSchema,
-  usableGuidedPrompt,
   archiveBlockedByGrade,
   sameAnswersAsUncertainJob,
   isGuidedUnknownAnswer,
@@ -69,7 +68,10 @@ import {
   guidedPriorAnswers,
   sameGuidedTarget,
 } from "../../lib/learning/guided-answers";
-import { followupContext } from "../../lib/learning/followup-context";
+import {
+  followupContext,
+  followupFeedback,
+} from "../../lib/learning/followup-context";
 import { DailyUsageError } from "../intake/daily-usage";
 import {
   allQuestionsAnswered,
@@ -1360,24 +1362,9 @@ export class PrivateLearningService {
     session: LearningSession,
     answerId: string,
   ): Promise<FollowupCandidate | null> {
-    if (
-      session.state !== "active" ||
-      session.mode === "drill" ||
-      session.mode === "understanding"
-    )
-      return null;
-    const answer = session.answers.find((value) => value.answerId === answerId);
-    const question = session.source.questions.find(
-      (q) => q.questionId === answer?.questionId,
-    );
-    if (
-      !answer?.grade ||
-      !hasConfirmedGrade(answer) ||
-      !question ||
-      answer.grade.verdict === "correct" ||
-      !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
-    )
-      return null;
+    const feedback = followupFeedback(session, answerId);
+    if (!feedback) return null;
+    const { question, grade } = feedback;
     const basis = { sessionId: session.sessionId, answerId };
     if (this.deps.repository.followupCandidates) {
       const eligible = await this.deps.repository.followupCandidates(
@@ -1404,8 +1391,8 @@ export class PrivateLearningService {
       source: selection,
       basis,
       questionId: question.questionId,
-      prompt: answer.grade.nextPrompt,
-      feedback: answer.grade.feedback,
+      prompt: grade.nextPrompt,
+      feedback: grade.feedback,
     };
   }
   async readFollowups(
@@ -1462,19 +1449,9 @@ export class PrivateLearningService {
             session.source.selection.materialVersionId !== materialVersionId
           )
             continue;
-          const answer = session.answers.find((a) => a.answerId === answerId);
-          const question = session.source.questions.find(
-            (q) => q.questionId === answer?.questionId,
-          );
-          if (
-            session.state !== "active" ||
-            !answer?.grade ||
-            !hasConfirmedGrade(answer) ||
-            !question ||
-            answer.grade.verdict === "correct" ||
-            !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
-          )
-            continue;
+          const feedback = followupFeedback(session, answerId);
+          if (!feedback) continue;
+          const { question, grade } = feedback;
           const selection = {
             ...session.source.selection,
             questionIds: [question.questionId],
@@ -1514,8 +1491,8 @@ export class PrivateLearningService {
               source: selection,
               basis: { sessionId: session.sessionId, answerId },
               questionId: question.questionId,
-              prompt: answer.grade.nextPrompt,
-              feedback: answer.grade.feedback,
+              prompt: grade.nextPrompt,
+              feedback: grade.feedback,
             });
             if (candidates.length === 20) break;
           } catch (error) {
@@ -2804,6 +2781,7 @@ export class PrivateLearningService {
         }
       | { updatedAt: string; sessionId: string },
     includeContinuation = false,
+    includeFollowups = false,
   ) {
     const page =
       pagination && "nextCursor" in pagination ? pagination : undefined;
@@ -2851,9 +2829,7 @@ export class PrivateLearningService {
               cursor: page.cursor,
               activeOnly: true,
             }
-          : before
-            ? { before }
-            : undefined,
+          : { before, includeFollowups: includeFollowups && !understanding },
       )
     ).filter((e) => (e.entry.mode === "understanding") === understanding);
     const rows = page ? fetched.slice(0, limit) : fetched;
@@ -3006,6 +2982,13 @@ export class PrivateLearningService {
                 summary.understandingTopic = row.understandingTopic;
             }
             summary.readOnly = current.fingerprint !== row.source.fingerprint;
+            if (
+              includeFollowups &&
+              !summary.readOnly &&
+              row.entry.state === "active" &&
+              row.availableFollowups !== undefined
+            )
+              summary.availableFollowups = row.availableFollowups;
           } catch (error) {
             if (
               !(error instanceof LearningError) ||

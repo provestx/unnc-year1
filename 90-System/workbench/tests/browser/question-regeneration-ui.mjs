@@ -346,7 +346,7 @@ async function open(t, respond, options = {}) {
   await page
     .getByRole("button", {
       name: options.initialReady
-        ? "开始个人练习"
+        ? /^开始作答 · \d+ 题$/
         : /^(生成练习题|需要先补识别|开始生成)$/,
     })
     .waitFor();
@@ -603,7 +603,7 @@ test("lost response reuses the exact operation and refreshes questions without l
   const handle = await answer.elementHandle();
   await start(page);
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   assert.equal(requests.length, 2);
   assert.deepEqual(
@@ -649,7 +649,7 @@ test("running can be checked manually with the same operation", async (t) => {
   assert.equal(requests.length, 1);
   await check(page);
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   assert.deepEqual(requests[0].body, requests[1].body);
 });
@@ -916,7 +916,7 @@ test("an actual initial-question response hides generation and sends no generati
     { initialReady: true },
   );
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   assert.equal(
     await page.getByRole("region", { name: "补充回忆题", exact: true }).count(),

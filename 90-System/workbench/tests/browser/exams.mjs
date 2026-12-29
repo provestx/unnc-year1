@@ -408,7 +408,7 @@ try {
     )
     .first()
     .click();
-  await button("考试").click();
+  await button("备考").click();
   await page.waitForURL(/\/exams/);
   await page.getByRole("checkbox", { name: new RegExp(seed.filename) }).check();
   await button("预览").click();
@@ -419,7 +419,7 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(
-    await page.getByRole("heading", { name: "考试", exact: true }).count(),
+    await page.getByRole("heading", { name: "备考 · 讲义与模拟卷", exact: true }).count(),
     1,
   );
   await snap("selection");

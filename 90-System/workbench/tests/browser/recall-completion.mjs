@@ -350,7 +350,7 @@ try {
     await page.locator(".learning-question-picker input:checked").count(),
     2,
   );
-  await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
+  await page.getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true }).click();
   const focused = page.getByRole("region", {
     name: "回忆练习作答页",
     exact: true,
