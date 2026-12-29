@@ -123,6 +123,10 @@ test(
       await dialog
         .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
         .check();
+      const accepted = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" && r.url().endsWith("/intake/upload"),
+      );
       await dialog
         .getByRole("button", {
           name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
@@ -141,20 +145,22 @@ test(
           .isEnabled(),
         true,
       );
+      const response = await accepted;
+      assert.ok(response.ok());
+      const { intakeId } = await response.json();
+      assert.ok(intakeId);
       await queueChoice.click();
       await page.locator(".processing-queue").waitFor();
-      const reference = new URL(page.url()).searchParams.get("intake");
-      return !reference || reference.startsWith("local:")
-        ? until(() =>
-            page.evaluate(
-              (id) =>
-                JSON.parse(
-                  localStorage.getItem(`unnc:first-practice-guide:v2:${id}`),
-                )?.intakeId,
-              f.users.provest.id,
-            ),
-          )
-        : reference;
+      await until(() =>
+        page.evaluate(
+          ({ id, intakeId }) =>
+            JSON.parse(
+              localStorage.getItem("unnc:first-practice-guide:v2:" + id),
+            )?.intakeId === intakeId,
+          { id: f.users.provest.id, intakeId },
+        ),
+      );
+      return intakeId;
     };
     failQueue = true;
     const intakeId = await upload("handoff-course-conflict.docx");
@@ -438,6 +444,10 @@ test(
         .isChecked(),
       false,
     );
+    const accepted = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && r.url().endsWith("/intake/upload"),
+    );
     await upload
       .getByRole("button", {
         name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
@@ -445,23 +455,22 @@ test(
       })
       .click();
     await upload.waitFor({ state: "detached" });
+    const response = await accepted;
+    assert.ok(response.ok());
+    const { intakeId } = await response.json();
+    assert.ok(intakeId);
     await page
       .getByRole("button", { name: "查看处理进度", exact: true })
       .click();
     await page.locator(".processing-queue").waitFor();
-    const reference = new URL(page.url()).searchParams.get("intake");
-    const intakeId =
-      !reference || reference.startsWith("local:")
-        ? await until(() =>
-            page.evaluate(
-              (id) =>
-                JSON.parse(
-                  localStorage.getItem(`unnc:first-practice-guide:v2:${id}`),
-                )?.intakeId,
-              f.users.provest.id,
-            ),
-          )
-        : reference;
+    await until(() =>
+      page.evaluate(
+        ({ id, intakeId }) =>
+          JSON.parse(localStorage.getItem("unnc:first-practice-guide:v2:" + id))
+            ?.intakeId === intakeId,
+        { id: f.users.provest.id, intakeId },
+      ),
+    );
     const archived = await until(async () => {
       const v = (await api("intake/queue")).items.find(
         (i) => i.intakeId === intakeId,
@@ -476,10 +485,28 @@ test(
     await page
       .getByRole("button", { name: "恢复本轮引导", exact: true })
       .click();
+    // Only the selected row reads question status. Reopen this exact
+    // receipt as a deep link instead of inspecting an arbitrary queue row.
+    await page.goto(f.url + "/processing?intake=" + intakeId);
     const primary = page.locator(
       `[data-guide-intake="${intakeId}"] [data-question-readiness="empty"]`,
     );
+    await primary.waitFor({ state: "attached" });
+    if (!(await primary.isVisible())) {
+      await page
+        .locator(`[data-guide-intake="${intakeId}"]`)
+        .getByText("保存详情与管理", { exact: true })
+        .click();
+    }
+    await guide
+      .getByRole("button", { name: "定位当前操作", exact: true })
+      .click();
     await primary.waitFor();
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.getAttribute("data-question-readiness") ===
+        "empty",
+    );
     assert.match(await primary.textContent(), /准备练习/);
     await shots("06-generate-false-archived");
     assert.equal(
@@ -540,10 +567,10 @@ test(
         .length,
       1,
     );
-    // The server has genuinely saved questions, but this document has not read
-    // them. A fresh document must recover by GET without another model POST.
-    const initial = await api(
-      "materials/initial-questions?materialVersionId=" + mid,
+    // Acknowledgement may precede the background write. Observe its
+    // actual result independently without releasing this document's GET.
+    const initial = await until(() =>
+      api("materials/initial-questions?materialVersionId=" + mid),
     );
     assert.equal(initial.questions.length, 2);
     lostResponse = false;
@@ -583,24 +610,46 @@ test(
       name: "第 2 题作答",
       exact: true,
     });
-    await firstAnswer.fill("SYNTHETIC_GUIDE_HANDOFF_ANSWER_ONE");
-    await secondAnswer.fill("SYNTHETIC_GUIDE_HANDOFF_ANSWER_TWO");
-    await until(
-      async () => (await guide.getAttribute("data-guide-step")) === "6",
+    // The three-step guide folds once a real answer page opens. Completing
+    // answers must still save both edits without moving focus or auto-grading.
+    await guide.waitFor({ state: "detached" });
+    for (const [field, value] of [
+      [firstAnswer, "SYNTHETIC_GUIDE_HANDOFF_ANSWER_ONE"],
+      [secondAnswer, "SYNTHETIC_GUIDE_HANDOFF_ANSWER_TWO"],
+    ]) {
+      const save = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith("/learning/answer"),
+      );
+      await field.fill(value);
+      const response = await save;
+      assert.equal(response.status(), 200);
+      assert.equal(response.request().postDataJSON().answer, value);
+    }
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('[data-first-practice="grade"]')?.disabled &&
+        document.querySelector('[data-first-practice="grade"]'),
     );
     assert.equal(
       await secondAnswer.evaluate((el) => el === document.activeElement),
       true,
-      "confirmed save progression never steals focus while editing",
+      "confirmed saves never steal focus while editing",
     );
     await secondAnswer.evaluate((el) => el.blur());
     await page.waitForTimeout(300);
+    assert.equal(await guide.count(), 0);
     assert.equal(
-      await guide.locator("h2").evaluate((el) => el === document.activeElement),
+      await page.evaluate(
+        () => !!document.activeElement?.closest(".first-use-guide"),
+      ),
       false,
-      "confirmed next step does not steal focus after editing ends",
     );
-    assert.match(await guide.getByRole("status").innerText(), /已确认保存/);
+    assert.equal(
+      posts.filter((p) => p === "/api/local/v2/learning/answer").length,
+      2,
+    );
     await shots("10-saved-answer-attention");
     assert.equal(
       posts.filter((p) => p === "/api/local/v2/learning/grade").length,

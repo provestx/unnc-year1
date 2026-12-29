@@ -1,5 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-12-29 发布后短时间内三处入口返回的版本不一致
+
+- PR [#528](https://github.com/provestx/unnc-year1/pull/528) 的 [Publish site 52501288190](https://github.com/provestx/unnc-year1/actions/runs/52501288190) 发布候选和实际 checkout 均为 `9123f9621761cac70e520b3ca2414cd14005cd20`。构建、保留资产上传和版本选择调用完成，随后 `verify-study-origins.mjs` 在主站返回 `VersionMismatch`，该运行结论为失败。
+- 10:32 UTC 首次匿名复查时，主站与 an.unncstudy.online 返回新版本，unncstudy.online 仍返回旧版 `6db73f81`。已确认核对时入口之间存在版本差异。日志未记录首次失败时主站具体哪一个响应头或版本字段不匹配，不能据此确定缓存层或节点。
+- 未重复发布或切换流量。10:33 UTC 再运行 `node scripts/verify-study-origins.mjs` 并把上述提交传给 `verifySiteOrigins`，三个首页与公开版本接口均为 HTTP 200，版本正文和响应头均一致，公开维护状态均为关闭。遇到同类情况，先核对实际 checkout 和这六个匿名响应，再决定是否需要进一步处理。
+
 ## 2026-11-06：上传字节额度调整后的旧测试断言
 
 - PR #354 的 [42258045981](https://github.com/provestx/unnc-year1/actions/runs/42258045981)，候选及实际 checkout `5016cc67767e9b67a865ea3770cf199ef5455a26`：格式、类型、lint 和构建通过；相关 Node 批次 195/196，浏览器阶段未执行。`stage2-intake-lifecycle` 仍要求同日上传字节达到旧上限后拒绝上传，而用户此前已授权暂时取消该总字节上限；主线原测试存在同一旧断言。

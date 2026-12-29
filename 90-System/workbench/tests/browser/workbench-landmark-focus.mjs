@@ -49,19 +49,22 @@ try {
     const source = await fixture.seedLearning(context);
     const guideKey = `unnc:first-practice-guide:v2:${fixture.users[names[index]].id}`;
     const go = async (name, pathname) => {
-      if (width < 768)
-        await page
-          .getByRole("button", { name: "打开导航", exact: true })
+      const link = page.getByRole("navigation", { name: "书桌主导航" });
+      if (pathname === "/processing") {
+        await link
+          .getByRole("button", { name: "课程与资料", exact: true })
           .click();
-      await page
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name, exact: true })
-        .click();
-      await page.waitForURL((url) => url.pathname === pathname);
-      if (width < 768)
         await page
-          .getByRole("button", { name: "关闭导航", exact: true })
-          .waitFor({ state: "hidden" });
+          .locator("#course-library")
+          .getByRole("button", { name, exact: true })
+          .click();
+      } else {
+        await link.getByRole("button", { name, exact: true }).click();
+      }
+      await page.waitForURL((url) => url.pathname === pathname);
+      await page
+        .getByRole("button", { name: "关闭导航", exact: true })
+        .waitFor({ state: "hidden" });
     };
     for (const reducedMotion of ["no-preference", "reduce"]) {
       await page.emulateMedia({ reducedMotion });
@@ -152,10 +155,10 @@ try {
           "keyboard controls keep their own visible focus",
         );
         await go("课程与资料", "/courses");
-        await page.locator(".course-picker-grid").waitFor();
+        await page.locator("#course-library").waitFor();
         await go("练习记录", "/history");
         await page
-          .getByRole("heading", { name: "练习记录", exact: true })
+          .getByRole("heading", { name: "最近练习记录", exact: true })
           .waitFor();
         await go("处理队列", "/processing");
         await heading.waitFor();
@@ -207,7 +210,7 @@ try {
         source.confirmationInput.classification.courseId,
     );
     const locate = page.getByRole("button", {
-      name: "定位当前操作",
+      name: /^(定位当前操作|定位这份资料)$/,
       exact: true,
     });
     await locate.waitFor();
@@ -216,7 +219,7 @@ try {
     });
     await locate.click();
     await page.waitForFunction(() =>
-      document.activeElement?.matches('[data-first-practice-target="true"]'),
+      document.activeElement?.matches('[data-guide-located="true"]'),
     );
     const guideFocus = await page.evaluate(() => ({
       target: document.activeElement.tagName,
