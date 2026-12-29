@@ -370,6 +370,7 @@ try {
         courseId: course,
         processingMode: "automatic",
         generateExercises: "false",
+        reviewBeforeArchive: "true",
         filename: "course-audit.docx",
         file: {
           name: "course-audit.docx",
@@ -435,16 +436,16 @@ try {
       "unclipped queue emblem and menu " + width,
     );
   }
-  await page.locator(".queue-filter-toggle").click();
-  await page.getByLabel("查看状态", { exact: true }).selectOption("attention");
-  await page.locator(".queue-filter-toggle").click();
+  const attention = page.getByRole("button", { name: /^需处理 / });
+  await attention.click();
+  assert.equal(await attention.getAttribute("aria-pressed"), "true");
   await page.getByRole("button", { name: /^全部 1/ }).click();
   await trigger.click();
   await page.getByRole("menuitem", { name: "查看所属课程" }).click();
   await launch.waitFor();
   assert.ok(page.url().includes(course));
   await page.goBack();
-  await row.getByRole("button", { name: "确认归档", exact: true }).waitFor();
+  await row.getByRole("button", { name: "保存到课程", exact: true }).waitFor();
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

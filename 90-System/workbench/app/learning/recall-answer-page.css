@@ -1,5 +1,6 @@
 .recall-answer-page {
   width: min(100%, var(--studio-reading-w, 780px));
+  --recall-top: var(--workbench-mobile-bar-height, var(--studio-chrome, 0px));
   min-width: 0;
   margin: 0 auto;
   padding: 8px 0 40px;
@@ -217,7 +218,7 @@
   font-weight: 600;
   line-height: 1.6;
   scroll-margin-top: calc(
-    var(--studio-chrome, 0px) + var(--recall-switch-height, 0px) + 16px
+    var(--recall-top) + var(--recall-switch-height, 0px) + 16px
   );
 }
 
@@ -589,7 +590,7 @@
 
 #workbench-main .recall-answer-page .recall-view-switch[data-focus-mode] {
   background: var(--atelier-paper, var(--background));
-  top: var(--studio-chrome, 0px);
+  top: var(--recall-top);
 }
 .recall-answer-page .recall-focus-controls {
   display: grid;

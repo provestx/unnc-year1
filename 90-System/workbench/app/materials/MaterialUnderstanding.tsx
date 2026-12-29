@@ -1450,7 +1450,9 @@ function BoundUnderstanding({
         questionId: "",
         excerpt: "",
         pinned: false,
-        needsSelection: true,
+        // Opening a search hit with no source is only navigation. Let the
+        // next readable page follow normally unless a selection failed.
+        needsSelection: Boolean(selected || unverified || sourceChanged),
       });
       return;
     }

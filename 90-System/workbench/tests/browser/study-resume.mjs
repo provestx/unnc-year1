@@ -119,6 +119,34 @@ try {
   );
   await answer.fill("Synthetic saved answer");
   await sent;
+  await button("单题聚焦").click();
+  await button("下一题").click();
+  for (const mode of ["focus", "all"]) {
+    if (mode === "all") await button("全景滚动").click();
+    const sixth = page.locator(".recall-question-number").nth(5);
+    await sixth.waitFor();
+    assert.ok(
+      await sixth.evaluate((el) => {
+        const bar = document.querySelector(".workbench-mobile-bar");
+        const toolbar = document.querySelector(
+          ".recall-view-switch[data-focus-mode]",
+        );
+        const dock = document.querySelector(".recall-floating-actions");
+        const input = el.closest(".recall-question").querySelector("textarea");
+        const top = bar.getBoundingClientRect().bottom;
+        return (
+          el === document.activeElement &&
+          (!toolbar || toolbar.getBoundingClientRect().top >= top - 1) &&
+          el.getBoundingClientRect().top >=
+            (toolbar?.getBoundingClientRect().bottom ?? top) &&
+          input.getBoundingClientRect().bottom <=
+            dock.getBoundingClientRect().top
+        );
+      }),
+      "sixth question and editor visible between both bars in " + mode,
+    );
+  }
+  assert.equal(await answer.inputValue(), "Synthetic saved answer");
   await main("今天");
   const lead = page.locator(".day-lead");
   await lead.filter({ hasText: "继续作答" }).waitFor();
