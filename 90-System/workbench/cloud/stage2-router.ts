@@ -754,15 +754,20 @@ async function dispatch(
       if (url.searchParams.has("coverage")) {
         const { materialVersionId } = query(
           url,
-          z.object({ coverage: z.literal("1"), materialVersionId: uuid }).strict(),
+          z
+            .object({ coverage: z.literal("1"), materialVersionId: uuid })
+            .strict(),
         );
         return json({
           contractVersion: CONTRACT_VERSION,
-          coverage: await learning.readQuestionCoverage(principal, materialVersionId),
+          coverage: await learning.readQuestionCoverage(
+            principal,
+            materialVersionId,
+          ),
         });
       }
-      if(url.searchParams.has("quotaOnly")){
-        query(url,z.object({quotaOnly:z.literal("1")}).strict());
+      if (url.searchParams.has("quotaOnly")) {
+        query(url, z.object({ quotaOnly: z.literal("1") }).strict());
         return attachQuota({});
       }
       const input = query(
@@ -999,6 +1004,7 @@ async function dispatch(
             sessionId: uuid,
             answerId: uuid,
             date: z.string(),
+            shortReviewId: uuid.optional(),
           })
           .strict(),
         await readJson(request),

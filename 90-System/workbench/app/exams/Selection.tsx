@@ -29,6 +29,7 @@ export function Selection({
   choosePages,
   preview,
   onCourses,
+  onPractice,
   analyze,
   disabled,
   reuse,
@@ -47,6 +48,7 @@ export function Selection({
   choosePages: (s: Source, total?: number) => void;
   preview: (button: HTMLButtonElement, id: string) => void;
   onCourses: () => void;
+  onPractice?: (mid: string) => void;
   analyze: () => void;
   disabled: boolean;
   reuse?: () => void;
@@ -92,6 +94,19 @@ export function Selection({
       : pending
         ? "正在核对页码…"
         : "";
+  const practiceMaterial =
+    mode === "mock" &&
+    !selected.some((s) => s.role === "mock") &&
+    selected
+      .filter((s) => s.role === "course")
+      .map((s) =>
+        files.find(
+          (m) =>
+            m.materialVersionId === s.versionId &&
+            m.sourceReady === "questions",
+        ),
+      )
+      .find(Boolean);
   const summary =
     "已选 " +
     selected.length +
@@ -378,6 +393,22 @@ export function Selection({
                   : "分析后可编辑题型、分问、难度、语言和套数。"}
             </p>
           </fieldset>
+        )}
+        {practiceMaterial && onPractice && (
+          <div className="exam-recall-alternative">
+            <p>
+              没有参考卷？可以先练这份资料里的题。
+              <strong>{title(practiceMaterial)}</strong>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onPractice(practiceMaterial.materialVersionId)}
+            >
+              用现有题练习
+            </Button>
+          </div>
         )}
         <small>
           试卷和讲义的选材按课程分开暂存。分析会把所选页的正文交给 {provider}

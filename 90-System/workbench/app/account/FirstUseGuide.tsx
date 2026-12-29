@@ -113,6 +113,7 @@ export function FirstUseGuide({
     "pending",
   );
   const [syncAttempt, setSyncAttempt] = useState(0);
+  const [openReportHelp, setOpenReportHelp] = useState("");
   const [historyState, setHistoryState] = useState("loading");
   const [historyComplete, setHistoryComplete] = useState(false);
   const [completionNotice, setCompletionNotice] = useState<string | null>(null);
@@ -896,6 +897,13 @@ export function FirstUseGuide({
             : () => onPractice(materialId || undefined, sessionId);
           action = report.nonTextOnly ? "返回课程资料" : "返回本轮作答";
         }
+        if (report.allRecorded) {
+          heading = "本轮选择已记录";
+          detail =
+            "选了「不会」的题已保留。可以在报告中安排复测，也可以回看或修改作答。";
+          destination = () => onPractice(materialId || undefined, sessionId);
+          action = "回看或修改作答";
+        }
       }
     }
   }
@@ -1574,6 +1582,30 @@ export function FirstUseGuide({
       </section>
     );
   const stage = step === 1 ? 1 : step <= 3 ? 2 : 3;
+  const compactReport =
+    location.view === "report" &&
+    report?.allRecorded &&
+    openReportHelp !== report.sessionId;
+  if (compactReport)
+    return (
+      <section
+        className="first-use-guide first-practice-guide-idle guide-recorded"
+        ref={regionRef}
+        data-guide-step={stage}
+        aria-label="新手引导"
+      >
+        <button
+          type="button"
+          aria-expanded="false"
+          onClick={() => setOpenReportHelp(report.sessionId)}
+        >
+          本轮已记录 · 展开引导
+        </button>
+        <button type="button" onClick={() => pause("paused")}>
+          暂停引导
+        </button>
+      </section>
+    );
   return (
     <section
       ref={regionRef}
@@ -1583,6 +1615,15 @@ export function FirstUseGuide({
     >
       <div className="first-practice-heading">
         <span>新手引导 · 第 {stage}/3 步</span>
+        {report?.allRecorded && (
+          <button
+            type="button"
+            aria-expanded="true"
+            onClick={() => setOpenReportHelp("")}
+          >
+            收起引导
+          </button>
+        )}
         <button
           type="button"
           onClick={() => pause("paused")}

@@ -168,3 +168,6 @@
 .paper-workbench .first-practice-complete p {
   margin: 4px 0 0;
 }
+.paper-workbench .first-use-guide.guide-recorded button {
+  min-height: 44px;
+}

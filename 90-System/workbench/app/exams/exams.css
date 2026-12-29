@@ -1253,3 +1253,133 @@
 .exam-space [id^="exam-source-"] {
   scroll-margin-top: 80px;
 }
+
+.exam-sprint {
+  background: var(--academic-surface, #fdfdfb);
+  border: 1px solid var(--academic-border, #dcd7cb);
+  border-radius: 12px;
+  margin: 0 0 20px;
+  color: var(--academic-ink, #152f47);
+}
+.exam-sprint > summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  padding: 14px 16px;
+  font-weight: 650;
+  min-height: 48px;
+}
+.exam-sprint > summary::after {
+  content: "＋";
+  font-weight: 400;
+}
+.exam-sprint[open] > summary::after {
+  content: "−";
+}
+.exam-sprint > summary span {
+  margin-inline-start: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--academic-muted, #536675);
+}
+.sprint-body {
+  padding: 0 16px 16px;
+  min-width: 0;
+}
+.sprint-body p,
+.sprint-body small,
+.exam-recall-alternative p {
+  font-size: 13px;
+  color: var(--academic-muted, #536675);
+  line-height: 1.65;
+  margin: 8px 0;
+}
+.sprint-body button {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.sprint-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+.sprint-controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.sprint-controls input,
+.sprint-controls select {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+}
+.sprint-body ol {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.sprint-body li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px 0;
+  border-block-start: 1px solid var(--academic-border-subtle, #e9e4d8);
+  font-size: 14px;
+}
+.sprint-body li label {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.sprint-body li input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--academic-primary, #193d5b);
+}
+.sprint-body small,
+.exam-recall-alternative strong {
+  display: block;
+  margin: 3px 0 0;
+}
+.sprint-body li > span {
+  color: var(--academic-teal, #2d5c57);
+  font-size: 13px;
+}
+.sprint-rest summary {
+  cursor: pointer;
+  padding: 10px 0;
+  min-height: 44px;
+}
+.exam-recall-alternative {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--academic-ice, #edf3fa);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .sprint-body li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .sprint-body li > div {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .exam-sprint > summary {
+    font-size: 14px;
+    padding: 12px;
+    gap: 6px;
+  }
+  .exam-sprint > summary span {
+    font-size: 12px;
+  }
+}

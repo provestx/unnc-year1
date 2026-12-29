@@ -28,6 +28,7 @@ import {
 } from "@/lib/learning/calendar-provenance";
 import { ReviewLoadSettings } from "./ReviewLoadSettings";
 import type { Task } from "@/lib/workbench-types";
+import { taskDuePresentation } from "../../lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { privateWriteCoordinator } from "@/lib/private-write-coordinator";
@@ -868,6 +869,37 @@ function OwnedLearningCalendar({
           const link = task.reviewLink;
           if (!link) return taskActions?.(task);
           if (task.completed || task.archived) return null;
+          const shownDate = taskDuePresentation(task.due)?.date;
+          const shortItem =
+            link.shortReviewId &&
+            current?.reviews.find(
+              (r) =>
+                r.taskId === taskRouteId(task) &&
+                r.sessionId === link.sessionId &&
+                r.answerId === link.answerId &&
+                r.scheduled &&
+                r.scheduledDate === shownDate,
+            );
+          if (
+            link.shortReviewId &&
+            verified.reviews &&
+            !shortItem &&
+            shownDate &&
+            shownDate <= today
+          ) {
+            return (
+              <button
+                type="button"
+                disabled={busy || writeBlocked}
+                onClick={() => {
+                  onTasksChanged();
+                  setRevision((v) => v + 1);
+                }}
+              >
+                刷新复测安排
+              </button>
+            );
+          }
           const pending =
             (launchKey ?? reviewPendingKey) ===
             reviewActionKey(link.sessionId, link.answerId);
@@ -881,10 +913,17 @@ function OwnedLearningCalendar({
                 !!launchKey ||
                 !isTaskAvailable(task)
               }
+              className={link.shortReviewId ? "short-review-open" : undefined}
               onClick={() => openReview(link)}
               aria-busy={pending}
             >
-              {pending ? "正在开启…" : "开始复习"}
+              {pending
+                ? "正在开启…"
+                : link.shortReviewId
+                  ? shortItem && shortItem.attemptOpen
+                    ? "继续复测"
+                    : "开始复测"
+                  : "开始复习"}
             </button>
           );
         }}

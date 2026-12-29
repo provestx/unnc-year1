@@ -18,6 +18,7 @@ const pendingSchema = z
         sessionId: uuid,
         answerId: uuid,
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        shortReviewId: uuid.optional(),
       })
       .strict(),
   })
@@ -198,6 +199,40 @@ export function useArrangeReview({
       ? task
       : null;
   }
+  function acceptReceipt(
+    row: Pending,
+    status: number,
+    value: unknown,
+    signal: AbortSignal,
+  ): ArrangeResult {
+    const task = confirmed(row, status, value);
+    if (!task) throw Error();
+    if (signal.aborted || !persist(null, row)) return "unknown";
+    const committed =
+      (value as { committedTask?: typeof task }).committedTask ?? task;
+    // A concurrent ordinary or different short arrangement can share the
+    // same answer and date. Its valid receipt resolves uncertainty but does
+    // not confirm this group, nor may we overwrite subsequent edits.
+    const changed =
+      committed.reviewLink?.shortReviewId !== row.payload.shortReviewId ||
+      (row.payload.shortReviewId !== undefined &&
+        (task.reviewLink?.shortReviewId !== row.payload.shortReviewId ||
+          task.reviewLink?.sessionId !== row.payload.sessionId ||
+          task.reviewLink?.answerId !== row.payload.answerId ||
+          task.due !== row.payload.date ||
+          task.completed ||
+          task.archived));
+    try {
+      onSaved();
+    } catch {
+      setError("安排已确认，请刷新任务列表查看最新状态。");
+    }
+    if (changed) {
+      setError("这道题已有其他安排或已调整，请核对最新日程。未继续添加。");
+      return "rejected";
+    }
+    return "saved";
+  }
   async function readReceipt(row: Pending, signal: AbortSignal) {
     const { operationId, sessionId, answerId, date } = row.payload;
     const query = new URLSearchParams({
@@ -333,14 +368,7 @@ export function useArrangeReview({
         );
         return "unknown";
       }
-      if (!confirmed(row, response.status, value)) throw Error();
-      if (controller.signal.aborted || !persist(null, row)) return "unknown";
-      try {
-        onSaved();
-      } catch {
-        setError("安排已确认，请刷新任务列表查看最新状态。");
-      }
-      return "saved";
+      return acceptReceipt(row, response.status, value, controller.signal);
     } catch {
       if (!controller.signal.aborted)
         setError(
@@ -463,14 +491,7 @@ export function useArrangeReview({
       }
       if (response.status === 401)
         window.dispatchEvent(new Event("workbench-auth-expired"));
-      if (!confirmed(row, response.status, value)) throw Error();
-      if (controller.signal.aborted || !persist(null, row)) return "unknown";
-      try {
-        onSaved();
-      } catch {
-        setError("安排已确认，请刷新任务列表查看最新状态。");
-      }
-      return "saved";
+      return acceptReceipt(row, response.status, value, controller.signal);
     } catch {
       if (!retry && !sent && !controller.signal.aborted && persist(null, row)) {
         setError("未发送安排，请登录当前账号后重试。");
@@ -509,6 +530,7 @@ export function useArrangeReview({
       "id" | "materialVersionId" | "sessionId" | "answerId"
     >,
     date: string,
+    shortReviewId?: string,
   ): Promise<ArrangeResult> {
     load();
     if (!validDate(date)) {
@@ -555,6 +577,7 @@ export function useArrangeReview({
         sessionId: item.sessionId,
         answerId: item.answerId,
         date,
+        ...(shortReviewId ? { shortReviewId } : {}),
       },
     };
     // Another mounted entry point may have prepared an operation while the digest ran.

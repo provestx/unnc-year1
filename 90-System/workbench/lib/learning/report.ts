@@ -6,6 +6,7 @@ import { hasConfirmedGrade } from "./completion";
 import type { Answer, LearningSession } from "./domain";
 import {
   guidedSubmissionSchema,
+  guidedBasisSchema,
   gradeSchema,
   gradeFailureSchema,
   type ValidatedGrade,
@@ -17,7 +18,12 @@ import { uuid, sourceUnitSchema } from "../stage2-contracts";
 // Uses the identity-bound ViewReadCache. The shared device-cache implementation
 // can persist this one versioned read model; no source pages or credentials.
 export const GRADING_REPORT_CACHE_KEY = "learning:reports:v1";
+const reviewOrigin = guidedBasisSchema.extend({
+  setId: uuid,
+  setRevision: z.string().min(1).max(120),
+});
 export type GradingReport = {
+  reviewOrigin?: z.infer<typeof reviewOrigin>;
   ownerId: string;
   materialVersionId?: string;
   sourceKind?: "ocr";
@@ -46,6 +52,7 @@ export type GradingReportCache = Record<string, GradingReport>;
 const reportSchema = z
   .object({
     ownerId: uuid,
+    reviewOrigin: reviewOrigin.optional(),
     materialVersionId: uuid.optional(),
     sourceKind: z.literal("ocr").optional(),
     sessionId: uuid,
@@ -195,6 +202,15 @@ export function gradingReport(session: LearningSession): GradingReport {
   }
   return {
     ownerId: session.ownerId,
+    ...(session.reviewBasis
+      ? {
+          reviewOrigin: {
+            ...session.reviewBasis,
+            setId: session.source.selection.setId,
+            setRevision: session.source.selection.setRevision,
+          },
+        }
+      : {}),
     materialVersionId: session.source.selection.materialVersionId,
     ...(session.source.selection.setRevision.startsWith("private-ocr-v1:")
       ? { sourceKind: "ocr" as const }

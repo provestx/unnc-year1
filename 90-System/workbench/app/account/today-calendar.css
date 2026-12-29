@@ -1589,3 +1589,24 @@
     min-height: 40px;
   }
 }
+
+#workbench-main .short-review-card .short-review-caption {
+  padding-block: 8px;
+  font-size: 15px;
+  color: var(--academic-primary, #193d5b);
+  border-bottom: 1px solid var(--academic-border, #dcd7cb);
+}
+#workbench-main .short-review-card article + article {
+  margin-top: 10px;
+  border-top: 1px solid var(--academic-border, #dcd7cb);
+}
+#workbench-main .day-agenda .short-review-card .review-open {
+  font-size: 17px;
+  padding: 10px 0;
+}
+#workbench-main .day-agenda .short-review-card .review-open strong {
+  -webkit-line-clamp: 2;
+}
+#workbench-main .day-agenda .short-review-card .review-meta {
+  padding-block: 6px;
+}

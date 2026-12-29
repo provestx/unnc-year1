@@ -187,6 +187,7 @@ export function TasksView({
     due: string;
     courseId: string;
     manageId?: string;
+    title?: string;
   };
   onTaskConsumed?: () => void;
   data: Data;
@@ -318,6 +319,7 @@ export function TasksView({
         ? {
             ...blank,
             courseId: launch.courseId,
+            title: launch.title ?? "",
             due: launch.review ? shiftDay(data.today, 1) : launch.due,
           }
         : blank,

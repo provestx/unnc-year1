@@ -81,6 +81,7 @@ export type FirstPracticeEvidence = {
     latestGraded: boolean;
     hasSubmission?: boolean;
     nonTextOnly?: boolean;
+    allRecorded?: boolean;
   };
 };
 type Evidence = Partial<FirstPracticeEvidence>;

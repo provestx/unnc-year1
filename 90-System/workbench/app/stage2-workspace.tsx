@@ -153,6 +153,7 @@ type WorkspaceProps = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
+  onNextReview?: (basis: FollowupBasis) => void;
   practiceMaterialVersionId?: string;
   practiceCourseId?: string;
   onPracticeCourseChange?: (courseId: string) => boolean;
@@ -248,6 +249,7 @@ function WorkspaceSession({
   practiceSessionId,
   practiceRequestId = 0,
   reviewStartBasis,
+  onNextReview,
   practiceMaterialVersionId,
   practiceCourseId,
   onPracticeCourseChange,
@@ -3170,6 +3172,7 @@ function WorkspaceSession({
                 pentry={pentry}
                 practiceSessionId={recallSession}
                 reviewStartBasis={reviewStartBasis}
+                onNextReview={onNextReview}
                 practiceRequestId={
                   publicRecallTarget
                     ? practiceRequestId

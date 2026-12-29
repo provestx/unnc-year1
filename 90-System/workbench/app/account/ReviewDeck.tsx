@@ -31,13 +31,13 @@ export function ReviewDeck<T>({
     found < 0 ? Math.min(cursor?.position ?? 0, items.length - 1) : found;
   const current = items[index],
     id = idFor(current);
-  function turn(delta: number) {
+  function turn(delta: number, motion = true) {
     const position = index + delta;
     if (items[position])
       setCursor({
         position,
         id: idFor(items[position]),
-        direction: Math.sign(delta),
+        direction: motion ? Math.sign(delta) : 0,
       });
   }
   return (
@@ -70,6 +70,7 @@ export function ReviewDeck<T>({
                 : e.key === "ArrowLeft"
                   ? -1
                   : 1,
+            false,
           );
         }
       }}
@@ -122,7 +123,7 @@ export function ReviewDeck<T>({
             aria-label="上一张"
             type="button"
             aria-disabled={!index}
-            onClick={() => turn(-1)}
+            onClick={(event) => turn(-1, event.detail !== 0)}
           >
             <ChevronLeft size={18} />
           </button>
@@ -131,7 +132,9 @@ export function ReviewDeck<T>({
           <select
             aria-label="跳转到复习卡片"
             value={index}
-            onChange={(event) => turn(Number(event.target.value) - index)}
+            onChange={(event) =>
+              turn(Number(event.target.value) - index, false)
+            }
           >
             {items.map((item, i) => (
               <option key={idFor(item)} value={i}>
@@ -152,7 +155,7 @@ export function ReviewDeck<T>({
             aria-label="下一张"
             type="button"
             aria-disabled={index === items.length - 1}
-            onClick={() => turn(1)}
+            onClick={(event) => turn(1, event.detail !== 0)}
           >
             <ChevronRight size={18} />
           </button>

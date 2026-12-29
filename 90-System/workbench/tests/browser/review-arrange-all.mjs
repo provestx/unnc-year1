@@ -122,7 +122,7 @@ try {
     return route.abort();
   });
   await page.goto("http://127.0.0.1/");
-  const arrange = page.getByRole("button", { name: "按建议安排全部复习" });
+  const arrange = page.getByRole("button", { name: /^安排本轮剩余 \d+ 题$/ });
   await arrange.waitFor();
   await arrange.evaluate((b) => {
     b.click();
