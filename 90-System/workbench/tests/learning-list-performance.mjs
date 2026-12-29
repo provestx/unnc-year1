@@ -299,12 +299,14 @@ for (const runtime of ["SQLite", "D1"]) {
           "materialVersionId",
           "nameRevision",
           "originalId",
+          "sourceReady",
           "uploadedAt",
         ]);
       assert.ok(items.every((item) => item.courseId === COURSE.courseId));
       for (const item of items) {
         assert.equal(item.displayName, item.filename);
         assert.equal(item.nameRevision, null);
+        assert.equal(item.sourceReady, "questions");
       }
       const serialized = JSON.stringify(items);
       assert.ok(!serialized.includes("SYNTHETIC_SOURCE_ONLY"));

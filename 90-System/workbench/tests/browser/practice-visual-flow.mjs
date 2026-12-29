@@ -197,7 +197,7 @@ async function prepareSource(view, source) {
   view.source = source;
   view.panel = await openLearning(view.page, source);
   await view.panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .click();
   view.answer = view.panel.getByRole("textbox", { name: "我的新作答" });
   await view.answer.waitFor();
@@ -209,7 +209,7 @@ async function openLearning(page, source) {
     .selectOption(source.materialVersionId);
   const panel = page.getByRole("region", { name: "我的私人练习", exact: true });
   await panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   return panel;
 }
@@ -412,7 +412,7 @@ try {
     view.panel = await openLearning(view.page, view.source);
     await capture(view.page, `${width}-materials`);
     await view.panel
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     view.answer = view.panel.getByRole("textbox", { name: "我的新作答" });
     await view.answer.fill(

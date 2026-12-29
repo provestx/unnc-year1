@@ -811,6 +811,7 @@ async function dispatch(
                 }
               : undefined,
             request.headers.get("X-Learning-Continuation") === "1",
+            request.headers.get("X-Learning-Followups") === "1",
           )
           .then((history) => ({ history })),
       );

@@ -192,7 +192,7 @@ try {
           .boundingBox(),
         release = { x: heading.x + 2, y: heading.y + 2 },
         submit = dialog.getByRole("button", {
-          name: "上传并加入队列",
+          name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
           exact: true,
         });
       assert.equal(await submit.isDisabled(), true);
@@ -223,7 +223,7 @@ try {
       );
       assert.equal(
         await dialog
-          .getByRole("checkbox", { name: /同时生成练习题/ })
+          .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
           .isChecked(),
         false,
       );
@@ -368,7 +368,7 @@ try {
           .selectOption(source.materialVersionId);
         allowPracticeOpen = true;
         await page
-          .getByRole("button", { name: "开始个人练习", exact: true })
+          .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
           .click();
         const answer = page.getByRole("textbox", {
           name: "我的新作答",

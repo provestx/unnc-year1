@@ -46,7 +46,7 @@ test(
     await page.goto(
       fixture.url + "/practice/recall?mid=" + source.materialVersionId,
     );
-    await button("开始个人练习").click();
+    await button(/^开始作答 · \d+ 题$/).click();
     await page
       .getByLabel("第 1 题作答", { exact: true })
       .fill("合成练习：借方增加资产。");

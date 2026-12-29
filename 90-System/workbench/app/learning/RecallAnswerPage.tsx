@@ -12,6 +12,7 @@ import {
   memo,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -41,7 +42,12 @@ import {
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
-import { gradableAnswers, latestAnswers } from "../../lib/learning/completion";
+import {
+  gradableAnswers,
+  hasConfirmedGrade,
+  latestAnswers,
+} from "../../lib/learning/completion";
+import { learningProgress } from "../../lib/learning/progress";
 import {
   answerEditorText as editorText,
   nextAnswerSave,
@@ -53,7 +59,7 @@ import {
   formatQuestionSourceList,
   uniqueSourcePages,
 } from "../../lib/learning/question-sources";
-import { LearningProgressStatus } from "./LearningProgressStatus";
+import { LearningProgressMessage } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
 
 import {
@@ -426,17 +432,30 @@ export function RecallAnswerPage(props: Props) {
   );
   const questionHeadingId = (questionId: string) =>
     `recall-question-${session.sessionId}-${questionId}`;
+  // Only explicit navigation moves focus. A draft save or a textarea focus
+  // can change the current question without asking for a scroll.
+  const [navigation, setNavigation] = useState<{ headingId: string } | null>(
+    null,
+  );
   const jumpToQuestion = (questionId: string) => {
     setFocusedQuestion(questionId);
-    const focusQuestion = () => {
-      const heading = document.getElementById(questionHeadingId(questionId));
-      heading?.focus({ preventScroll: true });
-      heading?.scrollIntoView({ block: "start" });
-    };
-    if (focusMode && focusedQuestion !== questionId)
-      requestAnimationFrame(focusQuestion);
-    else focusQuestion();
+    setNavigation({ headingId: questionHeadingId(questionId) });
   };
+  useLayoutEffect(() => {
+    if (!navigation) return;
+    // React has now revealed the preceding sheets and resized the toolbar.
+    const heading = document.getElementById(navigation.headingId);
+    if (!heading) return;
+    const toolbar = heading
+      .closest(".recall-answer-page")
+      ?.querySelector(".recall-view-switch[data-focus-mode]");
+    heading.style.setProperty(
+      "--recall-switch-height",
+      `${toolbar?.getBoundingClientRect().height ?? 0}px`,
+    );
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [navigation]);
   const completed = session.source.questions.filter(
     (question) =>
       kinds[question.questionId] !== "dont_know" &&
@@ -458,9 +477,15 @@ export function RecallAnswerPage(props: Props) {
     session.job?.state === "unknown" ||
     session.job?.delivery === "possibly_sent";
   const hasGrades = session.answers.some((answer) => answer.grade);
-  const allGraded = session.source.questions.every(
-    (question) => saved.get(question.questionId)?.grade,
-  );
+  const progress = learningProgress(session, {
+    requestPending: props.gradeRequestPending,
+    operationId: props.gradeOperationId,
+  });
+  const allGraded =
+    session.source.questions.length > 0 &&
+    session.source.questions.every((question) =>
+      hasConfirmedGrade(saved.get(question.questionId)),
+    );
   const seenGrades = useRef(hasGrades);
   useEffect(() => {
     if (hasGrades && !seenGrades.current) {
@@ -734,7 +759,7 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
-            requestAnimationFrame(() => jumpToQuestion(focusedQuestion));
+            jumpToQuestion(focusedQuestion);
           }}
         >
           <ControlIcon icon={LayoutGrid} />
@@ -1008,6 +1033,7 @@ export function RecallAnswerPage(props: Props) {
                 (locked && !saving),
               )}
               onClick={() => {
+                setFocusedQuestion(question.questionId);
                 editedQuestions.current.add(question.questionId);
                 editedAt.current.set(question.questionId, -Infinity);
                 setSaveFailed(false);
@@ -1219,27 +1245,27 @@ export function RecallAnswerPage(props: Props) {
         <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
           本轮下一步
         </h3>
-        <p>
-          {props.conflict && dirty.length
-            ? "作答保存失败，请先核对最新练习记录。"
-            : props.pending && dirty.length
-              ? "保存结果尚未确认，确认后才可批改。"
-              : saveFailed && dirty.length
-                ? "自动保存失败，输入仍保留在本页。请重试保存，确认后再离开。"
-                : dirty.length
-                  ? "作答会自动保存，点击批改可立即保存并提交。"
-                  : grading
-                    ? "当前批改尚未完成，请查看下方进度。"
-                    : allGraded && !props.gradeable
-                      ? "本轮批改已完成。"
-                      : props.gradeable && props.aiEnabled
-                        ? "本轮已保存，可以批改。"
-                        : `已写 ${completed} 题、不会 ${dontKnow} 题，其余未作答。可查看本轮结果。`}
-        </p>
-        <LearningProgressStatus
-          session={session}
-          requestPending={props.gradeRequestPending}
-          operationId={props.gradeOperationId}
+        {(!progress || dirty.length > 0) && (
+          <p>
+            {props.conflict && dirty.length
+              ? "作答保存失败，请先核对最新练习记录。"
+              : props.pending && dirty.length
+                ? "保存结果尚未确认，确认后才可批改。"
+                : saveFailed && dirty.length
+                  ? "自动保存失败，输入仍保留在本页。请重试保存，确认后再离开。"
+                  : dirty.length
+                    ? "作答会自动保存，点击批改可立即保存并提交。"
+                    : grading
+                      ? "当前批改尚未完成，请查看下方进度。"
+                      : allGraded && !props.gradeable
+                        ? "本轮批改已完成。"
+                        : props.gradeable && props.aiEnabled
+                          ? "本轮已保存，可以批改。"
+                          : `已写 ${completed} 题、不会 ${dontKnow} 题，其余未作答。可查看本轮结果。`}
+          </p>
+        )}
+        <LearningProgressMessage
+          progress={progress}
           unconfirmedInput={Boolean(
             dirty.length ||
             saving ||
@@ -1257,7 +1283,7 @@ export function RecallAnswerPage(props: Props) {
           </button>
         )}
         {(grading ||
-          (hasGrades && !allGraded) ||
+          (hasGrades && !allGraded && !progress?.needsReview) ||
           session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent") && (
           <button type="button" disabled={locked} onClick={props.onRefresh}>
@@ -1329,11 +1355,13 @@ export function RecallAnswerPage(props: Props) {
               }}
             >
               <ControlIcon icon={ClipboardCheck} />
-              {hasGrades
-                ? "查看批改报告"
-                : session.job
-                  ? "查看批改进度"
-                  : "查看本轮结果"}
+              {progress?.needsReview
+                ? "查看待核对题目"
+                : hasGrades
+                  ? "查看批改报告"
+                  : session.job
+                    ? "查看批改进度"
+                    : "查看本轮结果"}
             </a>
           )}
       </footer>

@@ -276,7 +276,7 @@
 }
 
 /* ==========================================================================
-   Mobile Chrome (<= 768px): Top Brand Header + Bottom 6-Tab Dock + Drawer
+   Mobile Chrome (<= 768px): Top Brand Header + Bottom Dock + Drawer
    ========================================================================== */
 .workbench-mobile-bar,
 .paper-workbench .workbench-nav-toggle {
@@ -285,7 +285,10 @@
 
 @media (max-width: 768px) {
   .paper-workbench {
-    --workbench-dock-space: calc(var(--studio-dock-h) + env(safe-area-inset-bottom));
+    --workbench-mobile-bar-height: 52px;
+    --workbench-dock-space: calc(
+      var(--studio-dock-h) + env(safe-area-inset-bottom)
+    );
   }
 
   .paper-workbench .workbench-mobile-bar {
@@ -295,7 +298,7 @@
     z-index: var(--z-mobile-bar);
     align-items: center;
     gap: 8px;
-    height: 52px;
+    height: var(--workbench-mobile-bar-height);
     padding: 0 12px;
     border-bottom: 1px solid var(--academic-border);
     background: var(--academic-topbar);
@@ -321,7 +324,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 700 18.5px Georgia, "Liberation Serif", serif;
+    font:
+      700 18.5px Georgia,
+      "Liberation Serif",
+      serif;
     letter-spacing: -0.02em;
     color: var(--academic-ink);
   }
@@ -516,6 +522,11 @@
   color: var(--academic-ink);
 }
 
+.workbench-settings-link small {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
 [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
   .profile {
   gap: 10px;
@@ -568,7 +579,10 @@
 }
 
 .workbench-brand-name {
-  font: 700 18.5px Georgia, "Liberation Serif", serif;
+  font:
+    700 18.5px Georgia,
+    "Liberation Serif",
+    serif;
   letter-spacing: -0.03em;
   color: var(--academic-ink);
 }

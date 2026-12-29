@@ -60,16 +60,25 @@ try {
   await drawer.waitFor();
   assert.deepEqual(
     (await drawer.locator(".nav-item").allTextContents())
-      .slice(0, 6)
+      .slice(0, 7)
       .map((x) => x.trim()),
-    ["今天", "课程", "任务", "练习", "自习", "记录"],
+    [
+      "今天",
+      "课程与资料",
+      "任务中心",
+      "日常回忆与错题",
+      "备考 · 讲义与模拟卷",
+      "专注自习",
+      "练习记录",
+    ],
   );
   for (const label of [
     "处理队列",
     "掌握情况",
-    "精细追问",
+    "错题追问",
     "工具箱",
-    "状态与额度",
+    "状态与设置",
+    "今日批改额度",
   ])
     await drawer.getByText(label, { exact: true }).first().waitFor();
   await page.keyboard.press("Escape");
@@ -136,7 +145,7 @@ try {
   const filters = page.locator(".task-filter-disclosure");
   assert.equal(await filters.getAttribute("aria-expanded"), "false");
   await filters.click();
-  await page.getByText("练习复习", { exact: true }).first().click();
+  await page.getByText("复习安排", { exact: true }).first().click();
   assert.equal(
     await page.getByText("复习 · 带教材", { exact: true }).count(),
     0,
@@ -161,6 +170,10 @@ try {
       ?.textContent.includes("NO_MATCH"),
   );
   await page.locator(".task-filter-disclosure").click();
+  assert.match(
+    await page.locator(".task-receipt").innerText(),
+    /已保存，当前筛选未显示/,
+  );
   await button("清除筛选").click();
   assert.ok(
     await page
@@ -189,13 +202,28 @@ try {
   console.log("task save, board focus, no match, clear, calendar date count");
   await page.goto(fixture.url + "/sync");
   await page.locator(".account-status-view").waitFor();
-  assert.match(await page.title(), /状态与额度/);
+  assert.match(await page.title(), /状态与设置/);
   await page.goto(fixture.url + "/hub");
   await contrast(".hub-footer");
-  assert.equal(await page.locator(".hub-card a").count(), 1);
-  await page.locator(".hub-jump").press("Enter");
-  await page.waitForFunction(
-    () => document.activeElement?.id === "hub-links-title",
+  const campus = page.locator(".hub-link-item");
+  assert.equal(await campus.count(), 5);
+  assert.match(await campus.first().innerText(), /Moodle/);
+  assert.ok(
+    await campus
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+  );
+  for (const link of await campus.all()) {
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+  }
+  const plans = page.locator(".hub-plans summary");
+  assert.equal(await page.locator(".hub-card:visible").count(), 0);
+  await plans.press("Enter");
+  assert.equal(await page.locator(".hub-card:visible").count(), 3);
+  assert.equal(
+    await plans.evaluate((el) => el === document.activeElement),
+    true,
   );
   await page.close();
   page = await localPage(browser, {

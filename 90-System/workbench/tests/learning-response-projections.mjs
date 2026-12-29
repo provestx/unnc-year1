@@ -155,6 +155,7 @@ test("format issues, a valid sibling, a choice and a blank agree across report a
   assert.deepEqual(learningAnswerCounts(validated), {
     answeredQuestions: 2,
     gradedQuestions: 1,
+    incorrectQuestions: 0,
     dontKnowQuestions: 1,
     totalQuestions: 4,
     hasFeedback: false,

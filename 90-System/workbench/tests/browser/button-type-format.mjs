@@ -81,12 +81,12 @@ const capture = async (name) => {
         );
       if (name === "upload-ready")
         assert.equal(
-          data.buttons.find((b) => b.text === "上传并加入队列")?.bg,
+          data.buttons.find((b) => b.text === "直接保存到课程")?.bg,
           "rgb(48, 82, 156)",
         );
       if (name === "upload-disabled")
         assert.equal(
-          data.buttons.find((b) => b.text === "上传并加入队列")?.disabled,
+          data.buttons.find((b) => b.text === "直接保存到课程")?.disabled,
           true,
         );
     }
@@ -177,13 +177,13 @@ try {
     .getByRole("button", { name: "开始新一轮练习", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   assert.equal(
     new URL(page.url()).searchParams.get("mid"),
     source.materialVersionId,
   );
-  await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
+  await page.getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true }).click();
   await page
     .getByRole("textbox", { name: "第 1 题作答", exact: true })
     .waitFor();

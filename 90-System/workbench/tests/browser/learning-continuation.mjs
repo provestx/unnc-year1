@@ -348,11 +348,11 @@ try {
     await upload.getByRole("button", { name: "更换课程", exact: true }).click();
   await courseSelect.selectOption(courseId);
   const generateQuestions = upload.getByRole("checkbox", {
-    name: /同时生成练习题/,
+    name: /识别扫描页文字与整理资料/,
   });
   if (!(await generateQuestions.isChecked())) await generateQuestions.check();
   await upload
-    .getByRole("button", { name: "上传并加入队列", exact: true })
+    .getByRole("button", { name: "上传并识别", exact: true })
     .click();
   await upload.getByText("上传已接收", { exact: true }).waitFor();
   await upload
@@ -382,11 +382,11 @@ try {
     archived.materialVersionId,
   );
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   await page.reload();
   await page
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor();
   checks.push(
     "home upload categories remain usable; upload carries intake ID, pins the archived item through filtering, and starts only that material with reload-safe context",

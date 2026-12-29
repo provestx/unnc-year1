@@ -372,6 +372,11 @@ export function PdfReader({
     evidence?.onQuery("");
   };
   const shownPage = clampPage(page, doc?.numPages || page);
+  // A new page starts at its top-left. Zooming, resizing or retrying on
+  // the same page must not disturb the reader's position.
+  useEffect(() => {
+    container.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [url, shownPage]);
   const pickSelection = () => {
     if (!evidence) return;
     const selected = window.getSelection();

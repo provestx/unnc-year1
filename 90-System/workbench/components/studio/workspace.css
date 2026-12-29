@@ -1234,7 +1234,7 @@
   }
   #workbench-main #owned-material-library .material-directory-row-actions {
     display: flex;
-    flex-direction: column;
+    flex-flow: row wrap;
     align-items: stretch;
     gap: 8px;
   }

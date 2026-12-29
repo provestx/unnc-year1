@@ -458,7 +458,7 @@ export function CourseMonitor({
               className={`mastery-stat-item${result.overview.overdueTaskCount > 0 ? " has-alert" : ""}`}
             >
               <div className="mastery-stat-header">
-                <span>到期任务</span>
+                <span>已逾期</span>
                 <Clock className="mastery-stat-icon" aria-hidden="true" />
               </div>
               <strong>
@@ -617,7 +617,17 @@ export function CourseMonitor({
                         </th>
                         {row.cells.map((cell) => {
                           const statusLabel = cellStatusLabel(cell);
-                          const summary = cellSummary(cell);
+                          const startCheck =
+                            cell.key === "check" &&
+                            cell.status === "idle" &&
+                            !cell.attemptCount &&
+                            !!cell.questionCount;
+                          const taskLabel = startCheck
+                            ? "开始检测"
+                            : masteryTaskLabels[cell.key];
+                          const summary = startCheck
+                            ? `${cell.questionCount} 题`
+                            : cellSummary(cell);
                           const isDuplicateUnstarted =
                             statusLabel === "未开始" && summary === "未开始";
                           const progress = cellProgress(cell);
@@ -629,7 +639,7 @@ export function CourseMonitor({
                               key={cell.key}
                               data-preview={cell === preview || undefined}
                               data-status={cell.status}
-                              data-label={masteryTaskLabels[cell.key]}
+                              data-label={taskLabel}
                               className="mastery-cell-td"
                             >
                               <button
@@ -642,21 +652,23 @@ export function CourseMonitor({
                                     cell,
                                   )
                                 }
-                                aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${statusLabel} · ${summary}`}
+                                aria-label={`${row.title} · ${taskLabel} · ${statusLabel} · ${summary}`}
                               >
                                 <div className="mastery-cell-top">
                                   <ControlIcon
                                     icon={masteryCellIcons[cell.key]}
                                     className="mastery-cell-icon"
                                   />
-                                  <span className="mastery-mobile-label">
-                                    {masteryTaskLabels[cell.key]}
-                                  </span>
+                                  {!startCheck && (
+                                    <span className="mastery-mobile-label">
+                                      {taskLabel}
+                                    </span>
+                                  )}
                                   <Badge
                                     variant={cellBadgeVariant(cell.status)}
                                     className={`mastery-cell-status mastery-status-${cell.status}`}
                                   >
-                                    {statusLabel}
+                                    {startCheck ? "开始检测" : statusLabel}
                                   </Badge>
                                 </div>
                                 {!isDuplicateUnstarted && summary ? (

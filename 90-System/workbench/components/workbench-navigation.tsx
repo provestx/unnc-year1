@@ -34,7 +34,7 @@ export const primarySections = [
   },
   {
     id: "exams",
-    label: "考前讲义与模拟卷",
+    label: "备考 · 讲义与模拟卷",
     short: "备考",
     icon: GraduationCap,
   },
@@ -229,10 +229,12 @@ export function WorkbenchNavigation({
 
 export function WorkbenchSettingsLink({
   label = "状态与设置",
+  showQuota = false,
   active,
   onNavigate,
 }: {
   label?: string;
+  showQuota?: boolean;
   active: boolean;
   onNavigate: () => boolean;
 }) {
@@ -257,6 +259,7 @@ export function WorkbenchSettingsLink({
     >
       <Settings className="size-4" aria-hidden="true" />
       <span>{label}</span>
+      {showQuota && <small>今日批改额度</small>}
     </a>
   );
 }

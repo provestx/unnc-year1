@@ -193,7 +193,7 @@ async function upload(view, taskTitle) {
   await clean.first().waitFor();
   assert.equal(await clean.first().getAttribute("data-preferred"), "false");
   await view.panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor({ timeout: 40000 });
   const originalHref = await original.getAttribute("href");
   const history = await api(page, "/api/local/v2/learning/history");
@@ -202,7 +202,7 @@ async function upload(view, taskTitle) {
 }
 async function begin(view) {
   await view.panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .click();
   await view.panel.getByLabel("我的新作答", { exact: false }).waitFor();
   const history = await api(view.page, "/api/local/v2/learning/history");
@@ -359,7 +359,7 @@ test(
     assert.equal(await restoredOriginal.getAttribute("href"), originalHref);
     assert.equal(await restoredOriginal.getAttribute("data-preferred"), "true");
     await view.panel
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor();
     await view.panel
       .getByRole("button", {

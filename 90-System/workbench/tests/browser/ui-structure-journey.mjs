@@ -131,7 +131,7 @@ try {
         source.materialVersionId,
       );
       await page
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .click();
       await page
         .getByRole("textbox", { name: "第 1 题作答", exact: true })

@@ -1178,6 +1178,13 @@
   font-size: 13px;
   gap: 4px;
 }
+.day-reading {
+  min-height: 61px;
+  margin: 0;
+  padding: 12px 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
 .day-agenda progress {
   width: 100%;
   display: block;

@@ -73,7 +73,7 @@ try {
   await openSection("日常回忆与错题");
   await field("练习课程").selectOption(course);
   await screenshot("practice");
-  await openSection("考前讲义与模拟卷");
+  await openSection("备考 · 讲义与模拟卷");
   await page.waitForURL(/\/exams/);
   await field("考试课程").selectOption(course);
   assert.equal(await field("考试课程").inputValue(), course);

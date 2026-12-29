@@ -334,6 +334,29 @@
   margin-top: 16px;
   z-index: 2;
 }
+.exam-space .exam-final-scope {
+  margin-top: 16px;
+  background: var(--academic-ice);
+  padding: 0 14px;
+  color: var(--academic-primary);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.exam-space .exam-final-scope summary {
+  min-height: 44px;
+  font-weight: 600;
+  line-height: 1.65;
+}
+.exam-space .exam-final-scope[open] {
+  padding-bottom: 14px;
+}
+.exam-space .exam-final-scope .exam-scope {
+  margin-top: 0;
+}
+.exam-space form h2[tabindex] {
+  scroll-margin-top: 88px;
+}
 .exam-space .exam-warning {
   color: var(--status-amber);
   background: var(--status-amber-bg);

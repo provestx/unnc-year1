@@ -120,9 +120,9 @@ test(
       if (await inherited.isVisible())
         await inherited.selectOption(selected.courseId);
       else await dialog.locator(".intake-course-current").waitFor();
-      await dialog.getByRole("checkbox", { name: /同时生成练习题/ }).check();
+      await dialog.getByRole("checkbox", { name: /识别扫描页文字与整理资料/ }).check();
       await dialog
-        .getByRole("button", { name: "上传并加入队列", exact: true })
+        .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
         .click();
       const queueChoice = dialog.getByRole("button", {
         name: "进入处理队列页面",
@@ -255,7 +255,7 @@ test(
     // The new intake in the same course must replace the old tutorial session.
     await row.locator('[data-question-readiness="ready"]').click();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     await step(5);
     const sessionId = new URL(page.url()).searchParams.get("psid");
@@ -425,12 +425,12 @@ test(
     else await upload.locator(".intake-course-current").waitFor();
     assert.equal(
       await upload
-        .getByRole("checkbox", { name: /同时生成练习题/ })
+        .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
         .isChecked(),
       false,
     );
     await upload
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
       .click();
     await upload
       .getByRole("button", { name: "进入处理队列页面", exact: true })
@@ -482,7 +482,7 @@ test(
       .waitFor();
     assert.equal(
       await page
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .count(),
       0,
     );
@@ -516,7 +516,7 @@ test(
       .waitFor();
     assert.equal(
       await page
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .count(),
       0,
     );
@@ -535,7 +535,7 @@ test(
     lostResponse = false;
     await page.reload();
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor();
     await guide
       .getByRole("heading", { name: "开始本轮练习", exact: true })
@@ -559,7 +559,7 @@ test(
       0,
     );
     await page
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
     const firstAnswer = page.getByRole("textbox", {
       name: "第 1 题作答",

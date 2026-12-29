@@ -17,7 +17,10 @@ try {
   await page.goto(
     fixture.url + "/practice/recall?mid=" + source.materialVersionId,
   );
-  const start = page.getByRole("button", { name: "开始个人练习", exact: true });
+  const start = page.getByRole("button", {
+    name: /^开始作答 · \d+ 题$/,
+    exact: true,
+  });
   await start.waitFor();
   await page.waitForFunction(
     () =>
@@ -34,11 +37,13 @@ try {
     return start && dock && start.top >= 0 && start.bottom <= dock.top;
   });
   assert.equal(await page.getByText(/选择本轮题目/).count(), 1);
+  assert.equal((await start.innerText()).trim(), "开始作答 · 3 题");
   await page.getByRole("button", { name: "全部 6 题", exact: true }).click();
   assert.equal(
     await page.locator(".learning-question-picker input:checked").count(),
     6,
   );
+  assert.equal((await start.innerText()).trim(), "开始作答 · 6 题");
   for (const [width, height] of [
     [1280, 850],
     [768, 850],
@@ -73,6 +78,7 @@ try {
   assert.ok(await start.isDisabled());
   await page.locator(".learning-question-picker input").last().check();
   await page.locator(".learning-question-picker input").first().check();
+  assert.equal((await start.innerText()).trim(), "开始作答 · 2 题");
   await start.click();
   await page
     .getByRole("textbox", { name: "第 1 题作答", exact: true })

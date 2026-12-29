@@ -32,6 +32,7 @@ test("loaded older active item survives polling, failed tail reads and final com
     reviewRequired: false,
   });
   let tailState = "queued",
+    firstActive = false,
     failTail = false,
     failAll = false,
     hold = false,
@@ -66,7 +67,9 @@ test("loaded older active item survives polling, failed tail reads and final com
           contractVersion: "unnc-stage2-v1",
           items: url.searchParams.has("cursor")
             ? [item(21, tailState)]
-            : Array.from({ length: 20 }, (_, n) => item(n + 1)),
+            : Array.from({ length: 20 }, (_, n) =>
+                item(n + 1, firstActive && n === 0 ? "processing" : "archived"),
+              ),
           nextCursor: url.searchParams.has("cursor") ? null : "older",
         }),
       );
@@ -228,6 +231,46 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.evaluate(() => window.queueVisible(true));
   await page.locator(".processing-error").waitFor();
   await expectWindow(20,5);
+  // Requesting an older result while an automatic poll owns the lock should
+  // keep the filter and issue exactly one cursor read after that poll.
+  failAll = false;
+  firstActive = true;
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.locator('.processing-item[data-state="processing"]').waitFor();
+  const search = page.getByLabel("搜索文件名或课程");
+  const more = page.getByRole("button", { name: "读取更多资料", exact: true });
+  await search.fill("Older");
+  await page.getByText("已读取的 20 份资料中没有匹配项").waitFor();
+  const start = reads.length;
+  hold = true;
+  const poll = page.waitForRequest((r) => r.url().includes("/intake/queue?"));
+  try {
+    await page.clock.fastForward(6100);
+    await poll;
+    await more.click();
+    const loading = page.getByRole("button", { name: "正在读取更多资料…" });
+    await loading.waitFor();
+    assert.equal(await loading.isDisabled(), true);
+  } finally {
+    hold = false;
+    release();
+  }
+  await page.getByRole("heading", { name: "Older active.png" }).waitFor();
+  assert.deepEqual(reads.slice(start), [null, "older"]);
+  assert.equal(await search.inputValue(), "Older");
+  assert.equal(await page.locator(".processing-item").count(), 1);
+  // Failed appends keep the current search and expose retry at the button.
+  failTail = true;
+  await page.reload();
+  await more.waitFor();
+  await search.fill("Older");
+  await more.click();
+  await page.locator(".processing-more [role=alert]").waitFor();
+  failTail = false;
+  await page.getByRole("button", { name: "重试读取更多资料" }).click();
+  await page.getByRole("heading", { name: "Older active.png" }).waitFor();
+  assert.equal(await search.inputValue(), "Older");
+  assert.equal(await page.locator(".processing-more [role=alert]").count(), 0);
   assert.deepEqual(errors, []);
   assert.equal(
     await page.evaluate(

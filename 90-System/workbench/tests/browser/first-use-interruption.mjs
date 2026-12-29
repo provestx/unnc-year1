@@ -171,12 +171,12 @@ test(
     );
     assert.equal(
       await upload
-        .getByRole("checkbox", { name: /同时生成练习题/ })
+        .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
         .isChecked(),
       false,
     );
     await upload
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: "直接保存到课程", exact: true })
       .evaluate((button) => {
         button.click();
         button.click();

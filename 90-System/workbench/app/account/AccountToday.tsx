@@ -2,6 +2,7 @@
 import { CourseFolioItem, StudioSplitLayout } from "@/components/ui/studio";
 import { courseTone, CourseSprig } from "@/components/course-sprig";
 
+import { TodayResumeProvider } from "./TodayResume";
 import { TaskCompletion } from "./TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useId, useMemo } from "react";
@@ -182,32 +183,37 @@ export function AccountToday({
         aria-label="今日学习"
         hidden={hidden}
       >
-        <StudioSplitLayout
-          className="today-desk-grid"
-          ratio="desk"
-          asideDivider={false}
-          stickyAside
-          primary={
-            <div
-              className="today-calendar-stage studio-flow-anchor"
-              tabIndex={-1}
-              id={id + "-agenda"}
-            >
-              {calendar}
-            </div>
-          }
-          aside={
-            <aside className="today-desk-rail" aria-label="自习书签与课程书架">
-              {resumeSection}
-              {courseCount > 0 && (
-                <details className="today-shelf-disclosure">
-                  <summary>课程书架 · {courseCount} 门</summary>
-                  {bookshelfSection}
-                </details>
-              )}
-            </aside>
-          }
-        />
+        <TodayResumeProvider>
+          <StudioSplitLayout
+            className="today-desk-grid"
+            ratio="desk"
+            asideDivider={false}
+            stickyAside
+            primary={
+              <div
+                className="today-calendar-stage studio-flow-anchor"
+                tabIndex={-1}
+                id={id + "-agenda"}
+              >
+                {calendar}
+              </div>
+            }
+            aside={
+              <aside
+                className="today-desk-rail"
+                aria-label="自习书签与课程书架"
+              >
+                {resumeSection}
+                {courseCount > 0 && (
+                  <details className="today-shelf-disclosure">
+                    <summary>课程书架 · {courseCount} 门</summary>
+                    {bookshelfSection}
+                  </details>
+                )}
+              </aside>
+            }
+          />
+        </TodayResumeProvider>
       </section>
     );
   }

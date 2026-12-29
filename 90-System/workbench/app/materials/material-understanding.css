@@ -485,6 +485,25 @@
 .material-understanding .understanding-content textarea {
   scroll-margin-top: 5rem;
 }
+/* Keep multi-digit page numbers and the jump field legible in the drawer. */
+.material-understanding-reader .pdf-toolbar > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .material-understanding-reader .pdf-toolbar {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .material-understanding-reader .pdf-jump {
+    flex-shrink: 0;
+  }
+  .material-understanding-reader .pdf-jump input {
+    width: 5rem;
+    min-height: 44px;
+    padding-inline: 6px;
+  }
+}
 @media (min-width: 761px) {
   .material-actions-card[data-understanding]
     .material-understanding-reader

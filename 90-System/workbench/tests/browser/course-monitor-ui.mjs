@@ -728,6 +728,59 @@ async function open(t, role, display = {}) {
   };
 }
 
+// Sidebar components use an accessible list rather than a nav element.
+async function go(page, label) {
+  const { width } = page.viewportSize();
+  if (width >= 769 && label === "掌握情况") {
+    await page
+      .getByRole("button", { name: "掌握情况", exact: true })
+      .first()
+      .click();
+    return;
+  }
+  const desktopTab = page
+    .locator(".studio-nav-links")
+    .getByRole("button", { name: label, exact: true });
+  if (await desktopTab.isVisible()) {
+    await desktopTab.click();
+    return;
+  }
+  const sidebar = page.locator(
+    width < 768
+      ? '[data-sidebar="sidebar"][data-mobile="true"]'
+      : '[data-slot="sidebar"][data-side="left"]',
+  );
+  // A submenu can still be mounting inside an already expanded sidebar.
+  const needsOpen =
+    width < 768
+      ? !(await sidebar.count()) ||
+        (await sidebar.getAttribute("data-state")) !== "open"
+      : (await sidebar.getAttribute("data-state")) === "collapsed";
+  if (needsOpen)
+    await page.locator('[data-slot="sidebar-trigger"]').first().click();
+  await sidebar
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: label, exact: true })
+    .click();
+  if (width < 768)
+    await page
+      .locator('[data-sidebar="sidebar"][data-mobile="true"]')
+      .waitFor({ state: "detached" });
+}
+
+async function openMaterialUpload(page) {
+  await page.getByRole("button", { name: "上传资料", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  await dialog.waitFor();
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "上传资料", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  return dialog;
+}
+
 const catalog = [
   {
     courseId,
@@ -745,45 +798,7 @@ for (const width of [320, 390, 1280])
       guideStatus: "done",
     });
     await page.setViewportSize({ width, height: 900 });
-    // Sidebar components use an accessible list rather than a nav element.
-    async function go(label) {
-      if (width >= 769 && label === "掌握情况") {
-        await page
-          .getByRole("button", { name: "掌握情况", exact: true })
-          .first()
-          .click();
-        return;
-      }
-      const desktopTab = page
-        .locator(".studio-nav-links")
-        .getByRole("button", { name: label, exact: true });
-      if (await desktopTab.isVisible()) {
-        await desktopTab.click();
-        return;
-      }
-      const sidebar = page.locator(
-        width < 768
-          ? '[data-sidebar="sidebar"][data-mobile="true"]'
-          : '[data-slot="sidebar"][data-side="left"]',
-      );
-      // A submenu can still be mounting inside an already expanded sidebar.
-      const needsOpen =
-        width < 768
-          ? !(await sidebar.count()) ||
-            (await sidebar.getAttribute("data-state")) !== "open"
-          : (await sidebar.getAttribute("data-state")) === "collapsed";
-      if (needsOpen)
-        await page.locator('[data-slot="sidebar-trigger"]').first().click();
-      await sidebar
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true })
-        .click();
-      if (width < 768)
-        await page
-          .locator('[data-sidebar="sidebar"][data-mobile="true"]')
-          .waitFor({ state: "detached" });
-    }
-    await go("今天");
+    await go(page, "今天");
     await page.locator("h1[data-today-greeting]").waitFor();
     const nav = page.locator(".studio-nav-links .studio-nav-tab");
     const layout = await nav.evaluateAll((tabs) =>
@@ -809,9 +824,9 @@ for (const width of [320, 390, 1280])
       ),
       JSON.stringify(layout),
     );
-    await go("考前讲义与模拟卷");
+    await go(page, "备考 · 讲义与模拟卷");
     await page.waitForURL(/\/exams/);
-    await go("今天");
+    await go(page, "今天");
     await page.locator("h1[data-today-greeting]").waitFor();
     if (width >= 768)
       assert.equal(
@@ -865,8 +880,8 @@ for (const width of [320, 390, 1280])
       0,
     );
     await scheduleDialog.getByRole("button", { name: "关闭上传卡片" }).click();
-    await go("课程与资料");
-    await go("掌握情况");
+    await go(page, "课程与资料");
+    await go(page, "掌握情况");
     await page
       .getByRole("heading", { name: "掌握情况", exact: true })
       .waitFor();
@@ -890,7 +905,7 @@ for (const width of [320, 390, 1280])
         "课程",
       );
     }
-    await go("日常回忆与错题");
+    await go(page, "日常回忆与错题");
     await page
       .locator('[data-first-practice="choose-course-material"]')
       .waitFor();
@@ -904,7 +919,7 @@ for (const width of [320, 390, 1280])
           .allTextContents(),
         ["处理队列", "掌握情况", "错题追问"],
       );
-    await go("任务中心");
+    await go(page, "任务中心");
     await page
       .getByRole("heading", { name: "任务中心", exact: true, level: 1 })
       .waitFor();
@@ -1020,17 +1035,8 @@ for (const width of [320, 390, 1280])
 
 test("home selected upload survives modal close and guards navigation to tasks", async (t) => {
   const { page } = await open(t, "user", { catalog: structuredClone(catalog) });
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "今天", exact: true })
-    .click();
-  await page.getByRole("button", { name: "上传资料" }).click();
-  await page
-    .getByRole("dialog", { name: "上传资料" })
-    .getByRole("button", { name: /上传资料/ })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
-  await dialog.waitFor();
+  await go(page, "今天");
+  const dialog = await openMaterialUpload(page);
   await dialog.locator('input[type="file"]').setInputFiles({
     name: "private-draft.docx",
     mimeType:
@@ -1043,22 +1049,11 @@ test("home selected upload survives modal close and guards navigation to tasks",
     prompts++;
     await confirmation.dismiss();
   });
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "任务中心", exact: true })
-    .click();
+  await go(page, "任务中心");
   assert.equal(prompts, 0);
   assert.equal(new URL(page.url()).pathname, "/tasks");
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "今天", exact: true })
-    .click();
-  await page.getByRole("button", { name: "上传资料" }).click();
-  await page
-    .getByRole("dialog", { name: "上传资料" })
-    .getByRole("button", { name: /上传资料/ })
-    .click();
-  await dialog.waitFor();
+  await go(page, "今天");
+  await openMaterialUpload(page);
   assert.equal(
     await dialog
       .locator('input[type="file"]')
@@ -1069,17 +1064,8 @@ test("home selected upload survives modal close and guards navigation to tasks",
 
 test("upload draft remains protected after moving through course monitoring", async (t) => {
   const { page } = await open(t, "user", { catalog: structuredClone(catalog) });
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "今天", exact: true })
-    .click();
-  await page.getByRole("button", { name: "上传资料" }).click();
-  await page
-    .getByRole("dialog", { name: "上传资料" })
-    .getByRole("button", { name: /上传资料/ })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
-  await dialog.waitFor();
+  await go(page, "今天");
+  const dialog = await openMaterialUpload(page);
   await dialog.locator('input[type="file"]').setInputFiles({
     name: "monitor-draft.docx",
     mimeType:
@@ -1087,36 +1073,19 @@ test("upload draft remains protected after moving through course monitoring", as
     buffer: Buffer.from("PK_SYNTHETIC_DRAFT"),
   });
   await dialog.getByRole("button", { name: "关闭上传卡片" }).click();
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程与资料", exact: true })
-    .click();
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "掌握情况", exact: true })
-    .click();
+  await go(page, "课程与资料");
+  await go(page, "掌握情况");
   await page.getByRole("heading", { name: "掌握情况", exact: true }).waitFor();
   let prompts = 0;
   page.once("dialog", async (confirmation) => {
     prompts++;
     await confirmation.dismiss();
   });
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "任务中心", exact: true })
-    .click();
+  await go(page, "任务中心");
   assert.equal(prompts, 0);
   assert.equal(new URL(page.url()).pathname, "/tasks");
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "今天", exact: true })
-    .click();
-  await page.getByRole("button", { name: "上传资料" }).click();
-  await page
-    .getByRole("dialog", { name: "上传资料" })
-    .getByRole("button", { name: /上传资料/ })
-    .click();
-  await dialog.waitFor();
+  await go(page, "今天");
+  await openMaterialUpload(page);
   assert.equal(
     await dialog
       .locator('input[type="file"]')
@@ -1279,7 +1248,13 @@ for (const width of [320, 390, 1280])
     await panel
       .getByText("复合函数求导 · Week 3.pdf", { exact: true })
       .waitFor();
-    await panel.getByRole("button", { name: /检测/ }).first().waitFor();
+    if (width <= 720)
+      await panel
+        .getByRole("button", { name: "展开全部 · 复合函数求导 · Week 3.pdf" })
+        .click();
+    await panel
+      .getByRole("button", { name: /检测 · 已完成 · 6\/6题/ })
+      .waitFor();
     await panel
       .getByRole("button", { name: /回忆练习/ })
       .first()
@@ -1340,7 +1315,15 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   );
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page.getByText("复合函数求导 · Week 3.pdf", { exact: true }).waitFor();
-  await page.getByText("未开始", { exact: true }).first().waitFor();
+  const check = page.getByRole("button", {
+    name: "复合函数求导 · Week 3.pdf · 开始检测 · 未开始 · 6 题",
+    exact: true,
+  });
+  await check.getByText("开始检测", { exact: true }).waitFor();
+  assert.equal(
+    await check.getByText("6 题", { exact: true }).isVisible(),
+    true,
+  );
   display.monitor.historyLimited = true;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page
@@ -1370,6 +1353,10 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
     monitor: monitorFixture(),
   });
   await page.goto(origin + "/courses?course=" + courseId);
+  await page
+    .locator("details.course-actions > summary")
+    .filter({ hasText: "更多操作" })
+    .click();
   const mastery = page.getByRole("button", {
     name: "查看本课程掌握情况",
     exact: true,
@@ -1422,10 +1409,9 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
   assert.equal(new URL(page.url()).searchParams.has("mid"), false);
   await page.goto(origin + "/courses/monitor?mid=" + intake);
   await page.getByText("复合函数求导 · Week 3.pdf", { exact: true }).waitFor();
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "掌握情况", exact: true })
-    .click();
+  // The general mastery shortcut is in the mobile sidebar on this page.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await go(page, "掌握情况");
   assert.equal(new URL(page.url()).searchParams.has("mid"), false);
   assert.equal(new URL(page.url()).searchParams.has("course"), false);
 });
@@ -1480,9 +1466,18 @@ for (const width of [320, 390, 768, 1024, 1440])
       ),
       false,
     );
+    const startCheck = rows.nth(1).getByRole("button", {
+      name: /开始检测 · 未开始 · 6 题$/,
+    });
+    await startCheck.getByText("开始检测", { exact: true }).waitFor();
+    if (width <= 720) {
+      for (const row of await rows.all())
+        await row.getByRole("button", { name: /^展开全部 · / }).click();
+    }
+    assert.equal(await panel.locator(".mastery-cell:visible").count(), 12);
     assert.equal(
       await panel
-        .locator("button")
+        .locator("button:visible")
         .evaluateAll((buttons) =>
           buttons.every(
             (button) => button.getBoundingClientRect().height >= 44,
@@ -1579,17 +1574,13 @@ test("homepage starts one course read while choosing upload and shows loading in
     guideStatus: "done",
   };
   const { page, requests } = await open(t, "user", display);
-  await page.getByRole("button", { name: "上传资料" }).click();
-  const chooser = page.getByRole("dialog", { name: "上传资料" });
-  await chooser.waitFor();
+  const dialog = await openMaterialUpload(page);
   await page.waitForTimeout(500);
   assert.equal(
     typeof display.releaseCourses,
     "function",
     "course read should start when the upload dialog opens",
   );
-  await chooser.getByRole("button", { name: /上传资料/ }).click();
-  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
   await dialog.getByText("正在读取课程目录…", { exact: true }).waitFor();
   assert.equal(
     await dialog
@@ -1601,7 +1592,10 @@ test("homepage starts one course read while choosing upload and shows loading in
   await dialog
     .getByText("正在读取课程目录…", { exact: true })
     .waitFor({ state: "detached" });
-  await dialog.getByText("CALC · 微积分", { exact: true }).waitFor();
+  await dialog
+    .locator(".intake-course-current")
+    .getByText("CALC · 微积分", { exact: true })
+    .waitFor();
   assert.equal(
     requests.filter(
       (request) =>
@@ -1619,12 +1613,7 @@ test("course loading failure clears after a confirmed catalog refresh", async (t
     guideStatus: "done",
   };
   const { page } = await open(t, "user", display);
-  await page.getByRole("button", { name: "上传资料" }).click();
-  await page
-    .getByRole("dialog", { name: "上传资料" })
-    .getByRole("button", { name: /上传资料/ })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  const dialog = await openMaterialUpload(page);
   const error = dialog
     .getByRole("alert")
     .filter({ hasText: "课程目录读取未完成" });
@@ -1688,19 +1677,14 @@ test("upload invalidating an initial workspace read recovers without repeated re
     catalog: structuredClone(catalog),
   };
   const { page, requests } = await open(t, "user", display);
-  await page.waitForFunction(() =>
-    document.querySelector('[aria-label="主要导航"]'),
-  );
+  await page.getByRole("navigation", { name: "书桌主导航" }).waitFor();
   await page.waitForTimeout(2200);
   assert.equal(typeof display.releaseWorkspace, "function");
   await page.evaluate(() =>
     fetch("/api/local/v2/intake/synthetic-write", { method: "POST" }),
   );
   display.releaseWorkspace();
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程与资料", exact: true })
-    .click();
+  await go(page, "课程与资料");
   await page
     .locator("div.course-create-disclosure")
     .waitFor({ state: "attached", timeout: 10000 });
@@ -1719,29 +1703,20 @@ test("refreshing an established workspace keeps navigation and interaction avail
   };
   const { page, requests } = await open(t, "user", display);
   await page.waitForTimeout(2200);
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程与资料", exact: true })
-    .click();
+  await go(page, "课程与资料");
   await page
     .locator("div.course-create-disclosure")
     .waitFor({ state: "attached" });
   await page.getByRole("button", { name: "刷新资料", exact: true }).click();
   await page.waitForTimeout(150);
   assert.equal(typeof display.releaseRefresh, "function");
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "今天", exact: true })
-    .click();
+  await go(page, "今天");
   await page.locator("h1[data-today-greeting]").waitFor();
   assert.equal(
     await page.getByText("正在读取课程与资料…", { exact: true }).count(),
     0,
   );
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程与资料", exact: true })
-    .click();
+  await go(page, "课程与资料");
   await page
     .locator("div.course-create-disclosure")
     .waitFor({ state: "attached" });
@@ -1765,10 +1740,7 @@ test("failed initial workspace read retries on navigation and provides a manual 
     .filter({ hasText: "课程与资料读取失败" });
   await alert.waitFor();
   assert.ok(await page.locator("h1[data-today-greeting]").isVisible());
-  await page
-    .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程与资料", exact: true })
-    .click();
+  await go(page, "课程与资料");
   await page.waitForFunction(() => location.pathname === "/courses");
   await alert.waitFor();
   await page.waitForTimeout(2300);
@@ -1931,14 +1903,7 @@ for (const width of [375, 390, 1280])
     };
     const { page, requests } = await open(t, "user", display);
     await page.setViewportSize({ width, height: 900 });
-    if (width < 768)
-      await page.locator('[data-slot="sidebar-trigger"]').first().click();
-    const sidebar = page.locator(
-      width < 768
-        ? '[data-sidebar="sidebar"][data-mobile="true"]'
-        : '[data-slot="sidebar"][data-side="left"]',
-    );
-    await sidebar.getByRole("link", { name: "掌握情况", exact: true }).click();
+    await go(page, "掌握情况");
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
     await panel
       .getByText("复合函数求导 · Week 3.pdf", { exact: true })
@@ -2021,7 +1986,7 @@ test("course permission failure during write refresh removes old options and all
     monitor: monitorFixture(),
   };
   const { page } = await open(t, "user", display);
-  await page.getByRole("link", { name: "掌握情况", exact: true }).click();
+  await go(page, "掌握情况");
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
   const course = panel
     .locator(".mastery-table")

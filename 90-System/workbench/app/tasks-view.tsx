@@ -324,7 +324,9 @@ export function TasksView({
     ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [success, setSuccess] = useState(""),
+    [success, setSuccess] = useState<
+      string | { taskId: string; message: string }
+    >(""),
     [attempted, setAttempted] = useState(false),
     [uncertain, setUncertain] = useState(false);
   const busyRef = useRef(false),
@@ -733,7 +735,7 @@ export function TasksView({
       setSuccess(
         changedLater
           ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
-          : `“${saved.title}”已保存。`,
+          : { taskId: taskRouteId(saved), message: `“${saved.title}”已保存。` },
       );
       onChanged();
     } catch (e) {
@@ -1371,6 +1373,38 @@ export function TasksView({
     location.tshow !== "open" ||
     activeRange !== "all",
   );
+  // Only shorten ordinary, confirmed saves. Conflicts and undo actions stay intact.
+  const filteredSave =
+    typeof success !== "string" &&
+    hasFilters &&
+    !tasks.some((task) => taskRouteId(task) === success.taskId);
+  const savedMessage =
+    typeof success === "string"
+      ? success
+      : filteredSave
+        ? "已保存，当前筛选未显示。"
+        : success.message;
+  const showResetInEmpty =
+    hasFilters && tasks.length === 0 && (mode === "board" || mode === "list");
+  const clearFilters = hasFilters && (
+    <Button
+      variant="ghost"
+      onClick={() => {
+        if (change({ tq: "", tcourse: course ? filter : "", tshow: "open" })) {
+          setRange("all");
+          setScope("all");
+          setCompletedPage(1);
+          const search = filterSearch.current;
+          (search?.getClientRects().length
+            ? search
+            : filterToggle.current
+          )?.focus();
+        }
+      }}
+    >
+      清除筛选
+    </Button>
+  );
   const filterTools = (
     <>
       <div
@@ -1503,27 +1537,7 @@ export function TasksView({
           {mode === "calendar" ? monthTasks.length : tasks.length} 项匹配
           {q && ` · “${q}”`}
         </p>
-        {hasFilters && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              if (
-                change({ tq: "", tcourse: course ? filter : "", tshow: "open" })
-              ) {
-                setRange("all");
-                setScope("all");
-                setCompletedPage(1);
-                const search = filterSearch.current;
-                (search?.getClientRects().length
-                  ? search
-                  : filterToggle.current
-                )?.focus();
-              }
-            }}
-          >
-            清除筛选
-          </Button>
-        )}
+        {!showResetInEmpty && clearFilters}
       </div>
     </>
   );
@@ -1632,7 +1646,7 @@ export function TasksView({
               >
                 <path pathLength="1" d="m3 12 6 6L21 5" />
               </svg>
-              <span>{success}</span>
+              <span>{savedMessage}</span>
             </>
           )}
           {undo &&
@@ -2031,6 +2045,7 @@ export function TasksView({
                         ? "待办已全部完成。可选择「查看已完成」回顾记录。"
                         : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
             </p>
+            {showResetInEmpty && clearFilters}
             {!data.tasks.length && canWrite && !showArchived && (
               <Button
                 disabled={busy}

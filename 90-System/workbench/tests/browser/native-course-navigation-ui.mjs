@@ -621,11 +621,11 @@ for (const role of ["user", "platform_owner"]) {
         ),
       true,
     );
-    const generation = upload.getByRole("checkbox", { name: /同时生成练习题/ });
+    const generation = upload.getByRole("checkbox", { name: /识别扫描页文字与整理资料/ });
     assert.equal(await generation.isChecked(), false);
     if (role === "platform_owner") await generation.check();
     await page
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
       .click();
     await upload
       .getByText("上传已接收，可在处理队列查看当前结果。", { exact: true })

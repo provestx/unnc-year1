@@ -109,7 +109,7 @@ try {
   };
   await dialog.locator("input[type=file]").setInputFiles(sample);
   const submit = dialog.getByRole("button", {
-    name: "上传并加入队列",
+    name: "直接保存到课程",
     exact: true,
   });
   await submit.click();
@@ -122,7 +122,7 @@ try {
   assert.equal(await busySubmit.getAttribute("aria-busy"), "true");
   assert.equal(
     await dialog
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("button", { name: "直接保存到课程", exact: true })
       .count(),
     0,
   );

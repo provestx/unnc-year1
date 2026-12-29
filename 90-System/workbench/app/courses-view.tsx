@@ -563,7 +563,7 @@ export function CoursesView({
           {onExams && (
             <Button type="button" variant="outline" onClick={onExams}>
               <ScrollText size={16} aria-hidden="true" />
-              考试
+              备考
             </Button>
           )}
           {onProcessing && (

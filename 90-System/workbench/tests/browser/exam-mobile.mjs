@@ -145,6 +145,21 @@ try {
       continue;
     }
     await confirm.waitFor();
+    const scope = page.locator(".exam-final-scope");
+    const summary = scope.locator("summary");
+    assert.match(
+      await summary.innerText(),
+      /1 份资料 · 第 1 页 · [0-9]+ 分钟 · 1 套/,
+    );
+    await summary.tap();
+    assert.match(await scope.locator(".exam-scope").innerText(), /第 1 页/);
+    await scope.getByRole("button", { name: "调整主题" }).tap();
+    await page.waitForFunction(
+      () =>
+        document.activeElement === document.querySelector("form h2[aria-live]"),
+    );
+    await summary.tap();
+    assert.equal(await scope.evaluate((el) => el.open), false);
     // Stop with the button centred on the dock edge. After the scroll
     // settles, its entire hit area should be available, with no new POST.
     await confirm.evaluate(async (el) => {

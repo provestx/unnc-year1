@@ -1054,7 +1054,7 @@ try {
       await selected.check();
       assert.deepEqual(writes, []);
       await panel
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .click();
       const focused = p.getByRole("region", {
         name: "回忆练习作答页",

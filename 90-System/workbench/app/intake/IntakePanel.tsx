@@ -2131,6 +2131,22 @@ function OwnedIntakePanel({
           </ul>
         </details>
       )}
+      {!status &&
+        !intakeId &&
+        canUpload &&
+        queueUploads &&
+        uploadKind !== "schedule" &&
+        selectedCourse &&
+        !newCourse &&
+        !pendingUpload && (
+          <p className="intake-help intake-destination">
+            保存到{" "}
+            <strong>
+              {selectedCourse.code && selectedCourse.code + " · "}
+              {selectedCourse.name}
+            </strong>
+          </p>
+        )}
       {!status && !intakeId && canUpload && (
         <div className="intake-actions">
           <button
@@ -2154,7 +2170,11 @@ function OwnedIntakePanel({
               {pendingUpload
                 ? "重试同一次上传"
                 : queueUploads
-                  ? "上传并加入队列"
+                  ? uploadKind === "schedule"
+                    ? "上传并加入队列"
+                    : uploadExercises
+                      ? "上传并识别"
+                      : "直接保存到课程"
                   : "上传并读取"}
             </ActionPendingLabel>
           </button>
@@ -2171,7 +2191,7 @@ function OwnedIntakePanel({
               : !file
                 ? "先选择文件。"
                 : !selectedCourse || newCourse
-                  ? "选择或创建课程后，即可开始识别。"
+                  ? "选择或创建课程后，即可上传。"
                   : queueUploads
                     ? "上传成功后进入处理队列，离开页面也会继续整理。"
                     : "3 · 识别完成后核对草稿，再确认保存。"}
@@ -2607,7 +2627,8 @@ function OwnedIntakePanel({
           {pending && (
             <p className="intake-notice">
               本次保存尚未确认。编辑已保留，请先核对上次结果。
-              {status.state === "committed" && "资料已保存到课程，本次保存仍需核对。"}
+              {status.state === "committed" &&
+                "资料已保存到课程，本次保存仍需核对。"}
             </p>
           )}
           {pendingOperation && (

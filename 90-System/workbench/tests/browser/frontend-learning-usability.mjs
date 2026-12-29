@@ -99,7 +99,7 @@ async function open(t) {
     .click();
   const panel = page.getByRole("region", { name: "我的私人练习", exact: true });
   await panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .click();
   const answer = panel.getByLabel("我的新作答", { exact: false });
   await answer.waitFor();

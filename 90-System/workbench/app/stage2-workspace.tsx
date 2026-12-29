@@ -1643,7 +1643,7 @@ function WorkspaceSession({
                       ? availability.count(
                           preferredMaterial.materialVersionId,
                         ) + " 道错题可练"
-                      : "推荐立即开练"}
+                      : "推荐资料"}
                   </span>
                   <p>
                     最近可用资料：
@@ -1666,7 +1666,7 @@ function WorkspaceSession({
                   }
                 >
                   <ControlIcon icon={BookOpen} />
-                  开始练习
+                  {drill ? "开始追问" : "选择题目"}
                 </Button>
               </div>
             )}
@@ -2199,10 +2199,12 @@ function WorkspaceSession({
               <>
                 <details className="practice-source-summary">
                   <DisclosureSummary>
-                    当前资料：
-                    {previewLibraryItem?.displayName ??
-                      previewLibraryItem?.filename}{" "}
-                    · 更换
+                    <span>
+                      当前资料：
+                      {previewLibraryItem?.displayName ??
+                        previewLibraryItem?.filename}
+                    </span>
+                    <span className="practice-source-change">更换</span>
                   </DisclosureSummary>
                   <p className="practice-current-course">
                     当前课程：{previewCourseName ?? "未指定课程"}
@@ -2316,7 +2318,7 @@ function WorkspaceSession({
                       }
                     >
                       <ControlIcon icon={BookOpen} />
-                      开始练习
+                      选择题目
                     </Button>
                   </div>
                 )}
@@ -2632,6 +2634,9 @@ function WorkspaceSession({
                     (item) => item.materialVersionId === row.materialVersionId,
                   )!;
                   const launch = practiceLaunchState(item, learningEnabled);
+                  const confirmed = questionCounts[item.materialVersionId];
+                  const practiceLabel =
+                    launch.ready && confirmed ? `练习 ${confirmed} 题` : "练习";
                   return (
                     <div className="material-directory-row-actions">
                       <button
@@ -2653,6 +2658,24 @@ function WorkspaceSession({
                           count={questionCounts[item.materialVersionId]}
                         />
                       </button>
+                      {item.originalId && (
+                        <a
+                          className="material-direct-open"
+                          href={
+                            locked
+                              ? undefined
+                              : "/api/local/v2/materials/original?originalId=" +
+                                encodeURIComponent(item.originalId)
+                          }
+                          aria-disabled={locked || undefined}
+                          aria-label={`打开资料：${item.displayName ?? item.filename}（新标签页）`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <FileText size={16} aria-hidden="true" />
+                          打开资料
+                        </a>
+                      )}
                       {learningEnabled &&
                         onPractice &&
                         canUsePrivateLearning(principal) && (
@@ -2672,12 +2695,12 @@ function WorkspaceSession({
                             }
                             aria-label={
                               launch.ready
-                                ? `练习本资料：${item.displayName ?? item.filename}`
+                                ? `${practiceLabel}：${item.displayName ?? item.filename}`
                                 : `练习本资料不可用：${launch.reason}`
                             }
                           >
                             <ControlIcon icon={BookOpen} />
-                            练习本资料
+                            {practiceLabel}
                           </Button>
                         )}
                     </div>

@@ -4,6 +4,31 @@ import {
   type FollowupCandidate,
   type LearningSession,
 } from "./domain";
+import { hasConfirmedGrade } from "./completion";
+
+// Shared local checks only. Source access, newer feedback from other rounds
+// and passed drills must still be checked by the owner-scoped repository.
+export function followupFeedback(session: LearningSession, answerId: string) {
+  if (
+    session.state !== "active" ||
+    session.mode === "drill" ||
+    session.mode === "understanding"
+  )
+    return null;
+  const answer = session.answers.find((item) => item.answerId === answerId);
+  const question = session.source.questions.find(
+    (item) => item.questionId === answer?.questionId,
+  );
+  if (
+    !answer?.grade ||
+    !hasConfirmedGrade(answer) ||
+    !question ||
+    answer.grade.verdict === "correct" ||
+    !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
+  )
+    return null;
+  return { question, grade: answer.grade };
+}
 
 export type FollowupBasis = FollowupCandidate["basis"];
 export type FollowupContext = {

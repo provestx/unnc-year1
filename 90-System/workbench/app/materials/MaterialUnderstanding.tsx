@@ -68,8 +68,7 @@ type Props = {
   recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
-  readerPage?: number;
-  onLocatePage?: (page: number) => void;
+  showPdfReader?: boolean;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -80,12 +79,14 @@ type Draft = {
   questionId: string;
   sourceSetId?: string;
   sourceSetRevision?: string;
-  // Anchor of the selected fragment, captured when it is chosen: its page or
-  // unit and its full source text. A regenerated set can then be matched
-  // against the same passage instead of discarding the selection.
+  // The last page read can differ from a pinned citation. Store both in
+  // the same per-account, per-material tab draft, including on remount.
+  readerPage?: number;
+  needsSelection?: boolean;
   sourcePage?: number;
   sourceUnit?: string;
   sourceText?: string;
+  sourceSignature?: string;
   sessionId?: string;
   recordSelectionVersion?: number;
   newQuestion?: boolean;
@@ -174,117 +175,88 @@ function ProgressElapsed() {
 type ProgressPhase =
   "submitting-question" | "generating" | "grading" | "submitting-check";
 
-type SourceAnchor = {
-  questionId: string;
-  excerpt: string;
-  sourcePage?: number;
-  sourceUnit?: string;
-  sourceText?: string;
-};
-// A question's full source text, normalized and capped, for overlap matching.
-const questionSourceText = (
-  question: InitialQuestionSet["questions"][number],
-) =>
-  normalizeUnderstandingWhitespace(
-    (question.sourceText ?? []).map((entry) => entry.text).join("\n"),
-  ).slice(0, 2000);
-const questionSourceAnchor = (
-  question: InitialQuestionSet["questions"][number],
-) => ({
-  sourcePage: question.sourceText?.[0]?.page,
-  sourceUnit: question.sourceText?.[0]?.unit,
-  sourceText: questionSourceText(question),
-});
-// Dice coefficient over character bigrams; CJK text has no word boundaries,
-// so characters are the reliable unit.
-const diceOverlap = (a: string, b: string) => {
-  const grams = (value: string) => {
-    const set = new Set<string>();
-    for (let i = 0; i + 1 < value.length; i++) set.add(value.slice(i, i + 2));
-    return set;
+type SourceQuestion = InitialQuestionSet["questions"][number];
+type QuestionDraft = Pick<
+  Draft,
+  | "question"
+  | "questionId"
+  | "excerpt"
+  | "sourceSetId"
+  | "sourceSetRevision"
+  | "sourcePage"
+  | "sourceUnit"
+  | "sourceText"
+  | "sourceSignature"
+  | "needsSelection"
+>;
+// Unsaved question memory can outlive the view cache. Keep the same source
+// evidence there, without marking a scroll or a page turn as a pending edit.
+const questionSnapshot = (draft: Draft, empty = false) =>
+  JSON.stringify({
+    question: empty ? "" : draft.question,
+    excerpt: empty ? "" : draft.excerpt,
+    questionId: draft.questionId,
+    sourceSetId: draft.sourceSetId,
+    sourceSetRevision: draft.sourceSetRevision,
+    sourcePage: draft.sourcePage,
+    sourceUnit: draft.sourceUnit,
+    sourceText: draft.sourceText,
+    sourceSignature: draft.sourceSignature,
+    needsSelection: draft.needsSelection,
+  } satisfies QuestionDraft);
+
+const questionSourceAnchor = (question?: SourceQuestion) => {
+  const sources = question?.sourceText;
+  return {
+    sourcePage: sources?.[0]?.page,
+    sourceUnit: sources?.[0]?.unit,
+    sourceText:
+      sources &&
+      normalizeUnderstandingWhitespace(
+        sources.map((entry) => entry.text).join("\n"),
+      ).slice(0, 2000),
+    // Check every page and its full server hash, including text beyond the
+    // bounded preview. A shared phrase alone cannot identify a passage.
+    sourceSignature:
+      sources &&
+      JSON.stringify(
+        sources.map(({ page, unit, excerptHash }) => [
+          page,
+          unit ?? "page",
+          excerptHash,
+        ]),
+      ),
   };
-  const left = grams(a);
-  const right = grams(b);
-  if (!left.size || !right.size) return 0;
-  let shared = 0;
-  left.forEach((gram) => {
-    if (right.has(gram)) shared++;
-  });
-  return (2 * shared) / (left.size + right.size);
 };
-// Rebind a draft selection to a regenerated question set. Returns the
-// question to bind to, or null when no candidate is unambiguously the same
-// passage. Never guesses: a different passage is never silently substituted.
-const findReboundQuestion = (
-  next: InitialQuestionSet,
-  anchor: SourceAnchor,
-): InitialQuestionSet["questions"][number] | null => {
-  const candidates = next.questions.filter((q) => q.sourceText?.length);
-  if (!candidates.length) return null;
-  const excerpt = normalizeUnderstandingWhitespace(anchor.excerpt);
-  const oldText = normalizeUnderstandingWhitespace(anchor.sourceText ?? "");
-  const scored = candidates.map((question) => {
-    const text = questionSourceText(question);
-    const first = question.sourceText![0];
-    return {
-      question,
-      text,
-      sameId: question.questionId === anchor.questionId,
-      excerptContained: Boolean(excerpt) && text.includes(excerpt),
-      sameLocation:
-        anchor.sourcePage !== undefined &&
-        first.page === anchor.sourcePage &&
-        (first.unit ?? null) === (anchor.sourceUnit ?? null),
-      overlap: oldText ? diceOverlap(oldText, text) : 0,
-    };
-  });
-  // Same server id with the same (or near-identical) passage: a pure
-  // regeneration. If the passage changed under the same id, fall through to
-  // the text search below instead of trusting the id.
-  const same = scored.find((entry) => entry.sameId);
-  if (
-    same?.sameLocation &&
-    (excerpt ? same.excerptContained : same.overlap >= 0.8)
-  )
-    return same.question;
-  if (excerpt) {
-    // The selected passage survives under another id. Rebind only to a clear
-    // winner: a short excerpt is weak evidence on its own, so it also needs
-    // the same page/unit or a strong text overlap.
-    const containing = scored.filter(
-      (entry) =>
-        entry.excerptContained &&
-        (anchor.sourcePage === undefined || entry.sameLocation),
-    );
-    if (containing.length) {
-      const ranked = [...containing].sort(
-        (a, b) =>
-          Number(b.sameLocation) - Number(a.sameLocation) ||
-          b.overlap - a.overlap,
-      );
-      const best = ranked[0];
-      const second = ranked[1];
-      const clearWinner =
-        !second ||
-        best.sameLocation !== second.sameLocation ||
-        best.overlap - second.overlap >= 0.15;
-      const strongEnough =
-        excerpt.length >= 6 || best.sameLocation || best.overlap >= 0.8;
-      if (clearWinner && strongEnough) return best.question;
-    }
-    return null;
-  }
-  // No excerpt to anchor on: only a same-location, near-identical passage
-  // counts, and only when it is unambiguously the best match.
-  const located = scored.filter(
-    (entry) => entry.sameLocation && entry.overlap >= 0.8,
+function matchesAnchor(question: SourceQuestion, draft: QuestionDraft) {
+  const sources = question.sourceText;
+  if (!sources?.length) return false;
+  const current = questionSourceAnchor(question);
+  const excerpt = normalizeUnderstandingWhitespace(draft.excerpt);
+  return (
+    current.sourcePage === draft.sourcePage &&
+    (current.sourceUnit ?? "page") === (draft.sourceUnit ?? "page") &&
+    current.sourceText === draft.sourceText &&
+    (draft.sourceSignature
+      ? current.sourceSignature === draft.sourceSignature
+      : // Legacy drafts have no hashes. Only trust a complete, single passage.
+        sources.length === 1 &&
+        normalizeUnderstandingWhitespace(sources[0].text).length <= 2000) &&
+    (!excerpt ||
+      sources.some((source) =>
+        normalizeUnderstandingWhitespace(source.text).includes(excerpt),
+      ))
   );
-  if (!located.length) return null;
-  const ranked = [...located].sort((a, b) => b.overlap - a.overlap);
-  if (ranked.length > 1 && ranked[0].overlap - ranked[1].overlap < 0.1)
-    return null;
-  return ranked[0].question;
-};
+}
+// A regenerated set may rename a question. Rebind only when the original
+// passage and location still match exactly and the match is unambiguous.
+function findReboundQuestion(next: InitialQuestionSet, draft: QuestionDraft) {
+  const candidates = next.questions.filter((q) => matchesAnchor(q, draft));
+  return (
+    candidates.find((q) => q.questionId === draft.questionId) ??
+    (candidates.length === 1 ? candidates[0] : undefined)
+  );
+}
 const accessFailure = (error: unknown) => isPrivateMaterialAccessFailure(error);
 class UnderstandingOperation {
   controller = new AbortController();
@@ -402,17 +374,28 @@ function BoundUnderstanding({
   recordSelectionVersion,
   onViewRecord,
   onPrepareQuestions,
-  onLocatePage,
-  readerPage,
+  showPdfReader,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
   // Input remains in the established identity-scoped page cache through app
   // navigation. Credentials and pending mutations are never written to storage.
   const [sourceQuery, setSourceQuery] = useState("");
-  const pdfPage = onLocatePage && originalId ? readerPage : undefined;
+  const [draft, setDraft] = useRetainedState<Draft>(
+    "understanding:draft:" +
+      materialVersionId +
+      (initialSessionId ? ":" + initialSessionId : ""),
+    freshDraft,
+  );
+  // Older drafts have a citation anchor but no separate reading position.
+  const lastPage = draft.readerPage ?? draft.sourcePage ?? 1;
+  const pdfPage =
+    showPdfReader && originalId
+      ? Number.isSafeInteger(lastPage) && lastPage > 0
+        ? lastPage
+        : 1
+      : undefined;
   const [pageCount, setPageCount] = useState<number>();
-  const [unverified, setUnverified] = useState<number>();
   const [pickedWhileFixed, setPickedWhileFixed] = useState(false);
   const [showChoices, setShowChoices] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -420,15 +403,8 @@ function BoundUnderstanding({
   const readingArea = useRef<HTMLElement>(null);
   const navigate = (page: number) => {
     setPickedWhileFixed(false);
-    setUnverified(undefined);
-    onLocatePage?.(page);
+    if (pdfPage) setDraft((current) => ({ ...current, readerPage: page }));
   };
-  const [draft, setDraft] = useRetainedState<Draft>(
-    "understanding:draft:" +
-      materialVersionId +
-      (initialSessionId ? ":" + initialSessionId : ""),
-    freshDraft,
-  );
   useEffect(() => {
     if (initialOpen) setDraft((value) => ({ ...value, open: true }));
   }, [initialOpen, setDraft]);
@@ -439,6 +415,7 @@ function BoundUnderstanding({
   const [resumeReadFailed, setResumeReadFailed] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const unverified = Boolean(draft.needsSelection && !session);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sourceInput = useRef<HTMLInputElement>(null);
@@ -467,35 +444,10 @@ function BoundUnderstanding({
   useLayoutEffect(() => {
     const retained = checkDrafts.entries.get(questionKey);
     if (!initialSessionId && retained && retained.text !== retained.saved) {
-      const [
-        question,
-        excerpt,
-        questionId,
-        sourceSetId,
-        sourceSetRevision,
-        sourcePage,
-        sourceUnit,
-        sourceText,
-      ] = JSON.parse(retained.text) as [
-        string,
-        string,
-        string,
-        string,
-        string,
-        number | null,
-        string | null,
-        string,
-      ];
+      const question = JSON.parse(retained.text) as QuestionDraft;
       setDraft((value) => ({
         ...value,
-        question,
-        excerpt,
-        questionId,
-        sourceSetId,
-        sourceSetRevision,
-        sourcePage: sourcePage ?? undefined,
-        sourceUnit: sourceUnit ?? undefined,
-        sourceText: sourceText || undefined,
+        ...question,
         newQuestion: true,
       }));
     }
@@ -521,6 +473,7 @@ function BoundUnderstanding({
       questionId: "",
       sourceSetId: undefined,
       sourceSetRevision: undefined,
+      ...questionSourceAnchor(),
     }));
   };
   const [, render] = useState(0);
@@ -561,66 +514,30 @@ function BoundUnderstanding({
       const questionId =
         patch.questionId ??
         (draft.questionId ||
-          (pdfPage
-            ? pageQuestion
-            : initial?.questions.find((q) => q.sourceText?.length)
+          (unverified
+            ? undefined
+            : pdfPage
+              ? pageQuestion
+              : initial?.questions.find((q) => q.sourceText?.length)
           )?.questionId ||
           "");
-      const rebinding = "questionId" in patch || !draft.questionId;
-      const sourceSetId = rebinding
-        ? (initial?.setId ?? "")
-        : (draft.sourceSetId ?? "");
-      const sourceSetRevision = rebinding
-        ? (initial?.revision ?? "")
-        : (draft.sourceSetRevision ?? "");
-      // When a fragment is (re)bound, capture where it comes from so a later
-      // regenerated set can be matched against the same passage. A
-      // question-only or excerpt-only edit keeps the existing anchor.
-      const boundQuestion = rebinding
-        ? initial?.questions.find((q) => q.questionId === questionId)
-        : undefined;
-      const anchor = rebinding
-        ? boundQuestion
-          ? questionSourceAnchor(boundQuestion)
-          : {
-              sourcePage: undefined,
-              sourceUnit: undefined,
-              sourceText: undefined,
-            }
-        : {
-            sourcePage: draft.sourcePage,
-            sourceUnit: draft.sourceUnit,
-            sourceText: draft.sourceText,
-          };
-      patch = {
-        ...patch,
-        questionId,
-        sourceSetId,
-        sourceSetRevision,
-        ...anchor,
-      };
+      if ("questionId" in patch || !draft.questionId) {
+        const question = initial?.questions.find(
+          (q) => q.questionId === questionId,
+        );
+        patch = {
+          ...patch,
+          questionId,
+          sourceSetId: initial?.setId,
+          sourceSetRevision: initial?.revision,
+          ...questionSourceAnchor(question),
+        };
+      }
+      const pending = { ...draft, ...patch };
       checkDrafts.set(
         questionKey,
-        JSON.stringify([
-          patch.question ?? draft.question,
-          patch.excerpt ?? draft.excerpt,
-          questionId,
-          sourceSetId,
-          sourceSetRevision,
-          anchor.sourcePage ?? null,
-          anchor.sourceUnit ?? null,
-          anchor.sourceText ?? "",
-        ]),
-        JSON.stringify([
-          "",
-          "",
-          questionId,
-          sourceSetId,
-          sourceSetRevision,
-          anchor.sourcePage ?? null,
-          anchor.sourceUnit ?? null,
-          anchor.sourceText ?? "",
-        ]),
+        questionSnapshot(pending),
+        questionSnapshot(pending, true),
       );
     }
     setDraft((value) => ({
@@ -647,19 +564,7 @@ function BoundUnderstanding({
       (value.understanding.excerpt ?? "") ===
         normalizeUnderstandingWhitespace(draft.excerpt)
     )
-      checkDrafts.confirm(
-        questionKey,
-        JSON.stringify([
-          draft.question,
-          draft.excerpt,
-          draft.questionId,
-          draft.sourceSetId ?? "",
-          draft.sourceSetRevision ?? "",
-          draft.sourcePage ?? null,
-          draft.sourceUnit ?? null,
-          draft.sourceText ?? "",
-        ]),
-      );
+      checkDrafts.confirm(questionKey, questionSnapshot(draft));
     scope.remember(value, recordSelectionVersion);
     setPollState("active");
     setSession(value);
@@ -835,25 +740,33 @@ function BoundUnderstanding({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.open, session, pendingJob]);
-  const sourceChanged = Boolean(
-    !session &&
-    initial &&
-    draft.questionId &&
-    (draft.sourceSetId !== initial.setId ||
-      draft.sourceSetRevision !== initial.revision ||
-      !initial.questions.some(
-        (q) => q.questionId === draft.questionId && q.sourceText?.length,
-      )),
-  );
   const boundQuestion = initial?.questions.find(
     (q) => q.questionId === draft.questionId,
+  );
+  const sourceOutsidePdf = Boolean(
+    pdfPage &&
+    pageCount &&
+    boundQuestion?.sourceText?.some(
+      (source) => (source.unit ?? "page") === "page" && source.page > pageCount,
+    ),
+  );
+  const sourceChanged = Boolean(
+    !session &&
+    initialReadState === "ready" &&
+    draft.questionId &&
+    (!initial ||
+      draft.sourceSetId !== initial.setId ||
+      draft.sourceSetRevision !== initial.revision ||
+      !boundQuestion ||
+      sourceOutsidePdf ||
+      !matchesAnchor(boundQuestion, draft)),
   );
   const followsPage = Boolean(pdfPage && !draft.pinned && !session);
   const pageChanged =
     followsPage && draft.questionId && !pageQuestions.includes(boundQuestion!);
   const sourceQuestion =
     session?.source.questions[0] ??
-    (sourceChanged || (pdfPage && unverified === pdfPage)
+    (sourceChanged || unverified
       ? undefined
       : followsPage && (!draft.questionId || pageChanged)
         ? pageQuestion
@@ -884,14 +797,15 @@ function BoundUnderstanding({
   // the existing "please reselect" state. Runs on the freshly loaded set,
   // using the anchor captured when the fragment was chosen.
   const rebindSource = useEffectEvent(() => {
-    if (session || !initial || !draft.questionId || !sourceChanged) return;
-    const matched = findReboundQuestion(initial, {
-      questionId: draft.questionId,
-      excerpt: draft.excerpt,
-      sourcePage: draft.sourcePage,
-      sourceUnit: draft.sourceUnit,
-      sourceText: draft.sourceText,
-    });
+    if (
+      !initial ||
+      !sourceChanged ||
+      sourceOutsidePdf ||
+      (draft.sourceSetId === initial.setId &&
+        draft.sourceSetRevision === initial.revision)
+    )
+      return;
+    const matched = findReboundQuestion(initial, draft);
     if (!matched) return;
     const changedId = matched.questionId !== draft.questionId;
     const first = matched.sourceText?.[0];
@@ -914,14 +828,16 @@ function BoundUnderstanding({
     draft.sourcePage,
     draft.sourceUnit,
     draft.sourceText,
+    draft.sourceSignature,
+    sourceOutsidePdf,
   ]);
   const sourceMissingConfirmed =
     initialReadState === "ready" &&
     !busy &&
     !error &&
-    !sourceChanged &&
-    !pdfPage &&
-    !sourceQuestion?.sourceText?.length;
+    (sourceChanged
+      ? !initial?.questions.some((q) => q.sourceText?.length)
+      : !pdfPage && !sourceQuestion?.sourceText?.length);
   const readBlocked = !session && initialReadState !== "ready";
   const showQuestionControls =
     !readBlocked &&
@@ -1386,61 +1302,36 @@ function BoundUnderstanding({
       setInitialReadState("ready");
       const retained = checkDrafts.entries.get(questionKey);
       if (retained && retained.text !== retained.saved) {
-        const [
-          question,
-          excerpt,
-          questionId,
-          sourceSetId,
-          sourceSetRevision,
-          sourcePage,
-          sourceUnit,
-          sourceText,
-        ] = JSON.parse(retained.text) as [
-          string,
-          string,
-          string,
-          string,
-          string,
-          number | null,
-          string | null,
-          string,
-        ];
+        const question = JSON.parse(retained.text) as QuestionDraft;
         scope.remember(null, recordSelectionVersion);
         setSession(null);
-        setDraft({
+        setDraft((current) => ({
           ...freshDraft(),
+          readerPage: current.readerPage,
           open: true,
           newQuestion: true,
           recordSelectionVersion,
-          question,
-          excerpt,
-          questionId,
-          sourceSetId,
-          sourceSetRevision,
-          sourcePage: sourcePage ?? undefined,
-          sourceUnit: sourceUnit ?? undefined,
-          sourceText: sourceText || undefined,
-        });
+          ...question,
+        }));
         setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
         return;
       }
-      setUnverified(undefined);
       setSourceQuery("");
       scope.remember(null, recordSelectionVersion);
       setSession(null);
       const question = copyFollowup ? followup : "";
-      setDraft({
+      const fresh = {
         ...freshDraft(),
         open: true,
         newQuestion: true,
         recordSelectionVersion,
         question,
-      });
-      const emptySource = ["", "", "", "", null, null, ""];
+      };
+      setDraft((current) => ({ ...fresh, readerPage: current.readerPage }));
       checkDrafts.set(
         questionKey,
-        JSON.stringify([question, ...emptySource]),
-        JSON.stringify(["", ...emptySource]),
+        questionSnapshot(fresh),
+        questionSnapshot(fresh, true),
       );
     });
   const query =
@@ -1463,9 +1354,13 @@ function BoundUnderstanding({
     if (source && (!source.unit || source.unit === "page"))
       navigate(source.page);
     if (questionId !== sourceQuestion?.questionId || draft.pinned || unverified)
-      setField({ questionId, excerpt: "", pinned: false });
+      setField({
+        questionId,
+        excerpt: "",
+        pinned: false,
+        needsSelection: false,
+      });
     setShowChoices(false);
-    setUnverified(undefined);
     setSourceQuery("");
   };
   const rawQuestion = session?.understanding?.question ?? "";
@@ -1508,8 +1403,7 @@ function BoundUnderstanding({
     );
   // A different page in the question or reader never changes a fixed
   // citation. Only a source still being rebound or verified can block it.
-  const citationBlocked =
-    Boolean(pageChanged) || Boolean(pdfPage && unverified === pdfPage);
+  const citationBlocked = sourceChanged || Boolean(pageChanged) || unverified;
   const switchToPage = (page: number) => {
     navigate(page);
     if (session) {
@@ -1537,7 +1431,7 @@ function BoundUnderstanding({
   ) => {
     if (locked) return;
     navigate(page);
-    if (session || draft.pinned) {
+    if (session || (draft.pinned && !sourceChanged)) {
       setPickedWhileFixed(true);
       return;
     }
@@ -1552,8 +1446,14 @@ function BoundUnderstanding({
       ),
     );
     if (!question || (selected && selected.length > 4000)) {
-      setField({ questionId: "", excerpt: "" });
-      setUnverified(page);
+      setField({
+        questionId: "",
+        excerpt: "",
+        pinned: false,
+        // Opening a search hit with no source is only navigation. Let the
+        // next readable page follow normally unless a selection failed.
+        needsSelection: Boolean(selected || unverified || sourceChanged),
+      });
       return;
     }
     const text = normalizeUnderstandingWhitespace(
@@ -1570,6 +1470,8 @@ function BoundUnderstanding({
     setField({
       questionId: question.questionId,
       excerpt: selected ?? sentence ?? text,
+      pinned: false,
+      needsSelection: false,
     });
     setShowChoices(false);
   };
@@ -1592,8 +1494,8 @@ function BoundUnderstanding({
         {pdfPage && !session && !sourceChanged && !sourceQuestion && (
           <>
             <p>
-              {unverified === pdfPage
-                ? "所选文字无法与这一页已核验的原文匹配。"
+              {unverified
+                ? "上次所选文字无法与原文匹配，请重新选择片段。"
                 : pageQuestions.length > 1
                   ? "本页有多个片段，请选择一段。"
                   : "第 " + pdfPage + " 页没有可用的讲解片段。"}
@@ -2037,14 +1939,14 @@ function BoundUnderstanding({
                 )}
               </div>
             )}
-          {!session && draft.newQuestion && (
+          {!session && draft.newQuestion && !sourceChanged && !unverified && (
             <p className="understanding-muted">
               {draft.pinned ? "引用不变，不带旧对话。" : "新问题不带旧对话。"}
             </p>
           )}
           {sourceChanged && (
             <p className="understanding-alert" role="alert">
-              原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
+              原资料片段或题集已变化，请重新选择片段。你的问题已保留，尚未发送。
             </p>
           )}
           {draft.reboundNote && !sourceChanged && (
@@ -2627,7 +2529,7 @@ function BoundUnderstanding({
       )}
     </section>
   );
-  if (!readerPage || !onLocatePage || !originalId)
+  if (!pdfPage || !originalId)
     return embedded && !inRecord ? (
       <div className="material-understanding-conversation">{conversation}</div>
     ) : (
@@ -2647,7 +2549,7 @@ function BoundUnderstanding({
               encodeURIComponent(originalId)
             }
             name={materialName ?? "课件"}
-            page={readerPage}
+            page={pdfPage}
             onPageChange={navigate}
             expectedOwner={accountId}
             evidence={{

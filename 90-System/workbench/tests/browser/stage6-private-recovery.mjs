@@ -162,12 +162,12 @@ async function selectMaterial(view) {
     .getByRole("button", { name: "synthetic.pdf", exact: true })
     .click();
   await view.panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .waitFor({ timeout: 40000 });
 }
 async function begin(view) {
   await view.panel
-    .getByRole("button", { name: "开始个人练习", exact: true })
+    .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
     .click();
   await view.panel
     .getByRole("status")

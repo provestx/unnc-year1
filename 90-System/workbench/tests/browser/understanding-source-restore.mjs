@@ -21,6 +21,13 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 const { chromium } = require("playwright");
+// A navigation can leave a speculative Chromium connection idle. The local
+// server's cleanup runs before the browser's cleanup in this fixture.
+const closeServer = (server) =>
+  new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
 const canonical = (value) =>
   JSON.stringify(value, (_key, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -183,7 +190,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => closeServer(server));
   const browser = await chromium.launch({
     headless: true,
     executablePath:
@@ -210,6 +217,28 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "离开资料" }).click();
   await page.waitForFunction(() => window.memoryContents?.length > 0);
+  // A stale set id, revision and question id may all agree even though the
+  // passage has changed. The earlier text still occurs as a substring.
+  const changed = initial.questions[0].sourceText[0];
+  changed.text = sourceText + " The constant is now allowed to vary.";
+  changed.excerptHash = createHash("sha256").update(changed.text).digest("hex");
+  initial.questions[0].sources[0].excerptHash = changed.excerptHash;
+  f.source(initial, aliceId);
+  await page.getByRole("button", { name: "回到资料" }).click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "原资料片段或题集已变化" })
+    .waitFor();
+  const question = page.getByLabel("针对当前资料的问题");
+  assert.equal(await question.inputValue(), "Why must the constant stay fixed?");
+  assert.equal(await page.getByLabel("当前资料页或片段").inputValue(), "");
+  assert.equal(
+    await page.getByRole("button", { name: "生成演示讲解" }).isDisabled(),
+    true,
+  );
+  await question.press("Control+Enter");
+  assert.equal(openOperations.length, 0);
+  await page.getByRole("button", { name: "离开资料" }).click();
   // Genuinely changed source: new revision, a different question id and
   // unrelated text. No auto-rebind may happen here; the learner must pick.
   initial.revision = "synthetic-set-v2";
@@ -228,7 +257,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .filter({ hasText: "原资料片段或题集已变化" })
     .waitFor();
   assert.equal(
-    await page.getByRole("button", { name: "生成合成讲解" }).isDisabled(),
+    await page.getByRole("button", { name: "生成演示讲解" }).isDisabled(),
     true,
   );
   assert.equal(openOperations.length, 0);
@@ -259,7 +288,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .waitFor();
   assert.equal(await page.getByLabel("当前资料页或片段").inputValue(), "");
   assert.equal(
-    await page.getByRole("button", { name: "生成合成讲解" }).isDisabled(),
+    await page.getByRole("button", { name: "生成演示讲解" }).isDisabled(),
     true,
   );
   assert.equal(openOperations.length, 0);
@@ -268,7 +297,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("针对当前资料的问题").inputValue(),
     "Why must the constant stay fixed?",
   );
-  await page.getByRole("button", { name: "生成合成讲解" }).click();
+  await page.getByRole("button", { name: "生成演示讲解" }).click();
   await page.getByRole("alert").filter({ hasText: "操作结果未确认" }).waitFor();
   assert.equal(openOperations.length, 1);
   assert.equal(openOperations[0].source.questionIds[0], "SYN-REPLACEMENT");
@@ -432,7 +461,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => closeServer(server));
   const browser = await chromium.launch({
     headless: true,
     executablePath:
@@ -469,7 +498,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.waitForFunction((expectedId) => {
     const select = document.querySelector("select");
     const generate = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("生成合成讲解"),
+      button.textContent?.includes("生成演示讲解"),
     );
     return (
       select?.value === expectedId &&
@@ -492,7 +521,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     ),
   );
   assert.equal(openOperations.length, 0);
-  await page.getByRole("button", { name: "生成合成讲解" }).click();
+  await page.getByRole("button", { name: "生成演示讲解" }).click();
   await page.getByRole("alert").filter({ hasText: "操作结果未确认" }).waitFor();
   assert.equal(openOperations.length, 1);
   assert.equal(openOperations[0].source.questionIds[0], originalQuestionId);
@@ -655,7 +684,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => closeServer(server));
   const browser = await chromium.launch({
     headless: true,
     executablePath:
@@ -693,7 +722,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.waitForFunction((expectedId) => {
     const select = document.querySelector("select");
     const generate = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("生成合成讲解"),
+      button.textContent?.includes("生成演示讲解"),
     );
     return (
       select?.value === expectedId &&
@@ -719,7 +748,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     (await page.getByText("已自动对应到同一段原文").count()) >= 1,
   );
   assert.equal(openOperations.length, 0);
-  await page.getByRole("button", { name: "生成合成讲解" }).click();
+  await page.getByRole("button", { name: "生成演示讲解" }).click();
   await page.getByRole("alert").filter({ hasText: "操作结果未确认" }).waitFor();
   assert.equal(openOperations.length, 1);
   assert.equal(openOperations[0].source.questionIds[0], "SYN-REBOUND");

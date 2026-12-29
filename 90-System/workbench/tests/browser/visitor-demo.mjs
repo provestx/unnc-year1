@@ -102,6 +102,40 @@ async function check(name, run) {
   console.log("PASS " + name);
 }
 try {
+  await check("mobile login and first-screen shortcuts", async () => {
+    for (const width of [320, 390]) {
+      const { page, context } = await fixture({
+        viewport: { width, height: width === 320 ? 568 : 844 },
+      });
+      try {
+        const brand = await page.locator("header strong").boundingBox();
+        const login = await page.locator("header .nav-login").boundingBox();
+        assert.ok(
+          login.y <= brand.y &&
+            login.y + login.height >= brand.y + brand.height - 1,
+        );
+        assert.ok(login.height >= 44);
+        assert.ok(
+          await page
+            .locator(".mobile-shortcuts a[href='/hub']")
+            .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+        );
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator(":focus").textContent(), "登录");
+        await page
+          .locator(".mobile-shortcuts a[href='#how-it-works']")
+          .press("Enter");
+        assert.equal(new URL(page.url()).hash, "#how-it-works");
+      } finally {
+        await context.close();
+      }
+    }
+  });
   await check(
     "three widths: blank initial copy, sequential text, finite animation and stable geometry",
     async () => {

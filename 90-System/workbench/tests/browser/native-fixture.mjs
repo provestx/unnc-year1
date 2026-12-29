@@ -365,11 +365,11 @@ export async function startNativeFixture({
       exact: true,
     });
     await panel
-      .getByRole("button", { name: "开始个人练习", exact: true })
+      .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .waitFor();
     if (start) {
       await panel
-        .getByRole("button", { name: "开始个人练习", exact: true })
+        .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
         .click();
       const focused = page.getByRole("region", {
         name: "回忆练习作答页",
