@@ -16,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -766,15 +767,14 @@ function WorkspaceSession({
     message: string;
   } | null>(null);
   const guideLibrary = useGuideLibraryControls();
-  const filteredOut = useMemo(() => {
-    if (!materialQuery) return [];
-    const visibleIds = new Set(
-      visibleLibrary.map((item) => item.materialVersionId),
-    );
-    return scopedLibrary
-      .map((item) => item.materialVersionId)
-      .filter((id) => !visibleIds.has(id));
-  }, [materialQuery, scopedLibrary, visibleLibrary]);
+  const visibleIds = materialQuery
+    ? new Set(visibleLibrary.map((item) => item.materialVersionId))
+    : null;
+  const filteredOut = visibleIds
+    ? scopedLibrary
+        .map((item) => item.materialVersionId)
+        .filter((id) => !visibleIds.has(id))
+    : [];
   useFirstPracticeEvidence(queryAccountId, "library", {
     confirmed: libraryReadConfirmed && presentation !== "processing",
     busy: coursesBusy || libraryBusy,
@@ -792,49 +792,44 @@ function WorkspaceSession({
     materials: library,
   });
   const readLocks = useRef({ library: false, courses: false, original: false });
-  useLayoutEffect(() => {
-    guideLibrary.current = {
-      accountId: queryAccountId,
-      refresh: () => {
-        if (!readLocks.current.courses) {
-          readLocks.current.courses = true;
-          setCoursesBusy(true);
-          setCoursesRetry((v) => v + 1);
-        }
-        if (presentation !== "processing" && !readLocks.current.library) {
-          readLocks.current.library = true;
-          setLibraryBusy(true);
-          setLibraryRetry((v) => v + 1);
-        }
-      },
-      reveal: (id) => {
-        if (batchLocked || trashLocked || presentation !== "courses") return;
-        const clear = filteredOut.includes(id);
-        const index = (clear ? scopedLibrary : visibleLibrary).findIndex(
-          (item) => item.materialVersionId === id,
-        );
-        if (index < 0) return;
-        if (clear) {
-          setPreviousSearch({
-            course: libraryCourseScope,
-            query: materialSearch,
-            page: pagination,
-          });
-          setMaterialSearch("");
-        }
-        setPagination({
-          scope: clear
-            ? JSON.stringify([libraryCourseScope, ""])
-            : libraryPageScope,
-          all: showAllCourses,
-          page: Math.floor(index / 10) + 1,
+  useImperativeHandle(guideLibrary, () => ({
+    accountId: queryAccountId,
+    refresh: () => {
+      if (!readLocks.current.courses) {
+        readLocks.current.courses = true;
+        setCoursesBusy(true);
+        setCoursesRetry((v) => v + 1);
+      }
+      if (presentation !== "processing" && !readLocks.current.library) {
+        readLocks.current.library = true;
+        setLibraryBusy(true);
+        setLibraryRetry((v) => v + 1);
+      }
+    },
+    reveal: (id: string) => {
+      if (batchLocked || trashLocked || presentation !== "courses") return;
+      const clear = filteredOut.includes(id);
+      const index = (clear ? scopedLibrary : visibleLibrary).findIndex(
+        (item) => item.materialVersionId === id,
+      );
+      if (index < 0) return;
+      if (clear) {
+        setPreviousSearch({
+          course: libraryCourseScope,
+          query: materialSearch,
+          page: pagination,
         });
-      },
-    };
-    return () => {
-      guideLibrary.current = null;
-    };
-  });
+        setMaterialSearch("");
+      }
+      setPagination({
+        scope: clear
+          ? JSON.stringify([libraryCourseScope, ""])
+          : libraryPageScope,
+        all: showAllCourses,
+        page: Math.floor(index / 10) + 1,
+      });
+    },
+  }));
   const [error, setError] = useState("");
   const requestedMaterial = useRef<string | null>(null);
   const protection = useRef({

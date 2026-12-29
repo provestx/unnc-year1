@@ -730,7 +730,7 @@ function WorkbenchContent() {
         setLeaveNotice("");
       protection.current = Object.values(protections.current).some(Boolean);
     },
-    [],
+    [setLeaveNotice],
   );
   // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
   const isPreview = data?.userRole === "preview";
@@ -871,7 +871,7 @@ function WorkbenchContent() {
       );
       return allowed;
     },
-    [shortFormNavigation],
+    [shortFormNavigation, setLeaveNotice],
   );
   const confirmTaskLeave = useCallback(
     (message: string, destructive: boolean, ids?: string[]) =>
@@ -925,7 +925,13 @@ function WorkbenchContent() {
         !retainsEditor,
       );
     },
-    [confirmLeave, isAccountPreview, learningOpen, shortFormNavigation],
+    [
+      confirmLeave,
+      isAccountPreview,
+      learningOpen,
+      shortFormNavigation,
+      setLeaveNotice,
+    ],
   );
   const presentLocation = useWorkbenchPageTransition();
   const {

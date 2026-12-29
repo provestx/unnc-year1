@@ -722,7 +722,14 @@ export function ProcessingQueue({
           queueWindow.current = nextWindow;
           // The upload response can be lost after this read resolves. Keep
           // its receipt in memory so that phase change can reconcile too.
-          setVerifiedUploads(verified);
+          setVerifiedUploads((previous) => {
+            if (!cursor) return verified;
+            const changed = new Set(next.items.map((item) => item.intakeId));
+            return [
+              ...previous.filter((item) => !changed.has(item.intakeId)),
+              ...verified,
+            ];
+          });
           if (!cursor) setError("");
           if (cursor || !next.nextCursor) setMoreState("idle");
           if (!silent && !cursor) {

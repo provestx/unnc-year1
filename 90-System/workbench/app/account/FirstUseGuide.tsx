@@ -262,10 +262,18 @@ export function FirstUseGuide({
         JSON.stringify(persisted) !== JSON.stringify(readChoice.current) &&
         choice.status !== "done"
       ) {
-        readChoice.current = persisted;
-        externalUpdate.current = true;
-        setChoice(persisted);
-        return;
+        let current = true;
+        queueMicrotask(() => {
+          if (!current) return;
+          const latest = load(key);
+          if (!latest) return;
+          readChoice.current = latest;
+          externalUpdate.current = true;
+          setChoice(latest);
+        });
+        return () => {
+          current = false;
+        };
       }
       localStorage.setItem(key, JSON.stringify(choice));
       readChoice.current = load(key);
