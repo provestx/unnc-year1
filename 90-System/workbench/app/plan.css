@@ -289,21 +289,58 @@
   margin-top: 0;
 }
 @media (max-width: 600px) {
-  #workbench-main .grading-report-page[data-recorded] .report-status {
-    padding: 12px;
-  }
   #workbench-main .grading-report-page[data-recorded] .studio-flow-results {
     display: none;
-  }
-  #workbench-main .grading-report-page[data-recorded] .report-header {
-    padding-bottom: 6px;
-    row-gap: 3px;
-  }
-  #workbench-main .plan-receipt:has(.short-review-box) {
-    padding: 8px;
   }
   .short-review-box {
     gap: 8px;
     padding: 12px;
+  }
+}
+/* Keep the next action in view on compact phones even with the guide open. */
+@media (max-width: 600px) {
+  #workbench-main .studio-page .grading-report-page[data-recorded] {
+    & .report-header {
+      gap: 0 6px;
+      padding: 0;
+      margin-bottom: 4px;
+    }
+    & .report-header h2 {
+      flex-basis: calc(100% - 155px);
+    }
+    & .report-header .report-jump,
+    & .report-header button:has(.lucide-trash-2) {
+      padding-inline: 0;
+      margin: 0;
+      font-size: 13px;
+      min-height: 44px;
+    }
+    & .report-header .studio-flow-provenance:not([open]) {
+      flex-basis: auto;
+      order: 1;
+      margin-inline: auto;
+    }
+    & .report-header .studio-flow-provenance summary {
+      min-height: 44px;
+      gap: 3px;
+    }
+    & .report-header :is(.lucide-info, .lucide-trash-2) {
+      display: none;
+    }
+    & .report-status {
+      padding: 8px 12px 2px;
+      margin-bottom: 10px;
+    }
+    & .report-summary-count {
+      margin: 2px 0;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    & .report-reading .plan-receipt:has(.short-review-box) {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
   }
 }

@@ -116,7 +116,17 @@ try {
   ]) {
     await page.setViewportSize({ width, height });
     await capture("report-" + width);
-    assert.ok((await schedule.boundingBox()).height >= 44);
+    const box = await schedule.boundingBox();
+    assert.ok(box.height >= 44);
+    assert.ok(
+      await schedule.evaluate((el) => {
+        const { top, bottom, left, width } = el.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) =>
+          el.contains(document.elementFromPoint(left + width / 2, y)),
+        );
+      }),
+      `Review action must clear both nav bars at ${width}×${height} (y=${box.y}, height=${box.height})`,
+    );
   }
   assert.equal(writes.filter((p) => p.endsWith("/arrange-review")).length, 0);
   await schedule.click();
@@ -193,8 +203,22 @@ try {
   await card.getByText(/剩余 1 题/).waitFor();
   await button("继续复测", card).waitFor();
   await capture("resume");
+  await button("继续复测", card).click();
+  await button("第 1 题选择不会").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("psid"), secondId);
+  await button("第 1 题选择不会").click();
+  await page.getByText(/已记录“不会”。查看本轮结果/).waitFor();
+  for (const sessionId of [firstId, secondId]) {
+    const { results } = await api(
+      "learning/review-results?sessionId=" + sessionId,
+    );
+    assert.equal(results.length, 1);
+    assert.equal(results[0].round, "completed");
+    assert.equal(results[0].nextReview, undefined);
+  }
+  assert.equal(writes.filter((p) => p.endsWith("/arrange-review")).length, 2);
   console.log(
-    "PASS today, linked review, comparison, next question, resume on refresh",
+    "PASS today, linked review, comparison, next question, resume on refresh, both tasks completed",
   );
   await visit("/exams");
   const course = page.getByLabel("考试课程", { exact: true });
