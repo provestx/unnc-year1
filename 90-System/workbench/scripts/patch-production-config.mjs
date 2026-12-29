@@ -1,4 +1,8 @@
-import { primaryDomain, legacyDomain } from "../lib/study-sites.mjs";
+import {
+  primaryDomain,
+  legacyDomain,
+  legacyPortalOrigin,
+} from "../lib/study-sites.mjs";
 // Production configuration only; importing this module never reads study files or initializes local state.
 import fs from "node:fs";
 import os from "node:os";
@@ -27,6 +31,25 @@ export function patchConfig({
   )
     throw new Error("Explicit 1.0 binding opt-in required");
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  // Never carry stale producers or consumers into a generated configuration.
+  // Reject the input without rewriting it, even with the legacy R2 opt-in.
+  for (const section of [config, ...Object.values(config.env ?? {})]) {
+    const { queues } = section;
+    if (
+      (queues !== undefined &&
+        (!queues ||
+          typeof queues !== "object" ||
+          Array.isArray(queues) ||
+          Object.entries(queues).some(
+            ([key, value]) =>
+              !["producers", "consumers"].includes(key) ||
+              !Array.isArray(value) ||
+              value.length !== 0,
+          ))) ||
+      section.unsafe?.bindings?.some((binding) => binding.type === "queue")
+    )
+      throw new Error("Cloudflare Queues must remain empty");
+  }
   config.account_id = "b47e61f0f5f8d4c78c85f941a07ffa50";
   config.name = "unncstudy-workbench";
   config.assets = {
@@ -348,37 +371,35 @@ export function patchConfig({
     throw new Error(
       "缺少 data/cloud-settings.json 中的 domain 或 database_id，已停止，避免发布后丢失自定义域名或数据库绑定。",
     );
-  // Full Wrangler config only. Retained version uploads do not change routes.
-  // Refuse a half-configured migration instead of dropping the other domain.
-  const domains = [settings.domain];
-  if (
-    settings.domain === legacyDomain &&
+  // A full Wrangler deploy replaces the Worker's route list. The two
+  // custom domains and the existing zone route have different semantics.
+  const current =
+    settings.domain === primaryDomain &&
+    settings.legacy_domain === legacyDomain;
+  const legacy =
+    settings.domain === legacyDomain && settings.legacy_domain === undefined;
+  if (current || legacy) {
+    config.routes = [
+      { pattern: primaryDomain, custom_domain: true },
+      { pattern: legacyDomain, custom_domain: true },
+      {
+        pattern: `${new URL(legacyPortalOrigin).hostname}/*`,
+        zone_name: legacyDomain,
+      },
+    ];
+  } else if (
+    typeof settings.domain === "string" &&
+    /^[a-z0-9-]+\.invalid$/.test(settings.domain) &&
     settings.legacy_domain === undefined
   ) {
-    domains.unshift(primaryDomain);
-  } else if (
-    settings.domain === primaryDomain ||
-    settings.legacy_domain !== undefined
-  ) {
-    if (
-      settings.domain !== primaryDomain ||
-      settings.legacy_domain !== legacyDomain
-    )
-      throw new Error("Unexpected production domain pair");
-    domains.push(legacyDomain);
+    // Isolated, non-routable container proposals must not gain live routes.
+    config.routes = [{ pattern: settings.domain, custom_domain: true }];
+  } else {
+    throw new Error("Unexpected production domain pair");
   }
-  config.routes = domains.map((pattern) => ({ pattern, custom_domain: true }));
-  // Existing schedules also drive current upload/background processing. Preserve
-  // them here; Notion task reconciliation has been retired.
-  config.triggers = {
-    ...config.triggers,
-    crons: [
-      ...new Set([
-        ...(config.triggers?.crons || []),
-        "30,50 14 * * *",
-        "10 15 * * *",
-      ]),
-    ],
-  };
+  delete config.route;
+  // RoutineFire wakes on demand. Never carry retired schedules forward
+  // from an earlier generated file, including the old minute poller.
+  config.triggers = { crons: [] };
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
 }

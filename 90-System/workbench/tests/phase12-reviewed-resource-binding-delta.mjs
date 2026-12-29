@@ -875,7 +875,7 @@ test("candidate config requires explicit opt-in and only adds reviewed R2 and in
     assert.equal(result.vars.STAGE2_ACCESS_ENABLED, "true");
     assert.equal(result.vars.STAGE2_MAINTENANCE_ENABLED, "false");
     assert.deepEqual(result.d1_databases, input.d1_databases);
-    assert.deepEqual(result.triggers, input.triggers);
+    assert.deepEqual(result.triggers, { crons: [] });
     patchConfig({ approve1_0Bindings: true });
     assert.deepEqual(read(), result);
     result.r2_buckets[1] = {
