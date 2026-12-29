@@ -135,14 +135,17 @@ test("build metadata agrees without treating a dated observation as the current 
   assert.equal(state.observationOnly, true);
   assert.match(state.observedAt, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(docs.readme.includes(state.observedAt));
-  assert.equal(displayProductVersion(packageJson.version), state.candidate);
+  // npm stores 1.2.0, while the app publishes v1.2.0. A released
+  // build can have no separate pending candidate.
+  const documented = state.candidate ?? state.published;
+  assert.equal(displayProductVersion(`v${packageJson.version}`), documented);
   assert.equal(lock.version, packageJson.version);
   assert.equal(lock.packages[""].version, packageJson.version);
   assert.equal(
     displayProductVersion(
       parseChangelogVersion(read("90-System/workbench/CHANGELOG.md")),
     ),
-    state.candidate,
+    documented,
   );
 });
 
@@ -151,9 +154,64 @@ test("website owner and budget boundaries remain active while the old import pol
     docs.legacyAgents,
     /只有 owner 的结果额外同步到本地正式学习记录/,
   );
-  assert.match(docs.agents, /每月上限 ¥100/);
-  assert.match(docs.agents, /不宣称网页调额已经启用/);
+  assert.match(docs.agents, /每账号按北京时间自然日最多批改 100 题/);
+  assert.match(docs.agents, /不在站内估价、预占金额、计算费用或限制金额/);
+  assert.doesNotMatch(docs.agents, /每月上限 ¥100/);
+  assert.match(docs.readme, /网页调额尚未启用/);
   assert.match(docs.agents, /不设 preview 演示账号/);
   assert.match(docs.legacyAgents, /仅 owner 结果可入账/);
   assert.match(docs.agents, /真实账号检测统一使用 `provest`，禁止使用 `admin`/);
+});
+
+test("SaliStudy guides, package metadata and settings distinguish site links from stable resource names", () => {
+  const main = "https://salistudy.com/";
+  for (const file of [
+    "README.md",
+    "AGENTS.md",
+    "system-guide.md",
+    "90-System/workbench/README.md",
+    "90-System/workbench/docs/site-configuration.md",
+    "90-System/workbench/docs/account-release.md",
+  ]) {
+    const body = read(file);
+    assert.ok(body.includes("SaliStudy") && body.includes(main), file);
+    for (const host of ["unncstudy.online", "an.unncstudy.online"])
+      assert.ok(body.includes(`https://${host}/`), file);
+    assert.ok(!body.includes("https://www.salistudy.com"), file);
+  }
+  const manifest = JSON.parse(read("90-System/workbench/package.json"));
+  assert.equal(manifest.homepage, main);
+  assert.match(manifest.description, /SaliStudy/);
+  assert.equal(manifest.name, "unnc-workbench");
+  assert.equal(manifest.private, true);
+  assert.equal(
+    manifest.repository.url,
+    "git+https://github.com/provestx/unnc-year1.git",
+  );
+  const config = JSON.parse(
+    read("90-System/workbench/data/cloud-settings.json"),
+  );
+  const example = JSON.parse(
+    read("90-System/workbench/data/cloud-settings.example.json"),
+  );
+  assert.equal(config.domain, new URL(main).hostname);
+  assert.equal(config.legacy_domain, "unncstudy.online");
+  assert.ok(config.database_id);
+  assert.deepEqual(example, {
+    domain: config.domain,
+    legacy_domain: config.legacy_domain,
+    database_id: null,
+  });
+  const guide = read("90-System/workbench/docs/site-configuration.md");
+  for (const name of [
+    "unncstudy-workbench",
+    "unncstudy-personal",
+    "unncstudy-private-originals",
+    "unncstudy-private-clean",
+    "ROUTINE_FIRE",
+    "unncstudy-inscpvp",
+    "noreply@unncstudy.online",
+    "MODEL_PROVIDER=deepseek",
+  ])
+    assert.ok(guide.includes(name), name);
 });

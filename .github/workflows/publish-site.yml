@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_kind:
-        description: Standard code release
+        description: SaliStudy (salistudy.com) release mode. Use code for standard releases.
         type: choice
         options:
           - code
