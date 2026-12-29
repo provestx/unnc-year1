@@ -10,6 +10,7 @@ import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
   QUEUE_BATCH_HEADER,
+  QUEUE_RECEIPTS_HEADER,
   QUEUE_SUMMARY_HEADER,
   QUEUE_SUMMARY_FORMAT,
   QUEUE_FACTS_FORMAT,
@@ -750,6 +751,16 @@ async function dispatch(
       return json({ contractVersion: CONTRACT_VERSION, session, remaining });
     }
     if (path.endsWith("/history")) {
+      if (url.searchParams.has("coverage")) {
+        const { materialVersionId } = query(
+          url,
+          z.object({ coverage: z.literal("1"), materialVersionId: uuid }).strict(),
+        );
+        return json({
+          contractVersion: CONTRACT_VERSION,
+          coverage: await learning.readQuestionCoverage(principal, materialVersionId),
+        });
+      }
       if(url.searchParams.has("quotaOnly")){
         query(url,z.object({quotaOnly:z.literal("1")}).strict());
         return attachQuota({});
@@ -1459,6 +1470,7 @@ async function dispatch(
         principal,
         query(url, queryQueue),
         request.headers.get(QUEUE_SUMMARY_HEADER) === TEXT_PROGRESS_FORMAT,
+        request.headers.get(QUEUE_RECEIPTS_HEADER) === "1",
       );
       const format = request.headers.get(QUEUE_SUMMARY_HEADER);
       const body =

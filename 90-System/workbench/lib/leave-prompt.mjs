@@ -21,6 +21,18 @@ export class LeavePromptCoordinator {
     this.sources.set(source, { protectedInput, keys });
   }
 
+  /** @param {{sources: string[], ids?: string[]}} scope */
+  hasProtected({ sources, ids }) {
+    return sources.some((source) => {
+      const entry = this.sources.get(source);
+      return (
+        entry?.protectedInput &&
+        (!ids ||
+          entry.keys.some((key) => ids.includes(this.revisions.get(key).id)))
+      );
+    });
+  }
+
   /** @param {{sources?: string[], ids?: string[], destructive?: boolean, message: string, confirm: (message: string) => boolean}} options */
   request({ sources, ids, destructive = false, message, confirm }) {
     const keys = [];

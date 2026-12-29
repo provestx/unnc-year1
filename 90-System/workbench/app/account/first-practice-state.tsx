@@ -6,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -28,13 +29,20 @@ export type FirstPracticeEvidence = {
   uploadTransfer: {
     localId: string;
     courseId: string;
-    state: "uploading" | "failed" | "accepted";
+    state: "uploading" | "failed" | "rejected" | "accepted";
     intakeId?: string;
   };
   upload: { intakeId: string; courseId: string };
   library: {
     ready: boolean;
     error: boolean;
+    busy?: boolean;
+    confirmed?: boolean;
+    directory?: {
+      courseId: string;
+      filteredOut: string[];
+      locked: boolean;
+    };
     courses: readonly CourseIdentity[];
     materials: OwnedMaterial[];
   };
@@ -77,7 +85,13 @@ export type FirstPracticeEvidence = {
 };
 type Evidence = Partial<FirstPracticeEvidence>;
 type Store = Record<string, Evidence>;
+type LibraryControls = {
+  accountId: string;
+  refresh: () => void;
+  reveal: (id: string) => void;
+};
 const GuideContext = createContext({
+  libraryControls: { current: null as LibraryControls | null },
   store: {} as Store,
   publish: (() => {}) as (
     account: string,
@@ -98,7 +112,11 @@ export function FirstPracticeProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
-  const value = useMemo(() => ({ store, publish }), [store, publish]);
+  const libraryControls = useRef<LibraryControls | null>(null);
+  const value = useMemo(
+    () => ({ store, publish, libraryControls }),
+    [store, publish],
+  );
   return (
     <GuideContext.Provider value={value}>{children}</GuideContext.Provider>
   );
@@ -121,6 +139,12 @@ export function useFirstPracticeEvidence<K extends keyof FirstPracticeEvidence>(
       publish(account, kind, JSON.parse(encoded));
   }, [account, kind, encoded, publish]);
 }
+// Keep commands out of serialized account evidence and execute only against
+// the currently mounted workspace for that account.
+export function useGuideLibraryControls() {
+  return useContext(GuideContext).libraryControls;
+}
+
 export function useFirstPracticeState(account: string) {
   return useContext(GuideContext).store[account] ?? {};
 }

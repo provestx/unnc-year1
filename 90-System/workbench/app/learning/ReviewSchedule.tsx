@@ -25,7 +25,6 @@ import { useArrangeReview } from "./useArrangeReview";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
-import "./review-surface.css";
 import "../plan.css";
 
 const round = z

@@ -163,6 +163,24 @@ test("queue reads are bounded GETs and reject malformed or duplicate task states
     "1",
   );
   assert.equal(requests[0].init.body, undefined);
+  const scoped = createIntakeClient({
+    accountId: ID.account,
+    includeUploadReceipts: true,
+    fetch: async (_url, init) => {
+      assert.equal(init.headers.get("X-Workbench-Queue-Receipts"), "1");
+      return Response.json(value);
+    },
+  });
+  assert.deepEqual((await scoped.queue()).items, [item]); // Older worker.
+  const uploadReceipt = { accountId: ID.account, operationId: ID.operation };
+  value.items = [{ ...item, uploadReceipt }];
+  assert.deepEqual(
+    (await scoped.queue()).items[0].uploadReceipt,
+    uploadReceipt,
+  );
+  await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
+  uploadReceipt.accountId = ID.otherAccount;
+  await assert.rejects(scoped.queue(), { code: "INVALID_RESPONSE" });
   value = {
     ...value,
     items: [

@@ -8,7 +8,6 @@ import { selectionSchema } from "../../lib/learning/domain";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { ReviewLinkedTaskStart } from "./ReviewLinkedTaskStart";
-import "./review-surface.css";
 
 // Older tasks have no stored structured link. The server recovers their
 // exact original basis only when the saved creation receipt proves it.

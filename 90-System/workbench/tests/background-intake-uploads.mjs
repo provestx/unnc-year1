@@ -363,6 +363,78 @@ test("uploads outlive the form, dedupe double click, and old A settlement cannot
   );
   store.deactivate();
 });
+test("an exact queue receipt recovers a lost response, across reload and without a second POST", async (t) => {
+  environment(t);
+  const uploads = [],
+    publications = [],
+    received = [];
+  globalThis.fetch = async (_url, init) => {
+    uploads.push(init.body.get("operationId"));
+    throw Error("lost response");
+  };
+  window.addEventListener("workbench-background-upload-received", (event) =>
+    received.push(event.detail),
+  );
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const start = () =>
+    first.start({
+      file: file("same.docx"),
+      courseId: course,
+      generateExercises: false,
+    });
+  const other = start(),
+    target = start();
+  await until(() => first.get(target).phase === "unknown");
+  assert.equal(uploads.length, 2);
+  first.deactivate();
+  const store = new BackgroundIntakeStore(owner, "csrf", (...args) =>
+    publications.push(args),
+  );
+  store.activate();
+  const item = {
+    filename: "same.docx",
+    courseId: course,
+    generateExercises: false,
+    intakeId: intakeA,
+    uploadReceipt: { accountId: owner, operationId: uploads[1] },
+  };
+  for (const patch of [
+    { uploadReceipt: undefined },
+    {
+      uploadReceipt: {
+        accountId: crypto.randomUUID(),
+        operationId: uploads[1],
+      },
+    },
+    { courseId: crypto.randomUUID() },
+    { generateExercises: true },
+  ]) {
+    store.acknowledge([intakeA], [{ ...item, ...patch }]);
+    assert.equal(store.get(target).intakeId, undefined);
+  }
+  store.acknowledge([intakeA], [item]);
+  store.acknowledge([intakeA], [item]);
+  assert.equal(store.get(target).intakeId, intakeA);
+  assert.equal(store.get(target).phase, "accepted");
+  assert.equal(store.get(target).acknowledged, true);
+  assert.equal(store.get(other).intakeId, undefined);
+  assert.equal(store.get(other).outcomeUnconfirmed, true);
+  assert.deepEqual(received, [
+    { accountId: owner, localId: target, courseId: course, intakeId: intakeA },
+  ]);
+  assert.equal(publications.filter(([, name]) => name === "upload").length, 1);
+  assert.deepEqual(publications.at(-1), [
+    owner,
+    "uploadTransfer",
+    { localId: target, courseId: course, state: "accepted", intakeId: intakeA },
+  ]);
+  assert.equal(uploads.length, 2);
+  store.deactivate();
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  assert.equal(restored.get(target).acknowledged, true);
+  assert.equal(restored.get(other).acknowledged, false);
+});
 test("unknown explicit retry reuses its operation; reload is interrupted and never automatically posts", async (t) => {
   environment(t);
   const operations = [];
@@ -503,7 +575,7 @@ test("pre-existing uncertain original-only upload keeps its legacy request param
     file: original,
     courseId: course,
     generateExercises: false,
-    reviewBeforeArchive:true,
+    reviewBeforeArchive: true,
   });
   await until(() => first.get(id).phase === "unknown");
   first.deactivate();
@@ -1137,13 +1209,44 @@ test("reselecting the original file after a prepare unmount uploads and clears t
   restored.deactivate();
 });
 
-test("a failed original-file retry stays failed with a reason and can be tried again", async (t) => {
+test("format rejection survives reloading and never re-dispatches the same upload", async (t) => {
   environment(t);
   globalThis.pdfFallback = true;
   let calls = 0;
   globalThis.fetch = async () => {
     calls++;
-    if (calls === 1) return rejection(415);
+    return rejection(415);
+  };
+  const original = file("broken.docx");
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "failed");
+  assert.equal(first.get(id).fileRejected, true);
+  first.retry(id);
+  first.deactivate();
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  assert.equal(restored.get(id).fileRejected, true);
+  assert.equal(restored.get(id).outcomeUnconfirmed, false);
+  assert.match(restored.get(id).message, /格式未被接收/);
+  restored.retry(id, original);
+  assert.equal(restored.get(id).phase, "failed");
+  assert.equal(calls, 1);
+  restored.deactivate();
+});
+
+test("an original-file retry rejected by permissions can be retried after access returns", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = true;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return rejection(403);
     return response(intakeA);
   };
   const original = file("lecture.pdf");
@@ -1161,7 +1264,7 @@ test("a failed original-file retry stays failed with a reason and can be tried a
   await until(() => restored.get(id).phase === "failed");
   assert.equal(calls, 1);
   assert.equal(restored.get(id).outcomeUnconfirmed, false);
-  assert.match(restored.get(id).message, /格式未被接收|重新选择/);
+  assert.match(restored.get(id).message, /重新登录|账号/);
   restored.retry(id, original);
   await until(() => restored.get(id).phase === "accepted");
   assert.equal(calls, 2);

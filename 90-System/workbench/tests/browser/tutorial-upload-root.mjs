@@ -82,10 +82,19 @@ try {
         .locator("dialog.practice-upload-card[open]")
         .waitFor({ state: "hidden" });
     };
-    const choice = page.getByRole("checkbox", { name: /同时生成练习题/ });
+    const choice = page.getByRole("checkbox", {
+      name: /识别扫描页文字与整理资料/,
+    });
     await open();
-    assert.equal(await choice.isChecked(), true);
-    assert.equal(await choice.isDisabled(), true);
+    await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+    assert.equal(
+      await choice.isChecked(),
+      false,
+      "a second file does not inherit first-upload recognition",
+    );
+    assert.equal(await choice.isEnabled(), true);
+    await choice.check();
+    await choice.uncheck();
     await page.locator('dialog[open] input[type="file"]').setInputFiles({
       name: "synthetic-tutorial-long-filename.png",
       mimeType: "image/png",
@@ -106,33 +115,40 @@ try {
     assert.equal(
       await choice.isChecked(),
       false,
-      "tutorial forcing does not overwrite the ordinary preference",
+      "previous choice survives closing and pausing",
     );
     await close();
     await page
       .getByRole("button", { name: "恢复本轮引导", exact: true })
       .click();
     await open();
-    assert.equal(await choice.isChecked(), true);
-    assert.equal(await choice.isDisabled(), true);
+    assert.equal(
+      await choice.isChecked(),
+      false,
+      "resuming must not override the selected file",
+    );
+    assert.equal(await choice.isEnabled(), true);
+    await choice.check();
     await page.screenshot({
       path: path.join(dir, `active-upload-${width}.png`),
       animations: "disabled",
     });
     await page.locator("dialog[open] [data-guide-upload-submit]").click();
-    const more = page.getByRole("button", {
-      name: "继续上传资料",
-      exact: true,
-    });
+    await page
+      .locator("dialog.practice-upload-card[open]")
+      .waitFor({ state: "detached" });
     const queue = page.getByRole("button", {
-      name: "进入处理队列页面",
+      name: "查看处理进度",
       exact: true,
     });
-    await more.waitFor();
-    assert.equal(await more.isEnabled(), true);
+    await queue.waitFor();
     assert.equal(await queue.isEnabled(), true);
-    await page.waitForFunction(() =>
-      document.querySelector(".intake-upload-started"),
+    assert.equal(
+      await page
+        .locator('[data-first-practice="upload"]:visible')
+        .first()
+        .isEnabled(),
+      true,
     );
     await queue.click();
     await page.waitForURL((url) => url.pathname === "/processing");
@@ -149,7 +165,7 @@ try {
     assert.deepEqual(errors, []);
     results.push({
       width,
-      activeCheckedAndLocked: true,
+      secondUploadEditable: true,
       pauseRestoresOrdinaryPreference: true,
       fileSurvivesClose: true,
       rootPayloadTrue: true,

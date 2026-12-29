@@ -95,9 +95,12 @@ test(
     await page.unroute("**/auth/me");
     await page.getByRole("region", { name: "学习日历", exact: true }).waitFor();
     await page
-      .getByRole("button", { name: /Synthetic first paint task/ })
+      .getByRole("button", {
+        name: "Synthetic first paint task 打开",
+        exact: true,
+      })
       .waitFor();
-    await page.getByText("继续位置：第 2/2 题", { exact: true }).waitFor();
+    await page.getByText("继续到第 2/2 题", { exact: true }).waitFor();
     assert.equal(held, true);
     assert.equal(sessionReads, 0);
     // A task save supersedes the original full read. The catalog must be
@@ -112,11 +115,16 @@ test(
     releaseData();
     await page.unrouteAll({ behavior: "wait" });
     await page
-      .getByRole("link", { name: "课程与资料", exact: true })
+      .locator(".studio-nav-links")
+      .getByRole("button", { name: "课程与资料", exact: true })
       .first()
       .click();
     await page.locator("#course-library").waitFor();
-    await page.getByRole("link", { name: "今天", exact: true }).first().click();
+    await page
+      .locator(".studio-nav-links")
+      .getByRole("button", { name: "今天", exact: true })
+      .first()
+      .click();
     await page.getByRole("button", { name: "继续作答", exact: true }).click();
     await page
       .getByRole("textbox", { name: "第 2 题作答", exact: true })

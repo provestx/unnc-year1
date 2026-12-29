@@ -432,6 +432,7 @@ export function ProcessingQueue({
         csrfToken,
         accountId:
           principal.kind === "account" ? principal.accountId : undefined,
+        includeUploadReceipts: true,
       }),
     [csrfToken, principal],
   );
@@ -462,6 +463,9 @@ export function ProcessingQueue({
   });
   const [page, setPage, beginPageRead] =
     useRetainedState<UploadQueuePage | null>("queue:page", null);
+  // Only this mounted queue's validated GET can link a lost response to a
+  // local operation. Device and retained rows are for presentation only.
+  const [verifiedUploads, setVerifiedUploads] = useState<UploadQueueItem[]>([]);
   const [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [refreshResult, setRefreshResult] = useState<ActionResult | null>(null);
@@ -659,6 +663,17 @@ export function ProcessingQueue({
               next.items.at(-1)?.intakeId ??
               (cursor ? queueWindow.current.oldestId : null),
           };
+          const verified: UploadQueueItem[] = [];
+          next = {
+            ...next,
+            items: next.items.map((item) => {
+              if (!item.uploadReceipt) return item;
+              verified.push(item);
+              const row = { ...item };
+              delete row.uploadReceipt;
+              return row;
+            }),
+          };
           const accepted = confirmPage((previous) => {
             const merged =
               cursor && previous
@@ -705,6 +720,16 @@ export function ProcessingQueue({
             continue;
           }
           queueWindow.current = nextWindow;
+          // The upload response can be lost after this read resolves. Keep
+          // its receipt in memory so that phase change can reconcile too.
+          setVerifiedUploads((previous) => {
+            if (!cursor) return verified;
+            const changed = new Set(next.items.map((item) => item.intakeId));
+            return [
+              ...previous.filter((item) => !changed.has(item.intakeId)),
+              ...verified,
+            ];
+          });
           if (!cursor) setError("");
           if (cursor || !next.nextCursor) setMoreState("idle");
           if (!silent && !cursor) {
@@ -1027,7 +1052,9 @@ export function ProcessingQueue({
       const status = await client.status(item.intakeId);
       if (!mounted.current || accountRef.current !== journalAccount) return;
       if (status.state === "committed") {
-        setNotice("资料状态已变为已保存到课程，请查看课程资料。本次未再次提交。");
+        setNotice(
+          "资料状态已变为已保存到课程，请查看课程资料。本次未再次提交。",
+        );
         invalidateReads();
         void refresh();
         return false;
@@ -1915,7 +1942,9 @@ export function ProcessingQueue({
           </div>
         )}
       <BackgroundUploadList
+        onReplace={(courseId) => onCourses(courseId)}
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
+        verifiedUploads={verifiedUploads}
         onOpen={(id, clickedEntry) => {
           const item = page?.items.find((value) => value.intakeId === id);
           const entry =
@@ -3057,7 +3086,9 @@ export function ProcessingQueue({
             <Button
               variant="outline"
               disabled={busy}
-              {...actionPendingProps(moreState === "loading", { spinner: "icon" })}
+              {...actionPendingProps(moreState === "loading", {
+                spinner: "icon",
+              })}
               onClick={() => void refresh(page.nextCursor!)}
             >
               <RefreshCw
@@ -3065,7 +3096,10 @@ export function ProcessingQueue({
                 aria-hidden="true"
                 className={moreState === "loading" ? "spin" : ""}
               />
-              <ActionPendingLabel pending={moreState === "loading"} pendingLabel="正在读取更多资料…">
+              <ActionPendingLabel
+                pending={moreState === "loading"}
+                pendingLabel="正在读取更多资料…"
+              >
                 {moreState === "error" ? "重试读取更多资料" : "读取更多资料"}
               </ActionPendingLabel>
             </Button>

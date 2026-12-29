@@ -119,8 +119,10 @@ const server = http.createServer(async (req, res) => {
       }),
     );
   }
-  if (url.pathname.endsWith("/session"))
+  if (url.pathname.endsWith("/session")) {
+    state.reads = (state.reads || 0) + 1;
     return json({ session: state.session });
+  }
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
@@ -329,6 +331,9 @@ try {
       .first()
       .fill("Retained after lost save receipt");
     await ends(page).first().click();
+    await page
+      .getByRole("button", { name: "核对本次保存", exact: true })
+      .waitFor();
     await page.getByRole("button", { name: "保存与恢复", exact: true }).click();
     const recovery = page.getByRole("button", {
       name: "确认上次保存结果",
@@ -357,6 +362,45 @@ try {
     });
   } finally {
     await failed.context.close();
+  }
+  const lostGrade = await open("lost-grade", 390, addAnswers);
+  try {
+    const { page, state } = lostGrade;
+    state.loseReply = true;
+    await page
+      .getByRole("button", { name: "开始 AI 批改", exact: true })
+      .click();
+    const query = page.getByRole("button", {
+      name: "查询本次批改",
+      exact: true,
+    });
+    await query.waitFor();
+    assert.equal(await page.getByText(/上次保存结果待确认/).count(), 0);
+    assert.equal(await page.getByRole("textbox").first().isDisabled(), true);
+    const reads = state.reads;
+    const operation = state.session.job.operationId;
+    state.session.job.operationId = randomUUID();
+    await query.click();
+    await page.getByText(/已查询，暂未找到本次批改记录/).waitFor();
+    assert.equal(state.reads, reads + 1);
+    assert.equal(await page.getByRole("textbox").first().isDisabled(), true);
+    state.session.job.operationId = operation;
+    await query.click();
+    await page.locator('[data-learning-phase="queued"]').waitFor();
+    assert.equal(state.reads, reads + 2);
+    assert.equal(
+      await page.locator(".recall-answer-page[data-unconfirmed]").count(),
+      0,
+    );
+    assert.deepEqual(
+      state.posts.map((p) => p.route),
+      ["grade"],
+    );
+    assert.deepEqual(await page.evaluate(() => window.reports), []);
+    assert.deepEqual(lostGrade.errors, []);
+    results.push({ lostGrade: true, mismatchRetained: true, gradePosts: 1 });
+  } finally {
+    await lostGrade.context.close();
   }
   const grade = await open("grade-exit", 1280, addAnswers);
   try {

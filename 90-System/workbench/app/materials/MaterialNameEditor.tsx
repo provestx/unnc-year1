@@ -23,7 +23,6 @@ import { ControlIcon } from "../../components/control-icon";
 import { NearLimitHint } from "../../components/near-limit-hint";
 import { Popover, PopoverTrigger } from "../../components/ui/popover";
 import { Popover as PopoverPrimitive } from "radix-ui";
-import "../short-form-cards.css";
 
 import type { OwnedMaterial } from "../../lib/materials/display";
 type Props = {

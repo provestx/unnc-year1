@@ -63,7 +63,9 @@ await build({
 const server = http.createServer((request, response) => {
   response.setHeader(
     "Content-Type",
-    request.url.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8",
+    request.url.endsWith(".js")
+      ? "text/javascript"
+      : "text/html; charset=utf-8",
   );
   response.end(
     request.url.endsWith(".js")
@@ -82,10 +84,13 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const review = page.getByRole("region", { name: "复习详情" });
   await review
-    .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
+    .getByText("部分记录暂时不可用，暂未找到复习建议。", { exact: true })
     .waitFor();
   const detect = review.getByRole("link", { name: "去检测", exact: true });
-  const recall = review.getByRole("link", { name: "去做回忆练习", exact: true });
+  const recall = review.getByRole("link", {
+    name: "去做回忆练习",
+    exact: true,
+  });
   await detect.waitFor();
   await recall.waitFor();
   assert.equal(await detect.getAttribute("href"), "/courses/monitor");

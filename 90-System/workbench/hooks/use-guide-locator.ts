@@ -17,6 +17,45 @@ export function guideControl(element: HTMLElement | null) {
   );
 }
 
+// The viewport still includes fixed bars and the on-screen keyboard area.
+function guideViewport(target: HTMLElement) {
+  const visual = window.visualViewport;
+  let top = visual?.offsetTop ?? 0;
+  let bottom = top + (visual?.height ?? innerHeight);
+  const bar = document.querySelector<HTMLElement>(".studio-topbar");
+  if (
+    bar &&
+    !target.closest("dialog[open]") &&
+    !bar.contains(target) &&
+    ["fixed", "sticky"].includes(getComputedStyle(bar).position)
+  ) {
+    const bounds = bar.getBoundingClientRect();
+    if (bounds.height > 0) {
+      if (bounds.top <= top && bounds.bottom > top) top = bounds.bottom;
+      else if (bounds.bottom >= bottom && bounds.top < bottom)
+        bottom = bounds.top;
+    }
+  }
+  return { top, bottom };
+}
+
+function isExposed(target: HTMLElement, rect: DOMRect) {
+  const area = guideViewport(target);
+  const center = rect.left + rect.width / 2;
+  const hit = document.elementFromPoint(center, rect.top + rect.height / 2);
+  // File inputs can be transparent and activated by their associated label.
+  return (
+    rect.top >= area.top &&
+    rect.bottom <= area.bottom &&
+    Boolean(
+      hit &&
+      (target.contains(hit) ||
+        (target instanceof HTMLInputElement &&
+          hit.closest("label")?.control === target)),
+    )
+  );
+}
+
 /** Explicit location only: never clicks a control or fabricates a focus target. */
 export function useGuideLocator(scope: string) {
   const cleanup = useRef<(() => void) | null>(null);
@@ -64,6 +103,8 @@ export function useGuideLocator(scope: string) {
         window.removeEventListener("popstate", cancel);
         window.removeEventListener("pagehide", cancel);
         window.removeEventListener("resize", cancel);
+        window.visualViewport?.removeEventListener("resize", cancel);
+        window.visualViewport?.removeEventListener("scroll", cancel);
         window.removeEventListener("scroll", cancel, true);
       };
       cleanup.current = dispose;
@@ -81,6 +122,7 @@ export function useGuideLocator(scope: string) {
         document.visibilityState === "visible";
       const arrive = () => {
         if (!valid()) return cancel();
+        if (!isExposed(target, target.getBoundingClientRect())) return cancel();
         // A different editor or explicit action after locate always wins.
         scrolling = false;
         if (document.activeElement !== target)
@@ -103,13 +145,19 @@ export function useGuideLocator(scope: string) {
         cue.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - cue.offsetWidth - 8))}px`;
         const below = rect.bottom + 6;
         const cueTop =
-          below + cue.offsetHeight <= innerHeight - 8
+          below + cue.offsetHeight <= guideViewport(target).bottom - 8
             ? below
             : rect.top - cue.offsetHeight - 6;
         cue.style.top = `${Math.max(8, cueTop)}px`;
         // A short-lived cue must never stay at an old position after layout
         // or viewport movement. The user can locate the control again.
         window.addEventListener("resize", cancel, { once: true });
+        window.visualViewport?.addEventListener("resize", cancel, {
+          once: true,
+        });
+        window.visualViewport?.addEventListener("scroll", cancel, {
+          once: true,
+        });
         window.addEventListener("scroll", cancel, {
           capture: true,
           once: true,
@@ -121,8 +169,9 @@ export function useGuideLocator(scope: string) {
         20,
         parseFloat(getComputedStyle(target).scrollMarginTop) || 0,
       );
-      let top = topInset,
-        bottom = innerHeight - 20,
+      const viewport = guideViewport(target);
+      let top = viewport.top + topInset,
+        bottom = viewport.bottom - 20,
         left = 0,
         right = innerWidth;
       for (
@@ -152,7 +201,7 @@ export function useGuideLocator(scope: string) {
         rect.bottom <= bottom &&
         rect.left >= left &&
         rect.right <= right;
-      if (inView) {
+      if (inView && isExposed(target, rect)) {
         arrive();
         return;
       }
@@ -179,7 +228,16 @@ export function useGuideLocator(scope: string) {
           (reduced || now - stableSince >= 100) &&
           (reduced || now - start >= 120)
         ) {
-          arrive();
+          // A second locate can interrupt a smooth scroll before it starts.
+          // Correct once, then verify the actual hit target before showing a cue.
+          if (!isExposed(target, current)) {
+            target.scrollIntoView({
+              block: "center",
+              inline: "nearest",
+              behavior: "instant",
+            });
+            frame = requestAnimationFrame(arrive);
+          } else arrive();
         } else if (now - start < 1600) {
           frame = requestAnimationFrame(settle);
         } else cancel();

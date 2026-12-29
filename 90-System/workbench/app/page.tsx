@@ -144,6 +144,10 @@ import {
   isLimitedPrivateGet,
   runLimited,
 } from "@/lib/private-get-limiter";
+// Shared style-only imports belong to the entry. Splitting them between
+// lazy panels made RSC preload non-existent JavaScript chunks.
+import "./short-form-cards.css";
+import "./learning/review-surface.css";
 import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
@@ -348,6 +352,7 @@ function WorkbenchContent() {
     scope: string;
     view: string;
     open: boolean;
+    suggestRecognition: boolean;
   } | null>(null);
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
@@ -694,7 +699,17 @@ function WorkbenchContent() {
         document.removeEventListener(name, guardPrivateInteraction, true);
     };
   }, [sessionWrites]);
-  const [leaveNotice, setLeaveNotice] = useState("");
+  const [leaveNotice, setNotice] = useState("");
+  const noticeScope = useRef<{ sources: string[]; ids?: string[] } | null>(
+    null,
+  );
+  const setLeaveNotice = useCallback(
+    (text: string, scope?: { sources: string[]; ids?: string[] }) => {
+      noticeScope.current = text && scope ? scope : null;
+      setNotice(text);
+    },
+    [],
+  );
   const registerProtection = useCallback(
     (
       source: string,
@@ -707,9 +722,15 @@ function WorkbenchContent() {
       }
       protections.current[source] = value;
       leavePrompts.current.set(source, value, contents);
+      const warning = noticeScope.current;
+      if (
+        warning?.sources.includes(source) &&
+        !leavePrompts.current.hasProtected(warning)
+      )
+        setLeaveNotice("");
       protection.current = Object.values(protections.current).some(Boolean);
     },
-    [],
+    [setLeaveNotice],
   );
   // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
   const isPreview = data?.userRole === "preview";
@@ -822,7 +843,7 @@ function WorkbenchContent() {
         setLeaveNotice("操作结果尚未确认，请先核对原操作再离开。");
         return false;
       }
-      const allowed = leavePrompts.current.request({
+      const scope = {
         sources: ["today", "monitor", "report"].includes(source)
           ? ["intake"]
           : source === "processing"
@@ -833,20 +854,24 @@ function WorkbenchContent() {
                 ? ["practice", "intake"]
                 : [source],
         ids,
+      };
+      const allowed = leavePrompts.current.request({
+        ...scope,
         destructive,
         message,
         confirm: (message: string) => window.confirm(message),
       });
       setLeaveNotice(
-        allowed && !destructive
+        allowed && !destructive && leavePrompts.current.hasProtected(scope)
           ? "当前回答仍在本页保留。未保存的内容请先保存或导出；刷新、关闭或退出账号可能丢失。"
           : allowed
             ? ""
             : "已保留当前内容。保存或导出后可再次尝试离开。",
+        scope,
       );
       return allowed;
     },
-    [shortFormNavigation],
+    [shortFormNavigation, setLeaveNotice],
   );
   const confirmTaskLeave = useCallback(
     (message: string, destructive: boolean, ids?: string[]) =>
@@ -900,7 +925,13 @@ function WorkbenchContent() {
         !retainsEditor,
       );
     },
-    [confirmLeave, isAccountPreview, learningOpen, shortFormNavigation],
+    [
+      confirmLeave,
+      isAccountPreview,
+      learningOpen,
+      shortFormNavigation,
+      setLeaveNotice,
+    ],
   );
   const presentLocation = useWorkbenchPageTransition();
   const {
@@ -1095,6 +1126,10 @@ function WorkbenchContent() {
     },
     [registerProtection],
   );
+  const recognitionSuggestion = useRef(false);
+  const onRecognitionSuggestion = useCallback((suggest: boolean) => {
+    recognitionSuggestion.current = suggest;
+  }, []);
   const [guideActivity, setGuideActivity] = useState<{
     scope: string;
     active: boolean;
@@ -1160,9 +1195,17 @@ function WorkbenchContent() {
     (open: boolean) => {
       if (open && view !== "today" && !protections.current.intake)
         setUploadKind("material");
-      setUploadRequest({ scope: uploadScopeKey, view, open });
+      // A late guide read must never change a form the user already opened.
+      setUploadRequest({
+        scope: uploadScopeKey,
+        view,
+        open,
+        suggestRecognition: Boolean(
+          open && tutorialMode && recognitionSuggestion.current,
+        ),
+      });
     },
-    [uploadScopeKey, view],
+    [uploadScopeKey, view, tutorialMode],
   );
   const updateCourseCatalog = useCallback(
     (courses: readonly CourseIdentity[] | null) =>
@@ -3396,6 +3439,7 @@ function WorkbenchContent() {
                         csrfToken={accountSession.csrfToken}
                         location={location}
                         onActiveChange={onFirstPracticeActiveChange}
+                        onRecognitionSuggestion={onRecognitionSuggestion}
                         onCourses={(course) =>
                           navigate({
                             view: "courses",
@@ -3403,6 +3447,13 @@ function WorkbenchContent() {
                             ctab: "materials",
                             mid: "",
                           })
+                        }
+                        onClearProcessing={() =>
+                          navigate(
+                            { view: "processing", intake: "" },
+                            true,
+                            false,
+                          )
                         }
                         onProcessing={(intake) =>
                           navigate({ view: "processing", intake: intake ?? "" })
@@ -3856,7 +3907,9 @@ function WorkbenchContent() {
                                 : "processing"
                         }
                         uploadOpen={uploadOpen}
-                        tutorialMode={tutorialMode}
+                        tutorialMode={Boolean(
+                          uploadOpen && uploadRequest?.suggestRecognition,
+                        )}
                         uploadKind={uploadKind}
                         onUploadKindChange={
                           view === "today"

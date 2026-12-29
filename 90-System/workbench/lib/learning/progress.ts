@@ -43,7 +43,7 @@ export function learningProgress(
           phase: "uncertain",
           title: "批改请求结果待确认",
           detail:
-            "尚未读到本次请求的确认状态。请查看上次批改状态，不会自动创建新一轮。",
+            "尚未读到本次请求的确认状态。可查询本次批改，不会自动创建新一轮。",
         };
   if (
     requestPending &&

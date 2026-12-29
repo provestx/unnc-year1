@@ -1,5 +1,6 @@
 import type { LearningSession } from "./domain";
 import { latestAnswers, hasSavedResponse, gradableAnswers } from "./completion";
+import { learningProgress } from "./progress";
 import {
   learningHistoryStatus,
   learningAnswerCounts,
@@ -25,14 +26,22 @@ export function learningContinuation(session: LearningSession) {
   const { answeredQuestions, dontKnowQuestions } =
     learningAnswerCounts(session);
   const answered = answeredQuestions + dontKnowQuestions;
+  // A partial result can be a perfectly valid subset. Keep blank questions
+  // resumable, but never treat invalid feedback as an unsubmitted answer.
+  const needsReview =
+    status === "partial" && learningProgress(session)?.needsReview;
+  const resultsOnly =
+    next < 0 &&
+    (status === "not_known" ||
+      (status === "partial" &&
+        !needsReview &&
+        !gradableAnswers(session).length));
   const report =
     ["queued", "grading", "unknown", "graded", "needs_correction"].includes(
       status,
     ) ||
-    (status === "not_known" && next < 0) ||
-    (status === "partial" &&
-      (Boolean(session.job?.validatedGrade?.failures?.length) ||
-        gradableAnswers(session).length === 0));
+    resultsOnly ||
+    needsReview;
   const guidedCorrection =
     session.guided?.state === "needs_correction" &&
     status === "needs_correction";
@@ -63,7 +72,7 @@ export function learningContinuation(session: LearningSession) {
             ? "查看检查进度"
             : guidedCorrection
               ? "继续补答"
-              : status === "not_known" && report
+              : resultsOnly
                 ? "查看本轮结果"
                 : report
                   ? ["graded", "needs_correction"].includes(status)

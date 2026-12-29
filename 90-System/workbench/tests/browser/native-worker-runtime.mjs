@@ -104,22 +104,27 @@ const runtime = new Miniflare({
           input.domain === "unnc-intake-model-v1"
             ? {
                 schemaVersion: "unnc-stage2-v1",
-                classification: {
-                  courseId: input.courses[0].courseId,
-                  academicYear: input.courses[0].academicYear,
-                  term: input.courses[0].term,
-                  officialWeek: 1,
-                  materialType: "lecture",
-                  title: "Synthetic native learning source",
-                  confidence: "high",
-                  evidence: [
-                    {
-                      page: 1,
-                      unit: input.document?.sourceUnit ?? "page",
-                      excerpt: input.extractedPages[0].text,
-                    },
-                  ],
-                },
+                // A request for questions on an archived source deliberately
+                // contains no course candidates and requires no classification.
+                classification:
+                  input.generationIntent === "recall_questions"
+                    ? undefined
+                    : {
+                        courseId: input.courses[0].courseId,
+                        academicYear: input.courses[0].academicYear,
+                        term: input.courses[0].term,
+                        officialWeek: 1,
+                        materialType: "lecture",
+                        title: "Synthetic native learning source",
+                        confidence: "high",
+                        evidence: [
+                          {
+                            page: 1,
+                            unit: input.document?.sourceUnit ?? "page",
+                            excerpt: input.extractedPages[0].text,
+                          },
+                        ],
+                      },
                 tasks: [],
                 warnings: [],
                 recallQuestions: [

@@ -40,6 +40,49 @@ function withMetadata(f, resolve) {
   });
 }
 
+test("diagnostic coverage is owner-scoped, active and tied to the current verified question set", async (t) => {
+  const f = await setup(t);
+  const service = withMetadata(f);
+  const read = (actor = f.alice, id = selection.materialVersionId) =>
+    service.readQuestionCoverage(actor, id);
+  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  const blank = await service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId: "SYN-Q2",
+    answer: " ",
+    draft: true,
+  });
+  await answered(f, f.bob, "SYN-Q2");
+  assert.deepEqual(await read(), {
+    ownerId: aliceId,
+    ...selection,
+    questionIds: ["SYN-Q1"],
+  });
+  assert.deepEqual((await read(f.bob)).questionIds, ["SYN-Q2"]);
+  await assert.rejects(read(f.preview));
+  await assert.rejects(read(f.alice, op()), { code: "SOURCE_UNAVAILABLE" });
+  const unknown = await service.saveAnswer(f.alice, {
+    ...mutation(blank),
+    questionId: "SYN-Q2",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  assert.deepEqual((await read()).questionIds, selection.questionIds);
+  for (const changed of [{ setId: op() }, { revision: "new-version" }]) {
+    f.source({ ...initialSet, ...changed });
+    assert.deepEqual((await read()).questionIds, []);
+  }
+  f.source(initialSet);
+  f.eligible(false);
+  await assert.rejects(read(), { code: "SOURCE_UNAVAILABLE" });
+  f.eligible(true);
+  await service.archive(f.alice, mutation(unknown));
+  assert.deepEqual((await read()).questionIds, []);
+  await f.revoke();
+  await assert.rejects(read());
+});
+
 test("history counts only the owner's current, confirmed, usable and unpassed followups", async (t) => {
   let verdict = "partial",
     prompt = "Which synthetic condition did you miss?";

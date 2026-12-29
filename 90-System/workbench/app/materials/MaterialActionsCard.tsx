@@ -13,6 +13,7 @@ import {
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { z } from "zod";
+import { Dialog } from "radix-ui";
 import {
   ArrowLeft,
   BarChart3,
@@ -163,12 +164,7 @@ export function MaterialActionsCard({
   };
   useLayoutEffect(() => {
     entry.current = document.activeElement as HTMLElement | null;
-
     heading.current?.focus({ preventScroll: true });
-    return () => {
-      if (entry.current?.isConnected)
-        entry.current.focus({ preventScroll: true });
-    };
   }, []);
   useLayoutEffect(() => {
     if (detail === "understanding" || detail === "questions") {
@@ -343,14 +339,21 @@ export function MaterialActionsCard({
         }}
       />
     ) : null;
-  return (
-    <>
-      <button
-        type="button"
-        className="material-actions-scrim"
-        aria-label="关闭资料"
-        onClick={close}
-      />
+  const panel = (
+    <Dialog.Content
+      asChild
+      aria-describedby={undefined}
+      onCloseAutoFocus={(event) => {
+        // Release the focus trap before restoring the course row. A navigation
+        // action may have already placed focus on its destination instead.
+        event.preventDefault();
+        if (
+          document.activeElement === document.body &&
+          entry.current?.isConnected
+        )
+          entry.current.focus({ preventScroll: true });
+      }}
+    >
       <aside
         ref={dialog}
         className="material-actions-card"
@@ -362,23 +365,23 @@ export function MaterialActionsCard({
             /\.pdf$/i.test(material.filename)) ||
           undefined
         }
-        aria-labelledby="material-actions-title"
         role="dialog"
-        aria-modal="false"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            close();
-          }
+        aria-modal="true"
+        onFocusCapture={(event) => {
+          // FocusScope uses preventScroll when looping. Reveal the other end
+          // of a long drawer without moving the underlying course page.
+          if (event.target.matches(":focus-visible"))
+            event.target.scrollIntoView({ block: "nearest" });
         }}
       >
         <header>
           <div>
             <p>资料操作</p>
-            <h3 id="material-actions-title" ref={heading} tabIndex={-1}>
-              {displayName}
-            </h3>
+            <Dialog.Title asChild>
+              <h3 ref={heading} tabIndex={0}>
+                {displayName}
+              </h3>
+            </Dialog.Title>
           </div>
           <Button
             variant="ghost"
@@ -733,6 +736,17 @@ export function MaterialActionsCard({
           />
         )}
       </aside>
-    </>
+    </Dialog.Content>
+  );
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Overlay className="material-actions-scrim" />
+      {panel}
+    </Dialog.Root>
   );
 }

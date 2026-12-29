@@ -817,8 +817,8 @@ export function createStage2Modules(
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
       pending: (actor, query) => safe(() => intake.pending(actor, query)),
       metadata: (actor, id) => safe(() => intake.metadata(actor, id)),
-      queue: (actor, query, progress) =>
-        safe(() => intake.queue(actor, query, progress)),
+      queue: (actor, query, progress, receipts) =>
+        safe(() => intake.queue(actor, query, progress, receipts)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
       recoverQuestions: (actor, input) =>

@@ -95,6 +95,11 @@ function App() {
         <section id="owned-material-library" aria-label="资料目录">
           <h3>资料目录</h3>
           <p>{material.filename}</p>
+          <button onClick={() => navigate({
+            view: "courses", ctab: "materials", mid: material.materialVersionId,
+          })}>
+            资料详情
+          </button>
         </section>
         {open ? (
           <MaterialActionsCard
@@ -189,6 +194,50 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(temp, { recursive: true, force: true });
 });
+
+for (const width of [390, 1440]) {
+  test(`material detail keeps forward and reverse Tab inside and returns focus at ${width}px`, async (t) => {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    t.after(() => page.close());
+    await page.goto(`${origin}/practice/recall?mid=${materialId}`);
+    const opener = page.getByRole("button", { name: "资料详情", exact: true });
+    await opener.click();
+    const drawer = page.getByRole("dialog", { name: /政府干预/ });
+    await drawer.waitFor();
+    assert.equal(await drawer.getAttribute("aria-modal"), "true");
+    const focus = () => drawer.evaluate((panel) => {
+      const node = document.activeElement;
+      const box = node.getBoundingClientRect();
+      const target = document.elementFromPoint(
+        box.x + box.width / 2, box.y + box.height / 2,
+      );
+      return {
+        inside: panel.contains(node),
+        visible: node.contains(target),
+        title: node === panel.querySelector("h3"),
+      };
+    });
+    assert.equal((await focus()).title, true);
+    for (const key of ["Shift+Tab", "Tab"]) {
+      let steps = 0;
+      let current;
+      do {
+        await page.keyboard.press(key);
+        current = await focus();
+        assert.equal(current.inside, true);
+        assert.equal(current.visible, true);
+        assert.ok(++steps < 20, "keyboard focus cycles through the drawer");
+      } while (!current.title);
+      assert.ok(steps > 2, "the other drawer controls remain reachable");
+    }
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    await page.locator("#owned-material-library button:focus").waitFor();
+    assert.equal(await opener.evaluate((node) => node === document.activeElement), true);
+    assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+  });
+}
 
 test("recall practice material selection does not auto-open the materials detail", async () => {
   const page = await browser.newPage({

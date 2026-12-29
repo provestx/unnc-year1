@@ -2463,6 +2463,7 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     query: { cursor?: string; limit?: number } = {},
     includeTextProgress = false,
+    includeUploadReceipts = false,
   ): Promise<UploadQueuePage> {
     const owner = account(principal);
     const input = uploadQueueQuerySchema.safeParse(query);
@@ -2558,6 +2559,17 @@ export class IntakeService implements IntakePort {
         courseById.get(r.autoProcess?.courseId ?? ""),
       ),
     );
+    // The upload and its automatic intent were committed atomically. A later
+    // /enqueue replaces this ID with its own, which is never an upload receipt.
+    if (includeUploadReceipts)
+      items.forEach((item, i) => {
+        const intent = pageRows[i].autoProcess;
+        if (intent && !intent.authorizationRoute)
+          item.uploadReceipt = {
+            accountId: owner,
+            operationId: intent.uploadOperationId,
+          };
+      });
     if (lifecycle) {
       const deleted = new Set(lifecycle.results.map((row) => row.version_id));
       for (const item of items)
