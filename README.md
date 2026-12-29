@@ -1,21 +1,25 @@
-# SaliStudy — 线上网站工程仓库
+# SaliStudy
 
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-SaliStudy 主入口为 **https://salistudy.com**，保留 https://unncstudy.online 兼容旧书签和已有会话。
-项目规则唯一入口：[AGENTS.md](AGENTS.md) ｜ 使用与生命周期指南：[system-guide.md](system-guide.md) ｜ 视觉设计契约：[DESIGN.md](90-System/workbench/DESIGN.md)
+[打开 SaliStudy](https://salistudy.com/) · [UNNC 工具箱](https://salistudy.com/hub) · [查看线上版本](https://salistudy.com/api/public/app-version)
 
-本仓库已收敛为以**线上网站工程**为核心的标准结构。真实运行与发布根目录位于 **`90-System/workbench/`**，基于 **Next.js / React + Vite（vinext）+ Cloudflare Workers + D1 + R2**。
+SaliStudy 面向 UNNC 学生，提供课程资料整理、回忆练习、批改和个人任务管理。电脑和手机使用同一个网站。访客可以直接使用工具箱。
 
----
+**从旧站访问**  [unncstudy.online](https://unncstudy.online/) 和 [an.unncstudy.online](https://an.unncstudy.online/) 保留原入口，不自动跳到新域。在 `salistudy.com` 首次使用时请用原账号重新登录。课程和已保存的学习记录沿用原数据。请在原标签页完成未提交的草稿、上传和文件管理。
+
+[使用指南](system-guide.md) · [工程规则](AGENTS.md) · [开发与验证](90-System/workbench/README.md) · [部署与维护](90-System/workbench/docs/site-configuration.md) · [设计规范](90-System/workbench/DESIGN.md)
+
+网站工程位于 [90-System/workbench](90-System/workbench/)，使用 React、Next.js、Vite（vinext）、Cloudflare Workers、D1 和 R2。仓库仍为 `provestx/unnc-year1`，现有克隆地址、自动化和资源绑定继续有效。
 
 ## 目录边界
 
 | 路径 | 职责 | 状态 |
 | :--- | :--- | :--- |
 | `90-System/workbench/` | 线上网站应用源码、构建配置、D1 迁移、测试与发布脚本 | **现行生产主工程** |
+| [90-System/inscpvp](90-System/inscpvp/) | [文件服务](https://salistudy.com/public/inscpvp/)的独立 Worker 和路由配置 | 主站发版不部署此服务 |
 | `90-System/cloud-backup/` | 发布并发租约（`lease.mjs`，被 `deploy-quick.mjs` 引用）与云端备用辅助 | 现行保留 |
-| `.github/workflows/` | 保留 `publish-site.yml`、`workbench-regression.yml`、`workbench-format.yml`、`emergency-rollback.yml`、`codex-study-backup.yml` | [网站工程仅发布使用 CI](AGENTS.md#不可逾越的高压线) |
+| [.github/workflows](.github/workflows/) | 普通网站发布使用 [Publish site](.github/workflows/publish-site.yml) 的 `code` 模式 | [CI 仅用于发布](AGENTS.md#不可逾越的高压线) |
 | `金句.md` | 网站构建期虚拟模块 `virtual:study-quotes` 读取的公开文案源 | 现行保留 |
 | `90-System/workbench/docs/` | 网站设计、契约、CI 经验（`ci-lessons.md`）及 `evidence/**/*.md` 文字验证记录 | 完整保留 |
 | `90-System/workbench/CHANGELOG.md` | 网站版本与演进文字记录 | 完整保留 |
@@ -25,42 +29,30 @@ SaliStudy 主入口为 **https://salistudy.com**，保留 https://unncstudy.onli
 
 ---
 
-## 标准工程命令
+## 开发与核对
 
-所有开发、检查、构建与发布命令均在 **`90-System/workbench/`** 下执行（Node.js `>= 22.13.0`）：
+在仓库根目录进入工作台，使用 Node.js 22.13.0 或更高版本。正式发布工作流使用 Node.js 24。
 
 ```bash
-# 1. 安装锁定依赖
+cd 90-System/workbench
 npm run install:ci
-
-# 2. 本地开发
 npm run dev
-
-# 3. 静态检查与格式化
-npm run lint
-npm run format:check
-npm exec tsc -- --noEmit
-
-# 4. 生产构建（Cloudflare Worker）
-CLOUDFLARE_DEPLOY=1 npm run build
-
-# 5. 受影响回归测试（按 package.json scripts 按需选择）
-npm run test:release-preflight
-npm run test:recall
-
-# 6. 普通代码按 AGENTS.md 的持续授权发布（构建、保留资产部署、首页 HTTP 200 检查）
-# 如有待执行的 D1 迁移，须先核实对应授权。
-npm run deploy:quick
 ```
 
----
+在工作台目录运行与改动相关的检查。以下命令只做本地验证和匿名版本回读。
 
-## 目标产品架构（UNNC 一站式平台）
+```bash
+npm run test:release-docs
+node --test tests/study-sites.mjs tests/deploy-quick.mjs
+node scripts/verify-study-origins.mjs
+```
 
-1. **公共只读层（访客免登录可用）**  
-   独立目录与轻量路由（如 `app/hub/`），承接 UNNC 常用入口与实用小模块。纯前端计算、状态存 `localStorage`，不读取隐私 Cookie、不触碰 D1 个人数据与 AI 额度。
-2. **个人学习工作台层（登录账号严格隔离）**  
-   现有主线：`今天` → `课程与资料` → `任务中心` → `回忆练习` → `练习记录`。服务端会话鉴权、多账号隔离、管理员读正文强制审计与 DeepSeek 题额/费用护栏保持不变。
+普通代码合并后按[发布与验收规则](AGENTS.md#发布与验收)单独发布。合并本身不会更新线上 Worker。纯说明和不影响运行的元数据合并后即交付，线上提交号可与最新 `main` 不同。
+
+## 网站功能
+
+- **公共工具箱** 位于 `app/hub/`，提供校园导航和实用工具。学校名称与校邮规则保留 UNNC 的原有含义。
+- **个人学习工作台** 通过服务端会话隔离账号。用户可以建立课程、上传资料、核对识别草稿并完成练习。管理员读取作答须留审计。DeepSeek 提供识别与批改服务。
 
 ## 工程红线
 

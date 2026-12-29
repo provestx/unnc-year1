@@ -2,6 +2,12 @@
   "name": "unnc-workbench",
   "version": "1.2.0",
   "private": true,
+  "description": "SaliStudy 面向 UNNC 学生的学习工作台与校园工具箱",
+  "homepage": "https://salistudy.com/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/provestx/unnc-year1.git"
+  },
   "engines": {
     "node": ">=22.13.0"
   },

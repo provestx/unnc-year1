@@ -1,7 +1,7 @@
 ---
 name: verify-followup-grade-session
 description: >-
-  Formally check the UNNC Study follow-up + grading session
+  Formally check the SaliStudy follow-up + grading session
   (作答、提交、批改、待确认、409、查看上次批改状态、重试、刷新、切标签、并发、额度)
   with TLA+ / TLC. Use when changing learning grade/follow-up session
   state, LearningMutationQueue, confirmPendingGrade, conflictSessionId,

@@ -6,7 +6,11 @@
 
 ## 网站使用与数据
 
-主入口为 `https://salistudy.com`，旧入口 `https://unncstudy.online` 继续可用。新域需重新登录。原来的草稿、邀请和重置链接请在原域处理。桌面和手机使用同一网站。基本流程为“建课／选课 → 主动上传 → 核对识别草稿 → 确认保存 → 回忆练习 → 批改与记录”；以网站账号本人数据和服务端回执为准，不把本地课程文件整理或 Notion 对齐作为网站使用前置步骤。
+电脑和手机都从 [SaliStudy](https://salistudy.com/) 进入。只查校园链接和实用工具时可以直接打开 [UNNC 工具箱](https://salistudy.com/hub)。登录后可建立或选择课程、上传资料、核对识别草稿、确认保存，再进行回忆练习和查看批改记录。
+
+[原主站](https://unncstudy.online/) 和 [原备用入口](https://an.unncstudy.online/) 继续直接提供服务。首次在新站登录时使用原账号，无需重新注册。服务器保存的课程、原件和学习记录共用同一份数据，浏览器登录状态与本地草稿按域名隔离。原站未完成的操作先留在原标签页核对回执。已收到的邀请和重置链接按原地址打开，不要把链接中的凭据发到聊天或日志。
+
+使用[独立文件服务](https://salistudy.com/public/inscpvp/)时，删除权限与上传时的浏览器和域名有关。旧文件请在原浏览器打开[原文件入口](https://unncstudy.online/public/inscpvp/)管理。验证码邮件的主题包含 SaliStudy，发件地址仍为 `noreply@unncstudy.online`。
 
 身份与权限由服务端会话判定；所有账号的学术功能相同，只读写本人数据，owner 额外承担管理权限。`provest` 是 owner，`provestx` 是另一个账号，不设 preview 演示账号。管理员读取作答要审计，审计失败不返回正文。真实账号检测统一使用用户已确认的 `provest`，禁止 `admin`；普通账号及拒绝权限场景使用隔离 fixture，不以 owner 成功代替隔离验证。身份选择不自动授权生产登录、付费 AI、真实数据写入或权限变更。
 
@@ -24,13 +28,13 @@
 
 网站命令行工具仍属于现行工程：在 `90-System/workbench/` 安装锁定依赖，构建、类型／格式检查及相关 Node／浏览器测试以 `package.json`、[工作台 README](90-System/workbench/README.md)和现有工作流为准。保留这些工具不要求恢复学习会话、每轮 PDF、Finder 标签、手动课程文件写入或 Notion 同步。
 
-网站工程仅 `Publish site` 可使用 GitHub CI，其余验证在云端开发环境进行。纯文档合并后交付，不触发 CI 或生产发布。普通代码按 [发布与验收](AGENTS.md#发布与验收) 核验线上版本，报告结果和限制。维护状态依实际路径记录，不擅自开关或自动回滚。
+网站工程仅 [Publish site](.github/workflows/publish-site.yml) 使用 GitHub CI，其余验证在云端开发环境进行。纯文档合并后交付，不触发 CI 或生产发布。普通代码按 [发布与验收](AGENTS.md#发布与验收) 核验线上版本，报告结果和限制。维护状态依实际路径记录，不擅自开关或自动回滚。
 
 状态区分“开发完成 → 验证完成 → 待发布 → 已发布待验收 → 已验收”。CI、合并或上线不代表本人验收，最后一项需要 `provest` 的明确结果。
 
 ## 当前实现与历史的区别
 
-正常发布目标是将候选 SHA、tree、测试范围、CI run 和受测产物绑定。当前普通 PR 与发布产物尚未自动贯通，固定来源 `unvalidated` 发布会重新构建；具体缺口见工作台 README，不能因改了文案称流水线已完成。现有 smoke 身份也未按新的真实账号检测约定调整，本次不修改运行时代码或 CI。
+普通代码通过 `Publish site` 的 `code` 模式手动发布已合并的 `main`。核对[线上版本](https://salistudy.com/api/public/app-version)与实际发布提交。只改说明或非运行元数据时，最新 Git 提交可以领先于线上版本。三域检查、维护与异常处理见[部署与维护指南](90-System/workbench/docs/site-configuration.md)。
 
 2026-10-16 公开版本曾回读为 `1.0`，提交 `53ae713d14d40202ebfe6c1bc4a970d597020685`；这是历史观测，不代表当前生产版本。当前部署身份、维护状态、smoke 与本人验收分别看对应候选、发布回执和实际回读，package／CHANGELOG 版本不能单独证明上线。
 

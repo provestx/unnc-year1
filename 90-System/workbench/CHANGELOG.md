@@ -1,6 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# 上线日志
+# SaliStudy 上线日志
+
+## 2026-12-29 · 主站更名与域名兼容
+
+- [SaliStudy](https://salistudy.com/) 启用新根域。[原主站](https://unncstudy.online/) 和 [原备用入口](https://an.unncstudy.online/) 保持并行。账号、原资料、文件存储、DeepSeek 和原发件地址保持不变，新域首次访问需重新登录。
+- [PR #525](https://github.com/provestx/unnc-year1/pull/525) 的[发布记录](https://github.com/provestx/unnc-year1/actions/runs/52469697417)对应 `v1.2.0`。下方较早的候选与交接记录保留当时状态。
 
 ## 1.2.0 前端交互优化（候选，未发布）
 
