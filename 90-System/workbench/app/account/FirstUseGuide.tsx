@@ -91,6 +91,7 @@ export function FirstUseGuide({
   onPractice,
   onReport,
   onActiveChange,
+  onRecognitionSuggestion,
 }: {
   accountId: string;
   grantRevision?: string;
@@ -101,7 +102,8 @@ export function FirstUseGuide({
   onClearProcessing?: () => void;
   onPractice: (materialId?: string, sessionId?: string) => void;
   onReport: (sessionId: string) => void;
-  onActiveChange?: (active: boolean, suggestRecognition?: boolean) => void;
+  onActiveChange?: (active: boolean) => void;
+  onRecognitionSuggestion?: (suggest: boolean) => void;
 }) {
   const key = `unnc:first-practice-guide:v2:${accountId}`;
   const [choice, setChoice] = useState<Choice | null>(() => load(key));
@@ -1003,8 +1005,12 @@ export function FirstUseGuide({
   const suggestRecognition =
     guideActive && step === 2 && !followingTransfer && !materialId;
   useEffect(() => {
-    activeChange.current?.(guideActive, suggestRecognition);
-  }, [guideActive, accountId, suggestRecognition]);
+    activeChange.current?.(guideActive);
+  }, [guideActive, accountId]);
+  useEffect(() => {
+    onRecognitionSuggestion?.(suggestRecognition);
+    return () => onRecognitionSuggestion?.(false);
+  }, [onRecognitionSuggestion, suggestRecognition]);
   useEffect(() => () => activeChange.current?.(false), []);
   useEffect(() => {
     if (!complete || !choice || choice.status === "done" || !sessionId) return;

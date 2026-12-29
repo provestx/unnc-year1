@@ -490,7 +490,17 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.material-understanding-reader
+  .pdf-workspace[data-preview-error="document"]
+  > :is(.pdf-toolbar, .pdf-search, .pdf-pages) {
+  display: none;
+}
 @media (max-width: 760px) {
+  /* Put the retry beside the reading heading, before a long conversation.
+     The original page and selected text remain mounted during the retry. */
+  .material-understanding-reader:has(.pdf-workspace[data-preview-error]) {
+    order: 0;
+  }
   .material-understanding-reader .pdf-toolbar {
     flex-wrap: wrap;
     overflow: visible;

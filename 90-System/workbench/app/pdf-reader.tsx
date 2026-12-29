@@ -408,9 +408,11 @@ export function PdfReader({
   }, [shownPage, page, doc]);
   useEffect(() => {
     if (!container.current) return;
-    const observer = new ResizeObserver((entries) =>
-      setWidth(entries[0].contentRect.width),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      // A failed preview can collapse while the reading text stays visible.
+      // Keep the last real width for the retry.
+      if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
+    });
     observer.observe(container.current);
     return () => observer.disconnect();
   }, []);
@@ -422,6 +424,7 @@ export function PdfReader({
     setDoc(null);
     setSearchResult(null);
     setError("");
+    setTextWarning(false);
     setLoading(true);
     void (async () => {
       try {
@@ -614,7 +617,25 @@ export function PdfReader({
     onPageChange(value);
   }
   return (
-    <div className="pdf-workspace">
+    <div className="pdf-workspace" data-preview-error={error || undefined}>
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <strong>PDF 预览暂不可用</strong>
+            <p className="danger">
+              {error === "document" ? "原文件读取失败。" : "此页显示失败。"}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setRetry((value) => value + 1)}
+          >
+            <ControlIcon icon={RefreshCw} />
+            重新读取
+          </Button>
+        </div>
+      )}
       <div className="pdf-toolbar">
         <Button
           size="sm"
@@ -628,7 +649,7 @@ export function PdfReader({
           <span className="pdf-toolbar-text">上一页</span>
         </Button>
         <span aria-live="polite">
-          {doc ? `${shownPage} / ${doc.numPages}` : "读取中"}
+          {doc ? `${shownPage} / ${doc.numPages}` : error ? "读取失败" : "读取中"}
         </span>
         <Button
           size="sm"
@@ -670,7 +691,7 @@ export function PdfReader({
         <Button
           size="sm"
           variant="ghost"
-          disabled={loading || zoom <= 0.75}
+          disabled={!doc || loading || zoom <= 0.75}
           onClick={() => setZoom((z) => z - 0.25)}
           aria-label="缩小"
         >
@@ -680,7 +701,7 @@ export function PdfReader({
         <Button
           size="sm"
           variant="ghost"
-          disabled={loading || zoom >= 2}
+          disabled={!doc || loading || zoom >= 2}
           onClick={() => setZoom((z) => z + 0.25)}
           aria-label="放大"
         >
@@ -795,16 +816,6 @@ export function PdfReader({
           {jumpError}
         </p>
       )}
-      {error && (
-        <p role="alert" className="danger">
-          {error === "document" ? "原文件读取失败。" : "此页显示失败。"}{" "}
-          可重试，或使用原文件入口。
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>
-            <ControlIcon icon={RefreshCw} />
-            重新读取
-          </button>
-        </p>
-      )}
       {textWarning && (
         <p role="status">页面已显示，但暂无法选中文字，可尝试重新加载。</p>
       )}
@@ -817,7 +828,7 @@ export function PdfReader({
         onKeyDown={handleReadingKey}
       >
         {loading && <p className="pdf-loading">正在显示课件…</p>}
-        <div className="pdf-page-surface" ref={pageSurface}>
+        <div className="pdf-page-surface" ref={pageSurface} hidden={!!error}>
           <canvas
             ref={canvas}
             role="img"
@@ -830,7 +841,7 @@ export function PdfReader({
             onTouchEnd={evidence ? pickSelection : undefined}
           />
         </div>
-        <p className="sr-only">{text}</p>
+        <p className="sr-only">{error ? "" : text}</p>
       </div>
     </div>
   );

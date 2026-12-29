@@ -82,7 +82,6 @@ const privateNames = [
   "showSession",
   "mutate",
   "restoreHistory",
-  "onPracticeEndChange",
 ];
 const privateFactory = await operationFactory(
   "app/learning/PrivateLearningPanel.tsx",
@@ -376,7 +375,6 @@ function fixture(factory = privateFactory, drill = false) {
       },
     },
     archiveReconciliations,
-    practiceEnded: { current: false },
     visiblePractice: { current: true },
     suspended: false,
     statusRead: { current: null },
@@ -587,21 +585,40 @@ test("a confirmed autosave replaces a previous read failure for the same round w
     ["POST answer", "session"],
   );
 });
-test("ending the visible answering period suppresses late report navigation without changing session or queue", () => {
-  const f = fixture();
-  const session = f.context.session,
-    queue = f.scope.queue;
-  f.operations.onPracticeEndChange(true);
-  assert.equal(f.context.practiceEnded.current, true);
-  assert.equal(f.context.visiblePractice.current, false);
-  assert.equal(f.context.session, session);
-  assert.equal(f.scope.queue, queue);
-  assert.deepEqual(f.calls, []);
-  f.operations.onPracticeEndChange(false);
-  assert.equal(f.context.visiblePractice.current, true);
-  f.context.suspended = true;
-  f.operations.onPracticeEndChange(false);
-  assert.equal(f.context.visiblePractice.current, false);
+test("a late grade receipt navigates only while the answering page is still visible", async () => {
+  for (const visible of [false, true]) {
+    const f = fixture();
+    const { session, visiblePractice } = f.context;
+    const queue = f.scope.queue;
+    const reports = [];
+    f.context.viewReport = (...args) => reports.push(args);
+    const gate = deferred();
+    f.scope.client.mutateWithSession = async (route, input) => {
+      assert.equal(route, "grade");
+      await gate.promise;
+      const operationId = input.operationId;
+      return {
+        receipt: { sessionId: session.sessionId, operationId },
+        session: { ...session, job: { operationId, state: "queued" } },
+      };
+    };
+    const pending = f.operations.mutate("grade", {
+      sessionId: session.sessionId,
+      expectedRevision: session.revision,
+    });
+    visiblePractice.current = visible;
+    const operationId = queue.pendingOperationId;
+    assert.ok(operationId);
+    assert.equal(f.context.session, session);
+    assert.equal(f.scope.queue, queue);
+    assert.deepEqual(reports, []);
+    gate.resolve();
+    await pending;
+    assert.equal(f.context.session.job.operationId, operationId);
+    assert.equal(queue.hasPending, false);
+    assert.deepEqual(reports, visible ? [[session.sessionId, session, operationId]] : []);
+    f.call("history").resolve();
+  }
 });
 
 test("mutation confirms readback and unlocks before background history", async () => {
@@ -650,6 +667,7 @@ test("confirmed autosave retains trusted material summary and updates counts wit
       summary: {
         materialVersionId: ids.material,
         materialTitle: "Verified synthetic material",
+        availableFollowups: 1,
         answeredQuestions: 0,
         totalQuestions: 1,
         hasFeedback: true,
@@ -668,6 +686,7 @@ test("confirmed autosave retains trusted material summary and updates counts wit
   assert.deepEqual(f.context.history[0].summary, {
     materialVersionId: ids.material,
     materialTitle: "Verified synthetic material",
+    availableFollowups: undefined,
     answeredQuestions: 1,
     dontKnowQuestions: 0,
     gradedQuestions: 0,
@@ -961,7 +980,7 @@ test("temporary quota display expires locally and retains normal numeric quotas"
   const hook = quotaFactory(context);
   assert.match(
     hook("2026-10-18T00:00:00.000Z"),
-    /临时不限额至10月18日\s*08:00/,
+    /批改题数临时不限，至北京时间\s*10月18日\s*08:00/,
   );
   assert.equal(delay, 60_000);
   now += delay;

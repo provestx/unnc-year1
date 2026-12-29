@@ -1116,19 +1116,20 @@ function WorkbenchContent() {
     },
     [registerProtection],
   );
+  const recognitionSuggestion = useRef(false);
+  const onRecognitionSuggestion = useCallback((suggest: boolean) => {
+    recognitionSuggestion.current = suggest;
+  }, []);
   const [guideActivity, setGuideActivity] = useState<{
     scope: string;
     active: boolean;
-    suggestRecognition: boolean;
   } | null>(null);
   const onFirstPracticeActiveChange = useCallback(
-    (active: boolean, suggestRecognition = false) =>
+    (active: boolean) =>
       setGuideActivity((previous) =>
-        previous?.scope === uploadScopeKey &&
-        previous.active === active &&
-        previous.suggestRecognition === suggestRecognition
+        previous?.scope === uploadScopeKey && previous.active === active
           ? previous
-          : { scope: uploadScopeKey, active, suggestRecognition },
+          : { scope: uploadScopeKey, active },
       ),
     [uploadScopeKey],
   );
@@ -1190,11 +1191,11 @@ function WorkbenchContent() {
         view,
         open,
         suggestRecognition: Boolean(
-          open && tutorialMode && guideActivity?.suggestRecognition,
+          open && tutorialMode && recognitionSuggestion.current,
         ),
       });
     },
-    [uploadScopeKey, view, tutorialMode, guideActivity?.suggestRecognition],
+    [uploadScopeKey, view, tutorialMode],
   );
   const updateCourseCatalog = useCallback(
     (courses: readonly CourseIdentity[] | null) =>
@@ -3428,6 +3429,7 @@ function WorkbenchContent() {
                         csrfToken={accountSession.csrfToken}
                         location={location}
                         onActiveChange={onFirstPracticeActiveChange}
+                        onRecognitionSuggestion={onRecognitionSuggestion}
                         onCourses={(course) =>
                           navigate({
                             view: "courses",
