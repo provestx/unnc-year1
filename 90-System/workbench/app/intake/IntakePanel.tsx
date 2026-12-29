@@ -351,11 +351,13 @@ function OwnedIntakePanel({
   } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [selectionIssue, setSelectionIssue] = useState("");
-  const [generateExercises, setGenerateExercises] = useState(false);
-  const tutorialExercisesRequired = tutorialMode && uploadKind !== "schedule";
+  // Only untouched forms use the suggestion captured when the picker opened.
+  // A selected file and its explicit setting survive closing and reopening it.
+  const [recognitionChoice, setRecognitionChoice] = useState<boolean | null>(
+    null,
+  );
   const uploadExercises =
-    uploadKind !== "schedule" &&
-    (tutorialExercisesRequired || generateExercises);
+    uploadKind !== "schedule" && (recognitionChoice ?? tutorialMode);
   const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
   const [protectionId] = useState(() => crypto.randomUUID());
   const protectionVersion = useRef(0);
@@ -989,8 +991,7 @@ function OwnedIntakePanel({
         expectedRevision: status.revision,
         autoProcess: {
           courseId: activeCourseId!,
-          generateExercises:
-            uploadKind === "schedule" ? false : generateExercises,
+          generateExercises: uploadExercises,
         },
       };
       backgroundAttempt.current = input;
@@ -1571,6 +1572,7 @@ function OwnedIntakePanel({
   // metadata for the previous upload after background.start succeeds.
   function selectNextUpload() {
     setBackgroundUploadId(null);
+    setRecognitionChoice(null);
     inProgress.current = false;
     setBusy(false);
     setFile(null);
@@ -1838,6 +1840,7 @@ function OwnedIntakePanel({
               if (!alive.current) return;
               if (upload.autoProcess) {
                 setPendingUpload(null);
+                setRecognitionChoice(null);
                 setFile(null);
                 setCourseChoiceTouched(false);
                 if (fileInput.current) fileInput.current.value = "";
@@ -1876,6 +1879,8 @@ function OwnedIntakePanel({
               setPdfOriginalOnlyNotice(false);
               setError(null);
               setFileSelectionVersion((value) => value + 1);
+              if (event.target.files?.length)
+                setRecognitionChoice(uploadExercises);
               setFile(event.target.files?.[0] ?? null);
             }}
           />
@@ -2054,19 +2059,16 @@ function OwnedIntakePanel({
               checked={
                 pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
               }
-              disabled={
-                busy || Boolean(pendingUpload) || tutorialExercisesRequired
-              }
-              onChange={(event) => setGenerateExercises(event.target.checked)}
+              disabled={busy || Boolean(pendingUpload)}
+              onChange={(event) => setRecognitionChoice(event.target.checked)}
             />
             <span className="intake-generation-text">
               <strong>识别扫描页文字与整理资料</strong>
               <small>
-                {tutorialExercisesRequired && !pendingUpload ? (
-                  "本轮引导已开启 AI 识别整理，暂停引导后可自行选择。"
-                ) : (pendingUpload?.autoProcess?.generateExercises ??
-                  uploadExercises) ? (
+                {(pendingUpload?.autoProcess?.generateExercises ??
+                uploadExercises) ? (
                   <>
+                    {tutorialMode && !pendingUpload && "取消勾选即可仅保存。"}
                     交由 <ModelProviderName />{" "}
                     处理，部分文件会同时出题。整本扫描 PDF
                     可能只提取文字，保存后可按需出题。内容仅本人可见，管理员查看会留记录。

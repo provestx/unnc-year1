@@ -107,6 +107,10 @@ export const intakeCoverageSchema = z
 export const uploadQueueItemSchema = z
   .object({
     intakeId: uuid,
+    uploadReceipt: z
+      .object({ accountId: uuid, operationId: uuid })
+      .strict()
+      .optional(),
     filename: z.string().min(1).max(200),
     courseId: uuid,
     courseName: z.string().min(1).max(200),
@@ -1518,6 +1522,7 @@ export interface IntakePort {
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,
     includeTextProgress?: boolean,
+    includeUploadReceipts?: boolean,
   ): Promise<UploadQueuePage>;
   draft(
     principal: TrustedPrincipal,

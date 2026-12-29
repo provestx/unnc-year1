@@ -1,3 +1,13 @@
+// Diagnostic rounds cover the remaining bank before offering repeats.
+// Manual selection always has access to the entire original question set.
+export function diagnosticQuestions(
+  questionIds: readonly string[],
+  covered: ReadonlySet<string>,
+) {
+  const remaining = questionIds.filter((id) => !covered.has(id));
+  return remaining.length ? remaining : questionIds;
+}
+
 /** Select evenly across the current ordered question set. */
 export function quickQuestionSelection(
   questionIds: readonly string[],

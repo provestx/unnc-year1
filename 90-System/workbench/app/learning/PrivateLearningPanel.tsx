@@ -108,7 +108,10 @@ import { PracticeArchiveAction } from "./PracticeArchiveAction";
 import { usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
 import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
-import { quickQuestionSelection } from "../../lib/learning/quick-question-selection";
+import {
+  diagnosticQuestions,
+  quickQuestionSelection,
+} from "../../lib/learning/quick-question-selection";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -391,6 +394,15 @@ function BoundPrivateLearningPanel({
   >("loading");
   const [initialRetry, setInitialRetry] = useState(0);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
+  const checkRequest =
+    pentry === "initial" &&
+    presentation === "practice" &&
+    !suspended &&
+    !practiceSessionId &&
+    !reviewStartBasis
+      ? practiceRequestId
+      : null;
+  const [covered, setCovered] = useState<ReadonlySet<string> | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const selectionSource = useRef("");
   const quickRound = useRef(0);
@@ -622,9 +634,21 @@ function BoundPrivateLearningPanel({
         ? initialQuestionReader(materialVersionId, signal)
         : scope.client.initial(materialVersionId)
     )
-      .then((value) => {
+      .then(async (value) => {
+        if (!current || signal.aborted) return;
+        const coverage =
+          value && checkRequest !== null
+            ? await scope.client.coveredQuestions(value, signal).catch((error) => {
+                if (
+                  error instanceof LearningClientError &&
+                  ["AUTH_REQUIRED", "FORBIDDEN", "SOURCE_UNAVAILABLE"].includes(error.code)
+                ) throw error;
+                return null;
+              })
+            : null;
         if (current && !signal.aborted) {
           setInitial(value);
+          setCovered(coverage);
           setInitialState("ready");
           if (value)
             setError((previous) =>
@@ -636,11 +660,14 @@ function BoundPrivateLearningPanel({
             value?.setId,
             value?.revision,
             ids,
+            checkRequest,
+            coverage ? [...coverage] : null,
           ]);
           if (selectionSource.current !== identity) {
             selectionSource.current = identity;
             quickRound.current = 0;
-            setSelected(quickQuestionSelection(ids, 3));
+            const pool = coverage ? diagnosticQuestions(ids, coverage) : ids;
+            setSelected(quickQuestionSelection(pool, 3));
           }
         }
       })
@@ -661,6 +688,7 @@ function BoundPrivateLearningPanel({
     presentation,
     initialQuestionReader,
     initialRetry,
+    checkRequest,
   ]);
   const refreshHistory = async (
     scope: LearningScope,
@@ -726,12 +754,17 @@ function BoundPrivateLearningPanel({
       return;
     }
     const scope = scopeRef.current;
+    const pendingGrade =
+      pending &&
+      scope?.queue.pendingRoute === "grade" &&
+      !scope.queue.hasConflict &&
+      scope.queue.pendingSessionId === session?.sessionId;
     if (
       !resumeReadNeeded.current ||
       !scope ||
       !session ||
       busy ||
-      pending ||
+      (pending && !pendingGrade) ||
       inProgress.current ||
       (practiceSessionId && practiceSessionId !== session.sessionId)
     )
@@ -772,6 +805,22 @@ function BoundPrivateLearningPanel({
         ) {
           setResumeReadFailed(session.sessionId);
           return;
+        }
+        // A report visit can complete a lost grade request. Only the same
+        // operation on this owned, unchanged session may unlock the editor.
+        if (pendingGrade) {
+          if (
+            value.job?.operationId !== scope.queue.pendingOperationId ||
+            !scope.queue.releasePending()
+          ) {
+            setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+            return;
+          }
+          setPending(false);
+          setGradeOperationId(null);
+          setError("");
+          setNotice("已核对本次批改状态，没有重新发送批改。");
+          reviewTaskPending.current = false;
         }
         setSessionRead({ sessionId: value.sessionId, state: "ready" });
         if (value.revision !== session.revision) setSession(value);
@@ -925,19 +974,17 @@ function BoundPrivateLearningPanel({
     });
     try {
       if (!route && operationRoute === "grade" && !scope.queue.hasConflict) {
-        const confirmed =
-          scope.queue.hasPending && scope.queue.pendingRoute === "grade"
-            ? await scope.queue.confirmPendingGrade()
-            : null;
-        const sessionId =
-          confirmed?.sessionId ??
-          scope.queue.pendingSessionId ??
-          session?.sessionId;
         const current =
-          confirmed ??
-          (sessionId ? await scope.client.session(sessionId) : null);
-        if (!current) throw new LearningClientError("INVALID_RESPONSE");
+          scope.queue.hasPending
+            ? await scope.queue.confirmPendingGrade()
+            : session && (await scope.client.session(session.sessionId));
         if (scope.controller.signal.aborted) return;
+        if (!current) {
+          // A different job (including an earlier successful one) is not a
+          // receipt. Keep the exact request and its uncertain status visible.
+          setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+          return;
+        }
         setPending(scope.queue.hasPending);
         setGradeOperationId(null);
         setConflict(false);
@@ -1530,8 +1577,20 @@ function BoundPrivateLearningPanel({
         conflict={conflict}
         gradeable={Boolean(gradeable)}
         grading={Boolean(grading)}
-        gradeRequestPending={writing && operationRoute === "grade"}
+        gradeRequestPending={writing && !pending && operationRoute === "grade"}
         gradeOperationId={gradeOperationId}
+        recovery={
+          pending &&
+          !conflict &&
+          (operationRoute === "grade" || operationRoute === "answer")
+            ? {
+                kind: operationRoute,
+                busy: busy || resumeReading,
+                notice,
+                confirm: () => void mutate(),
+              }
+            : undefined
+        }
         aiEnabled={
           mode !== "disabled" &&
           principal.kind === "account" &&
@@ -1616,7 +1675,7 @@ function BoundPrivateLearningPanel({
               <button
                 data-first-practice="save-recovery"
                 type="button"
-                disabled={busy}
+                disabled={busy || resumeReading}
                 onClick={() => void mutate()}
               >
                 <ControlIcon icon={ScanSearch} />
@@ -1659,11 +1718,22 @@ function BoundPrivateLearningPanel({
     if (entry.state === "archived") return "archived";
     if (entry.summary?.followupState === "paused") return "unfinished";
     if (entry.summary?.followupState === "ended") return "ended";
+    if (entry.summary && status === "partial") {
+      const summary = entry.summary;
+      if (summary.continuation?.action === "resume") return "unfinished";
+      if (summary.answeredQuestions === summary.gradedQuestions) {
+        // Older summaries may still point to a report for blank questions.
+        return summary.answeredQuestions + (summary.dontKnowQuestions ?? 0) <
+          summary.totalQuestions
+          ? "unfinished"
+          : "feedback";
+      }
+      return "check";
+    }
     if (
       status === "failed" ||
       status === "unknown" ||
-      status === "cancelled" ||
-      status === "partial"
+      status === "cancelled"
     )
       return "check";
     if (status === "graded") return "feedback";
@@ -1702,6 +1772,11 @@ function BoundPrivateLearningPanel({
       : searchedHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   const available = initial?.questions.length ?? 0;
+  const allQuestions = initial?.questions.map((q) => q.questionId) ?? [];
+  const quickQuestions =
+    checkRequest !== null && covered
+      ? diagnosticQuestions(allQuestions, covered)
+      : allQuestions;
   const resumePractice =
     presentation === "practice" &&
     !practiceSessionId &&
@@ -1942,6 +2017,23 @@ function BoundPrivateLearningPanel({
             选择本轮题目 · 可用 {available} 题
             {available > 20 ? "（每轮最多 20 题）" : ""}
           </legend>
+          {checkRequest !== null && (
+            <p role="status" className="learning-picker-status">
+              {covered === null ? (
+                <>
+                  检测进度暂未读到，可自选题目。
+                  <button type="button" onClick={() => setInitialRetry((n) => n + 1)}>
+                    <ControlIcon icon={RefreshCw} />
+                    重试读取检测进度
+                  </button>
+                </>
+              ) : covered.size === available ? (
+                "本题集已全部检测，可选择题目重练。"
+              ) : (
+                `已检测 ${covered.size}/${available} 题 · 剩余 ${available - covered.size} 题。快捷选择只选未检测题，自选可重练。`
+              )}
+            </p>
+          )}
           {resumePractice && (
             <div className="learning-resume-practice">
               <button
@@ -1967,7 +2059,7 @@ function BoundPrivateLearningPanel({
             ]
               .filter(
                 (_, index, rounds) =>
-                  available > (rounds[index - 1]?.count ?? 0),
+                  quickQuestions.length > (rounds[index - 1]?.count ?? 0),
               )
               .map(({ label, count, icon }) => (
                 <button
@@ -1977,7 +2069,7 @@ function BoundPrivateLearningPanel({
                     quickRound.current += 1;
                     setSelected(
                       quickQuestionSelection(
-                        initial.questions.map((q) => q.questionId),
+                        quickQuestions,
                         count,
                         quickRound.current,
                       ),
@@ -1985,7 +2077,9 @@ function BoundPrivateLearningPanel({
                   }}
                 >
                   <ControlIcon icon={icon} />
-                  {available < count ? `全部 ${available} 题` : label}
+                  {quickQuestions.length < count
+                    ? `全部 ${quickQuestions.length} 题`
+                    : label}
                 </button>
               ))}
             <button
@@ -2451,7 +2545,10 @@ function BoundPrivateLearningPanel({
                       {entry.summary.answeredQuestions >
                         entry.summary.gradedQuestions && (
                         <span>
-                          {pendingGradeLabel(entry.summary.status)}{" "}
+                          {entry.summary.status === "partial" &&
+                          entry.summary.continuation?.action === "resume"
+                            ? "待批改"
+                            : pendingGradeLabel(entry.summary.status)}{" "}
                           {entry.summary.answeredQuestions -
                             entry.summary.gradedQuestions}{" "}
                           题
@@ -2495,6 +2592,28 @@ function BoundPrivateLearningPanel({
                   />
                 )}
                 <div className="history-row-actions">
+                  {historyOnly &&
+                    onContinue &&
+                    (!entry.mode || entry.mode === "recall") &&
+                    entry.state === "active" &&
+                    entry.summary?.sourceAvailable &&
+                    !entry.summary.readOnly &&
+                    (entry.summary.status === "partial" ||
+                      entry.summary.status === "not_known") &&
+                    recordGroup(entry) === "unfinished" &&
+                    entry.summary.continuation?.action === "resume" && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          if (!privatePracticeBlocked())
+                            onContinue(entry.sessionId, "recall");
+                        }}
+                      >
+                        <ControlIcon icon={Pencil} />
+                        {entry.summary.continuation.actionLabel}
+                      </button>
+                    )}
                   {historyOnly &&
                     onFollowup &&
                     (entry.mode === "recall" || !entry.mode) &&

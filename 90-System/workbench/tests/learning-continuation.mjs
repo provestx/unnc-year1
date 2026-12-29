@@ -74,6 +74,35 @@ test("a saved don't-know choice counts as saved while unanswered questions remai
   assert.equal(learningContinuation(complete).action, "report");
   assert.equal(learningContinuation(complete).actionLabel, "查看本轮结果");
 });
+test("valid partial grades resume at a blank, while failed feedback is reviewed first", () => {
+  const graded = answer(1, "Saved", { verdict: "correct" });
+  const unknown = { ...answer(3, ""), kind: "dont_know" };
+  const partial = session({
+    source: { questions: questions.slice(0, 3) },
+    job: { state: "complete", delivery: "returned" },
+    answers: [graded, unknown],
+  });
+  const next = learningContinuation(partial);
+  assert.equal(next.status, "partial");
+  assert.equal(next.action, "resume");
+  assert.equal(next.position, "第 2/3 题");
+  assert.equal(next.actionLabel, "继续作答");
+  const second = answer(2);
+  partial.answers.push(second);
+  assert.equal(learningContinuation(partial).action, "resume");
+  partial.job.validatedGrade = { failures: [second] };
+  assert.equal(learningContinuation(partial).action, "report");
+  delete partial.job.validatedGrade;
+  second.grade = { verdict: "correct", formatIssues: ["invalid"] };
+  assert.equal(learningContinuation(partial).action, "report");
+  second.grade = { verdict: "correct" };
+  const settled = learningContinuation(partial);
+  assert.equal(settled.action, "report");
+  assert.equal(settled.actionLabel, "查看本轮结果");
+  assert.equal(settled.position, null);
+  assert.equal(learningContinuation({ ...partial, readOnly: true }).action, "history");
+});
+
 test("unsubmitted, pending, uncertain, completed and superseded feedback have distinct next actions", () => {
   const full = session({ answers: questions.map((_, i) => answer(i + 1)) });
   assert.equal(learningContinuation(full).label, "待提交批改");

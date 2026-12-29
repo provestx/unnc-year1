@@ -33,6 +33,7 @@ import {
   INTAKE_PARSE_TIMEOUT_MS,
   type ConfirmationReceipt,
   type IntakeStatus,
+  type UploadQueueItem,
 } from "../lib/stage2-contracts";
 import { useFirstPracticePublisher } from "../app/account/first-practice-state";
 
@@ -55,6 +56,7 @@ export type BackgroundUploadEntry = {
   hasFile: boolean;
   acknowledged?: boolean;
   outcomeUnconfirmed?: boolean;
+  fileRejected?: boolean;
   continuationPending?: boolean;
   reviewBeforeArchive?: true;
 };
@@ -187,11 +189,18 @@ function stored(accountId: string): Snapshot {
               (!e.intakeId || uuid.safeParse(e.intakeId).success),
           )
           .map((e: BackgroundUploadEntry) => {
+            // A rejected format cannot be retried under this operation. No
+            // later dispatch can replace this terminal rejection.
+            if (e.fileRejected === true && !e.intakeId && e.phase === "failed" &&
+              e.outcomeUnconfirmed === false)
+              return { ...e, hasFile: false, acknowledged: false,
+                message: "文件格式未被接收，请重新选择支持的文件。" };
             // Optional storage may retain any earlier snapshot after a quota error.
             // Even failed/false cannot prove a later retry was never dispatched.
             // Only a stored server intake id confirms this upload's handoff.
             return {
               ...e,
+              fileRejected: false,
               hasFile: false,
               continuationPending:
                 Boolean(e.continuationPending) && e.generateExercises !== false,
@@ -395,7 +404,7 @@ class BackgroundIntakeStore {
       this.publish(this.accountId, "uploadTransfer", {
         localId: latest.localId,
         courseId: latest.courseId,
-        state: latest.intakeId ? "accepted" : "failed",
+        state: latest.intakeId ? "accepted" : latest.fileRejected ? "rejected" : "failed",
         ...(latest.intakeId ? { intakeId: latest.intakeId } : {}),
       });
   }
@@ -798,28 +807,7 @@ class BackgroundIntakeStore {
               ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
               : "上传已接收，可在处理队列查看当前结果。",
       });
-      if (this.trackedLocalId === localId) {
-        this.publish(this.accountId, "upload", {
-          intakeId: status.intakeId,
-          courseId: entry.courseId,
-        });
-        this.publish(this.accountId, "uploadTransfer", {
-          localId,
-          courseId: entry.courseId,
-          state: "accepted",
-          intakeId: status.intakeId,
-        });
-      }
-      window.dispatchEvent(
-        new CustomEvent("workbench-background-upload-received", {
-          detail: {
-            accountId: this.accountId,
-            intakeId: status.intakeId,
-            courseId: entry.courseId,
-            localId,
-          },
-        }),
-      );
+      this.publishUploadReceived(entry, status.intakeId);
     } catch (failure) {
       const currentEntry = this.get(localId);
       const continuationPending = Boolean(
@@ -840,7 +828,10 @@ class BackgroundIntakeStore {
             (!(failure instanceof IntakeClientError) ||
               failure.status === null ||
               failure.status >= 500)));
+      const fileRejected = !uncertain && !continuationPending &&
+        failure instanceof IntakeClientError && failure.status === 415;
       this.update(localId, {
+        fileRejected,
         phase: continuationPending
           ? "interrupted"
           : uncertain
@@ -857,7 +848,7 @@ class BackgroundIntakeStore {
         this.publish(this.accountId, "uploadTransfer", {
           localId,
           courseId: entry.courseId,
-          state: "failed",
+          state: fileRejected ? "rejected" : "failed",
         });
     } finally {
       this.running.delete(localId);
@@ -1008,6 +999,7 @@ class BackgroundIntakeStore {
     const entry = this.get(localId);
     if (
       !entry ||
+      entry.fileRejected ||
       (entry.intakeId && !entry.continuationPending) ||
       this.running.has(localId)
     )
@@ -1220,28 +1212,78 @@ class BackgroundIntakeStore {
       );
     }
   }
-  acknowledge = (intakeIds: readonly string[]) => {
+  private publishUploadReceived(
+    { localId, courseId }: BackgroundUploadEntry,
+    intakeId: string,
+  ) {
+    if (this.trackedLocalId === localId) {
+      this.publish(this.accountId, "upload", { intakeId, courseId });
+      this.publish(this.accountId, "uploadTransfer", {
+        localId,
+        courseId,
+        state: "accepted",
+        intakeId,
+      });
+    }
+    window.dispatchEvent(
+      new CustomEvent("workbench-background-upload-received", {
+        detail: { accountId: this.accountId, intakeId, courseId, localId },
+      }),
+    );
+  }
+  acknowledge = (
+    intakeIds: readonly string[],
+    items: readonly UploadQueueItem[] = [],
+  ) => {
     const received = new Set(intakeIds);
-    const matches = (entry: BackgroundUploadEntry) =>
-      entry.phase === "accepted" &&
-      !entry.continuationPending &&
-      !entry.acknowledged &&
-      Boolean(entry.intakeId && received.has(entry.intakeId));
-    if (!this.snapshot.entries.some(matches)) return;
+    const recovered: Array<[BackgroundUploadEntry, string]> = [];
+    const entries = this.snapshot.entries.map((entry) => {
+      if (entry.acknowledged || entry.continuationPending) return entry;
+      if (entry.intakeId)
+        return entry.phase === "accepted" && received.has(entry.intakeId)
+          ? { ...entry, acknowledged: true }
+          : entry;
+      // A lost response leaves no intake ID in this tab. Neither a filename
+      // nor an older server's uncorrelated queue row proves receipt.
+      if (
+        !entry.outcomeUnconfirmed ||
+        (entry.phase !== "unknown" && entry.phase !== "interrupted")
+      )
+        return entry;
+      const match = items.find(
+        (item) =>
+          item.uploadReceipt?.accountId === this.accountId &&
+          item.uploadReceipt.operationId === entry.operationId &&
+          item.courseId === entry.courseId &&
+          item.generateExercises === entry.generateExercises,
+      );
+      if (!match) return entry;
+      this.prepared.delete(entry.localId);
+      recovered.push([entry, match.intakeId]);
+      return {
+        ...entry,
+        intakeId: match.intakeId,
+        phase: "accepted" as const,
+        outcomeUnconfirmed: false,
+        acknowledged: true,
+        message: "上传已接收，可在处理队列查看当前结果。",
+      };
+    });
+    if (entries.every((entry, i) => entry === this.snapshot.entries[i])) return;
     // A server-observed transfer stays observed when a later queue window omits it.
     // Retain the local target mapping; acknowledgment never cancels server work.
-    this.put({
-      ...this.snapshot,
-      entries: this.snapshot.entries.map((entry) =>
-        matches(entry) ? { ...entry, acknowledged: true } : entry,
-      ),
-    });
+    this.put({ ...this.snapshot, entries });
+    for (const [entry, intakeId] of recovered)
+      this.publishUploadReceived(entry, intakeId);
   };
   remove = (localId: string) => {
     if (this.running.has(localId)) return;
     this.files.delete(localId);
     this.prepared.delete(localId);
-    if (this.trackedLocalId === localId) this.trackedLocalId = null;
+    if (this.trackedLocalId === localId) {
+      this.trackedLocalId = null;
+      this.publish(this.accountId, "uploadTransfer", undefined);
+    }
     this.put({
       ...this.snapshot,
       entries: this.snapshot.entries.filter((e) => e.localId !== localId),
@@ -1568,7 +1610,7 @@ type BackgroundContext = Snapshot & {
     file: File,
   ) => Promise<void>;
   remove: (localId: string) => void;
-  acknowledge: (intakeIds: readonly string[]) => void;
+  acknowledge: BackgroundIntakeStore["acknowledge"];
   get: (id: string) => BackgroundUploadEntry | undefined;
   startConfirmation: (input: ConfirmationInput) => string;
   getConfirmation: (id: string) => BackgroundConfirmationEntry | undefined;

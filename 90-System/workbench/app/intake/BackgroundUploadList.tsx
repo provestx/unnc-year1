@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import type { UploadQueueItem } from "../../lib/stage2-contracts";
 import { FileText, FileUp, RefreshCw, Trash2, ArrowRight } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
@@ -7,18 +8,22 @@ import "./background-upload-list.css";
 import { StudioLedger, QueueCardShell } from "@/components/ui/studio";
 
 export function BackgroundUploadList({
-  serverIntakeIds = [],
+  serverItems,
+  serverIntakeIds = serverItems?.map((item) => item.intakeId) ?? [],
   onOpen,
+  onReplace,
 }: {
+  serverItems?: readonly UploadQueueItem[];
   serverIntakeIds?: readonly string[];
+  onReplace?: (courseId: string) => void;
   onOpen?: (intakeId: string, trigger?: HTMLButtonElement) => void;
 }) {
   const background = useBackgroundIntakeUploads();
   const [fileError, setFileError] = useState("");
   const acknowledge = background.acknowledge;
-  useEffect(() => {
-    acknowledge(serverIntakeIds);
-  }, [acknowledge, serverIntakeIds, background.entries]);
+  useLayoutEffect(() => {
+    acknowledge(serverIntakeIds, serverItems);
+  }, [acknowledge, serverIntakeIds, serverItems, background.entries]);
   const entries = background.entries.filter(
     (entry) =>
       !entry.acknowledged &&
@@ -70,7 +75,18 @@ export function BackgroundUploadList({
               )}
               {["failed", "unknown", "interrupted"].includes(entry.phase) && (
                 <>
-                  {entry.hasFile ? (
+                  {entry.fileRejected ? (
+                    onReplace && (
+                      <Button
+                        variant="outline"
+                        data-guide-local-action
+                        onClick={() => onReplace(entry.courseId)}
+                      >
+                        <FileUp size={16} aria-hidden="true" />
+                        回课程换个文件
+                      </Button>
+                    )
+                  ) : entry.hasFile ? (
                     <Button
                       variant="outline"
                       data-guide-local-action

@@ -16,8 +16,11 @@ import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
 import { readSharedLearningHistory } from "../../lib/learning/shared-history";
-import { uuid } from "../../lib/stage2-contracts";
-import { useFirstPracticeState } from "./first-practice-state";
+import { uuid, type UploadQueueItem } from "../../lib/stage2-contracts";
+import {
+  useFirstPracticeState,
+  useGuideLibraryControls,
+} from "./first-practice-state";
 import "./first-use-guide.css";
 
 type Choice = {
@@ -84,6 +87,7 @@ export function FirstUseGuide({
   location,
   onCourses,
   onProcessing,
+  onClearProcessing,
   onPractice,
   onReport,
   onActiveChange,
@@ -94,12 +98,19 @@ export function FirstUseGuide({
   location: WorkbenchLocation;
   onCourses: (courseId?: string) => void;
   onProcessing: (intakeId?: string) => void;
+  onClearProcessing?: () => void;
   onPractice: (materialId?: string, sessionId?: string) => void;
   onReport: (sessionId: string) => void;
-  onActiveChange?: (active: boolean) => void;
+  onActiveChange?: (active: boolean, suggestRecognition?: boolean) => void;
 }) {
   const key = `unnc:first-practice-guide:v2:${accountId}`;
   const [choice, setChoice] = useState<Choice | null>(() => load(key));
+  const readChoice = useRef(choice);
+  const externalUpdate = useRef(false);
+  const [syncState, setSyncState] = useState<"pending" | "retrying" | "failed">(
+    "pending",
+  );
+  const [syncAttempt, setSyncAttempt] = useState(0);
   const [historyState, setHistoryState] = useState("loading");
   const [historyComplete, setHistoryComplete] = useState(false);
   const [completionNotice, setCompletionNotice] = useState<string | null>(null);
@@ -116,6 +127,9 @@ export function FirstUseGuide({
   const hint = useId();
   const evidence = useFirstPracticeState(accountId);
   const library = evidence.library;
+  const guideLibrary = useGuideLibraryControls();
+  const currentLibrary = () =>
+    guideLibrary.current?.accountId === accountId ? guideLibrary.current : null;
   const active = choice?.status === "active";
   const pause = (status: "paused" | "done") => {
     restoreFocus.current = true;
@@ -197,11 +211,63 @@ export function FirstUseGuide({
     };
   }, [accountId, grantRevision, csrfToken, retry]);
   useEffect(() => {
-    if (choice) {
-      try {
-        localStorage.setItem(key, JSON.stringify(choice));
-      } catch {}
+    const update = () => {
+      const incoming = load(key);
+      if (
+        !incoming ||
+        JSON.stringify(incoming) === JSON.stringify(readChoice.current)
+      )
+        return;
+      const previous = readChoice.current;
+      readChoice.current = incoming;
+      externalUpdate.current = true;
+      setChoice(incoming);
+      if (incoming.status === "done") setRetry((value) => value + 1);
+      if (
+        previous?.courseId !== incoming.courseId ||
+        previous?.materialId !== incoming.materialId ||
+        previous?.status !== incoming.status
+      ) {
+        const controls = guideLibrary.current;
+        if (controls?.accountId === accountId) controls.refresh();
+      }
+    };
+    const stored = (event: StorageEvent) => {
+      if (event.key === key) update();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") update();
+    };
+    window.addEventListener("storage", stored);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("storage", stored);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [key, accountId, guideLibrary]);
+  useEffect(() => {
+    if (!choice) return;
+    // Do not echo this tab's route or local file selection back over another
+    // tab's newer preference. Recheck storage even if its event is queued.
+    if (externalUpdate.current) {
+      externalUpdate.current = false;
+      return;
     }
+    try {
+      const persisted = load(key);
+      if (
+        persisted &&
+        JSON.stringify(persisted) !== JSON.stringify(readChoice.current) &&
+        choice.status !== "done"
+      ) {
+        readChoice.current = persisted;
+        externalUpdate.current = true;
+        setChoice(persisted);
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(choice));
+      readChoice.current = load(key);
+    } catch {}
   }, [choice, key]);
 
   useEffect(() => {
@@ -211,6 +277,8 @@ export function FirstUseGuide({
       ).detail;
       if (detail?.accountId !== accountId || !isLocalUploadId(detail.localId))
         return;
+      if (location.view === "processing" && location.intake === detail.localId)
+        onClearProcessing?.();
       setChoice((previous) => {
         if (!previous || previous.uploadLocalId !== detail.localId)
           return previous;
@@ -228,7 +296,7 @@ export function FirstUseGuide({
         "workbench-background-upload-removed",
         removed,
       );
-  }, [accountId]);
+  }, [accountId, location.view, location.intake, onClearProcessing]);
   const transfer = evidence.uploadTransfer;
   const newTransfer = Boolean(
     transfer && choice && transfer.localId !== choice.handledUploadLocalId,
@@ -247,12 +315,66 @@ export function FirstUseGuide({
     : undefined;
   const uploadReference =
     followedReference ||
-    (location.view === "processing" ? location.intake : choice?.intakeId);
+    (location.view === "processing" && !isLocalUploadId(location.intake)
+      ? location.intake
+      : choice?.intakeId);
   const acceptedUpload =
     evidence.upload?.intakeId === uploadReference ? evidence.upload : null;
-  const routeQueue = evidence.queue?.items.find(
+  const listedUpload = evidence.queue?.items.find(
     (item) => item.intakeId === uploadReference,
   );
+  // A local id alone is never a receipt. On a cold page, re-establish the
+  // previously confirmed intake-to-version link against this account's library.
+  const savedInLibrary = Boolean(
+    uploadReference &&
+    uploadReference === choice?.intakeId &&
+    choice.materialId &&
+    location.view !== "processing" &&
+    library?.confirmed &&
+    library.ready &&
+    !library.error &&
+    library.materials.some(
+      (item) =>
+        item.courseId === choice.courseId &&
+        item.materialVersionId === choice.materialId,
+    ),
+  );
+  const [recovered, setRecovered] = useState<UploadQueueItem | null>(null);
+  const lookup =
+    active &&
+    !listedUpload &&
+    !acceptedUpload &&
+    !savedInLibrary &&
+    location.view !== "processing" &&
+    library?.confirmed &&
+    uploadReference &&
+    !isLocalUploadId(uploadReference) &&
+    choice?.intakeId === uploadReference
+      ? uploadReference
+      : undefined;
+  useEffect(() => {
+    if (!lookup) return;
+    let current = true;
+    void import("../../lib/intake/client")
+      .then(({ createIntakeClient }) =>
+        createIntakeClient({ accountId, csrfToken }).queue(undefined, 50),
+      )
+      .then((page) => {
+        if (!current) return;
+        const item = page.items.find((row) => row.intakeId === lookup);
+        if (item?.state === "archived" && item.materialVersionId)
+          setRecovered(item);
+      })
+      .catch(() => {
+        // The queue remains available for an explicit read. Never resubmit here.
+      });
+    return () => {
+      current = false;
+    };
+  }, [lookup, accountId, csrfToken]);
+  const routeQueue =
+    listedUpload ??
+    (lookup && recovered?.intakeId === lookup ? recovered : undefined);
   const routeAnswer =
     location.view === "practice" && location.psid === evidence.answer?.sessionId
       ? evidence.answer
@@ -351,9 +473,11 @@ export function FirstUseGuide({
         location.intake &&
         !isLocalUploadId(location.intake)
       ) {
+        if (next.intakeId !== location.intake) delete next.materialId;
         next.intakeId = location.intake;
         delete next.sessionId;
-        delete next.materialId;
+        if (routeQueue?.state === "archived" && routeQueue.materialVersionId)
+          next.materialId = routeQueue.materialVersionId;
       }
       if (location.view === "practice") {
         if (routeMaterial) {
@@ -424,7 +548,18 @@ export function FirstUseGuide({
     destination = () => onCourses();
   let action = "前往课程";
   let waitingForCurrentPage = false;
-  if (followingTransfer && isLocalUploadId(uploadReference) && !queueItem) {
+  if (followingTransfer && followedTransfer?.state === "rejected") {
+    step = 2;
+    heading = "换一个支持的文件";
+    detail = "这份文件的格式未被接收。请检查文件能否打开，再重新选择。";
+    selector = '[data-first-practice="upload"]';
+    action = "回课程换个文件";
+    destination = () => onCourses(courseId);
+  } else if (
+    followingTransfer &&
+    isLocalUploadId(uploadReference) &&
+    !queueItem
+  ) {
     step = 2;
     heading =
       followedTransfer?.state === "uploading"
@@ -437,7 +572,7 @@ export function FirstUseGuide({
     selector = `[data-guide-local-upload="${selectorId(followedLocalId)}"] [data-guide-local-action]`;
     destination = () => onProcessing(followedLocalId);
     action = "查看本次上传";
-  } else if (uploadReference && !queueItem) {
+  } else if (uploadReference && !queueItem && !savedInLibrary) {
     step = 3;
     heading = evidence.queue?.error ? "处理状态暂未确认" : "正在核对本次上传";
     detail = acceptedUpload
@@ -452,7 +587,12 @@ export function FirstUseGuide({
       ? "尚未确认进度，请重新读取课程资料。"
       : "正在读取账号数据，稍后可暂停或重试。";
     selector = ".first-practice-no-target";
-    waitingForCurrentPage = !library?.error;
+    waitingForCurrentPage = !library?.error || Boolean(library.busy);
+    action = waitingForCurrentPage ? "正在读取…" : "重新读取课程资料";
+    destination = () => {
+      if (location.view !== "courses" && location.view !== "today") onCourses();
+      currentLibrary()?.refresh();
+    };
   } else if (library?.courses.length || queueItem) {
     step = 2;
     heading = "上传一份课程资料";
@@ -537,6 +677,28 @@ export function FirstUseGuide({
         selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] [data-first-practice="archived-practice"]`;
       destination = () => onCourses(courseId);
       action = "返回这份课程资料";
+      const directory = library?.directory;
+      if (
+        location.view === "courses" &&
+        location.ctab === "materials" &&
+        directory?.courseId === courseId &&
+        courseId &&
+        directory &&
+        library.materials.some(
+          (item) =>
+            item.materialVersionId === materialId && item.courseId === courseId,
+        )
+      ) {
+        const filtered = directory.filteredOut.includes(materialId);
+        action = filtered ? "清除搜索并定位" : "定位这份资料";
+        if (filtered)
+          detail = "搜索条件隐藏了这份资料。清除搜索后可以恢复原来的搜索。";
+        if (directory.locked) {
+          waitingForCurrentPage = true;
+          action = "请先完成当前操作";
+        }
+        destination = () => currentLibrary()?.reveal(materialId);
+      }
     }
   }
   if (
@@ -838,9 +1000,11 @@ export function FirstUseGuide({
   }, [onActiveChange]);
   const guideActive =
     active && !finished && ["empty", "experienced"].includes(historyState);
+  const suggestRecognition =
+    guideActive && step === 2 && !followingTransfer && !materialId;
   useEffect(() => {
-    activeChange.current?.(guideActive);
-  }, [guideActive, accountId]);
+    activeChange.current?.(guideActive, suggestRecognition);
+  }, [guideActive, accountId, suggestRecognition]);
   useEffect(() => () => activeChange.current?.(false), []);
   useEffect(() => {
     if (!complete || !choice || choice.status === "done" || !sessionId) return;
@@ -871,11 +1035,16 @@ export function FirstUseGuide({
       return;
     const controller = new AbortController();
     let timer = 0;
+    let retries = 0;
+    const delays = [2000, 5000, 15000];
     const sync = () =>
       void fetch("/api/local/v2/learning/tutorial-completion", {
         method: "POST",
         credentials: "same-origin",
-        signal: controller.signal,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(15000),
+        ]),
         headers: {
           "Content-Type": "application/json",
           "X-Workbench-CSRF": csrfToken,
@@ -886,7 +1055,20 @@ export function FirstUseGuide({
         }),
       })
         .then(async (response) => {
-          if (!response.ok) throw new Error("completion sync failed");
+          if (!response.ok) {
+            const body = (await response.json().catch(() => null)) as {
+              error?: { retryable?: unknown };
+            } | null;
+            if (controller.signal.aborted) return;
+            if (
+              body?.error?.retryable === false ||
+              (response.status < 500 && ![408, 429].includes(response.status))
+            ) {
+              setSyncState("failed");
+              return;
+            }
+            throw new Error("completion sync failed");
+          }
           const value = (await response.json()) as {
             contractVersion?: unknown;
             complete?: unknown;
@@ -901,8 +1083,13 @@ export function FirstUseGuide({
             throw new Error("invalid completion response");
         })
         .catch(() => {
-          if (!controller.signal.aborted)
-            timer = window.setTimeout(sync, 10000);
+          if (controller.signal.aborted) return;
+          if (retries >= delays.length) {
+            setSyncState("failed");
+            return;
+          }
+          setSyncState("retrying");
+          timer = window.setTimeout(sync, delays[retries++]);
         });
     sync();
     return () => {
@@ -916,6 +1103,7 @@ export function FirstUseGuide({
     choice?.sessionId,
     historyState,
     historyComplete,
+    syncAttempt,
   ]);
   // Keep one presentation scope while prerequisites first become known. A
   // deliberate change of an established source starts a separate journey.
@@ -1222,6 +1410,7 @@ export function FirstUseGuide({
   };
   if (
     completionNotice &&
+    syncState !== "failed" &&
     location.view === "report" &&
     location.rroute === completionNotice &&
     complete
@@ -1264,7 +1453,25 @@ export function FirstUseGuide({
         className="first-use-guide first-practice-guide-idle"
         role="status"
       >
-        <span>引导已完成，正在同步账号状态。</span>
+        <span>
+          {syncState === "failed"
+            ? "本机已完成引导，账号同步未成功。"
+            : syncState === "retrying"
+              ? "本机已完成引导，稍后将重试同步。"
+              : "引导已完成，正在同步账号状态。"}
+        </span>
+        {syncState === "failed" && (
+          <button
+            type="button"
+            onClick={() => {
+              setSyncState("pending");
+              setSyncAttempt((value) => value + 1);
+            }}
+          >
+            <ControlIcon icon={RefreshCw} />
+            重新同步
+          </button>
+        )}
       </section>
     );
   if (finished) return null;

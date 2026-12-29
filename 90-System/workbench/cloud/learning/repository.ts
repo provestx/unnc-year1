@@ -34,6 +34,7 @@ import {
   type LearningRepository,
   type LearningHistorySnapshot,
   type LearningSession,
+  type QuestionSetRef,
   type Receipt,
   type SqlCheck,
 } from "../../lib/learning/domain";
@@ -1073,6 +1074,33 @@ export class D1LearningRepository implements LearningRepository {
       .all<SessionRow>();
     if (!result.success) throw unavailable();
     return result.results.map((row) => this.decodeSession(row));
+  }
+  // Unlike the history list, coverage may span many pages of active rounds.
+  // Project only distinct IDs for this exact question set, never answer text.
+  async coveredQuestionIds(ownerId: string, source: QuestionSetRef) {
+    owner(ownerId);
+    const result = await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT DISTINCT json_extract(a.value,'$.questionId') AS question_id
+           FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+           WHERE s.owner_id=? AND s.state='active'
+             AND json_extract(s.payload,'$.ownerId')=s.owner_id
+             AND json_extract(s.payload,'$.erased') IS NOT 1
+             AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
+             AND json_type(s.payload,'$.guided') IS NULL
+             AND json_extract(s.payload,'$.source.selection.materialVersionId')=?
+             AND json_extract(s.payload,'$.source.selection.setId')=?
+             AND json_extract(s.payload,'$.source.selection.setRevision')=?
+             AND (json_extract(a.value,'$.kind')='dont_know'
+               OR length(trim(json_extract(a.value,'$.text')))>0)
+           LIMIT 101`,
+        )
+        .bind(ownerId, source.materialVersionId, source.setId, source.setRevision)
+        .all<{ question_id: string }>(),
+    );
+    if (!result.success || result.results.length > 100) throw unavailable();
+    return result.results.map((row) => row.question_id);
   }
   async dashboardAnswerFacts(ownerId: string): Promise<{
     facts: readonly DashboardAnswerFact[];

@@ -14,6 +14,7 @@ import {
   StudioResponsiveSheet,
 } from "@/components/ui/studio";
 import { ContentLoading } from "@/components/content-loading";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import { resolveMaterialCourseId } from "../../lib/materials/display";
 import {
   type Batch,
@@ -311,7 +312,12 @@ export default function Exams({
     setTotals((prior) => ({ ...prior, [id]: n }));
     setCoverage((prior) => ({ ...prior, [id]: status }));
   }, []);
-  const [edits, saveEdits] = useState<EditedPlan[]>([]);
+  // Retain edits across internal pages only, in the verified session's
+  // in-memory cache. Never include a plan in examDrafts or device storage.
+  const [edits, saveEdits] = useRetainedState<EditedPlan[]>(
+    "exam:plan-edits:" + owner,
+    [],
+  );
   const rememberPlan = useCallback((draft: EditedPlan) => {
     saveEdits((current) =>
       [
@@ -321,7 +327,7 @@ export default function Exams({
         ),
       ].slice(0, 24),
     );
-  }, []);
+  }, [saveEdits]);
   const last = edits.find((e) => e.key === selectionKey(input));
   const customRanges = useRef(
     new Map<string, { from?: number; to?: number }>(),
@@ -839,14 +845,14 @@ export default function Exams({
   const goal = creating
     ? input.goal
     : (edits.find((e) => e.id === batch?.id)?.goal ?? "reference");
+  const matchingEdits = batch
+    ? edits.filter((e) => e.key === selectionKey(batch.input) && e.goal === goal)
+    : [];
+  // Reopening a saved analysis always prefers that batch's edits. Only
+  // a new analysis of the same selection inherits the previous settings.
   const previous =
-    batch &&
-    edits.find(
-      (e) =>
-        e.key === selectionKey(batch.input) &&
-        e.goal === goal &&
-        (creating || e.id === batch.id),
-    );
+    matchingEdits.find((e) => e.id === batch?.id) ??
+    (creating ? matchingEdits[0] : undefined);
   function switchDraft(next: string, mode?: Inputs["mode"]) {
     if (!catalog) return;
     reset();

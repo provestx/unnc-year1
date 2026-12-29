@@ -110,6 +110,14 @@ function App(){const[tutorial,setTutorial]=useState(false);window.setTutorial=se
           .getByRole("button", { name: "直接保存到课程", exact: true })
           .isVisible(),
       );
+      await toggle(true);
+      assert.equal(
+        await choice.isChecked(),
+        true,
+        "untouched tutorial default",
+      );
+      assert.equal(await choice.isDisabled(), false);
+      await toggle(false);
       await choice.check();
       assert.ok(
         await page
@@ -118,19 +126,26 @@ function App(){const[tutorial,setTutorial]=useState(false);window.setTutorial=se
       );
       await toggle(true);
       assert.equal(await choice.isChecked(), true);
-      assert.equal(await choice.isDisabled(), true);
+      assert.equal(await choice.isDisabled(), false);
       await toggle(false);
       assert.equal(await choice.isChecked(), true);
       assert.equal(await choice.isDisabled(), false);
       await choice.uncheck();
       await toggle(true);
-      assert.equal(await choice.isChecked(), true);
+      assert.equal(
+        await choice.isChecked(),
+        false,
+        "late tutorial cannot override explicit opt-out",
+      );
+      assert.equal(await choice.isDisabled(), false);
       await toggle(false);
       assert.equal(await choice.isChecked(), false);
     } else assert.equal(await choice.count(), 0);
     assert.deepEqual(await page.evaluate(() => window.calls), []);
     assert.deepEqual(wire, []);
-    if (mode !== "pending") await toggle(true);
+    await toggle(true);
+    if (mode === "background" || mode === "foreground") await choice.check();
+    if (mode === "pending") assert.equal(await choice.isChecked(), false);
     await page.locator("input[type=file]").setInputFiles({
       name: "synthetic.png",
       mimeType: "image/png",

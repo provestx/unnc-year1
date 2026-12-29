@@ -22,6 +22,7 @@ export const selectionSchema = z
   .strict()
   .refine((v) => new Set(v.questionIds).size === v.questionIds.length);
 export type Selection = z.infer<typeof selectionSchema>;
+export type QuestionSetRef = Omit<Selection, "questionIds">;
 export const guidedBasisSchema = z
   .object({ sessionId: uuid, answerId: uuid })
   .strict();
@@ -641,6 +642,10 @@ export interface LearningRepository {
     ownerId: string,
     limit: number,
   ): Promise<readonly LearningSession[]>;
+  coveredQuestionIds?(
+    ownerId: string,
+    source: QuestionSetRef,
+  ): Promise<readonly string[]>;
   dashboardAnswerFacts?(ownerId: string): Promise<{
     facts: readonly import("./dashboard").DashboardAnswerFact[];
     limited: boolean;

@@ -7,7 +7,10 @@ import {
 import { FileTypeEmblem } from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../lib/catalog-search";
 import { DisclosureSummary } from "../components/disclosure-summary";
-import { useFirstPracticeEvidence } from "./account/first-practice-state";
+import {
+  useFirstPracticeEvidence,
+  useGuideLibraryControls,
+} from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
 import {
   useCallback,
@@ -590,6 +593,11 @@ function WorkspaceSession({
     `ui:materials:search:${libraryCourseScope}`,
     "",
   );
+  const [previousSearch, setPreviousSearch] = useState<{
+    course: string;
+    query: string;
+    page: typeof pagination;
+  } | null>(null);
   const materialQuery = directoryPresentation
     ? materialSearch.trim().toLocaleLowerCase()
     : "";
@@ -757,13 +765,76 @@ function WorkspaceSession({
     materialVersionId: string;
     message: string;
   } | null>(null);
+  const guideLibrary = useGuideLibraryControls();
+  const filteredOut = useMemo(() => {
+    if (!materialQuery) return [];
+    const visibleIds = new Set(
+      visibleLibrary.map((item) => item.materialVersionId),
+    );
+    return scopedLibrary
+      .map((item) => item.materialVersionId)
+      .filter((id) => !visibleIds.has(id));
+  }, [materialQuery, scopedLibrary, visibleLibrary]);
   useFirstPracticeEvidence(queryAccountId, "library", {
+    confirmed: libraryReadConfirmed && presentation !== "processing",
+    busy: coursesBusy || libraryBusy,
+    directory:
+      presentation === "courses" && libraryCourseScope
+        ? {
+            courseId: libraryCourseScope,
+            filteredOut,
+            locked: batchLocked || trashLocked,
+          }
+        : undefined,
     ready: libraryLoaded && coursesReady,
     error: Boolean(libraryError || coursesError),
     courses,
     materials: library,
   });
   const readLocks = useRef({ library: false, courses: false, original: false });
+  useLayoutEffect(() => {
+    guideLibrary.current = {
+      accountId: queryAccountId,
+      refresh: () => {
+        if (!readLocks.current.courses) {
+          readLocks.current.courses = true;
+          setCoursesBusy(true);
+          setCoursesRetry((v) => v + 1);
+        }
+        if (presentation !== "processing" && !readLocks.current.library) {
+          readLocks.current.library = true;
+          setLibraryBusy(true);
+          setLibraryRetry((v) => v + 1);
+        }
+      },
+      reveal: (id) => {
+        if (batchLocked || trashLocked || presentation !== "courses") return;
+        const clear = filteredOut.includes(id);
+        const index = (clear ? scopedLibrary : visibleLibrary).findIndex(
+          (item) => item.materialVersionId === id,
+        );
+        if (index < 0) return;
+        if (clear) {
+          setPreviousSearch({
+            course: libraryCourseScope,
+            query: materialSearch,
+            page: pagination,
+          });
+          setMaterialSearch("");
+        }
+        setPagination({
+          scope: clear
+            ? JSON.stringify([libraryCourseScope, ""])
+            : libraryPageScope,
+          all: showAllCourses,
+          page: Math.floor(index / 10) + 1,
+        });
+      },
+    };
+    return () => {
+      guideLibrary.current = null;
+    };
+  });
   const [error, setError] = useState("");
   const requestedMaterial = useRef<string | null>(null);
   const protection = useRef({
@@ -2466,9 +2537,10 @@ function WorkspaceSession({
                       maxLength={100}
                       value={materialSearch}
                       disabled={!libraryLoaded || batchLocked || trashLocked}
-                      onChange={(event) =>
-                        setMaterialSearch(event.target.value)
-                      }
+                      onChange={(event) => {
+                        setPreviousSearch(null);
+                        setMaterialSearch(event.target.value);
+                      }}
                     />
                   </label>
                   {materialSearch && (
@@ -2504,6 +2576,23 @@ function WorkspaceSession({
             {!libraryLoaded && !libraryError && (
               <p role="status">正在读取资料…</p>
             )}
+            {previousSearch?.course === libraryCourseScope &&
+              !materialQuery && (
+                <div className="stage2-empty-action">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={batchLocked || trashLocked}
+                    onClick={() => {
+                      setMaterialSearch(previousSearch.query);
+                      setPagination(previousSearch.page);
+                      setPreviousSearch(null);
+                    }}
+                  >
+                    恢复上次搜索
+                  </Button>
+                </div>
+              )}
             {libraryLoaded &&
               !libraryError &&
               materialQuery &&

@@ -348,6 +348,7 @@ function WorkbenchContent() {
     scope: string;
     view: string;
     open: boolean;
+    suggestRecognition: boolean;
   } | null>(null);
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
@@ -694,7 +695,17 @@ function WorkbenchContent() {
         document.removeEventListener(name, guardPrivateInteraction, true);
     };
   }, [sessionWrites]);
-  const [leaveNotice, setLeaveNotice] = useState("");
+  const [leaveNotice, setNotice] = useState("");
+  const noticeScope = useRef<{ sources: string[]; ids?: string[] } | null>(
+    null,
+  );
+  const setLeaveNotice = useCallback(
+    (text: string, scope?: { sources: string[]; ids?: string[] }) => {
+      noticeScope.current = text && scope ? scope : null;
+      setNotice(text);
+    },
+    [],
+  );
   const registerProtection = useCallback(
     (
       source: string,
@@ -707,6 +718,12 @@ function WorkbenchContent() {
       }
       protections.current[source] = value;
       leavePrompts.current.set(source, value, contents);
+      const warning = noticeScope.current;
+      if (
+        warning?.sources.includes(source) &&
+        !leavePrompts.current.hasProtected(warning)
+      )
+        setLeaveNotice("");
       protection.current = Object.values(protections.current).some(Boolean);
     },
     [],
@@ -822,7 +839,7 @@ function WorkbenchContent() {
         setLeaveNotice("操作结果尚未确认，请先核对原操作再离开。");
         return false;
       }
-      const allowed = leavePrompts.current.request({
+      const scope = {
         sources: ["today", "monitor", "report"].includes(source)
           ? ["intake"]
           : source === "processing"
@@ -833,16 +850,20 @@ function WorkbenchContent() {
                 ? ["practice", "intake"]
                 : [source],
         ids,
+      };
+      const allowed = leavePrompts.current.request({
+        ...scope,
         destructive,
         message,
         confirm: (message: string) => window.confirm(message),
       });
       setLeaveNotice(
-        allowed && !destructive
+        allowed && !destructive && leavePrompts.current.hasProtected(scope)
           ? "当前回答仍在本页保留。未保存的内容请先保存或导出；刷新、关闭或退出账号可能丢失。"
           : allowed
             ? ""
             : "已保留当前内容。保存或导出后可再次尝试离开。",
+        scope,
       );
       return allowed;
     },
@@ -1098,13 +1119,16 @@ function WorkbenchContent() {
   const [guideActivity, setGuideActivity] = useState<{
     scope: string;
     active: boolean;
+    suggestRecognition: boolean;
   } | null>(null);
   const onFirstPracticeActiveChange = useCallback(
-    (active: boolean) =>
+    (active: boolean, suggestRecognition = false) =>
       setGuideActivity((previous) =>
-        previous?.scope === uploadScopeKey && previous.active === active
+        previous?.scope === uploadScopeKey &&
+        previous.active === active &&
+        previous.suggestRecognition === suggestRecognition
           ? previous
-          : { scope: uploadScopeKey, active },
+          : { scope: uploadScopeKey, active, suggestRecognition },
       ),
     [uploadScopeKey],
   );
@@ -1160,9 +1184,17 @@ function WorkbenchContent() {
     (open: boolean) => {
       if (open && view !== "today" && !protections.current.intake)
         setUploadKind("material");
-      setUploadRequest({ scope: uploadScopeKey, view, open });
+      // A late guide read must never change a form the user already opened.
+      setUploadRequest({
+        scope: uploadScopeKey,
+        view,
+        open,
+        suggestRecognition: Boolean(
+          open && tutorialMode && guideActivity?.suggestRecognition,
+        ),
+      });
     },
-    [uploadScopeKey, view],
+    [uploadScopeKey, view, tutorialMode, guideActivity?.suggestRecognition],
   );
   const updateCourseCatalog = useCallback(
     (courses: readonly CourseIdentity[] | null) =>
@@ -3404,6 +3436,13 @@ function WorkbenchContent() {
                             mid: "",
                           })
                         }
+                        onClearProcessing={() =>
+                          navigate(
+                            { view: "processing", intake: "" },
+                            true,
+                            false,
+                          )
+                        }
                         onProcessing={(intake) =>
                           navigate({ view: "processing", intake: intake ?? "" })
                         }
@@ -3856,7 +3895,9 @@ function WorkbenchContent() {
                                 : "processing"
                         }
                         uploadOpen={uploadOpen}
-                        tutorialMode={tutorialMode}
+                        tutorialMode={Boolean(
+                          uploadOpen && uploadRequest?.suggestRecognition,
+                        )}
                         uploadKind={uploadKind}
                         onUploadKindChange={
                           view === "today"

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   QUEUE_BATCH_HEADER,
+  QUEUE_RECEIPTS_HEADER,
   QUEUE_SUMMARY_HEADER,
   QUEUE_FACTS_FORMAT,
 } from "./queue-summary";
@@ -429,7 +430,10 @@ export function createIntakeClient(
     const headers = new Headers({ Accept: "application/json" });
     if (path.startsWith("queue?") || path.startsWith("status?"))
       headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
-    if (path.startsWith("queue?")) headers.set(QUEUE_BATCH_HEADER, "1");
+    if (path.startsWith("queue?")) {
+      headers.set(QUEUE_BATCH_HEADER, "1");
+      if (options.accountId) headers.set(QUEUE_RECEIPTS_HEADER, "1");
+    }
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)
@@ -719,6 +723,11 @@ export function createIntakeClient(
       const value = uploadQueuePageSchema.safeParse(raw);
       if (
         !value.success ||
+        value.data.items.some(
+          (item) =>
+            item.uploadReceipt &&
+            item.uploadReceipt.accountId !== options.accountId,
+        ) ||
         new Set(value.data.items.map((item) => item.intakeId)).size !==
           value.data.items.length
       )

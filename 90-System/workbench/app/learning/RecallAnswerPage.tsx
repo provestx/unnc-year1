@@ -92,6 +92,12 @@ type Props = {
   grading: boolean;
   gradeRequestPending?: boolean;
   gradeOperationId?: string | null;
+  recovery?: {
+    kind: "answer" | "grade";
+    busy: boolean;
+    notice: string;
+    confirm: () => void;
+  };
   aiEnabled: boolean;
   withdrawn?: boolean;
   initialShowFeedback?: boolean;
@@ -1207,6 +1213,25 @@ export function RecallAnswerPage(props: Props) {
               </svg>
             )}
         </span>
+        {props.recovery ? (
+          <button
+            type="button"
+            className="recall-grade-button"
+            disabled={props.recovery.busy}
+            {...actionPendingProps(props.recovery.busy)}
+            onClick={props.recovery.confirm}
+          >
+            <ControlIcon icon={ScanSearch} />
+            <ActionPendingLabel
+              pending={props.recovery.busy}
+              pendingLabel={
+                props.recovery.kind === "grade" ? "正在查询…" : "正在核对…"
+              }
+            >
+              {props.recovery.kind === "grade" ? "查询本次批改" : "核对本次保存"}
+            </ActionPendingLabel>
+          </button>
+        ) : (
         <button
           type="button"
           data-first-practice="grade"
@@ -1223,13 +1248,16 @@ export function RecallAnswerPage(props: Props) {
             开始 AI 批改
           </ActionPendingLabel>
         </button>
+        )}
         {(props.conflict ||
           props.pending ||
           (saveFailed && dirty.length > 0) ||
           !props.aiEnabled ||
           (!dirty.length && !saving && blocked)) && (
-          <span className="recall-action-notice">
-            {props.conflict
+          <span className="recall-action-notice" role="status">
+            {props.recovery?.kind === "grade"
+              ? props.recovery.notice || "批改结果待确认，查询不会重新提交。"
+              : props.conflict
               ? "保存失败，输入仍保留，请先核对练习记录。"
               : props.pending
                 ? "上次保存结果待确认，请确认后再批改。"
@@ -1282,7 +1310,7 @@ export function RecallAnswerPage(props: Props) {
             重试保存本轮作答
           </button>
         )}
-        {(grading ||
+        {!props.pending && (grading ||
           (hasGrades && !allGraded && !progress?.needsReview) ||
           session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent") && (

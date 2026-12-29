@@ -313,6 +313,7 @@ try {
         .click();
       assert.deepEqual(await active(), [false, true, false, true]);
       await page.evaluate(() => window.guideLocate.finish());
+      await page.getByRole("button", { name: "知道了", exact: true }).click();
       await page
         .locator(".first-practice-guide")
         .waitFor({ state: "detached" });

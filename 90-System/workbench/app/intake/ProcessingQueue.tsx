@@ -1915,7 +1915,8 @@ export function ProcessingQueue({
           </div>
         )}
       <BackgroundUploadList
-        serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
+        onReplace={(courseId) => onCourses(courseId)}
+        serverItems={page?.items}
         onOpen={(id, clickedEntry) => {
           const item = page?.items.find((value) => value.intakeId === id);
           const entry =

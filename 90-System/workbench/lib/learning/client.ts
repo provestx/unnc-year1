@@ -467,9 +467,12 @@ export function createLearningClient(options: {
       ? AbortSignal.any([options.signal, readSignal])
       : options.signal;
     if (signal.aborted) throw new LearningClientError("ABORTED");
-    // Material initial-question reads do not carry quota and must not suppress
-    // a concurrent history/session quota update.
-    const read = path.startsWith("learning/") ? ++remainingRead : 0;
+    // Initial questions and their coverage do not carry quota and must
+    // not suppress a concurrent history/session quota update.
+    const read =
+      path.startsWith("learning/") && !path.startsWith("learning/history?coverage=")
+        ? ++remainingRead
+        : 0;
     let response: Response;
     try {
       response = await send("/api/local/v2/" + path, {
@@ -688,6 +691,42 @@ export function createLearningClient(options: {
       )
         throw invalid();
       return parsed.data;
+    },
+    async coveredQuestions(set: InitialQuestionSet, signal: AbortSignal) {
+      const query = new URLSearchParams({
+        coverage: "1",
+        materialVersionId: uuid.parse(set.materialVersionId),
+      });
+      const result = z
+        .object({
+          ...envelope,
+          coverage: z.object({
+            ownerId: z.literal(options.accountId),
+            materialVersionId: z.literal(set.materialVersionId),
+            setId: z.literal(set.setId),
+            setRevision: z.literal(set.revision),
+            questionIds: z.array(questionId).max(100),
+          }).strict(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/history?" + query,
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+            false,
+            false,
+            false,
+            AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+          ),
+        );
+      if (!result.success) throw invalid();
+      const ids = new Set(result.data.coverage.questionIds);
+      if (
+        ids.size !== result.data.coverage.questionIds.length ||
+        set.questions.filter((q) => ids.has(q.questionId)).length !== ids.size
+      ) throw invalid();
+      return ids;
     },
     async quota() {
       const result = z

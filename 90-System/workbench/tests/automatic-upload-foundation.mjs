@@ -93,6 +93,44 @@ async function setup(t, runtime) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: queue upload receipts are opt-in, owner-scoped and never echo a later enqueue ID`, async (t) => {
+    const f = await setup(t, runtime);
+    const upload = await f.optIn();
+    const other = await f.optIn(BOB);
+    const read = async (owner, version) => {
+      const response = await f.call(owner, "/intake/queue?limit=20", {
+        headers: {
+          "X-Workbench-Queue-Summary": "facts-v2",
+          "X-Workbench-Queue-Batches": "1",
+          ...(version ? { "X-Workbench-Queue-Receipts": version } : {}),
+        },
+      });
+      assert.equal(response.status, 200);
+      const { items } = await response.json();
+      assert.equal(items.length, 1);
+      return items[0];
+    };
+    const legacy = await read(ALICE);
+    assert.ok(!("uploadReceipt" in legacy));
+    assert.deepEqual(await read(ALICE, "other"), legacy);
+    for (const [owner, record] of [[ALICE, upload], [BOB, other]]) {
+      const item = await read(owner, "1");
+      assert.equal(item.intakeId, record.status.intakeId);
+      assert.deepEqual(item.uploadReceipt, {
+        accountId: owner,
+        operationId: record.autoProcess.uploadOperationId,
+      });
+      assert.ok(!JSON.stringify(item).includes(record.autoProcess.uploadRequestHash));
+    }
+    Object.assign(upload.autoProcess, {
+      authorizationRoute: "/intake/enqueue",
+      consentBaseRevision: upload.status.revision,
+      uploadOperationId: crypto.randomUUID(),
+    });
+    await f.persist(upload);
+    assert.deepEqual(await read(ALICE, "1"), legacy);
+    assert.equal(f.jobs.length, 0);
+  });
   test(`${runtime}: published scan checkpoints show owner-only recognition progress without leaking batch data`, async (t) => {
     const f = await setup(t, runtime);
     const record = await f.optIn();
