@@ -331,7 +331,9 @@ try {
       .first()
       .fill("Retained after lost save receipt");
     await ends(page).first().click();
-    await page.getByRole("button", { name: "核对本次保存", exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "核对本次保存", exact: true })
+      .waitFor();
     await page.getByRole("button", { name: "保存与恢复", exact: true }).click();
     const recovery = page.getByRole("button", {
       name: "确认上次保存结果",
@@ -365,8 +367,13 @@ try {
   try {
     const { page, state } = lostGrade;
     state.loseReply = true;
-    await page.getByRole("button", { name: "开始 AI 批改", exact: true }).click();
-    const query = page.getByRole("button", { name: "查询本次批改", exact: true });
+    await page
+      .getByRole("button", { name: "开始 AI 批改", exact: true })
+      .click();
+    const query = page.getByRole("button", {
+      name: "查询本次批改",
+      exact: true,
+    });
     await query.waitFor();
     assert.equal(await page.getByText(/上次保存结果待确认/).count(), 0);
     assert.equal(await page.getByRole("textbox").first().isDisabled(), true);
@@ -381,8 +388,14 @@ try {
     await query.click();
     await page.locator('[data-learning-phase="queued"]').waitFor();
     assert.equal(state.reads, reads + 2);
-    assert.equal(await page.locator(".recall-answer-page[data-unconfirmed]").count(), 0);
-    assert.deepEqual(state.posts.map((p) => p.route), ["grade"]);
+    assert.equal(
+      await page.locator(".recall-answer-page[data-unconfirmed]").count(),
+      0,
+    );
+    assert.deepEqual(
+      state.posts.map((p) => p.route),
+      ["grade"],
+    );
     assert.deepEqual(await page.evaluate(() => window.reports), []);
     assert.deepEqual(lostGrade.errors, []);
     results.push({ lostGrade: true, mismatchRetained: true, gradePosts: 1 });

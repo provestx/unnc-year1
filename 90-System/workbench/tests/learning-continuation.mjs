@@ -100,7 +100,10 @@ test("valid partial grades resume at a blank, while failed feedback is reviewed 
   assert.equal(settled.action, "report");
   assert.equal(settled.actionLabel, "查看本轮结果");
   assert.equal(settled.position, null);
-  assert.equal(learningContinuation({ ...partial, readOnly: true }).action, "history");
+  assert.equal(
+    learningContinuation({ ...partial, readOnly: true }).action,
+    "history",
+  );
 });
 
 test("unsubmitted, pending, uncertain, completed and superseded feedback have distinct next actions", () => {

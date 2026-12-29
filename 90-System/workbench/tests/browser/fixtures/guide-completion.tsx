@@ -29,6 +29,12 @@ function Fixture() {
         setAccount: (index: number) => setAccount(accounts[index]),
         setPage: (view: "today" | "courses" | "report") =>
           setLocation({ ...locationDefaults, view, rroute: sessionId }),
+        nextUpload: () =>
+          publish(account, "uploadTransfer", {
+            localId: "local:55555555-5555-4555-8555-555555555555",
+            courseId: "66666666-6666-4666-8666-666666666666",
+            state: "uploading",
+          }),
         report: (patch: object) =>
           publish(account, "report", {
             sessionId,

@@ -470,7 +470,8 @@ export function createLearningClient(options: {
     // Initial questions and their coverage do not carry quota and must
     // not suppress a concurrent history/session quota update.
     const read =
-      path.startsWith("learning/") && !path.startsWith("learning/history?coverage=")
+      path.startsWith("learning/") &&
+      !path.startsWith("learning/history?coverage=")
         ? ++remainingRead
         : 0;
     let response: Response;
@@ -700,13 +701,15 @@ export function createLearningClient(options: {
       const result = z
         .object({
           ...envelope,
-          coverage: z.object({
-            ownerId: z.literal(options.accountId),
-            materialVersionId: z.literal(set.materialVersionId),
-            setId: z.literal(set.setId),
-            setRevision: z.literal(set.revision),
-            questionIds: z.array(questionId).max(100),
-          }).strict(),
+          coverage: z
+            .object({
+              ownerId: z.literal(options.accountId),
+              materialVersionId: z.literal(set.materialVersionId),
+              setId: z.literal(set.setId),
+              setRevision: z.literal(set.revision),
+              questionIds: z.array(questionId).max(100),
+            })
+            .strict(),
         })
         .strict()
         .safeParse(
@@ -725,7 +728,8 @@ export function createLearningClient(options: {
       if (
         ids.size !== result.data.coverage.questionIds.length ||
         set.questions.filter((q) => ids.has(q.questionId)).length !== ids.size
-      ) throw invalid();
+      )
+        throw invalid();
       return ids;
     },
     async quota() {

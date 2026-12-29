@@ -120,25 +120,31 @@ test(
       if (await inherited.isVisible())
         await inherited.selectOption(selected.courseId);
       else await dialog.locator(".intake-course-current").waitFor();
-      await dialog.getByRole("checkbox", { name: /识别扫描页文字与整理资料/ }).check();
       await dialog
-        .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
+        .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
+        .check();
+      await dialog
+        .getByRole("button", {
+          name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
+          exact: true,
+        })
         .click();
-      const queueChoice = dialog.getByRole("button", {
-        name: "进入处理队列页面",
+      await dialog.waitFor({ state: "detached" });
+      const queueChoice = page.getByRole("button", {
+        name: "查看处理进度",
         exact: true,
       });
       assert.equal(await queueChoice.isEnabled(), true);
       assert.equal(
-        await dialog
-          .getByRole("button", { name: "继续上传资料", exact: true })
+        await page
+          .getByRole("button", { name: "上传资料", exact: true })
           .isEnabled(),
         true,
       );
       await queueChoice.click();
       await page.locator(".processing-queue").waitFor();
       const reference = new URL(page.url()).searchParams.get("intake");
-      return reference?.startsWith("local:")
+      return !reference || reference.startsWith("local:")
         ? until(() =>
             page.evaluate(
               (id) =>
@@ -153,7 +159,7 @@ test(
     failQueue = true;
     const intakeId = await upload("handoff-course-conflict.docx");
     assert.ok(intakeId);
-    await step(3);
+    await step(2);
     await guide.getByText(/上传已接收/).waitFor();
     assert.equal(
       await guide
@@ -184,12 +190,10 @@ test(
     // A fresh document cannot use the in-memory accepted event as proof. It must
     // still retain the exact intake reference, rather than asking for a new upload.
     await page.reload();
-    await step(3);
+    await step(2);
     await guide.getByText(/实际状态|实际处理|尚不能确认/).waitFor();
     failQueue = false;
-    await page
-      .getByRole("button", { name: "刷新本次处理状态", exact: true })
-      .click();
+    await page.getByRole("button", { name: "刷新进度", exact: true }).click();
     const row = page.locator(`[data-guide-intake="${intakeId}"]`);
     await row.waitFor();
     await guide
@@ -231,7 +235,7 @@ test(
         .isDisabled(),
       true,
     );
-    await step(3);
+    await step(2);
     await until(() =>
       courseSelect.evaluate((el) =>
         el.hasAttribute("data-first-practice-target"),
@@ -239,14 +243,16 @@ test(
     );
     await shots("04-review-course-unselected");
     await courseSelect.selectOption(selected.courseId);
-    await review.getByRole("button", { name: "保存到课程", exact: true }).click();
+    await review
+      .getByRole("button", { name: "保存到课程", exact: true })
+      .click();
     const archived = await until(async () => {
       const v = (await api("intake/queue")).items.find(
         (i) => i.intakeId === intakeId,
       );
       return v?.state === "archived" && v;
     });
-    await step(4);
+    await step(3);
     assert.ok(archived.materialVersionId);
     checks.push(
       "refresh preserves processing reference; real COURSE_CONFLICT opens actual review; missing course blocks archive and tutorial; confirmed archive alone advances",
@@ -257,12 +263,15 @@ test(
     await page
       .getByRole("button", { name: /^开始作答 · \d+ 题$/, exact: true })
       .click();
-    await step(5);
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .waitFor();
+    await guide.waitFor({ state: "detached" });
     const sessionId = new URL(page.url()).searchParams.get("psid");
     assert.ok(sessionId);
     await page.goto(f.url + "/courses?course=" + selected.courseId);
     const secondId = await upload("handoff-after-real-session.docx");
-    await step(3);
+    assert.equal(await guide.count(), 0, "started guide stays folded");
     await until(async () => {
       const v = (await api("intake/queue")).items.find(
         (i) => i.intakeId === secondId,
@@ -406,7 +415,7 @@ test(
     });
     await page.goto(f.url + "/courses?course=" + course.courseId);
     // This case intentionally exercises a non-tutorial upload without
-    // question generation; active tutorial uploads always generate questions.
+    // question generation while the tutorial is paused.
     await guide.getByRole("button", { name: "暂停引导", exact: true }).click();
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
     const upload = page.locator("dialog[open]");
@@ -430,24 +439,29 @@ test(
       false,
     );
     await upload
-      .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
+      .getByRole("button", {
+        name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
+        exact: true,
+      })
       .click();
-    await upload
-      .getByRole("button", { name: "进入处理队列页面", exact: true })
+    await upload.waitFor({ state: "detached" });
+    await page
+      .getByRole("button", { name: "查看处理进度", exact: true })
       .click();
     await page.locator(".processing-queue").waitFor();
     const reference = new URL(page.url()).searchParams.get("intake");
-    const intakeId = reference?.startsWith("local:")
-      ? await until(() =>
-          page.evaluate(
-            (id) =>
-              JSON.parse(
-                localStorage.getItem(`unnc:first-practice-guide:v2:${id}`),
-              )?.intakeId,
-            f.users.provest.id,
-          ),
-        )
-      : reference;
+    const intakeId =
+      !reference || reference.startsWith("local:")
+        ? await until(() =>
+            page.evaluate(
+              (id) =>
+                JSON.parse(
+                  localStorage.getItem(`unnc:first-practice-guide:v2:${id}`),
+                )?.intakeId,
+              f.users.provest.id,
+            ),
+          )
+        : reference;
     const archived = await until(async () => {
       const v = (await api("intake/queue")).items.find(
         (i) => i.intakeId === intakeId,
@@ -466,7 +480,7 @@ test(
       `[data-guide-intake="${intakeId}"] [data-question-readiness="empty"]`,
     );
     await primary.waitFor();
-    assert.match(await primary.textContent(), /生成/);
+    assert.match(await primary.textContent(), /准备练习/);
     await shots("06-generate-false-archived");
     assert.equal(
       posts.filter((p) => p === "/api/local/v2/materials/regenerate-questions")

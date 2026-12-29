@@ -301,7 +301,10 @@ export function FirstUseGuide({
   }, [accountId, location.view, location.intake, onClearProcessing]);
   const transfer = evidence.uploadTransfer;
   const newTransfer = Boolean(
-    transfer && choice && transfer.localId !== choice.handledUploadLocalId,
+    transfer &&
+    choice &&
+    choice.status !== "done" &&
+    transfer.localId !== choice.handledUploadLocalId,
   );
   const followedLocalId = newTransfer
     ? transfer?.localId
@@ -680,21 +683,33 @@ export function FirstUseGuide({
       destination = () => onCourses(courseId);
       action = "返回这份课程资料";
       const directory = library?.directory;
+      const source = library?.materials.find(
+        (item) =>
+          item.materialVersionId === materialId && item.courseId === courseId,
+      );
+      if (
+        source?.sourceReady &&
+        source.sourceReady !== "questions" &&
+        location.view !== "processing"
+      ) {
+        heading = "打开资料，准备练习题";
+        detail =
+          source.sourceReady === "none"
+            ? "资料已保存。打开资料详情，先补识别，再准备练习题。"
+            : "资料已保存。打开资料详情，选择“生成练习题”，无需再次上传。";
+      }
       if (
         location.view === "courses" &&
         location.ctab === "materials" &&
-        directory?.courseId === courseId &&
-        courseId &&
         directory &&
-        library.materials.some(
-          (item) =>
-            item.materialVersionId === materialId && item.courseId === courseId,
-        )
+        courseId &&
+        directory.courseId === courseId &&
+        source
       ) {
         const filtered = directory.filteredOut.includes(materialId);
         action = filtered ? "清除搜索并定位" : "定位这份资料";
         if (filtered)
-          detail = "搜索条件隐藏了这份资料。清除搜索后可以恢复原来的搜索。";
+          detail = "这份资料被搜索条件隐藏了。定位后可恢复上次搜索。";
         if (directory.locked) {
           waitingForCurrentPage = true;
           action = "请先完成当前操作";

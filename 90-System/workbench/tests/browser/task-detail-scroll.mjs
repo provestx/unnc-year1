@@ -20,19 +20,27 @@ const compiled = await build({
   stdin: { contents: entry, resolveDir: app, loader: "tsx" },
   bundle: true,
   write: false,
+  outfile: "app.js",
   platform: "browser",
   format: "iife",
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const server = http.createServer((req, res) => {
-  if (req.url === "/app.js") {
+  if (req.url === "/app.css") {
+    res.writeHead(200, { "content-type": "text/css" });
+    res.end(
+      compiled.outputFiles.find((file) => file.path.endsWith(".css")).contents,
+    );
+  } else if (req.url === "/app.js") {
     res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(compiled.outputFiles[0].contents);
+    res.end(
+      compiled.outputFiles.find((file) => file.path.endsWith(".js")).contents,
+    );
   } else {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(
-      '<!doctype html><meta name="viewport" content="width=device-width"><div id="root"></div><script src="/app.js"></script>',
+      '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
     );
   }
 });

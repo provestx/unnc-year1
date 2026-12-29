@@ -8,12 +8,12 @@ import "./background-upload-list.css";
 import { StudioLedger, QueueCardShell } from "@/components/ui/studio";
 
 export function BackgroundUploadList({
-  serverItems,
-  serverIntakeIds = serverItems?.map((item) => item.intakeId) ?? [],
+  verifiedUploads,
+  serverIntakeIds = [],
   onOpen,
   onReplace,
 }: {
-  serverItems?: readonly UploadQueueItem[];
+  verifiedUploads?: readonly UploadQueueItem[];
   serverIntakeIds?: readonly string[];
   onReplace?: (courseId: string) => void;
   onOpen?: (intakeId: string, trigger?: HTMLButtonElement) => void;
@@ -22,8 +22,8 @@ export function BackgroundUploadList({
   const [fileError, setFileError] = useState("");
   const acknowledge = background.acknowledge;
   useLayoutEffect(() => {
-    acknowledge(serverIntakeIds, serverItems);
-  }, [acknowledge, serverIntakeIds, serverItems, background.entries]);
+    acknowledge(serverIntakeIds, verifiedUploads);
+  }, [acknowledge, serverIntakeIds, verifiedUploads, background.entries]);
   const entries = background.entries.filter(
     (entry) =>
       !entry.acknowledged &&

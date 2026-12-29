@@ -33,7 +33,9 @@ export function learningContinuation(session: LearningSession) {
   const resultsOnly =
     next < 0 &&
     (status === "not_known" ||
-      (status === "partial" && !needsReview && !gradableAnswers(session).length));
+      (status === "partial" &&
+        !needsReview &&
+        !gradableAnswers(session).length));
   const report =
     ["queued", "grading", "unknown", "graded", "needs_correction"].includes(
       status,

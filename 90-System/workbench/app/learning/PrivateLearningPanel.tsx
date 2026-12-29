@@ -403,6 +403,7 @@ function BoundPrivateLearningPanel({
       ? practiceRequestId
       : null;
   const [covered, setCovered] = useState<ReadonlySet<string> | null>(null);
+  const [readingCoverage, setReadingCoverage] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const selectionSource = useRef("");
   const quickRound = useRef(0);
@@ -628,6 +629,7 @@ function BoundPrivateLearningPanel({
     ]);
     let current = true;
     setInitialState("loading");
+    setReadingCoverage(false);
     setInitial(null);
     void (
       initialQuestionReader
@@ -636,17 +638,28 @@ function BoundPrivateLearningPanel({
     )
       .then(async (value) => {
         if (!current || signal.aborted) return;
+        if (value && checkRequest !== null) setReadingCoverage(true);
         const coverage =
           value && checkRequest !== null
-            ? await scope.client.coveredQuestions(value, signal).catch((error) => {
-                if (
-                  error instanceof LearningClientError &&
-                  ["AUTH_REQUIRED", "FORBIDDEN", "SOURCE_UNAVAILABLE"].includes(error.code)
-                ) throw error;
-                return null;
-              })
+            ? await scope.client
+                .coveredQuestions(value, signal)
+                .catch((error) => {
+                  if (
+                    error instanceof LearningClientError &&
+                    (error.status === 401 ||
+                      error.status === 403 ||
+                      [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "SOURCE_UNAVAILABLE",
+                      ].includes(error.code))
+                  )
+                    throw error;
+                  return null;
+                })
             : null;
         if (current && !signal.aborted) {
+          setReadingCoverage(false);
           setInitial(value);
           setCovered(coverage);
           setInitialState("ready");
@@ -666,7 +679,8 @@ function BoundPrivateLearningPanel({
           if (selectionSource.current !== identity) {
             selectionSource.current = identity;
             quickRound.current = 0;
-            const pool = coverage ? diagnosticQuestions(ids, coverage) : ids;
+            const pool =
+              checkRequest !== null ? diagnosticQuestions(ids, coverage) : ids;
             setSelected(quickQuestionSelection(pool, 3));
           }
         }
@@ -974,10 +988,9 @@ function BoundPrivateLearningPanel({
     });
     try {
       if (!route && operationRoute === "grade" && !scope.queue.hasConflict) {
-        const current =
-          scope.queue.hasPending
-            ? await scope.queue.confirmPendingGrade()
-            : session && (await scope.client.session(session.sessionId));
+        const current = scope.queue.hasPending
+          ? await scope.queue.confirmPendingGrade()
+          : session && (await scope.client.session(session.sessionId));
         if (scope.controller.signal.aborted) return;
         if (!current) {
           // A different job (including an earlier successful one) is not a
@@ -1730,11 +1743,7 @@ function BoundPrivateLearningPanel({
       }
       return "check";
     }
-    if (
-      status === "failed" ||
-      status === "unknown" ||
-      status === "cancelled"
-    )
+    if (status === "failed" || status === "unknown" || status === "cancelled")
       return "check";
     if (status === "graded") return "feedback";
     if (
@@ -1774,7 +1783,7 @@ function BoundPrivateLearningPanel({
   const available = initial?.questions.length ?? 0;
   const allQuestions = initial?.questions.map((q) => q.questionId) ?? [];
   const quickQuestions =
-    checkRequest !== null && covered
+    checkRequest !== null
       ? diagnosticQuestions(allQuestions, covered)
       : allQuestions;
   const resumePractice =
@@ -1815,8 +1824,24 @@ function BoundPrivateLearningPanel({
     !session &&
     !pending &&
     !writing
-  )
-    return null;
+  ) {
+    // The preparation card already has the source and cannot display
+    // failures that occur while checking this account's covered questions.
+    if (!readingCoverage || checkRequest === null) return null;
+    return initialState === "failed" ? (
+      <div role="alert" className="private-learning-panel">
+        <p>暂时无法核对这份资料的访问权限。请重新读取后再开始检测。</p>
+        <button type="button" onClick={() => setInitialRetry((n) => n + 1)}>
+          <ControlIcon icon={RefreshCw} />
+          重试读取检测进度
+        </button>
+      </div>
+    ) : (
+      <p role="status" className="learning-picker-status">
+        正在核对已检测的题目…
+      </p>
+    );
+  }
   return (
     <section
       id="personal-practice"
@@ -2022,7 +2047,10 @@ function BoundPrivateLearningPanel({
               {covered === null ? (
                 <>
                   检测进度暂未读到，可自选题目。
-                  <button type="button" onClick={() => setInitialRetry((n) => n + 1)}>
+                  <button
+                    type="button"
+                    onClick={() => setInitialRetry((n) => n + 1)}
+                  >
                     <ControlIcon icon={RefreshCw} />
                     重试读取检测进度
                   </button>
@@ -2135,7 +2163,11 @@ function BoundPrivateLearningPanel({
             <DisclosureSummary>
               已选 {selected.length} 题 · 查看题目
             </DisclosureSummary>
-            <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
+            <p>
+              {checkRequest === null
+                ? "快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。"
+                : "可勾选本轮要检测的题目，已检测的题目也可以重练。"}
+            </p>
             <p role="status">
               本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
             </p>

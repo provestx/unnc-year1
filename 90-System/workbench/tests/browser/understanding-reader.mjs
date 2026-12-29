@@ -140,15 +140,53 @@ test(
       .locator(".understanding-excerpt")
       .getByText(/已选择：Cholesterol/)
       .waitFor();
-    const reopen = async (readingPage) => {
+    const reopen = async (readingPage, offline = false) => {
       page.once("dialog", (dialog) => dialog.accept());
       await button("关闭资料操作").click();
+      if (offline) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.route("**/materials/original?*", (route) =>
+          route.fulfill({ status: 503, body: "unavailable" }),
+        );
+      }
       await page
         .getByRole("button")
         .filter({ hasText: file.filename })
         .first()
         .click();
       await button("帮我理解").click();
+      if (offline) {
+        const preview = page.locator(".material-understanding-reader");
+        const retry = preview.getByRole("button", { name: "重新读取" });
+        await preview
+          .getByRole("alert")
+          .filter({ hasText: "原文件读取失败" })
+          .waitFor();
+        assert.equal(
+          await preview.getByText("读取中", { exact: true }).count(),
+          0,
+        );
+        assert.ok(
+          await unobscured(retry),
+          "retry is exposed before scrolling on mobile",
+        );
+        assert.equal(
+          await question.inputValue(),
+          "我正在看第 4 页，讲的是什么？",
+        );
+        assert.equal(
+          await send.isEnabled(),
+          true,
+          "verified text is still usable",
+        );
+        await capture("mobile-unavailable");
+        await page.unroute("**/materials/original?*");
+        await retry.click();
+        await pageText.waitFor();
+        assert.equal(await preview.getByRole("alert").count(), 0);
+        await capture("mobile-recovered");
+        await page.setViewportSize({ width: 1512, height: 727 });
+      }
       await page.getByText(readingPage + " / 12", { exact: true }).waitFor();
       await page
         .locator(".understanding-excerpt")
@@ -165,7 +203,7 @@ test(
       assert.equal(await send.isEnabled(), true);
       assert.equal(posts.length, 0);
     };
-    await reopen(4);
+    await reopen(4, true);
     await button("固定这段原文").click();
     await jump(7);
     await reopen(7);

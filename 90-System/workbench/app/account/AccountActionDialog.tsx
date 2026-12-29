@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/dialog";
 import { PROTECTED_RESET_USERNAMES } from "@/lib/protected-reset-usernames.mjs";
 import { isStudyOrigin } from "@/lib/study-sites.mjs";
-import "../short-form-cards.css";
 
 const actions = {
   binding: {

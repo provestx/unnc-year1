@@ -95,7 +95,10 @@ test(
     await page.unroute("**/auth/me");
     await page.getByRole("region", { name: "学习日历", exact: true }).waitFor();
     await page
-      .getByRole("button", { name: /Synthetic first paint task/ })
+      .getByRole("button", {
+        name: "Synthetic first paint task 打开",
+        exact: true,
+      })
       .waitFor();
     await page.getByText("继续位置：第 2/2 题", { exact: true }).waitFor();
     assert.equal(held, true);

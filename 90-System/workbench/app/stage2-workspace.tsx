@@ -2732,6 +2732,9 @@ function WorkspaceSession({
                         type="button"
                         disabled={locked}
                         aria-label={item.displayName ?? item.filename}
+                        data-guide-material={
+                          launch.ready ? undefined : item.materialVersionId
+                        }
                         aria-haspopup="dialog"
                         onClick={() =>
                           onMaterial
@@ -2769,7 +2772,9 @@ function WorkspaceSession({
                         onPractice &&
                         canUsePrivateLearning(principal) && (
                           <Button
-                            data-guide-material={item.materialVersionId}
+                            data-guide-material={
+                              launch.ready ? item.materialVersionId : undefined
+                            }
                             className="material-direct-practice"
                             disabled={locked || !launch.ready}
                             title={launch.reason}

@@ -166,6 +166,69 @@ try {
     });
     await context.close();
   }
+  for (const permanent of [true, false]) {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    });
+    const seen = [];
+    await ctx.route("**/api/local/v2/learning/history", (r) =>
+      r.fulfill({ contentType: "application/json", body: emptyHistory }),
+    );
+    await ctx.route("**/api/local/v2/learning/tutorial-completion", (r) => {
+      const post = r.request().method() === "POST";
+      if (post) {
+        seen.push(r.request().postDataJSON().sessionId);
+        if (seen.length === 1)
+          return r.fulfill({
+            status: permanent ? 422 : 503,
+            json: {
+              contractVersion: "unnc-stage2-v1",
+              error: {
+                code: permanent ? "INVALID_INPUT" : "UNAVAILABLE",
+                retryable: !permanent,
+              },
+            },
+          });
+      }
+      return r.fulfill({
+        json: { contractVersion: "unnc-stage2-v1", complete: post },
+      });
+    });
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.locator(".first-practice-heading").waitFor();
+    await page.evaluate(() =>
+      window.guideCompletion.report({
+        ready: true,
+        phase: "complete",
+        latestGraded: true,
+      }),
+    );
+    if (permanent) {
+      const retry = page.getByRole("button", { name: "重新同步" });
+      await retry.waitFor();
+      await page.evaluate(() => {
+        window.guideCompletion.setPage("today");
+        window.guideCompletion.nextUpload();
+      });
+      await page.waitForTimeout(10500);
+      assert.equal(
+        seen.length,
+        1,
+        "permanent rejection must not schedule another POST",
+      );
+      await retry.click();
+    } else {
+      await page.getByRole("button", { name: "知道了" }).click();
+    }
+    await page.locator(".first-use-guide").waitFor({ state: "detached" });
+    assert.deepEqual(
+      seen,
+      Array(2).fill("33333333-3333-4333-8333-333333333333"),
+    );
+    results.push({ permanent, retainedSession: true, postCount: seen.length });
+    await ctx.close();
+  }
   const missingProof = await browser.newContext({
     viewport: { width: 390, height: 844 },
   });

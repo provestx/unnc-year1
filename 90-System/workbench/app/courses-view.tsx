@@ -51,7 +51,6 @@ import { AccountTasksView } from "./tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
 import "./material-directory.css";
-import "./short-form-cards.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { CoursePreferencesPanel } from "./intake/CoursePreferencesPanel";
 import type { CoursePreference } from "../lib/materials/course-preferences-client";

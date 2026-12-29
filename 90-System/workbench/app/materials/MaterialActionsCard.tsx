@@ -347,7 +347,10 @@ export function MaterialActionsCard({
         // Release the focus trap before restoring the course row. A navigation
         // action may have already placed focus on its destination instead.
         event.preventDefault();
-        if (document.activeElement === document.body && entry.current?.isConnected)
+        if (
+          document.activeElement === document.body &&
+          entry.current?.isConnected
+        )
           entry.current.focus({ preventScroll: true });
       }}
     >
@@ -362,6 +365,7 @@ export function MaterialActionsCard({
             /\.pdf$/i.test(material.filename)) ||
           undefined
         }
+        role="dialog"
         aria-modal="true"
         onFocusCapture={(event) => {
           // FocusScope uses preventScroll when looping. Reveal the other end

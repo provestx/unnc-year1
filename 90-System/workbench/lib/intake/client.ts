@@ -416,6 +416,7 @@ export function createIntakeClient(
     fetch?: typeof fetch;
     csrfToken?: string;
     accountId?: string;
+    includeUploadReceipts?: boolean;
   } = {},
 ): IntakeClient {
   const fetcher = options.fetch ?? fetch;
@@ -432,7 +433,8 @@ export function createIntakeClient(
       headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
     if (path.startsWith("queue?")) {
       headers.set(QUEUE_BATCH_HEADER, "1");
-      if (options.accountId) headers.set(QUEUE_RECEIPTS_HEADER, "1");
+      if (options.accountId && options.includeUploadReceipts)
+        headers.set(QUEUE_RECEIPTS_HEADER, "1");
     }
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);

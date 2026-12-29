@@ -43,7 +43,15 @@ let browser, server, origin;
 before(async () => {
   await build({
     stdin: {
-      contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{BackgroundIntakeUploadProvider,useBackgroundIntakeUploads}from'./hooks/use-background-intake-uploads';import{BackgroundUploadList}from'./app/intake/BackgroundUploadList';import{ProcessingQueue}from'./app/intake/ProcessingQueue';const ids=${JSON.stringify(ids)},key='background-intake:'+ids.account;window.storageWrites=0;const originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===key)window.storageWrites++;return originalSet.call(this,k,v)};if(!sessionStorage.getItem(key))sessionStorage.setItem(key,JSON.stringify({trackedLocalId:ids.local,entries:[${JSON.stringify(entry)}],confirmations:[]}));function Probe(){const b=useBackgroundIntakeUploads();window.background=b;const[serverIds,setServerIds]=useState(location.search.includes('other')?[ids.other]:[ids.intake]);window.setServerIds=(next)=>{history.replaceState(null,'',next.includes(ids.intake)?'/':'/?other=1');setServerIds(next)};return location.search.includes('queue')?<ProcessingQueue principal={{kind:'account',accountId:ids.account,dataOwner:ids.account,username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'}} csrfToken='synthetic' courses={[{courseId:ids.course,academicYear:'2026-2027',term:'semester_1',name:'Synthetic course',code:'SYN',aliases:[]}]} targetIntakeId={ids.local} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}} onProtectionChange={()=>{}}/>:<BackgroundUploadList serverIntakeIds={serverIds} onOpen={()=>{}}/>}createRoot(document.getElementById('root')).render(<BackgroundIntakeUploadProvider accountId={ids.account} csrfToken='synthetic'><Probe/></BackgroundIntakeUploadProvider>);`,
+      contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{BackgroundIntakeUploadProvider,useBackgroundIntakeUploads}from'./hooks/use-background-intake-uploads';import{BackgroundUploadList}from'./app/intake/BackgroundUploadList';import{ProcessingQueue}from'./app/intake/ProcessingQueue';const ids=${JSON.stringify(ids)},key='background-intake:'+ids.account;window.storageWrites=0;const originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===key)window.storageWrites++;return originalSet.call(this,k,v)};if(!sessionStorage.getItem(key))sessionStorage.setItem(key,JSON.stringify({trackedLocalId:ids.local,entries:[${JSON.stringify(entry)}],confirmations:[]}));function Probe(){const b=useBackgroundIntakeUploads();window.background=b;const[serverIds,setServerIds]=useState(location.search.includes('other')?[ids.other]:[ids.intake]);window.setServerIds=(next)=>{history.replaceState(null,'',next.includes(ids.intake)?'/':'/?other=1');setServerIds(next)};return location.search.includes('queue')?<ProcessingQueue principal={{kind:'account',accountId:ids.account,dataOwner:ids.account,username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'}} csrfToken='synthetic' courses={[{courseId:ids.course,academicYear:'2026-2027',term:'semester_1',name:'Synthetic course',code:'SYN',aliases:[]}]} targetIntakeId={ids.local} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}} onProtectionChange={()=>{}}/>:<BackgroundUploadList serverIntakeIds={serverIds} onOpen={()=>{}}/>}
+import {ViewReadCacheProvider} from './hooks/use-retained-state';
+createRoot(document.getElementById('root')).render(
+  <ViewReadCacheProvider scope={ids.account} accountId={ids.account}>
+    <BackgroundIntakeUploadProvider accountId={ids.account} csrfToken='synthetic'>
+      <Probe/>
+    </BackgroundIntakeUploadProvider>
+  </ViewReadCacheProvider>,
+);`,
       resolveDir: app,
       loader: "tsx",
     },
@@ -281,6 +289,95 @@ test("unobserved accepted upload remains reachable until its first server queue 
   } finally {
     await context.close();
   }
+});
+
+test("only a validated queue GET can recover a lost upload receipt, never a retained row", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const cachedKey = "unnc:device-result:v2:" + ids.account + ":queue:page";
+  const server = {
+    contractVersion: "unnc-stage2-v1",
+    items: [
+      {
+        intakeId: ids.intake,
+        filename: entry.filename,
+        courseId: ids.course,
+        courseName: "Synthetic course",
+        generateExercises: false,
+        uploadedAt: "2026-10-28T00:00:00Z",
+        updatedAt: "2026-10-28T00:00:01Z",
+        state: "archived",
+        stage: null,
+        errorCode: null,
+        materialVersionId: ids.material,
+        reviewRequired: false,
+        uploadReceipt: { accountId: ids.account, operationId: ids.operation },
+      },
+    ],
+    nextCursor: null,
+  };
+  await page.addInitScript(
+    ({ ids, entry, server, cachedKey }) => {
+      const pending = { ...entry, phase: "unknown", outcomeUnconfirmed: true };
+      delete pending.intakeId;
+      sessionStorage.setItem(
+        "background-intake:" + ids.account,
+        JSON.stringify({
+          trackedLocalId: ids.local,
+          entries: [pending],
+          confirmations: [],
+        }),
+      );
+      localStorage.setItem(
+        cachedKey,
+        JSON.stringify({
+          accountId: ids.account,
+          key: "queue:page",
+          savedAt: Date.now(),
+          value: server,
+        }),
+      );
+    },
+    { ids, entry, server, cachedKey },
+  );
+  let offline = true;
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") writes.push(request.url());
+  });
+  await page.route("**/intake/queue?*", async (route) => {
+    assert.equal(route.request().headers()["x-workbench-queue-receipts"], "1");
+    return offline
+      ? route.fulfill({ status: 503, body: "unavailable" })
+      : route.fulfill({ json: server });
+  });
+  await page.goto(origin + "/?queue=1");
+  await page
+    .getByText(/队列读取失败/)
+    .first()
+    .waitFor();
+  await page.locator("[data-guide-intake]").waitFor();
+  const local = page.locator("[data-background-upload]");
+  assert.equal(await local.count(), 1);
+  assert.equal(
+    await page.evaluate((id) => window.background.get(id).intakeId, ids.local),
+    undefined,
+  );
+  offline = false;
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await local.waitFor({ state: "detached" });
+  assert.equal(await page.locator("[data-guide-intake]").count(), 1);
+  assert.equal(
+    await page.evaluate((id) => window.background.get(id).intakeId, ids.local),
+    ids.intake,
+  );
+  const stored = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    cachedKey,
+  );
+  assert.equal(stored.value.items[0].uploadReceipt, undefined);
+  assert.deepEqual(writes, []);
 });
 
 test("out-of-window local target remains reachable after server detail acknowledgment and reload", async () => {

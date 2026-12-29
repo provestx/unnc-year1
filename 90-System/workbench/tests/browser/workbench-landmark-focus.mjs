@@ -51,7 +51,7 @@ try {
     const go = async (name, pathname) => {
       if (width < 768)
         await page
-          .getByRole("button", { name: "切换导航", exact: true })
+          .getByRole("button", { name: "打开导航", exact: true })
           .click();
       await page
         .locator('[aria-label="主要导航"]')

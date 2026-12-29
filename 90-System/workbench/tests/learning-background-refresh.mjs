@@ -616,7 +616,10 @@ test("a late grade receipt navigates only while the answering page is still visi
     await pending;
     assert.equal(f.context.session.job.operationId, operationId);
     assert.equal(queue.hasPending, false);
-    assert.deepEqual(reports, visible ? [[session.sessionId, session, operationId]] : []);
+    assert.deepEqual(
+      reports,
+      visible ? [[session.sessionId, session, operationId]] : [],
+    );
     f.call("history").resolve();
   }
 });

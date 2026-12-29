@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Actual Workbench React tree and clients, synthetic loopback HTTP responses.
 // This verifies UI wiring; configured Worker/R2/model acceptance is separate.
@@ -34,10 +35,28 @@ await build({
   format: "iife",
   jsx: "automatic",
   alias: { "@": app },
-  loader: { ".css": "css" },
+  loader: {
+    ".css": "css",
+    ".svg": "dataurl",
+    ".woff": "dataurl",
+    ".woff2": "dataurl",
+  },
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
+    {
+      name: "pdfjs-cmaps",
+      setup(build) {
+        const plugin = pdfjsCmapsPlugin();
+        build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+          path: "pdfjs-cmaps",
+          namespace: "cmaps",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+          contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+        }));
+      },
+    },
     {
       name: "synthetic-public-metadata",
       setup(api) {
@@ -621,11 +640,16 @@ for (const role of ["user", "platform_owner"]) {
         ),
       true,
     );
-    const generation = upload.getByRole("checkbox", { name: /识别扫描页文字与整理资料/ });
+    const generation = upload.getByRole("checkbox", {
+      name: /识别扫描页文字与整理资料/,
+    });
     assert.equal(await generation.isChecked(), false);
     if (role === "platform_owner") await generation.check();
     await page
-      .getByRole("button", { name: /^(直接保存到课程|上传并识别|上传并加入队列)$/, exact: true })
+      .getByRole("button", {
+        name: /^(直接保存到课程|上传并识别|上传并加入队列)$/,
+        exact: true,
+      })
       .click();
     await upload
       .getByText("上传已接收，可在处理队列查看当前结果。", { exact: true })

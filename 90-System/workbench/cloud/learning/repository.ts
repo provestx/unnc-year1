@@ -1096,7 +1096,12 @@ export class D1LearningRepository implements LearningRepository {
                OR length(trim(json_extract(a.value,'$.text')))>0)
            LIMIT 101`,
         )
-        .bind(ownerId, source.materialVersionId, source.setId, source.setRevision)
+        .bind(
+          ownerId,
+          source.materialVersionId,
+          source.setId,
+          source.setRevision,
+        )
         .all<{ question_id: string }>(),
     );
     if (!result.success || result.results.length > 100) throw unavailable();

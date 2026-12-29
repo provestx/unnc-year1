@@ -13,7 +13,6 @@ import {
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type { Task } from "@/lib/workbench-types";
-import "../short-form-cards.css";
 import { TaskScheduleDate } from "./TaskScheduleDate";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 

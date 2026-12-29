@@ -2769,14 +2769,20 @@ export class PrivateLearningService {
       ),
     };
   }
-  async readQuestionCoverage(principal: TrustedPrincipal, materialVersionId: string) {
+  async readQuestionCoverage(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+  ) {
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    uuid.parse(materialVersionId);
+    parse(uuid, materialVersionId);
     const { repository, materials } = this.deps;
     if (!repository.coveredQuestionIds || !materials.learningSourceMetadata)
       throw new LearningError("UNAVAILABLE", 503);
-    const source = await materials.learningSourceMetadata(principal, materialVersionId);
+    const source = await materials.learningSourceMetadata(
+      principal,
+      materialVersionId,
+    );
     const set = initialSetSchema.safeParse(source?.initialQuestions);
     if (
       !source?.availability.available ||
@@ -2792,12 +2798,16 @@ export class PrivateLearningService {
       setId: set.data.setId,
       setRevision: set.data.revision,
     };
-    const covered = new Set(await repository.coveredQuestionIds(ownerId, target));
+    const covered = new Set(
+      await repository.coveredQuestionIds(ownerId, target),
+    );
     await withLiveIdentityRead(() => this.actor(principal));
     return {
       ownerId,
       ...target,
-      questionIds: set.data.questions.map((q) => q.questionId).filter((id) => covered.has(id)),
+      questionIds: set.data.questions
+        .map((q) => q.questionId)
+        .filter((id) => covered.has(id)),
     };
   }
   async readHistory(

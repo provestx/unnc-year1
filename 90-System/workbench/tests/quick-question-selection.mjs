@@ -7,6 +7,8 @@ import {
 
 test("diagnostic shortcuts finish uncovered questions before offering repeats", () => {
   const ids = ["1", "2", "3", "4", "5", "6", "7"];
+  assert.deepEqual(diagnosticQuestions(ids, null), []);
+  assert.deepEqual(diagnosticQuestions(ids, new Set()), ids);
   const covered = new Set(select(ids, 3));
   const remaining = diagnosticQuestions(ids, covered);
   assert.deepEqual(remaining, ["2", "4", "6", "7"]);

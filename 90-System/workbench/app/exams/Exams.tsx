@@ -318,16 +318,19 @@ export default function Exams({
     "exam:plan-edits:" + owner,
     [],
   );
-  const rememberPlan = useCallback((draft: EditedPlan) => {
-    saveEdits((current) =>
-      [
-        draft,
-        ...current.filter(
-          (item) => item.id !== draft.id || item.goal !== draft.goal,
-        ),
-      ].slice(0, 24),
-    );
-  }, [saveEdits]);
+  const rememberPlan = useCallback(
+    (draft: EditedPlan) => {
+      saveEdits((current) =>
+        [
+          draft,
+          ...current.filter(
+            (item) => item.id !== draft.id || item.goal !== draft.goal,
+          ),
+        ].slice(0, 24),
+      );
+    },
+    [saveEdits],
+  );
   const last = edits.find((e) => e.key === selectionKey(input));
   const customRanges = useRef(
     new Map<string, { from?: number; to?: number }>(),
@@ -846,7 +849,9 @@ export default function Exams({
     ? input.goal
     : (edits.find((e) => e.id === batch?.id)?.goal ?? "reference");
   const matchingEdits = batch
-    ? edits.filter((e) => e.key === selectionKey(batch.input) && e.goal === goal)
+    ? edits.filter(
+        (e) => e.key === selectionKey(batch.input) && e.goal === goal,
+      )
     : [];
   // Reopening a saved analysis always prefers that batch's edits. Only
   // a new analysis of the same selection inherits the previous settings.

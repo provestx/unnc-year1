@@ -6,7 +6,6 @@ import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
 import { useStartReview } from "./useStartReview";
 import { actionPendingProps } from "../../lib/action-feedback";
-import "./review-surface.css";
 export function ReviewLinkedTaskStart({
   accountId,
   csrfToken,

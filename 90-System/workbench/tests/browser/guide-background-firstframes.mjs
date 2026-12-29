@@ -166,20 +166,24 @@ test(
     );
     holdUpload = true;
     await upload
+      .getByRole("checkbox", { name: /识别扫描页文字与整理资料/ })
+      .check();
+    await upload
       .getByRole("button", { name: "上传并识别", exact: true })
       .click();
-    await upload
-      .getByRole("heading", { name: "正在上传", exact: true })
+    await upload.waitFor({ state: "detached" });
+    await page
+      .getByRole("button", { name: "查看处理进度", exact: true })
       .waitFor();
     assert.equal(
-      await upload
-        .getByRole("button", { name: "继续上传资料", exact: true })
+      await page
+        .getByRole("button", { name: "上传资料", exact: true })
         .isEnabled(),
       true,
     );
     assert.equal(
-      await upload
-        .getByRole("button", { name: "进入处理队列页面", exact: true })
+      await page
+        .getByRole("button", { name: "查看处理进度", exact: true })
         .isEnabled(),
       true,
     );
@@ -189,9 +193,6 @@ test(
         .includes('name="courseId"\r\n\r\n' + courseId + "\r\n"),
       "background transfer preserves inherited course",
     );
-    await page
-      .getByRole("button", { name: "关闭上传卡片", exact: true })
-      .click();
     assert.equal(new URL(page.url()).pathname, "/courses");
     await guide
       .getByRole("heading", { name: "正在上传这份资料", exact: true })
@@ -207,7 +208,7 @@ test(
     assert.match(saved.uploadLocalId, /^local:/);
     assert.equal(saved.intakeId, undefined);
     assert.equal(saved.sessionId, undefined);
-    await page.getByRole("link", { name: "今天", exact: true }).click();
+    await page.locator('.studio-nav-tab[aria-label="今天"]').first().click();
     assert.equal(new URL(page.url()).pathname, "/");
     await guide
       .getByRole("heading", { name: "正在上传这份资料", exact: true })
@@ -245,7 +246,7 @@ test(
       )
       .waitFor({ timeout: 30000 });
     await until(
-      async () => (await guide.getAttribute("data-guide-step")) === "4",
+      async () => (await guide.getAttribute("data-guide-step")) === "3",
     );
     await shots("04-background-archive-confirmed");
     checks.push(

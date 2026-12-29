@@ -144,6 +144,10 @@ import {
   isLimitedPrivateGet,
   runLimited,
 } from "@/lib/private-get-limiter";
+// Shared style-only imports belong to the entry. Splitting them between
+// lazy panels made RSC preload non-existent JavaScript chunks.
+import "./short-form-cards.css";
+import "./learning/review-surface.css";
 import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
