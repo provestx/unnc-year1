@@ -31,6 +31,25 @@ export function patchConfig({
   )
     throw new Error("Explicit 1.0 binding opt-in required");
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  // Never carry stale producers or consumers into a generated configuration.
+  // Reject the input without rewriting it, even with the legacy R2 opt-in.
+  for (const section of [config, ...Object.values(config.env ?? {})]) {
+    const { queues } = section;
+    if (
+      (queues !== undefined &&
+        (!queues ||
+          typeof queues !== "object" ||
+          Array.isArray(queues) ||
+          Object.entries(queues).some(
+            ([key, value]) =>
+              !["producers", "consumers"].includes(key) ||
+              !Array.isArray(value) ||
+              value.length !== 0,
+          ))) ||
+      section.unsafe?.bindings?.some((binding) => binding.type === "queue")
+    )
+      throw new Error("Cloudflare Queues must remain empty");
+  }
   config.account_id = "b47e61f0f5f8d4c78c85f941a07ffa50";
   config.name = "unncstudy-workbench";
   config.assets = {

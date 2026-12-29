@@ -35,7 +35,13 @@
 - 文件 Worker `unncstudy-inscpvp` 的 `FILES` 使用同名 R2 桶。`inscpvp-device` 仅在原站浏览器中使用，不放进链接或日志。
 - 模型沿用 `MODEL_PROVIDER=deepseek`。`EMAIL` 允许的发件地址和 `EMAIL_FROM` 都保持 `noreply@unncstudy.online`，`EMAIL_VERIFICATION_ENABLED` 沿用生产设置。根域可访问不代表新发件身份已获验证。不要用历史邮件发布模式改变模型或验证状态。原有密钥通过安全配置继承，仓库和日志中不填写密钥值。
 
-主站完整配置的路由清单仅包含两个自定义域名和一条旧路由。完整部署前还须逐项核对生产绑定，不能假定原始构建产物已包含线上所有绑定。文件服务的两组路径由独立 Worker 管理。新域的线上路由限定 HTTPS，旧域线上路由保留原有协议范围。主站常规发版不重写这些路由，也不执行 Cron 同步。
+主站完整配置的路由清单仅包含两个自定义域名和一条旧路由。生成器遇到队列生产者或消费者时会停止写入。文件服务的两组路径由独立 Worker 管理。新域的线上路由限定 HTTPS，旧域线上路由保留原有协议范围。主站常规发版不重写这些路由，也不执行 Cron 同步。
+
+### 已停用的直部署
+
+`npm run publish-cloud -- --code-only --yes` 在读取快照、构建、获取租约和执行迁移前退出。即使设置 `UNNC_APPROVE_1_0_BINDINGS=true` 也不能启用直部署。普通代码发布使用下方的 `Publish site` 或 `npm run deploy:quick`，两者选一。
+
+不要将 `dist/server/wrangler.json` 直接用于生产部署。原始构建缺少邮件、两个资料桶、三个大文件容器、浏览器和版本元数据绑定，历史参数只能补齐两个资料桶。构建中只有 `v1-routine-fire` 迁移，线上已到 `v4-large-image`。Wrangler 离线检查通过不能证明这些绑定和迁移与现网一致。
 
 ## 发布与检查
 

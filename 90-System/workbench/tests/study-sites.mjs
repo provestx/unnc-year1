@@ -105,6 +105,29 @@ test("full deployment retains the two apex domains and an zone route with no sch
       assert.deepEqual(read(configPath), config);
     }
   }
+  const empty = { producers: [], consumers: [] };
+  assert.deepEqual(patch(actual, { queues: empty }).queues, empty);
+  const producer = { binding: "OLD_QUEUE", queue: "old" };
+  const consumer = { queue: "old" };
+  for (const stale of [
+    { queues: { producers: [producer] } },
+    { queues: { consumers: [consumer] } },
+    { queues: { producers: {}, consumers: [] } },
+    { queues: [producer] },
+    { queues: null },
+    { env: { production: { queues: { consumers: [consumer] } } } },
+    { unsafe: { bindings: [{ type: "queue", name: "OLD_QUEUE" }] } },
+  ]) {
+    const original = { ...base, ...stale };
+    for (const approve1_0Bindings of [false, true]) {
+      writeFileSync(configPath, JSON.stringify(original));
+      assert.throws(
+        () => patchConfig({ configPath, settingsPath, approve1_0Bindings }),
+        /Queues must remain empty/,
+      );
+      assert.deepEqual(read(configPath), original);
+    }
+  }
   assert.deepEqual(patch({ domain: "candidate.invalid" }).routes, [
     { pattern: "candidate.invalid", custom_domain: true },
   ]);

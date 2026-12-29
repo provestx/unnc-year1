@@ -1,7 +1,7 @@
 // 发布到 salistudy.com，保留旧域 unncstudy.online。
 //   node scripts/publish-cloud.mjs                 只列出与上次发布的差异，不上传
 //   node scripts/publish-cloud.mjs --yes           已停用：不再导入本地学习目录
-//   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照
+//   旧版 --code-only --yes 直部署已停用。普通代码发布使用 npm run deploy:quick。
 import fs from 'node:fs';
 import { createReviewedMigrationRunner } from './production-migration-ledger.mjs';
 import { loadReviewedMigrationExecution } from './reviewed-migration-execution.mjs';
@@ -29,6 +29,13 @@ const args = process.argv.slice(2),
   yes = args.includes('--yes'),
   codeOnly = args.includes('--code-only'),
   retainProductionAssets = args.includes('--retain-production-assets');
+// A raw build lacks production bindings and the current DO migration history.
+// Reject direct deployment before snapshot reads, builds, leases or migrations.
+// The separately reviewed retained operator below has its own strict CLI gate.
+const directPublishDisabled =
+  '旧版 --code-only 直部署已停用。请使用 Publish site（release_kind=code）或 npm run deploy:quick，继承现有绑定和私有资产。';
+if (yes && codeOnly && !retainProductionAssets)
+  throw new Error(directPublishDisabled);
 const approve1_0Bindings = process.env.UNNC_APPROVE_1_0_BINDINGS === 'true';
 let reviewedStage2Promise;
 function reviewedStage2ForPublish() {
@@ -364,7 +371,7 @@ if (codeOnly) {
       '）的资料与快照。',
   );
   if (!yes) {
-    console.log('确认后加 --yes 执行。');
+    console.log(directPublishDisabled);
     process.exit(0);
   }
   const kept = backupPrivate(true);
