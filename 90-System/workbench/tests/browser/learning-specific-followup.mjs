@@ -1431,8 +1431,9 @@ test("today resumes a guided correction instead of treating the answered questio
   try {
     await f.page.getByRole("button", { name: "home", exact: true }).click();
     await f.page.getByRole("button", { name: /继续补答/ }).waitFor();
-    await f.page.locator("summary").filter({ hasText: "改选本次学习" }).click();
-    await f.page.getByText("当前追问仍需补答。", { exact: false }).waitFor();
+    const bookmark = f.page.locator(".today-continuation");
+    await bookmark.getByText("错题追问", { exact: true }).waitFor();
+    await bookmark.getByText("已批改 · 待补答", { exact: true }).waitFor();
     await f.page.getByRole("button", { name: /继续补答/ }).click();
     assert.deepEqual(await f.page.evaluate(() => window.__continued), {
       id: drillId,
@@ -2262,10 +2263,9 @@ test("active followup can return directly to its report while preserving a local
     const input = page.getByRole("textbox", { name: "我的作答", exact: true });
     await input.fill("SYNTHETIC_DIRECT_RETURN_DRAFT");
     await page
-      .getByText(
-        "草稿仅保留在本标签页，最长 24 小时，可能因数量或存储限制提前清除；尚未保存到云端。",
-        { exact: true },
-      )
+      .getByText("草稿仅在此标签页临时保留，最长 24 小时，请及时保存。", {
+        exact: true,
+      })
       .waitFor();
     const exit = page
       .locator(".followup-focus-header")
@@ -3916,10 +3916,9 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     const input = page.getByRole("textbox", { name: "我的作答", exact: true });
     await input.fill("SYNTHETIC_LOCAL_DRAFT");
     await page
-      .getByText(
-        "草稿仅保留在本标签页，最长 24 小时，可能因数量或存储限制提前清除；尚未保存到云端。",
-        { exact: true },
-      )
+      .getByText("草稿仅在此标签页临时保留，最长 24 小时，请及时保存。", {
+        exact: true,
+      })
       .waitFor();
     await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(

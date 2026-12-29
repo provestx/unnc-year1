@@ -2199,10 +2199,12 @@ function WorkspaceSession({
               <>
                 <details className="practice-source-summary">
                   <DisclosureSummary>
-                    当前资料：
-                    {previewLibraryItem?.displayName ??
-                      previewLibraryItem?.filename}{" "}
-                    · 更换
+                    <span>
+                      当前资料：
+                      {previewLibraryItem?.displayName ??
+                        previewLibraryItem?.filename}
+                    </span>
+                    <span className="practice-source-change">更换</span>
                   </DisclosureSummary>
                   <p className="practice-current-course">
                     当前课程：{previewCourseName ?? "未指定课程"}

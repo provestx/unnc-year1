@@ -71,7 +71,7 @@ async function visibleEditor(mode) {
 try {
   await fixture.login(page, "provest");
   const source = await fixture.seedLearning(page.context());
-  await nav("回忆练习");
+  await nav("日常回忆与错题");
   await page.locator(".practice-mode-guide").waitFor();
   if (await page.locator("[data-preferred-practice-source]").count()) {
     assert.equal(
@@ -122,15 +122,16 @@ try {
   await button("清空搜索").click();
   assert.equal(await journal.inputValue(), "");
   assert.ok(await journal.evaluate((el) => el === document.activeElement));
-  assert.equal(await button("删除记录").isVisible(), false);
+  const archive = card.getByRole("button", { name: "移入回收站", exact: true });
+  assert.equal(await archive.isVisible(), false);
   await card.locator(".history-more summary").click();
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await button("删除记录").click();
+  await archive.click();
+  await button("保留练习").click();
   assert.equal(await cards.count(), 1);
-  page.once("dialog", (dialog) => dialog.accept());
-  await button("删除记录").click();
+  await archive.click();
+  await button("确认移入回收站").click();
   await cards.first().waitFor({ state: "hidden" });
-  await page.getByLabel("显示已删除记录").check();
+  await page.getByLabel("显示回收站记录").check();
   await card.locator(".learning-history-open").click();
   await button("恢复练习").click();
   await card.locator(".history-more").waitFor();

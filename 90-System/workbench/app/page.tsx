@@ -2980,8 +2980,14 @@ function WorkbenchContent() {
                             : "")
               }
             >
+              {/* The public notice stays mounted while a learner's account is
+                  confirmed. Only the owner has a private maintenance editor. */}
               <SiteMaintenance
-                key={stage2ScopeKey}
+                key={
+                  stage2?.principal.role === "platform_owner"
+                    ? stage2ScopeKey
+                    : "public"
+                }
                 courseScope={
                   stage2?.principal.kind === "account"
                     ? {

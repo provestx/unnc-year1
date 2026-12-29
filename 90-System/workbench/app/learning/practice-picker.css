@@ -49,8 +49,19 @@
   overflow-wrap: anywhere;
 }
 #workbench-main .practice-source-summary summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
   min-height: 44px;
+  padding-block: 8px;
+  font-size: 14px;
+  line-height: 1.55;
   cursor: pointer;
+}
+#workbench-main .practice-source-change {
+  color: var(--academic-primary);
+  font-weight: 600;
+  white-space: nowrap;
 }
 #workbench-main .practice-preferred-source p {
   margin: 0 0 8px;
