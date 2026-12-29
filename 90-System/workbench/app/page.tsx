@@ -1043,7 +1043,6 @@ function WorkbenchContent() {
   // is copied into the URL or between account scopes.
   const [taskIntent, setTaskIntent] = useState<{
     manageId?: string;
-    title?: string;
     review: boolean;
     due: string;
     courseId: string;
@@ -1064,19 +1063,12 @@ function WorkbenchContent() {
     data.taskSync?.authority === "website" &&
     data.taskSync.schemaReady &&
     !data.readWarnings?.some((w) => w.area === "device-cache")
-      ? (
-          due: string,
-          courseId = "",
-          review = false,
-          manageId?: string,
-          title?: string,
-        ) => {
+      ? (due: string, courseId = "", review = false, manageId?: string) => {
           flushSync(() =>
             setTaskIntent({
               scope: uploadScopeKey,
               id: crypto.randomUUID(),
               manageId,
-              title,
               review,
               due,
               courseId,
@@ -3495,30 +3487,6 @@ function WorkbenchContent() {
                           accountSession.modelProvider ?? "站内 AI",
                         )}
                         initialCourse={location.course}
-                        tasks={data.tasks}
-                        today={data.today}
-                        onPlanTask={
-                          beginTask
-                            ? (due, courseId, title) =>
-                                beginTask(
-                                  due,
-                                  courseId,
-                                  false,
-                                  undefined,
-                                  title,
-                                )
-                            : undefined
-                        }
-                        onPractice={(courseId, mid) =>
-                          openNativePractice(
-                            undefined,
-                            "recall",
-                            mid,
-                            false,
-                            courseId,
-                            "recall",
-                          )
-                        }
                         onCourseChange={(course) =>
                           navigate({ view: "exams", course }, true, false)
                         }

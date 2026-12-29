@@ -30,7 +30,6 @@ import {
   type Client,
   type Preview,
 } from "./client";
-import { SprintPreview, type SprintActions } from "./SprintPreview";
 import { Selection } from "./Selection";
 import {
   examDrafts,
@@ -278,7 +277,7 @@ function PreviewSheet({
   );
 }
 
-type Props = SprintActions & {
+type Props = {
   owner: string;
   csrf: string;
   provider: string;
@@ -291,10 +290,6 @@ export default function Exams({
   csrf,
   provider,
   initialCourse,
-  onPlanTask,
-  tasks,
-  today,
-  onPractice,
   onCourseChange,
   onCourses,
 }: Props) {
@@ -1167,21 +1162,6 @@ export default function Exams({
               ))}
             </select>
           </div>
-          {course && today && (
-            <SprintPreview
-              key={course}
-              owner={owner}
-              course={course}
-              title={title}
-              today={today}
-              files={files}
-              tasks={tasks}
-              selected={input.sources}
-              disabled={busy || !!error}
-              onPractice={onPractice}
-              onPlanTask={onPlanTask}
-            />
-          )}
           <div className="exam-grid exam-selection">
             <Selection
               key={course + input.mode}
@@ -1197,9 +1177,6 @@ export default function Exams({
               filter={filter}
               change={changeSelection}
               choosePages={choosePages}
-              onPractice={
-                onPractice ? (mid) => onPractice(course, mid) : undefined
-              }
               onCourses={() => onCourses(course)}
               preview={(button, id) => {
                 previewTrigger.current = button;

@@ -589,38 +589,3 @@
     margin-block: 0;
   }
 }
-.review-comparison {
-  padding: 8px 12px;
-  min-width: 0;
-  border: 1px solid var(--academic-ice-border, #c8d8ec);
-  background: var(--academic-ice, #edf3fa);
-  border-radius: 10px;
-}
-.review-comparison summary {
-  cursor: pointer;
-  min-height: 44px;
-  padding-block: 10px;
-  font-weight: 600;
-}
-.review-comparison > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.review-comparison section {
-  padding: 12px;
-  background: var(--academic-surface, #fdfdfb);
-  min-width: 0;
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-.review-comparison section p {
-  margin: 8px 0;
-  white-space: pre-wrap;
-  overflow-x: auto;
-}
-.review-comparison h4 {
-  font-weight: 650;
-  color: var(--academic-primary, #193d5b);
-}

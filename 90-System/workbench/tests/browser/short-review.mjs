@@ -8,7 +8,6 @@ import { startNativeFixture } from "./native-fixture.mjs";
 
 const fixture = await startNativeFixture({
   usernames: ["native_alice"],
-  exams: true,
   questionCount: 4,
   reviewSuggestions: true,
 });
@@ -179,10 +178,7 @@ try {
   await button("继续下一题").waitFor();
   await visit("/practice/reports/" + firstId);
   await button("继续下一题").waitFor();
-  await page.locator(".review-comparison summary").click();
-  await page.getByRole("heading", { name: "上次 · 不会" }).waitFor();
-  await page.getByRole("heading", { name: "这次 · 不会" }).waitFor();
-  await capture("compare");
+  await capture("next");
   await button("继续下一题").click();
   await button("第 1 题选择不会").waitFor();
   const secondId = new URL(page.url()).searchParams.get("psid");
@@ -218,56 +214,13 @@ try {
   }
   assert.equal(writes.filter((p) => p.endsWith("/arrange-review")).length, 2);
   console.log(
-    "PASS today, linked review, comparison, next question, resume on refresh, both tasks completed",
+    "PASS today, linked review, next question, resume on refresh, both tasks completed",
   );
-  await visit("/exams");
-  const course = page.getByLabel("考试课程", { exact: true });
-  await course.waitFor();
-  if (
-    (await course.inputValue()) !==
-    seed.confirmationInput.classification.courseId
-  )
-    await course.selectOption(seed.confirmationInput.classification.courseId);
-  await page.locator(".exam-sprint>summary").click();
-  const plan = page.locator(".exam-sprint");
-  await plan.getByLabel("每天可用时间").selectOption("15");
-  const available = plan.getByRole("checkbox");
-  assert.equal(await available.count(), 7);
-  await available.nth(2).uncheck();
-  await plan.getByText("休息日", { exact: true }).waitFor();
-  await plan.getByText(/未排入的建议 · 1 项/).waitFor();
-  for (const width of [320, 390, 1280]) {
-    await page.setViewportSize({ width, height: 844 });
-    await plan.scrollIntoViewIfNeeded();
-    await capture("sprint-" + width);
-  }
-  await page.getByRole("checkbox", { name: /Opportunity cost/ }).check();
-  await page.getByLabel("资料用途", { exact: true }).selectOption("course");
-  await button("用现有题练习").waitFor();
   assert.ok(
-    !writes.some(
-      (p) =>
-        p.endsWith("/exams") ||
-        p.endsWith("/tasks/save") ||
-        p.endsWith("/grade"),
-    ),
+    !writes.some((p) => p.endsWith("/grade") || p.endsWith("/tasks/save")),
   );
-  await button(/新增待办/, plan)
-    .first()
-    .click();
-  await page.waitForURL(/\/tasks/);
-  await page.waitForFunction(() =>
-    Array.from(document.querySelectorAll("input,textarea")).some((el) =>
-      el.value.includes("复测上次没答出的题"),
-    ),
-  );
-  assert.ok(!writes.some((p) => p.endsWith("/tasks/save")));
-  await capture("task-draft");
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  console.log(
-    "PASS 7-day preview, rest day, no writes without explicit save, existing-question fallback",
-  );
 } catch (error) {
   console.log("FAILED", String(error).slice(0, 400), errors, external);
   console.log((await page.locator("body").innerText()).slice(0, 1850));

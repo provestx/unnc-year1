@@ -24,7 +24,8 @@ const { outputFiles } = await build({
     import {useState} from 'react';
     import {ReviewOverview} from './app/learning/ReviewSchedule';
     const answers=${JSON.stringify(answers)};
-    if(location.search)for(const a of answers)a.kind="dont_know";
+    if(location.search==="?correct")for(const a of answers){a.condition="independent";a.grade={verdict:"correct"}}
+    else if(location.search && location.search!=="?pending")for(const a of answers)a.kind="dont_know";
     function App(){
       const [revision,refresh]=useState(0);
       return <ReviewOverview accountId="${accountId}" sessionId="${sessionId}" materialVersionId="${materialVersionId}" csrfToken="test"
@@ -51,6 +52,7 @@ try {
   const posts = [],
     saved = new Set();
   let reject = true;
+  let grading = "pending";
   const groups = new Map();
   const receipts = new Map();
   let lost = false,
@@ -84,7 +86,10 @@ try {
     if (path.endsWith("/review-results"))
       return json({
         results: answers.map(({ answerId }, index) => ({
-          state: index === 2 ? "pending" : "ready",
+          state:
+            grading === "pending" || (grading === "mixed" && index === 2)
+              ? "pending"
+              : "ready",
           answerId,
           date,
           reason: "Synthetic",
@@ -145,8 +150,26 @@ try {
     }
     return route.abort();
   });
-  await page.goto("http://127.0.0.1/");
+  await page.goto("http://127.0.0.1/?pending");
+  const waiting = page.getByRole("button", {
+    name: "安排下次复测",
+    exact: true,
+  });
+  await waiting.waitFor();
+  assert.ok(await waiting.isDisabled());
+  await page.getByText(/出分后自动生成复测建议/).waitFor();
+  assert.equal(await page.locator(".review-arrange-all").count(), 0);
+  grading = "correct";
+  await page.goto("http://127.0.0.1/?correct");
   const arrange = page.getByRole("button", { name: /^安排本轮剩余 \d+ 题$/ });
+  await arrange.waitFor();
+  assert.equal(await page.locator(".short-review-start").count(), 0);
+  assert.equal(posts.length, 0);
+  console.log(
+    "PASS pending grades defer review, fully correct answers hide short review without writes",
+  );
+  grading = "mixed";
+  await page.goto("http://127.0.0.1/");
   await arrange.waitFor();
   await arrange.evaluate((b) => {
     b.click();

@@ -1040,6 +1040,20 @@ export function ReviewOverview({
           onLater={onLater}
         />
       )}
+      {!next &&
+        !progress &&
+        !batch.pending &&
+        !showShort &&
+        results?.some((row) => row.state === "pending") && (
+          <div className="short-review-next">
+            <button type="button" className="short-review-start" disabled>
+              安排下次复测
+            </button>
+            <p role="status">
+              批改中，出分后自动生成复测建议。可先点题号回看原题和出处。
+            </p>
+          </div>
+        )}
       {showShort && (
         <div className="short-review-box">
           <div className="short-review-caption">

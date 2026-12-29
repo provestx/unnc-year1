@@ -26,7 +26,6 @@ import {
 import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ListPagination } from "../list-pagination";
-import { ReviewComparison } from "./ReviewComparison";
 import { ReviewSchedule, ReviewOverview } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
@@ -1809,28 +1808,6 @@ export function GradingReportPage({
                               </p>
                             )}
                           </section>
-                          {report.reviewOrigin &&
-                            state === "ready" &&
-                            !historicalMode &&
-                            !report.readOnly &&
-                            report.state === "active" &&
-                            report.mode === "recall" &&
-                            report.materialVersionId &&
-                            !newer &&
-                            answer &&
-                            (answer.kind === "dont_know" ||
-                              (hasConfirmedGrade(answer) &&
-                                !failedFor(answer))) && (
-                              <ReviewComparison
-                                key={report.sessionId + report.revision}
-                                accountId={accountId}
-                                csrfToken={csrfToken}
-                                material={report.materialVersionId}
-                                origin={report.reviewOrigin}
-                                question={question}
-                                answer={answer}
-                              />
-                            )}
                           {newer && (
                             <p className="report-unavailable">
                               {question.answers.at(-1)?.kind === "dont_know"
