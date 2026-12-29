@@ -1,9 +1,71 @@
 import test from "node:test";
+import { verifySiteOrigins } from "../scripts/verify-study-origins.mjs";
 import assert from "node:assert/strict";
 import {
   deployQuick,
   rangeBrowserPreparationFromEnv,
 } from "../scripts/deploy-quick.mjs";
+
+const publicResponse = (commit) =>
+  Response.json({ commit }, { headers: { "x-workbench-commit": commit } });
+
+test("dual-origin verification rejects redirects, different builds and stale version headers", async () => {
+  const sha = "a".repeat(40);
+  const other = "b".repeat(40);
+  await assert.rejects(
+    verifySiteOrigins(async (url) =>
+      url === "https://unncstudy.online/"
+        ? new Response(null, { status: 302 })
+        : publicResponse(sha),
+    ),
+    /HTTP 302/,
+  );
+  await assert.rejects(
+    verifySiteOrigins(async (url) =>
+      publicResponse(url.startsWith("https://salistudy.com/") ? sha : other),
+    ),
+    /identity mismatch/,
+  );
+  await assert.rejects(
+    verifySiteOrigins(async () => publicResponse(other), sha),
+    /identity mismatch/,
+  );
+  await assert.rejects(
+    verifySiteOrigins(async () => Response.json({ commit: sha })),
+    /identity mismatch/,
+  );
+  assert.equal(await verifySiteOrigins(async () => publicResponse(sha)), 200);
+});
+
+test("a new redirect at either legacy site blocks release, including one to the primary site", async () => {
+  for (const domain of ["unncstudy.online", "an.unncstudy.online"]) {
+    for (const path of ["/", "/api/public/app-version"]) {
+      await assert.rejects(
+        verifySiteOrigins(async (url, options) => {
+          assert.equal(options.redirect, "manual");
+          assert.equal(options.credentials, "omit");
+          return url === "https://" + domain + path
+            ? Response.redirect("https://salistudy.com" + path, 307)
+            : publicResponse("a".repeat(40));
+        }),
+        /HTTP 307|Version unavailable/,
+      );
+    }
+  }
+});
+test("only anonymous reads repeat while the new version propagates", async () => {
+  const sha = "a".repeat(40);
+  let reads = 0;
+  assert.equal(
+    await verifySiteOrigins(async (_url, options) => {
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.method, "GET");
+      return publicResponse(++reads <= 2 ? "b".repeat(40) : sha);
+    }, sha),
+    200,
+  );
+  assert.equal(reads, 8);
+});
 
 test("quick deployment retains the active version's assets and checks the homepage", async () => {
   const calls = [];
@@ -38,10 +100,11 @@ test("quick deployment retains the active version's assets and checks the homepa
       assert.equal(id, "new");
       calls.push("select");
     },
-    request: async (url) => {
-      assert.equal(url, "https://unncstudy.online/");
-      calls.push("homepage");
-      return { status: 200 };
+    request: async (url, options) => {
+      assert.equal(options.redirect, "manual");
+      assert.equal(options.credentials, "omit");
+      calls.push(url);
+      return publicResponse("a".repeat(40));
     },
   });
   assert.deepEqual(calls, [
@@ -53,7 +116,12 @@ test("quick deployment retains the active version's assets and checks the homepa
     "upload",
     "assert",
     "select",
-    "homepage",
+    "https://salistudy.com/",
+    "https://salistudy.com/api/public/app-version",
+    "https://unncstudy.online/",
+    "https://unncstudy.online/api/public/app-version",
+    "https://an.unncstudy.online/",
+    "https://an.unncstudy.online/api/public/app-version",
     "release",
   ]);
   assert.deepEqual(result, { version: "new", homepageStatus: 200 });
@@ -136,7 +204,7 @@ test("explicit range browser preparation is passed to retained upload without en
       return "new";
     },
     select: async () => {},
-    request: async () => ({ status: 200 }),
+    request: async () => publicResponse("a".repeat(40)),
   });
   assert.equal(seen.prepareRangeBrowser, true);
 });
@@ -205,7 +273,7 @@ test("unverified live release requires matching active version before migration 
       selected = true;
       calls.push("select");
     },
-    request: async () => ({ status: 200 }),
+    request: async () => publicResponse("b".repeat(40)),
   });
   assert.equal(saved[0].checkpointPayload, record);
   assert.equal(saved[0].status, "selecting");
@@ -243,7 +311,7 @@ test("interrupted unverified selection is reconciled only if the recorded target
     migrate: async () => actions.push("migrate"),
     upload: async () => actions.push("upload"),
     select: async () => actions.push("select"),
-    request: async () => ({ status: 200 }),
+    request: async () => publicResponse("b".repeat(40)),
   };
   await assert.rejects(deployQuick(options), /outcome unconfirmed/);
   assert.deepEqual(actions, ["acquire", "assert", "release"]);

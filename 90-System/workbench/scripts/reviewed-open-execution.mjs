@@ -1,3 +1,4 @@
+import { versionEndpoint } from "../lib/study-sites.mjs";
 // Explicit post-publish operator command. Importing performs no remote action.
 // Wrangler owns authentication; this code never opens credential/session files.
 import fs from "node:fs";
@@ -144,16 +145,13 @@ export async function verifyDeployedProductionForOpen({
       closed();
   // Public app-version is the existing read-only build endpoint. Opening does
   // not revisit registration/reset forms or create authentication form tokens.
-  const response = await fetchImpl(
-    "https://unncstudy.online/api/public/app-version",
-    {
-      method: "GET",
-      credentials: "omit",
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-    },
-  );
+  const response = await fetchImpl(versionEndpoint, {
+    method: "GET",
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
   if (
     response?.status !== 200 ||
     response.headers.get("X-Workbench-Version") !== expectedVersion ||

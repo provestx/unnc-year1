@@ -3,7 +3,7 @@ import { HUB_MODULES, UNNC_CAMPUS_LINKS } from "@/lib/hub/registry";
 import "./hub.css";
 
 export const metadata: Metadata = {
-  title: "UNNCStudy · 公共工具箱",
+  title: "SaliStudy · 公共工具箱",
   description: "面向 UNNC 学生的公开资料导航与实用工具，免登录即用。",
 };
 
@@ -13,9 +13,9 @@ export default function UnncHubPage() {
       <header className="hub-header">
         <span className="hub-brand">
           <span className="hub-brand-mark" aria-hidden="true">
-            U
+            S
           </span>
-          <span>UNNCStudy</span>
+          <span>SaliStudy</span>
         </span>
         <nav className="hub-nav" aria-label="公开工具箱导航">
           <a className="hub-nav-link hub-nav-primary" href="/today">
@@ -85,7 +85,7 @@ export default function UnncHubPage() {
       </main>
 
       <footer className="hub-footer">
-        UNNCStudy 公共工具箱 · 免登录使用 · 个人课程与 AI 练习请登录学习工作台。
+        SaliStudy 公共工具箱 · 免登录使用 · 个人课程与 AI 练习请登录学习工作台。
       </footer>
     </div>
   );

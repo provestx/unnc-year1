@@ -50,7 +50,16 @@ test("retained version upload refuses container provisioning before touching con
     let invoked = false;
     await assert.rejects(
       serializeRetained({
-        active: { version: { resources: { bindings: structure } } },
+        active: {
+          version: {
+            resources: {
+              bindings: [
+                ...structure,
+                { name: "GRADER_API_KEY", type: "secret_text" },
+              ],
+            },
+          },
+        },
         sha,
         configPath,
         async run() {

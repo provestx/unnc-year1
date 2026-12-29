@@ -1,3 +1,4 @@
+import { isStudyOrigin } from "../study-sites.mjs";
 import { acceptRangeCandidate } from "./range-candidate-acceptance";
 
 type Options = {
@@ -123,7 +124,7 @@ export function startRuntimeAcceptance(input: Options) {
   });
   void (async () => {
     try {
-      if (location.origin !== "https://unncstudy.online") throw Error("origin");
+      if (!isStudyOrigin(location.origin)) throw Error("origin");
       const me = await fetch("/auth/me", {
         credentials: "same-origin",
         cache: "no-store",

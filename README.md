@@ -1,8 +1,8 @@
-# UNNCStudy — 线上网站工程仓库
+# SaliStudy — 线上网站工程仓库
 
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-生产入口：**https://unncstudy.online**  
+SaliStudy 主入口为 **https://salistudy.com**，保留 https://unncstudy.online 兼容旧书签和已有会话。
 项目规则唯一入口：[AGENTS.md](AGENTS.md) ｜ 使用与生命周期指南：[system-guide.md](system-guide.md) ｜ 视觉设计契约：[DESIGN.md](90-System/workbench/DESIGN.md)
 
 本仓库已收敛为以**线上网站工程**为核心的标准结构。真实运行与发布根目录位于 **`90-System/workbench/`**，基于 **Next.js / React + Vite（vinext）+ Cloudflare Workers + D1 + R2**。

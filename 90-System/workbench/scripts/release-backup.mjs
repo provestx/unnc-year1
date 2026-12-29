@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 export const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
 export const workerName = "unncstudy-workbench";
 export const databaseId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
-export const productionOrigin = "https://unncstudy.online";
+export { primaryOrigin as productionOrigin } from "../lib/study-sites.mjs";
 export class ReleaseOperationError extends Error {}
 // Provider messages may contain arbitrary account information or credentials.
 // Return only fixed, non-identifying terms, never a message substring or value.

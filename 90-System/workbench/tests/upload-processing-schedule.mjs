@@ -14,7 +14,7 @@ const env = {
 };
 const old = ["30,50 14 * * *", "10 15 * * *"],
   minute = "* * * * *";
-const publicUrl = "https://unncstudy.online/api/public/app-version";
+const publicUrl = "https://salistudy.com/api/public/app-version";
 const cfUrl =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/schedules";
 const json = (body) => ({ status: 200, ok: true, json: async () => body });
@@ -153,6 +153,33 @@ test("ordinary workflow retires completed schedule triggers and preserves the ma
     workflow,
     /upload-processing-schedule|upload-processing-schedule ==/,
   );
+  // The current code path has no schedule operation or maintenance toggle.
+  // Retain the fail-closed checks for the former workflow if it is restored.
+  const ordinary = workflow.slice(
+    workflow.indexOf("  publish:\n"),
+    workflow.indexOf("  large-health:\n"),
+  );
+  if (ordinary.includes("run: npm run deploy:quick")) {
+    assert.match(ordinary, /inputs\.release_kind == 'code'/);
+    assert.doesNotMatch(
+      ordinary,
+      /release-1-1\.mjs|release-maintenance-setting|continue-on-error/,
+    );
+    const quick = fs.readFileSync(
+      new URL("../scripts/deploy-quick.mjs", import.meta.url),
+      "utf8",
+    );
+    assert.match(quick, /await verifySiteOrigins\(fetch\)/);
+    assert.match(
+      quick,
+      /await select\(id, config\);\s*const homepageStatus = await verifySiteOrigins\(request, sha\)/,
+    );
+    assert.doesNotMatch(
+      quick,
+      /release-maintenance-setting|upload-processing-schedule/,
+    );
+    return;
+  }
   const release = workflow.indexOf("run: node scripts/release-1-1.mjs\n");
   assert.ok(release > workflow.indexOf("run: node scripts/release-backup.mjs"));
   const close = workflow.slice(

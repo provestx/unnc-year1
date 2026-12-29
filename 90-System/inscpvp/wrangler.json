@@ -13,11 +13,19 @@
   "preview_urls": false,
   "routes": [
     {
-      "pattern": "unncstudy.online/public/inscpvp",
+      "pattern": "https://salistudy.com/public/inscpvp",
+      "zone_name": "salistudy.com"
+    },
+    {
+      "pattern": "https://salistudy.com/public/inscpvp/*",
+      "zone_name": "salistudy.com"
+    },
+    {
+      "pattern": "https://unncstudy.online/public/inscpvp",
       "zone_name": "unncstudy.online"
     },
     {
-      "pattern": "unncstudy.online/public/inscpvp/*",
+      "pattern": "https://unncstudy.online/public/inscpvp/*",
       "zone_name": "unncstudy.online"
     }
   ],

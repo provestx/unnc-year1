@@ -203,6 +203,7 @@ async function check(file, part) {
   });
   try {
     const doc = await job.promise;
+    assert.equal((await doc.getMetadata()).info.Author, "SaliStudy");
     let equations = 0,
       tablePages = 0;
     const text = [];
@@ -224,7 +225,7 @@ async function check(file, part) {
           .replace(/\s+/gu, "");
       assert.match(
         region((y) => y > 795),
-        /UNNCStudy\/Independentpractice/,
+        /SaliStudy\/Independentpractice/,
       );
       const footer = region((y) => y < 48);
       assert.ok(

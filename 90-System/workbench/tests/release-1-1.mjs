@@ -807,6 +807,27 @@ const missingCandidate = () =>
   });
 test("real Wrangler serialization retains assets and inherits every existing binding without four-addition logic", async (t) => {
   const { active, configPath, names } = retainedUploadFixture(t);
+  const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  config.routes = ["salistudy.com", "unncstudy.online"].map((pattern) => ({
+    pattern,
+    custom_domain: true,
+  }));
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  const currentEmail = [
+    {
+      name: "EMAIL",
+      type: "send_email",
+      allowed_sender_addresses: ["noreply@unncstudy.online"],
+    },
+    {
+      name: "EMAIL_FROM",
+      type: "plain_text",
+      text: "noreply@unncstudy.online",
+    },
+    { name: "EMAIL_VERIFICATION_ENABLED", type: "plain_text", text: "true" },
+  ];
+  active.version.resources.bindings.push(...currentEmail);
+  names.push(...currentEmail.map((r) => r.name));
   const calls = [],
     logs = [],
     waits = [];
@@ -846,6 +867,8 @@ test("real Wrangler serialization retains assets and inherits every existing bin
       const metadata = JSON.parse(form.get("metadata"));
       assert.equal(metadata.keep_assets, true);
       assert.equal(metadata.assets.config.run_worker_first, true);
+      assert.equal(Object.hasOwn(metadata, "routes"), false);
+      assert.equal(Object.hasOwn(metadata, "triggers"), false);
       assert.deepEqual(metadata.bindings, [
         ...names
           .filter((name) => !Object.hasOwn(releaseVariables, name))

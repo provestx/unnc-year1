@@ -118,7 +118,7 @@ export async function createPaper(
     bufferPages: true,
     info: {
       Title: title,
-      Author: "UNNCStudy",
+      Author: "SaliStudy",
       Subject: "Independent study materials",
     },
   });
@@ -510,7 +510,7 @@ export class Paper {
     const { count } = this.doc.bufferedPageRange();
     for (let i = 0; i < count; i++) {
       this.doc.switchToPage(i);
-      this.label("UNNCStudy    /    Independent practice", left, 28, 185, 9);
+      this.label("SaliStudy    /    Independent practice", left, 28, 185, 9);
       this.label(this.header, left + 197, 28, width - 197, 9, false, "right");
       this.rule(46, width, left, 0.5);
       this.rule(794, width, left, 0.5);

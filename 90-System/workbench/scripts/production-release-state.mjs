@@ -1,3 +1,4 @@
+import { versionEndpoint } from "../lib/study-sites.mjs";
 import { validStateVersion } from "./release-version.mjs";
 // Read-only production metadata guard. ASSETS binding metadata does not prove
 // retained asset bytes or routing: that requires the separate keep_assets path.
@@ -12,7 +13,7 @@ const workerName = "unncstudy-workbench";
 const databaseId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
 const apiRoot = `https://api.cloudflare.com/client/v4/accounts/${accountId}`;
 const workerPath = `/workers/scripts/${workerName}`;
-const publicUrl = "https://unncstudy.online/api/public/app-version";
+const publicUrl = versionEndpoint;
 const snapshotSql =
   "SELECT payload FROM workbench_snapshot WHERE id='personal'";
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;

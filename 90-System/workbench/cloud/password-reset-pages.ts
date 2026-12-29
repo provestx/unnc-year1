@@ -45,8 +45,8 @@ function page(
   wide = false,
 ) {
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · UNNC 学习工作台</title>${script ? `<script nonce="${escapeHtml(nonce)}">${script}</script>` : ""}<style>${styles}</style></head>
-<body><main${wide ? ' class="wide"' : ""}><small>UNNC · YOUR STUDY SPACE</small>${content}</main></body></html>`;
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · SaliStudy</title>${script ? `<script nonce="${escapeHtml(nonce)}">${script}</script>` : ""}<style>${styles}</style></head>
+<body><main${wide ? ' class="wide"' : ""}><small>SaliStudy · YOUR STUDY SPACE</small>${content}</main></body></html>`;
 }
 
 export function renderResetPage({

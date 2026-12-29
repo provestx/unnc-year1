@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { Miniflare, NoOpLog } from "miniflare";
+import { workerCmaps } from "./fixtures/worker-cmaps.mjs";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 import {
   hashPassword,
@@ -33,6 +34,7 @@ await build({
     sourcefile: "synthetic-reset-worker.mjs",
   },
   outfile: bundle,
+  plugins: [workerCmaps],
   bundle: true,
   platform: "neutral",
   format: "esm",
@@ -116,6 +118,21 @@ beforeEach(async () => {
       .map((query) => DB.prepare(query)),
   );
   assert.ok(accessResults.every((result) => result.success === true));
+  // The live session reader now joins the profile and grant tables.
+  const identityTables = fs
+    .readFileSync(
+      path.join(app, "cloud/migrations/0006-stage2-identity-audit.sql"),
+      "utf8",
+    )
+    .replace(/^\s*--.*$/gm, "")
+    .split(";")
+    .map((row) => row.trim())
+    .filter(Boolean);
+  assert.ok(
+    (await DB.batch(identityTables.map((sql) => DB.prepare(sql)))).every(
+      (result) => result.success,
+    ),
+  );
   const emailMigration = fs
     .readFileSync(
       path.join(app, "cloud/migrations/0016-email-verification.sql"),

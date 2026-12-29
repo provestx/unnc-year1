@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { Miniflare, NoOpLog } from "miniflare";
 import { chromium } from "playwright";
-import { pdfjsCmapsPlugin } from "../build/pdfjs-cmaps-plugin.mjs";
+import { workerCmaps } from "./fixtures/worker-cmaps.mjs";
 import { hashPassword, tokenHash } from "../cloud/account-crypto.mjs";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
@@ -18,17 +18,6 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
-// Bundle the same packed CMaps as production. The Node fallback needs
-// filesystem access that the isolated Worker does not have.
-const cmaps = pdfjsCmapsPlugin();
-const workerCmaps = {
-  name: cmaps.name,
-  setup(builder) {
-    builder.onLoad({ filter: /[/\\]pdfjs-cmaps\.ts$/ }, () => ({
-      contents: cmaps.load(cmaps.resolveId("./pdfjs-cmaps")),
-    }));
-  },
-};
 const bundle = path.join(temp, "worker.mjs");
 await build({
   stdin: {
@@ -736,8 +725,45 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           String(Date.now() + 60000),
         ),
       );
-      await page.goto(origin + "/auth/invitation?from=chat");
+      const recoveryPage = await page.goto(
+        origin + "/auth/invitation?from=chat",
+      );
       await paste.waitFor();
+      // Intercept the entire new-origin page, including any subrequests. Only
+      // synthetic invitation data from the local Worker is used.
+      const formMarkup = await recoveryPage.text();
+      const migrated = await browser.newPage();
+      const seen = [];
+      await migrated.route("**/*", (route) => {
+        seen.push(route.request().url());
+        return route.request().url() === "https://salistudy.com/auth/invitation"
+          ? route.fulfill({ contentType: "text/html", body: formMarkup })
+          : route.abort();
+      });
+      for (const host of ["unncstudy.online", "an.unncstudy.online"]) {
+        await migrated.goto("https://salistudy.com/auth/invitation");
+        const full = browserInvite.href.replace(origin, "https://" + host);
+        const field = migrated.getByLabel("邀请链接或邀请码");
+        const value = migrated.locator("[name=invitation]");
+        for (const bad of [
+          full.replace(host, host + ".invalid"),
+          full.replace("https:", "http:"),
+          full.replace(host, "user@" + host),
+          full.replace("invitation#", "invitation?token=invalid#"),
+        ]) {
+          await field.fill(bad);
+          assert.equal(await value.inputValue(), "");
+        }
+        await field.fill(full);
+        assert.equal(
+          await value.inputValue(),
+          browserInvite.hash.slice("#invite=".length),
+        );
+      }
+      assert.ok(
+        seen.every((url) => url === "https://salistudy.com/auth/invitation"),
+      );
+      await migrated.close();
       await paste.fill(
         browserInvite.href.replace(origin, "https://other.invalid"),
       );

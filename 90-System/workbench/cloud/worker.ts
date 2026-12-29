@@ -1,3 +1,4 @@
+import { fileEntryRedirect } from "../lib/study-sites.mjs";
 import { isAppPage, isPublicPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
@@ -148,6 +149,8 @@ const implementation = {
           .WORKER_VERSION_METADATA?.id,
       );
     const url = new URL(request.url);
+    const fileEntry = fileEntryRedirect(url, request.method);
+    if (fileEntry) return respond(fileEntry);
     if (request.method === "GET" && url.pathname === "/practice/mastery") {
       url.pathname = "/practice/recall";
       url.searchParams.set("previous", "practice");

@@ -23,6 +23,8 @@ test("production email requires explicit complete configuration and calls only i
     { EMAIL_CODE_SECRET: undefined },
     { EMAIL_CODE_SECRET: "synthetic-fixture-configuration-secret" },
     { EMAIL_FROM: "sender@other.invalid" },
+    { EMAIL_FROM: "noreply@salistudy.com.invalid" },
+    { EMAIL_FROM: "other@salistudy.com" },
     { EMAIL: undefined },
     { ACCOUNT_PREVIEW: "isolated-local" },
   ])
@@ -35,11 +37,23 @@ test("production email requires explicit complete configuration and calls only i
   });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, "person@synthetic.invalid");
+  assert.equal(sent[0].subject, "SaliStudy 验证邮箱验证码");
+  assert.equal(sent[0].from, "noreply@unncstudy.online");
   assert.match(sent[0].text, /123456/);
   await assert.rejects(
     sender.send({ email: "x@invalid", code: "123456", purpose: "bind-email" }),
   );
   assert.equal(sent.length, 1);
+  await emailSender(
+    { ...env, EMAIL_FROM: "noreply@salistudy.com" },
+    new Request("https://salistudy.com/auth/reset"),
+  ).send({
+    email: "person@synthetic.invalid",
+    code: "123456",
+    purpose: "reset-password",
+  });
+  assert.equal(sent[1].subject, "SaliStudy 重置密码验证码");
+  assert.equal(sent[1].from, "noreply@salistudy.com");
   env.EMAIL.send = async () => {
     throw Error("synthetic unknown");
   };

@@ -645,13 +645,57 @@ test("provider notice follows selected model provider without exposing configura
   assert.equal(defaultMe.body.modelProvider, "DeepSeek");
 });
 
+test("all three study origins keep visitor navigation, private routes, Host cookies and CSRF local", async () => {
+  const old = "https://unncstudy.online";
+  const next = "https://salistudy.com";
+  for (const requestOrigin of [old, next, "https://an.unncstudy.online"]) {
+    const page = await call("/", { requestOrigin });
+    assert.equal(page.status, 200);
+    assert.match(page.text, /<title>SaliStudy ·/);
+    assert.equal(
+      page.text.includes('href="https://salistudy.com/" rel="noreferrer"'),
+      requestOrigin !== next,
+    );
+    assert.equal(page.headers.has("set-cookie"), false);
+    assert.equal(page.headers.has("access-control-allow-origin"), false);
+    const login = await call("/auth/login", { requestOrigin });
+    assert.equal(login.status, 200);
+    assert.match(login.text, /登录 · SaliStudy/);
+    assert.match(
+      login.headers.get("set-cookie"),
+      /__Host-workbench-csrf=.+Path=\/; HttpOnly; Secure; SameSite=Strict/,
+    );
+    assert.doesNotMatch(login.headers.get("set-cookie"), /domain=/i);
+    const denied = await call("/auth/login", {
+      requestOrigin,
+      method: "POST",
+      cookie: cookieValue(login, "__Host-workbench-csrf"),
+      body: new URLSearchParams({
+        csrfToken: csrfInput(login.text),
+      }).toString(),
+      headers: {
+        Origin: requestOrigin === old ? next : old,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    });
+    assert.equal(denied.status, 403);
+    assert.equal((await call("/auth/me", { requestOrigin })).status, 401);
+    const privateRoute = await call("/courses", { requestOrigin });
+    assert.equal(privateRoute.status, 303);
+    assert.equal(
+      privateRoute.headers.get("location"),
+      "/auth/login?returnTo=%2Fcourses",
+    );
+  }
+});
+
 test("visitor demo never creates account state or exposes private deep links or APIs", async () => {
   const before = sql.prepare("SELECT * FROM auth_form_tokens").all();
   const page = await call("/");
   assert.equal(page.status, 200);
   assert.match(page.text, /示例作答/);
   assert.match(page.text, /示例反馈/);
-  assert.match(page.text, /<header><strong>UNNCStudy<\/strong>/);
+  assert.match(page.text, /<header><strong>SaliStudy<\/strong>/);
   assert.doesNotMatch(
     page.text,
     /预设演示|data-demo-replay|data-demo-skip|<button/,

@@ -1,3 +1,4 @@
+import { legacySender, primarySender } from "../lib/study-sites.mjs";
 // Configuration checks disclose names, types and booleans only, never values.
 const publicEmailRelease =
   process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once";
@@ -131,7 +132,15 @@ export const requiredFlags = (
         ];
       }),
   );
-const emailSender = "noreply@unncstudy.online";
+// Email is migrated separately, after outbound verification. Never infer a
+// sender switch from the site domain, and never widen the sender allowlist.
+// A partially configured pair must never mix the two domains.
+function configuredSender(bindings) {
+  const from = bindings.find((row) => row.name === "EMAIL_FROM");
+  const mail = bindings.find((row) => row.name === "EMAIL");
+  const sender = from?.text ?? mail?.allowed_sender_addresses?.[0];
+  return sender === primarySender ? primarySender : legacySender;
+}
 export function bindingDeclarations(
   structure,
   {
@@ -183,6 +192,7 @@ export function bindingDeclarations(
         ))
     )
       throw new Error("A specific email test recipient is required");
+    const emailSender = configuredSender(structure);
     const email = structure.find((row) => row.name === "EMAIL");
     const from = structure.find((row) => row.name === "EMAIL_FROM");
     const enabled = structure.find(
@@ -306,6 +316,7 @@ export function candidateConfiguration(
   const from = candidate.resources.bindings.find(
     (row) => row.name === "EMAIL_FROM",
   );
+  const emailSender = configuredSender(before.resources.bindings);
   const emailCorrect =
     !addEmailBinding ||
     (email?.type === "send_email" &&
