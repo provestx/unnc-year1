@@ -127,3 +127,220 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+
+/* A short review is a selection within the existing report, not a new mode. */
+.short-review-box,
+.short-review-next {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 14px;
+  background: var(--academic-ice, #edf3fa);
+  border: 1px solid var(--academic-ice-border, #c8d8ec);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.short-review-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  justify-content: space-between;
+  color: var(--academic-ink, #152f47);
+}
+.short-review-caption span {
+  color: var(--academic-muted, #536675);
+  white-space: nowrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.short-review-targets {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+#workbench-main .short-review-targets button {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 6px;
+  padding: 6px 8px;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--academic-primary, #193d5b);
+  background: var(--academic-surface, #fdfdfb);
+  font-size: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--academic-ice-border, #c8d8ec);
+}
+.short-review-targets button span {
+  font-size: 12px;
+  color: var(--academic-muted, #536675);
+}
+#workbench-main .short-review-start,
+#workbench-main
+  .day-agenda
+  .short-review-card
+  article:first-of-type
+  button.short-review-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid transparent;
+  background: var(--academic-primary, #193d5b);
+  color: #fdfdfb;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 9px 14px;
+  white-space: normal;
+  scroll-margin-block: 84px;
+  transition: background-color 150ms ease;
+}
+#workbench-main .short-review-start {
+  width: 100%;
+}
+#workbench-main .short-review-start:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  #workbench-main .short-review-start:not(:disabled):hover,
+  #workbench-main
+    .day-agenda
+    .short-review-card
+    article:first-of-type
+    button.short-review-open:not(:disabled):hover {
+    background: #14334d;
+  }
+}
+#workbench-main .short-review-start:active:not(:disabled) {
+  background: #102d45;
+}
+#workbench-main .short-review-box p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+#workbench-main .review-whole {
+  padding-block: 4px 8px;
+  border-bottom: 1px solid var(--academic-border, #dcd7cb);
+}
+#workbench-main .review-whole .review-arrange-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  background: none;
+  border: 0;
+  color: var(--academic-primary, #193d5b);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 600;
+}
+#workbench-main .review-whole summary {
+  font-size: 13px;
+  padding: 10px 0;
+}
+#workbench-main .plan-receipt:has(.short-review-box) {
+  padding: 12px;
+}
+#workbench-main .plan-receipt .short-review-caption h3 {
+  font-size: 18px;
+}
+#workbench-main .short-review-next {
+  margin-block: 6px 12px;
+}
+#workbench-main .short-review-next > button {
+  min-height: 44px;
+  width: 100%;
+  justify-content: center;
+}
+#workbench-main .plan-receipt button:focus-visible,
+#workbench-main .short-review-next button:focus-visible {
+  outline: 2px solid var(--academic-primary, #193d5b);
+  outline-offset: 2px;
+}
+#workbench-main .grading-report-page[data-recorded] .report-status {
+  background: var(--academic-surface, #fdfdfb);
+  border-color: var(--academic-border, #dcd7cb);
+}
+#workbench-main
+  .grading-report-page[data-recorded]
+  .report-summary-actions
+  button {
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  padding: 5px 4px;
+  color: var(--academic-primary, #193d5b);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  width: auto;
+}
+#workbench-main .grading-report-page[data-recorded] .report-summary-actions {
+  margin-top: 0;
+}
+@media (max-width: 600px) {
+  #workbench-main .grading-report-page[data-recorded] .studio-flow-results {
+    display: none;
+  }
+  .short-review-box {
+    gap: 8px;
+    padding: 12px;
+  }
+}
+/* Keep the next action in view on compact phones even with the guide open. */
+@media (max-width: 600px) {
+  #workbench-main .studio-page .grading-report-page[data-recorded] {
+    & .report-header {
+      gap: 0 6px;
+      padding: 0;
+      margin-bottom: 4px;
+    }
+    & .report-header h2 {
+      flex-basis: calc(100% - 155px);
+    }
+    & .report-header .report-jump,
+    & .report-header button:has(.lucide-trash-2) {
+      padding-inline: 0;
+      margin: 0;
+      font-size: 13px;
+      min-height: 44px;
+    }
+    & .report-header .studio-flow-provenance:not([open]) {
+      flex-basis: auto;
+      order: 1;
+      margin-inline: auto;
+    }
+    & .report-header .studio-flow-provenance summary {
+      min-height: 44px;
+      gap: 3px;
+    }
+    & .report-header :is(.lucide-info, .lucide-trash-2) {
+      display: none;
+    }
+    & .report-status {
+      padding: 8px 12px 2px;
+      margin-bottom: 10px;
+    }
+    & .report-summary-count {
+      margin: 2px 0;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    & .report-reading .plan-receipt:has(.short-review-box) {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+  }
+}

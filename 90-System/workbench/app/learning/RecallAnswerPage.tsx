@@ -104,6 +104,7 @@ type Props = {
   allowInitialFocus?: () => boolean;
   onViewReport?: () => void;
   messages: ReactNode;
+  nextReview?: ReactNode;
   operationStatus?: string;
   operationAttention?: boolean;
   onSave: (
@@ -744,6 +745,13 @@ export function RecallAnswerPage(props: Props) {
         <p className="recall-theme-subtitle">{currentTheme.subtitle}</p>
       </header>
       {reviewConsequence}
+      {!dirty.length &&
+        !locked &&
+        !saving &&
+        !props.pending &&
+        !props.conflict &&
+        !afterSave &&
+        props.nextReview}
       <div
         className="recall-view-switch"
         aria-label="作答视图"

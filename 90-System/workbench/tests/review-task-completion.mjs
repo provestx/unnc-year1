@@ -729,3 +729,114 @@ test("Beijing midnight expires yesterday's suggestion but never shifts the saved
   assert.equal(advice.date, "2026-10-16");
   assert.equal(advice.scheduled, false);
 });
+
+test("short review keeps two independent links, guards dates and resumes only the live sibling", async (t) => {
+  const f = await setup(t);
+  const { alice, service } = f;
+  let receipt = await service.open(alice, {
+    operationId: crypto.randomUUID(),
+    source: selection,
+  });
+  for (const questionId of selection.questionIds) {
+    receipt = await service.saveAnswer(alice, {
+      ...mutation(receipt),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+      draft: true,
+    });
+  }
+  const { sessionId } = receipt;
+  const [first, second] = (await service.readSession(alice, sessionId)).answers;
+  const library = [
+    {
+      materialVersionId: selection.materialVersionId,
+      filename: "lesson.pdf",
+      courseId: null,
+    },
+  ];
+  const scope = { ownerId: alice.accountId, source: "provided" },
+    env = { DB: f.DB },
+    data = { courses: [], tasks: [] };
+  const prepare = (a, day = "2026-10-14", anchor = first.answerId) =>
+    service.prepareReviewTask(
+      alice,
+      {
+        operationId: crypto.randomUUID(),
+        sessionId,
+        answerId: a.answerId,
+        date: day,
+        shortReviewId: anchor,
+      },
+      library,
+    );
+  const save = async (a) => {
+    const plan = await prepare(a);
+    const result = await code.saveSiteTask(
+      env,
+      data,
+      plan.taskInput,
+      scope,
+      plan.options,
+    );
+    assert.equal(result.task.reviewLink.shortReviewId, first.answerId);
+    const replay = await code.readReviewTaskReceipt(env, scope, {
+      operationId: plan.taskInput.opId,
+      sessionId,
+      answerId: a.answerId,
+      date: "2026-10-14",
+    });
+    assert.deepEqual(replay.task.reviewLink, result.task.reviewLink);
+    return result.task;
+  };
+  const conflict = (promise) =>
+    assert.rejects(promise, (e) => e.code === "REVISION_CONFLICT");
+  await conflict(prepare(second));
+  await conflict(prepare(first, "2026-10-16"));
+  await save(first);
+  await conflict(prepare(second, "2026-10-14", crypto.randomUUID()));
+  const sibling = await save(second);
+  await conflict(prepare(second));
+  f.advance(1);
+  const basis = { sessionId, answerId: first.answerId };
+  const opened = await service.open(alice, {
+    operationId: opId(alice.accountId, basis),
+    source: { ...selection, questionIds: [first.questionId] },
+    mode: "recall",
+    reviewBasis: basis,
+  });
+  const state = () => service.readReviewResults(alice, opened.sessionId);
+  const draft = await service.saveAnswer(alice, {
+    ...mutation(opened),
+    questionId: first.questionId,
+    answer: "draft",
+    draft: true,
+  });
+  assert.ok(
+    (await state()).results.every((r) => !r.nextReview && r.round === "open"),
+  );
+  await service.saveAnswer(alice, {
+    ...mutation(draft),
+    questionId: first.questionId,
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const done = (await state()).results.at(-1);
+  assert.equal(done.round, "completed");
+  assert.deepEqual(done.nextReview, { sessionId, answerId: second.answerId });
+  await assert.rejects(service.readReviewResults(f.bob, opened.sessionId));
+  await code.saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: sibling.id,
+      baseVersion: sibling.version,
+      patch: { due: "2026-10-19" },
+    },
+    scope,
+  );
+  assert.ok((await state()).results.every((r) => !r.nextReview));
+});

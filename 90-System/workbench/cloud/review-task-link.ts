@@ -12,6 +12,8 @@ export const reviewTaskLinkSchema = z
     questionId: z.string().min(1).max(120),
     sessionId: uuid,
     answerId: uuid,
+    // Optional grouping only. The anchor is an actual answer in this round.
+    shortReviewId: uuid.optional(),
   })
   .strict();
 export type ReviewTaskLink = z.infer<typeof reviewTaskLinkSchema>;

@@ -775,6 +775,13 @@ export function TodayCalendar({
       {selected === today && calendar?.provenance && (
         <TodayAgenda
           rows={visibleItems}
+          attempts={
+            new Set(
+              eligibleReviews
+                .filter((item) => item.attemptOpen)
+                .map((item) => item.answerId),
+            )
+          }
           taskActions={taskActions}
           onEdit={
             onScheduleTask

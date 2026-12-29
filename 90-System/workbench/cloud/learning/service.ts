@@ -6,7 +6,11 @@ import {
   unpackUnderstandingFollowup,
   type UnderstandingContext,
 } from "../../lib/learning/understanding";
-import { hasConfirmedGrade } from "../../lib/learning/completion";
+import {
+  hasConfirmedGrade,
+  latestAnswers,
+} from "../../lib/learning/completion";
+import { shortReviewReason } from "../../lib/learning/short-review";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
@@ -2488,9 +2492,54 @@ export class PrivateLearningService {
         : t.completed
           ? ("completed" as const)
           : ("open" as const);
+    const group = roundTask?.reviewLink?.shortReviewId;
+    const due = taskDuePresentation(roundTask?.due)?.date;
+    // Resolve a sibling from the verified live plan. New obligations,
+    // cancelled items and tasks moved to a different day never qualify.
+    const next =
+      available &&
+      basis &&
+      group &&
+      due &&
+      due <= today &&
+      roundTask?.completed &&
+      !roundTask.archived &&
+      session.answers.some(
+        (a) =>
+          a.kind === "dont_know" || session.job?.answerIds.includes(a.answerId),
+      )
+        ? plan?.reviews.find(
+            (item) =>
+              item.sessionId === basis.sessionId &&
+              item.answerId !== basis.answerId &&
+              item.scheduled &&
+              item.scheduledDate === due &&
+              item.materialVersionId ===
+                session.source.selection.materialVersionId &&
+              tasks.some(
+                (t) =>
+                  !t.completed &&
+                  !t.archived &&
+                  (t.id ?? t.pageId) === item.taskId &&
+                  t.reviewLink?.sessionId === item.sessionId &&
+                  t.reviewLink.answerId === item.answerId &&
+                  t.reviewLink.shortReviewId === group,
+              ),
+          )
+        : undefined;
     const round =
       basis && snapshot
-        ? { round: roundTask ? status(roundTask) : ("unscheduled" as const) }
+        ? {
+            round: roundTask ? status(roundTask) : ("unscheduled" as const),
+            ...(next
+              ? {
+                  nextReview: {
+                    sessionId: next.sessionId,
+                    answerId: next.answerId,
+                  },
+                }
+              : {}),
+          }
         : {};
     return {
       results: session.answers.map((answer) => {
@@ -2549,6 +2598,13 @@ export class PrivateLearningService {
             ? `独立答对，建议间隔 ${item.intervalDays} 天`
             : item.reason,
           scheduled: item.scheduled,
+          ...(item.scheduled && item.taskId
+            ? {
+                shortReviewId: tasks.find(
+                  (t) => (t.id ?? t.pageId) === item.taskId,
+                )?.reviewLink?.shortReviewId,
+              }
+            : {}),
           ...(item.legacyStatus ? { legacyStatus: item.legacyStatus } : {}),
           ...(item.legacyTaskId ? { legacyTaskId: item.legacyTaskId } : {}),
           deferReason: item.deferReason,
@@ -2584,6 +2640,7 @@ export class PrivateLearningService {
           sessionId: uuid,
           answerId: uuid,
           date: z.string(),
+          shortReviewId: uuid.optional(),
         })
         .strict(),
       input,
@@ -2632,6 +2689,44 @@ export class PrivateLearningService {
       request.answerId,
     );
     const session = await this.readSession(principal, request.sessionId);
+    if (request.shortReviewId) {
+      const answer = latestAnswers(session).get(entry.questionId);
+      if (
+        !answer ||
+        answer.answerId !== request.answerId ||
+        !shortReviewReason(answer) ||
+        request.date !== entry.date
+      )
+        throw new LearningError("REVISION_CONFLICT", 409);
+      // The first answer anchors at most one companion. Never group by
+      // date/title alone or silently reuse a task that was edited elsewhere.
+      if (request.shortReviewId !== request.answerId) {
+        const members = taskSnapshot.state.tasks.filter(
+          (t) =>
+            t.reviewLink?.sessionId === request.sessionId &&
+            t.reviewLink.shortReviewId === request.shortReviewId,
+        );
+        const first = members[0];
+        if (
+          members.length !== 1 ||
+          first.reviewLink?.answerId !== request.shortReviewId ||
+          first.completed ||
+          first.archived ||
+          first.due !== request.date ||
+          first.reviewLink.materialVersionId !== selection.materialVersionId ||
+          first.reviewLink.setId !== selection.setId ||
+          first.reviewLink.setRevision !== selection.setRevision ||
+          !currentPlan.reviews.some(
+            (row) =>
+              row.sessionId === request.sessionId &&
+              row.answerId === request.shortReviewId &&
+              row.scheduled &&
+              row.scheduledDate === request.date,
+          )
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+      }
+    }
     const current = await this.source(principal, session.source.selection);
     if (current.fingerprint !== session.source.fingerprint || session.readOnly)
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
@@ -2677,6 +2772,9 @@ export class PrivateLearningService {
           questionId: selection.questionIds[0],
           sessionId: request.sessionId,
           answerId: request.answerId,
+          ...(request.shortReviewId
+            ? { shortReviewId: request.shortReviewId }
+            : {}),
         },
         checks: [
           ...sourceChecks,

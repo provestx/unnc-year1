@@ -11,6 +11,10 @@ import { ControlIcon } from "../../components/control-icon";
 
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import {
+  reviewDayLabel,
+  shortReviewItems,
+} from "../../lib/learning/short-review";
 import type { Answer } from "../../lib/learning/domain";
 import type { Task } from "../../lib/workbench-types";
 import {
@@ -44,6 +48,7 @@ const itemSchema = z.discriminatedUnion("state", [
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     reason: z.string(),
     scheduled: z.boolean(),
+    shortReviewId: z.string().uuid().optional(),
     legacyStatus: z.enum(["verified", "previous", "uncertain"]).optional(),
     legacyTaskId: z.string().optional(),
     scheduledDate: z
@@ -68,8 +73,14 @@ const itemSchema = z.discriminatedUnion("state", [
     answerId: z.string().uuid(),
   }),
 ]);
-const resultsSchema = z.object({ results: z.array(itemSchema).max(100) });
-type ReviewResult = z.infer<typeof itemSchema>;
+const nextSchema = z.object({
+  nextReview: z
+    .object({ sessionId: z.string().uuid(), answerId: z.string().uuid() })
+    .optional(),
+});
+const reviewRow = itemSchema.and(nextSchema);
+const resultsSchema = z.object({ results: z.array(reviewRow).max(100) });
+type ReviewResult = z.infer<typeof reviewRow>;
 const pending = new Map<string, Promise<ReviewResult[]>>();
 // Only coalesce in-flight reads, scoped to the authenticated token and session.
 // No settled result is retained, so a later feedback mutation cannot be hidden.
@@ -92,6 +103,117 @@ function readResults(sessionId: string, csrfToken: string) {
     });
   pending.set(key, request);
   return request;
+}
+
+type NextBasis = NonNullable<ReviewResult["nextReview"]>;
+
+// Check again on activation so edits on a second device win. A summary
+// never grants access to the next answer: the normal start path revalidates it.
+export function ContinueShortReview({
+  sessionId,
+  csrfToken,
+  next,
+  onOpen,
+  onLater,
+}: {
+  sessionId: string;
+  csrfToken: string;
+  next: NextBasis;
+  onOpen: (basis: NextBasis) => void;
+  onLater?: () => void;
+}) {
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState("");
+  const active = useRef(false);
+  const locked = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  async function open() {
+    if (locked.current) return;
+    locked.current = true;
+    setChecking(true);
+    try {
+      const rows = await readResults(sessionId, csrfToken);
+      if (!active.current) return;
+      if (
+        !rows.some(
+          (r) =>
+            r.round === "completed" &&
+            r.nextReview?.sessionId === next.sessionId &&
+            r.nextReview.answerId === next.answerId,
+        )
+      ) {
+        setMessage("安排已更新，请在「今天」查看剩余复测。");
+        return;
+      }
+      setMessage("");
+      onOpen(next);
+    } catch {
+      if (active.current) setMessage("暂时无法核对下一题，请重试。");
+    } finally {
+      locked.current = false;
+      if (active.current) setChecking(false);
+    }
+  }
+  return (
+    <div className="short-review-next">
+      <strong>本题已记录，还剩 1 题</strong>
+      <button
+        type="button"
+        className="short-review-start"
+        disabled={checking}
+        onClick={() => void open()}
+      >
+        {checking ? "正在核对…" : "继续下一题"}
+      </button>
+      {onLater && (
+        <button type="button" disabled={checking} onClick={onLater}>
+          稍后继续
+        </button>
+      )}
+      {message && <span role="status">{message}</span>}
+    </div>
+  );
+}
+
+export function SavedChoiceNext({
+  sessionId,
+  csrfToken,
+  onOpen,
+}: {
+  sessionId: string;
+  csrfToken: string;
+  onOpen: (basis: NextBasis) => void;
+}) {
+  const [next, setNext] = useState<NextBasis>();
+  useEffect(() => {
+    let active = true;
+    void readResults(sessionId, csrfToken).then(
+      (rows) => {
+        if (active)
+          setNext(
+            rows.find((r) => r.round === "completed" && r.nextReview)
+              ?.nextReview,
+          );
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [sessionId, csrfToken]);
+  return next ? (
+    <ContinueShortReview
+      sessionId={sessionId}
+      csrfToken={csrfToken}
+      onOpen={onOpen}
+      next={next}
+    />
+  ) : null;
 }
 
 // Every answer in a report shares one read of the server's review projection.
@@ -555,10 +677,50 @@ export function ReviewSchedule({
   );
 }
 
+const shortGroupSchema = z
+  .object({
+    anchor: z.string().uuid(),
+    ids: z.array(z.string().uuid()).min(1).max(2),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .strict()
+  .refine(
+    (group) =>
+      group.anchor === group.ids[0] &&
+      new Set(group.ids).size === group.ids.length,
+  );
+
+type BatchProgress = {
+  total: number;
+  saved: number;
+  done: boolean;
+  short?: z.infer<typeof shortGroupSchema>;
+};
+
+function restoreShortGroup(key: string): BatchProgress | undefined {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    const parsed = shortGroupSchema.safeParse(JSON.parse(raw));
+    if (parsed.success)
+      return {
+        total: parsed.data.ids.length,
+        saved: 0,
+        done: true,
+        short: parsed.data,
+      };
+  } catch {
+    // No browser storage: the durable per-answer receipt is still authoritative.
+  }
+}
+
 export function ReviewOverview({
   accountId,
   materialVersionId,
   allAnswers,
+  questionIds,
+  onNext,
+  onLater,
   onScheduled,
   sessionId,
   csrfToken,
@@ -573,6 +735,9 @@ export function ReviewOverview({
   accountId: string;
   materialVersionId: string;
   allAnswers: Answer[];
+  questionIds?: string[];
+  onNext?: (basis: NextBasis) => void;
+  onLater?: () => void;
   onScheduled: () => void;
   rows: { answer: Answer | undefined; failed: boolean; index: number }[];
   tasks?: Task[];
@@ -602,11 +767,28 @@ export function ReviewOverview({
   const results =
     snapshot?.revision === revision ? snapshot.results : undefined;
   const running = useRef(false);
-  const [progress, setProgress] = useState<{
-    total: number;
-    saved: number;
-    done: boolean;
-  }>();
+  const groupKey =
+    "short-review:v1:" +
+    accountId +
+    ":" +
+    sessionId +
+    ":" +
+    revision.split(":")[0];
+  const [progress, setProgress] = useState<BatchProgress | undefined>(() =>
+    restoreShortGroup(groupKey),
+  );
+  const [groupError, setGroupError] = useState("");
+  function remember(group?: BatchProgress["short"]) {
+    try {
+      if (group) sessionStorage.setItem(groupKey, JSON.stringify(group));
+      else sessionStorage.removeItem(groupKey);
+      setGroupError("");
+      return true;
+    } catch {
+      setGroupError("无法保存复测进度，请检查浏览器存储后重试。");
+      return false;
+    }
+  }
   const scope = useRef<AbortController | null>(null);
   useEffect(() => {
     const current = new AbortController();
@@ -619,7 +801,10 @@ export function ReviewOverview({
     onSaved: () => {
       // An uncertain operation can be confirmed later by receipt lookup.
       if (!running.current) {
-        setProgress(undefined);
+        setProgress((current) => (current?.short ? current : undefined));
+        pending.delete(`${csrfToken}:${sessionId}`);
+        setSnapshot(undefined);
+        setRetry((v) => v + 1);
         onScheduled();
       }
     },
@@ -642,9 +827,73 @@ export function ReviewOverview({
       )
     )
       return [];
-    return [{ answer, date: plan.date }];
+    const index =
+      questionIds?.indexOf(answer.questionId) ??
+      rows.find((r) => r.answer?.answerId === answer.answerId)?.index ??
+      -1;
+    return [{ answer, date: plan.date, index }];
   });
-  const arrangeAll = async () => {
+  const prior = progress?.done ? progress.short : undefined;
+  const verified =
+    prior && results
+      ? prior.ids.filter((id) =>
+          results.some(
+            (row) =>
+              row.answerId === id &&
+              row.state === "ready" &&
+              row.scheduled &&
+              row.shortReviewId === prior.anchor &&
+              row.scheduledDate === prior.date,
+          ),
+        )
+      : [];
+  const remaining = prior?.ids.filter((id) => !verified.includes(id)) ?? [];
+  const changed = Boolean(
+    prior &&
+    results &&
+    remaining.some(
+      (id) =>
+        !proposed.some(
+          (item) => item.answer.answerId === id && item.date === prior.date,
+        ),
+    ),
+  );
+  const retryShort = prior && !changed && remaining.length ? prior : undefined;
+  const selected = shortReviewItems(
+    proposed.filter(
+      (item) =>
+        item.index >= 0 &&
+        (!retryShort ||
+          (remaining.includes(item.answer.answerId) &&
+            retryShort.date === item.date)),
+    ),
+  );
+  const next = results?.find(
+    (row) => row.round === "completed" && row.nextReview,
+  )?.nextReview;
+  const savedCount = prior && results ? verified.length : progress?.saved;
+  const shortDone = prior && savedCount === prior.ids.length;
+  // The session hint only pins the originally selected IDs. After a reload,
+  // only the server's matching task receipts count. Never resume a write on mount.
+  useEffect(() => {
+    if (shortDone && results) {
+      try {
+        sessionStorage.removeItem(groupKey);
+      } catch {
+        /* readback still wins */
+      }
+    }
+  }, [shortDone, groupKey, results]);
+  const arrangeAll = async (short = false) => {
+    const requests = short ? selected : proposed;
+    const group =
+      short && selected.length
+        ? (retryShort ?? {
+            anchor: selected[0].answer.answerId,
+            ids: selected.map((item) => item.answer.answerId),
+            date: selected[0].date,
+          })
+        : undefined;
     const owner = scope.current;
     if (
       !owner ||
@@ -652,17 +901,18 @@ export function ReviewOverview({
       running.current ||
       batch.busy ||
       batch.pending ||
-      !proposed.length
+      !requests.length
     )
       return;
+    if ((group || prior) && !remember(group)) return;
     running.current = true;
-    const total = proposed.length;
-    let saved = 0;
-    setProgress({ total, saved, done: false });
+    const total = group?.ids.length ?? requests.length;
+    let saved = short && retryShort ? verified.length : 0;
+    setProgress({ total, saved, done: false, short: group });
     try {
       // The account has one durable pending operation. Never advance past
       // a missing receipt, or send another question after leaving the report.
-      for (const { answer, date } of proposed) {
+      for (const { answer, date } of requests) {
         if (owner.signal.aborted) break;
         const outcome = await batch.arrange(
           {
@@ -672,17 +922,18 @@ export function ReviewOverview({
             answerId: answer.answerId,
           },
           date,
+          group?.anchor,
         );
         if (owner.signal.aborted || outcome !== "saved") break;
         saved++;
-        setProgress({ total, saved, done: false });
+        setProgress({ total, saved, done: false, short: group });
       }
     } finally {
       running.current = false;
       if (!owner.signal.aborted) {
         pending.delete(`${csrfToken}:${sessionId}`);
         setSnapshot(undefined);
-        setProgress({ total, saved, done: true });
+        setProgress({ total, saved, done: true, short: group });
         onScheduled();
       }
     }
@@ -765,7 +1016,12 @@ export function ReviewOverview({
     ];
   });
   const roundState = results?.find((item) => item.round)?.round;
-  if (!items.length) return null;
+  const day = selected.length ? reviewDayLabel(selected[0].date, today) : "";
+  const disabled =
+    batch.busy || Boolean(batch.pending) || progress?.done === false;
+  const showShort = selected.length > 0 && !shortDone && !changed && !next;
+  if (!items.length && !proposed.length && !progress && !next && !batch.pending)
+    return null;
   return (
     <section className="plan-receipt" aria-label="本次复习结果">
       {roundState && (
@@ -774,35 +1030,110 @@ export function ReviewOverview({
           {roundMessage[roundState]}
         </p>
       )}
-      <h3>{items.length > 1 ? "本页复习计划" : "接下来何时复习？"}</h3>
+      {next && onNext && (
+        <ContinueShortReview
+          key={next.answerId}
+          sessionId={sessionId}
+          csrfToken={csrfToken}
+          next={next}
+          onOpen={onNext}
+          onLater={onLater}
+        />
+      )}
+      {!next &&
+        !progress &&
+        !batch.pending &&
+        !showShort &&
+        results?.some((row) => row.state === "pending") && (
+          <div className="short-review-next">
+            <button type="button" className="short-review-start" disabled>
+              安排下次复测
+            </button>
+            <p role="status">
+              批改中，出分后自动生成复测建议。可先点题号回看原题和出处。
+            </p>
+          </div>
+        )}
+      {showShort && (
+        <div className="short-review-box">
+          <div className="short-review-caption">
+            <h3>
+              {day}再练 {selected.length} 题
+            </h3>
+            <span>约 {selected.length === 1 ? 3 : 5} 分钟</span>
+          </div>
+          <div className="short-review-targets">
+            {selected.map(({ answer, index, reason }) => (
+              <button
+                type="button"
+                key={answer.answerId}
+                onClick={() => onOpen(index, answer.answerId)}
+              >
+                第 {index + 1} 题 <span>{reason.label}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="short-review-start"
+            disabled={disabled}
+            onClick={() => void arrangeAll(true)}
+          >
+            <ControlIcon icon={CalendarPlus} />
+            {retryShort ? "继续安排" : "安排" + day + "复测"} ·{" "}
+            {selected.length} 题
+          </button>
+          <p>加入「今天」的复习日程，可随时改期。</p>
+        </div>
+      )}
       {proposed.length > 0 && (
-        <>
-          <p>
-            本轮共 {proposed.length}{" "}
-            题将按建议日期加入待办，已安排、跳过或自行选日期的题目除外。
-          </p>
+        <div className="review-whole">
           <button
             type="button"
             className="review-arrange-all"
-            disabled={
-              batch.busy || Boolean(batch.pending) || progress?.done === false
-            }
+            disabled={disabled}
             onClick={() => void arrangeAll()}
           >
             <ControlIcon icon={CalendarPlus} />
-            按建议安排全部复习
+            安排本轮剩余 {proposed.length} 题
           </button>
-        </>
+          <details>
+            <summary>核对本轮范围与日期</summary>
+            <p>含其他页的可安排题目。跳过、已安排及自定日期的题除外。</p>
+            {proposed.map(({ answer, index, date }) => (
+              <p key={answer.answerId}>
+                {index < 0 ? "复习题" : "第 " + (index + 1) + " 题"} · {date}
+              </p>
+            ))}
+          </details>
+        </div>
       )}
-      {progress && (
+      {groupError && <p role="alert">{groupError}</p>}
+      {changed ? (
         <p role="status">
-          {progress.done
-            ? progress.saved === progress.total
-              ? "已安排全部复习"
-              : "安排已暂停"
-            : "正在安排复习"}{" "}
-          · 已确认 {progress.saved}/{progress.total} 题
+          安排或日期已变化，没有添加其他题目。
+          <button
+            type="button"
+            onClick={() => {
+              if (remember()) setProgress(undefined);
+            }}
+          >
+            查看新建议
+          </button>
         </p>
+      ) : (
+        progress && (
+          <p role="status">
+            {progress.done
+              ? savedCount === progress.total
+                ? progress.short
+                  ? "已安排短复测 · " + progress.short.date
+                  : "已安排全部复习"
+                : "安排已暂停"
+              : "正在安排复习"}{" "}
+            · 已确认 {savedCount}/{progress.total} 题
+          </p>
+        )
       )}
       {batch.error && <p role="alert">{batch.error}</p>}
       {batch.pending && !batch.activity && (
@@ -836,7 +1167,12 @@ export function ReviewOverview({
           重新核对安排
         </button>
       )}
-      <div className="plan-rows">{items}</div>
+      {items.length > 0 && (
+        <>
+          <h3>本页题目</h3>
+          <div className="plan-rows">{items}</div>
+        </>
+      )}
       <details>
         <summary>日期怎么算？</summary>
         <p>

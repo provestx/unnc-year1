@@ -65,6 +65,7 @@ import {
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { gradableAnswers } from "../../lib/learning/completion";
+import { SavedChoiceNext } from "./ReviewSchedule";
 import { RecallAnswerPage } from "./RecallAnswerPage";
 import "./practice-picker.css";
 import { resolvePracticeTheme } from "../../lib/learning/practice-theme";
@@ -130,6 +131,7 @@ type Props = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
+  onNextReview?: (basis: FollowupBasis) => void;
   suspended?: boolean;
   atRecallRoot?: boolean;
   onStartPractice?: () => void;
@@ -190,6 +192,7 @@ function BoundPrivateLearningPanel({
   practiceSessionId,
   practiceRequestId = 0,
   reviewStartBasis,
+  onNextReview,
   suspended = false,
   atRecallRoot = false,
   onStartPractice,
@@ -1580,6 +1583,20 @@ function BoundPrivateLearningPanel({
         theme={theme}
         allowInitialFocus={() => !interactedSincePracticeRequest.current}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
+        nextReview={
+          session.reviewBasis &&
+          !session.readOnly &&
+          !suspended &&
+          onNextReview &&
+          session.answers.at(-1)?.kind === "dont_know" ? (
+            <SavedChoiceNext
+              key={session.revision}
+              sessionId={session.sessionId}
+              csrfToken={csrfToken}
+              onOpen={onNextReview}
+            />
+          ) : null
+        }
         onViewReport={
           onViewReport
             ? () => viewReport(session.sessionId, session)

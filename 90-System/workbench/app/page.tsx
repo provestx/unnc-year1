@@ -3962,6 +3962,7 @@ function WorkbenchContent() {
                             ? undefined
                             : location.psid || undefined
                         }
+                        onNextReview={openNativeReview}
                         reviewStartBasis={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.reviewBasis
@@ -4089,6 +4090,8 @@ function WorkbenchContent() {
                   {view === "report" && stage2 && accountSession?.csrfToken && (
                     <GradingReportPage
                       tasks={data.tasks}
+                      onNextReview={openNativeReview}
+                      onLater={() => navigate({ view: "today" })}
                       onToday={(target) =>
                         navigate({
                           view: "today",

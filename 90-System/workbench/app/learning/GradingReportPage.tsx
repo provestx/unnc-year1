@@ -330,6 +330,8 @@ export function GradingReportPage({
   onPractice,
   onToday,
   onReturnReviewSource,
+  onNextReview,
+  onLater,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -339,6 +341,8 @@ export function GradingReportPage({
   onMastery?: (materialVersionId: string) => void;
   tasks?: Task[];
   onScheduled?: () => void;
+  onNextReview?: (basis: FollowupBasis) => void;
+  onLater?: () => void;
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onBack: () => void;
@@ -717,24 +721,6 @@ export function GradingReportPage({
     report?.questions.length &&
     report.questions.every((q) => hasConfirmedGrade(q.answers.at(-1))),
   );
-  useFirstPracticeEvidence(accountId, "report", {
-    sessionId,
-    materialId: report?.materialVersionId ?? "",
-    ready: state === "ready",
-    phase: progress.phase,
-    hasSubmission: Boolean(
-      report?.jobState ||
-      report?.questions.some((q) => q.answers.some((a) => a.grade)),
-    ),
-    nonTextOnly: Boolean(
-      report?.questions.length &&
-      report.questions.every((q) => {
-        const latest = q.answers.at(-1);
-        return !latest || latest.kind === "dont_know" || !latest.text.trim();
-      }),
-    ),
-    latestGraded: currentAnswersGraded,
-  });
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
@@ -821,6 +807,46 @@ export function GradingReportPage({
     !responseCounts.pending &&
     !responseCounts.failed,
   );
+  const recorded = Boolean(
+    state === "ready" &&
+    report?.mode === "recall" &&
+    !report.readOnly &&
+    report.state === "active" &&
+    responseCounts?.dontKnow &&
+    !responseCounts.failed &&
+    !responseCounts.pending &&
+    !responseCounts.unanswered &&
+    (progress.phase === "partial" || choiceOnly) &&
+    (!operationId || report.jobOperationId === operationId) &&
+    !report.formatUnmatched &&
+    !report.failures?.length &&
+    (!report.jobState || report.jobState === "complete") &&
+    overview?.rows.every(
+      ({ question, answer }) =>
+        answer &&
+        question.answers.at(-1)?.answerId === answer.answerId &&
+        (answer.kind === "dont_know" || hasConfirmedGrade(answer)),
+    ),
+  );
+  useFirstPracticeEvidence(accountId, "report", {
+    sessionId,
+    materialId: report?.materialVersionId ?? "",
+    ready: state === "ready",
+    phase: progress.phase,
+    hasSubmission: Boolean(
+      report?.jobState ||
+      report?.questions.some((q) => q.answers.some((a) => a.grade)),
+    ),
+    nonTextOnly: Boolean(
+      report?.questions.length &&
+      report.questions.every((q) => {
+        const latest = q.answers.at(-1);
+        return !latest || latest.kind === "dont_know" || !latest.text.trim();
+      }),
+    ),
+    allRecorded: recorded,
+    latestGraded: currentAnswersGraded,
+  });
   const canStartFollowup = (
     question: { prompt: string },
     answer: Answer | undefined,
@@ -883,6 +909,7 @@ export function GradingReportPage({
   return (
     <section
       className="grading-report-page"
+      data-recorded={recorded || undefined}
       aria-label="批改报告"
       aria-busy={state === "loading"}
     >
@@ -1022,9 +1049,11 @@ export function GradingReportPage({
                   <h3>
                     {state === "failed"
                       ? "批改状态读取中断"
-                      : choiceOnly
-                        ? "本轮选择已保存"
-                        : progress.title}
+                      : recorded && !choiceOnly
+                        ? "本轮作答已记录"
+                        : choiceOnly
+                          ? "本轮选择已保存"
+                          : progress.title}
                   </h3>
                   {progress.active && state !== "failed" && (
                     <span className="report-status-motion" aria-hidden="true" />
@@ -1032,9 +1061,34 @@ export function GradingReportPage({
                 </div>
                 {overview && (
                   <p className="report-summary-count">
-                    {choiceOnly
-                      ? "本轮没有提交 AI 批改"
-                      : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
+                    {recorded
+                      ? "已记录 " +
+                        report!.questions.length +
+                        "/" +
+                        report!.questions.length +
+                        " 题 · " +
+                        (choiceOnly
+                          ? "本轮没有提交 AI 批改"
+                          : "已批改 " + overview.graded + " 题")
+                      : choiceOnly
+                        ? "本轮没有提交 AI 批改"
+                        : `已批改 ${overview.graded} / ${report!.questions.length} 题`}
+                    {recorded &&
+                      overview.graded > 0 &&
+                      " · 答对 " +
+                        overview.rows.filter(
+                          ({ answer }) => answer?.grade?.verdict === "correct",
+                        ).length +
+                        " 题"}
+                    {recorded &&
+                      overview.rows.some(
+                        ({ answer }) => answer?.grade?.verdict === "partial",
+                      ) &&
+                      " · 有遗漏 " +
+                        overview.rows.filter(
+                          ({ answer }) => answer?.grade?.verdict === "partial",
+                        ).length +
+                        " 题"}
                     {report?.followupState &&
                       report.state === "active" &&
                       " · " + followupStateLabel(report.followupState)}
@@ -1074,6 +1128,7 @@ export function GradingReportPage({
                     </button>
                   )}
                 {!choiceOnly &&
+                  !recorded &&
                   (state === "failed" || progress.phase !== "complete") && (
                     <p className="report-status-detail">
                       {state === "failed"
@@ -1174,7 +1229,11 @@ export function GradingReportPage({
                         <>
                           {canContinueCurrent && (
                             <button
-                              className="report-action-primary"
+                              className={
+                                recorded
+                                  ? "report-edit-answers"
+                                  : "report-action-primary"
+                              }
                               type="button"
                               onClick={() =>
                                 onResume?.(
@@ -1194,7 +1253,7 @@ export function GradingReportPage({
                               ) : (
                                 <>
                                   <ControlIcon icon={Pencil} />
-                                  继续本轮作答
+                                  {recorded ? "回看或修改作答" : "继续本轮作答"}
                                 </>
                               )}
                             </button>
@@ -1263,6 +1322,7 @@ export function GradingReportPage({
                       )}
                     {!progress.active &&
                       !choiceOnly &&
+                      !recorded &&
                       state !== "failed" &&
                       progress.phase !== "complete" && (
                         <button
@@ -1412,8 +1472,13 @@ export function GradingReportPage({
                       }
                       accountId={accountId}
                       materialVersionId={report.materialVersionId ?? ""}
+                      questionIds={report.questions.map(
+                        (question) => question.questionId,
+                      )}
+                      onNext={state === "ready" ? onNextReview : undefined}
+                      onLater={onLater}
                       allAnswers={
-                        state === "ready" && !processing
+                        state === "ready"
                           ? report.questions.flatMap((q) => {
                               const answer = reportAnswer(
                                 report,
@@ -1422,6 +1487,9 @@ export function GradingReportPage({
                                 undefined,
                               );
                               return answer &&
+                                q.answers.at(-1)?.answerId ===
+                                  answer.answerId &&
+                                (!processing || answer.kind === "dont_know") &&
                                 !failedFor(answer) &&
                                 !manualPlans[answer.answerId]
                                 ? [answer]
@@ -1450,12 +1518,22 @@ export function GradingReportPage({
                         return { index, answer, failed: failedFor(answer) };
                       })}
                       onOpen={(index, id) => {
-                        goToQuestion(
-                          visibleQuestions.findIndex(
-                            (row) => row.index === index,
-                          ),
-                          id,
+                        const position = visibleQuestions.findIndex(
+                          (row) => row.index === index,
                         );
+                        if (position >= 0) {
+                          goToQuestion(position, id);
+                          return;
+                        }
+                        setNeedsReviewOnly(false);
+                        setRequestedPage(Math.floor(index / pageSize) + 1);
+                        requestAnimationFrame(() => {
+                          const target = document.getElementById(
+                            "report-question-" + index,
+                          );
+                          target?.focus({ preventScroll: true });
+                          target?.scrollIntoView({ block: "start" });
+                        });
                       }}
                     />
                   )}

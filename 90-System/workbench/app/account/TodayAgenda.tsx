@@ -1,3 +1,4 @@
+import "../plan.css";
 import { ReviewDeck } from "./ReviewDeck";
 import { TodayResume } from "./TodayResume";
 import { useContext, useState, type ReactNode } from "react";
@@ -17,10 +18,41 @@ export function reviewKind(task: Task) {
 }
 
 type Entry = { task: Task; due: ReturnType<typeof taskDuePresentation> };
+function reviewCards(rows: Entry[], attempts: ReadonlySet<string>) {
+  const grouped = new Map<string, Entry[]>();
+  const cards: Entry[][] = [];
+  for (const row of rows) {
+    const link = row.task.reviewLink;
+    if (!link?.shortReviewId || !row.due || row.task.completed) {
+      cards.push([row]);
+      continue;
+    }
+    const key = [link.sessionId, link.shortReviewId, row.due.date].join(":");
+    const card = grouped.get(key);
+    if (!card) {
+      const entries = [row];
+      grouped.set(key, entries);
+      cards.push(entries);
+    } else if (card.length === 1) {
+      const current = card[0].task.reviewLink!;
+      const started = attempts.has(link.answerId);
+      const otherStarted = attempts.has(current.answerId);
+      if (
+        started !== otherStarted
+          ? started
+          : link.answerId === link.shortReviewId
+      )
+        card.unshift(row);
+      else card.push(row);
+    } else cards.push([row]);
+  }
+  return cards;
+}
 const periods = ["待补", "今天", "以后", "未定日", "已完成"] as const;
 
 export function TodayAgenda({
   rows,
+  attempts = new Set<string>(),
   today,
   onTask,
   onCreate,
@@ -31,6 +63,7 @@ export function TodayAgenda({
   onEdit,
 }: {
   rows: Entry[];
+  attempts?: ReadonlySet<string>;
   today: string;
   onTask: (task: Task) => void;
   onCreate?: (day: string) => void;
@@ -81,6 +114,13 @@ export function TodayAgenda({
   const selected =
     period ?? [1, 0, 2, 3, 4].find((index) => groups[index].length) ?? 1;
   const list = groups[selected];
+  const cards = reviewCards(list, attempts);
+  const preferred =
+    cards.find((card) =>
+      card.some(
+        ({ task }) => task.reviewLink && attempts.has(task.reviewLink.answerId),
+      ),
+    ) ?? cards.find((card) => card[0].task.reviewLink?.shortReviewId);
   const reviewFirst = Boolean(
     (groups[1].length && next?.due?.date !== today) ||
     (groups[0].length && !next),
@@ -218,41 +258,60 @@ export function TodayAgenda({
         {(expanded || selected < 2) && (
           <ReviewDeck
             key={selected}
-            items={list}
-            idFor={({ task }) => taskRouteId(task)}
+            items={cards}
+            preferred={preferred && taskRouteId(preferred[0].task)}
+            idFor={(card) => taskRouteId(card[0].task)}
             label={periods[selected] + " · 复习卡"}
           >
-            {({ task, due }) => (
-              <article className="review-note">
-                <button
-                  type="button"
-                  className="review-open"
-                  data-task-open={taskRouteId(task)}
-                  onClick={() => onTask(task)}
-                >
-                  <strong>
-                    {titleFor(task).replace(/^(复测|复习)[\s·:：—-]+/, "") ||
-                      task.title}
-                  </strong>
-                  <ArrowRight size={18} />
-                </button>
-                <div className="review-meta">
-                  <span>{reviewKind(task)}</span>
-                  <time>
-                    {!due
-                      ? "日期待定"
-                      : due.date === today
-                        ? due.time || "今天"
-                        : due.display}
-                  </time>
-                  {!task.completed && onEdit && (
-                    <button type="button" onClick={() => onEdit(task)}>
-                      调整日期
+            {(card) => (
+              <div
+                className={
+                  card[0].task.reviewLink?.shortReviewId && selected < 2
+                    ? "short-review-card"
+                    : undefined
+                }
+              >
+                {card[0].task.reviewLink?.shortReviewId && selected < 2 && (
+                  <div className="short-review-caption">
+                    <strong>短复测 · 剩余 {card.length} 题</strong>
+                    <span>约 {card.length === 2 ? 5 : 3} 分钟</span>
+                  </div>
+                )}
+                {card.map(({ task, due }) => (
+                  <article className="review-note" key={taskRouteId(task)}>
+                    <button
+                      type="button"
+                      className="review-open"
+                      data-task-open={taskRouteId(task)}
+                      onClick={() => onTask(task)}
+                    >
+                      <strong>
+                        {titleFor(task).replace(
+                          /^(复测|复习)[\s·:：—-]+/,
+                          "",
+                        ) || task.title}
+                      </strong>
+                      <ArrowRight size={18} />
                     </button>
-                  )}
-                  {!task.completed && taskActions?.(task)}
-                </div>
-              </article>
+                    <div className="review-meta">
+                      <span>{reviewKind(task)}</span>
+                      <time>
+                        {!due
+                          ? "日期待定"
+                          : due.date === today
+                            ? due.time || "今天"
+                            : due.display}
+                      </time>
+                      {!task.completed && onEdit && (
+                        <button type="button" onClick={() => onEdit(task)}>
+                          调整日期
+                        </button>
+                      )}
+                      {!task.completed && taskActions?.(task)}
+                    </div>
+                  </article>
+                ))}
+              </div>
             )}
           </ReviewDeck>
         )}

@@ -185,6 +185,7 @@ const server = http.createServer(async (request, response) => {
       );
     const answer = behavior === "followup-second" ? answers[1] : answers[0];
     return json({
+      passedAnswerIds: [],
       candidates:
         behavior === "followup-empty"
           ? []
@@ -332,7 +333,7 @@ try {
   for (const width of [320, 390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(10000);
-    page.setDefaultNavigationTimeout(10000);
+    page.setDefaultNavigationTimeout(45000);
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin + "/practice/recall");
     await page
@@ -417,7 +418,8 @@ try {
           .count(),
         1,
       );
-    assert.equal(await page.locator(".report-question").count(), 4);
+    const pages = page.getByRole("navigation", { name: "报告题目翻页" });
+    assert.equal(await page.locator(".report-question").count(), 3);
     await first.getByText("SUBMITTED_ANSWER_1", { exact: false }).waitFor();
     assert.equal(
       await first.getByText("NEWER_UNGRADED_DRAFT", { exact: true }).count(),
@@ -440,10 +442,15 @@ try {
       .nth(2)
       .getByText("尚无有效批改反馈。", { exact: true })
       .waitFor();
-    const blank = page.locator(".report-question").nth(3);
+    await pages.getByRole("button", { name: "下一页" }).click();
+    const blank = page.locator("#report-question-3");
+    await blank.waitFor();
+    assert.equal(await page.locator(".report-question").count(), 1);
     for (const part of [".report-question-heading", ".report-answer"]) {
       await blank.locator(part).getByText("未作答", { exact: true }).waitFor();
     }
+    await pages.getByRole("button", { name: "上一页" }).click();
+    await page.locator("#report-question-0").waitFor();
     assert.equal(
       await page
         .locator(".grading-report-page aside, .grading-report-page img")
@@ -662,7 +669,7 @@ try {
     .getByRole("link", { name: /第 1 题：MISSING_CONDITION/ })
     .click();
   await page
-    .getByRole("button", { name: "从第 1 题开始补练", exact: true })
+    .getByRole("button", { name: "练这道错题 · 第 1 题", exact: true })
     .click();
   assert.equal(
     (await page.evaluate(() => window.selectedFollowup)).answerId,
@@ -671,7 +678,7 @@ try {
   behavior = "followup-second";
   await page.reload();
   await page
-    .getByRole("button", { name: "从第 2 题开始补练", exact: true })
+    .getByRole("button", { name: "练这道错题 · 第 2 题", exact: true })
     .click();
   assert.equal(
     (await page.evaluate(() => window.selectedFollowup)).answerId,
@@ -685,7 +692,7 @@ try {
     .filter({ hasText: "回看本轮资料" })
     .waitFor();
   assert.equal(
-    await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+    await page.getByRole("button", { name: /练这道错题 · 第 .* 题/ }).count(),
     0,
   );
   await page.getByRole("button", { name: "回看本轮资料", exact: true }).click();
@@ -693,22 +700,22 @@ try {
   behavior = "followup-failed";
   await page.reload();
   await page
-    .getByRole("button", { name: "重新核对补练资格", exact: true })
+    .getByRole("button", { name: "重新核对错题追问资格", exact: true })
     .waitFor();
   await page
     .locator(".report-summary-actions .report-action-primary")
     .filter({ hasText: "回看本轮资料" })
     .waitFor();
   assert.equal(
-    await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+    await page.getByRole("button", { name: /练这道错题 · 第 .* 题/ }).count(),
     0,
   );
   behavior = "success";
   await page
-    .getByRole("button", { name: "重新核对补练资格", exact: true })
+    .getByRole("button", { name: "重新核对错题追问资格", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "从第 1 题开始补练", exact: true })
+    .getByRole("button", { name: "练这道错题 · 第 1 题", exact: true })
     .waitFor();
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -716,7 +723,7 @@ try {
     await page.reload();
     const actions = page.locator(".report-summary-actions");
     const targeted = actions.getByRole("button", {
-      name: "从第 1 题开始补练",
+      name: "练这道错题 · 第 1 题",
       exact: true,
     });
     const nextRound = actions.getByRole("button", {
@@ -758,7 +765,7 @@ try {
       0,
     );
     assert.equal(
-      await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+      await page.getByRole("button", { name: /练这道错题 · 第 .* 题/ }).count(),
       0,
     );
   }

@@ -228,13 +228,14 @@ try {
       await page
         .getByRole("button", { name: "恢复本轮引导", exact: true })
         .click();
+      await page.getByRole("button", { name: "本轮已记录 · 展开引导" }).click();
       const activeGuide = page.locator(".first-practice-guide");
       await activeGuide
         .getByRole("heading", { name: "本轮选择已记录", exact: true })
         .waitFor();
       assert.equal(
         await activeGuide
-          .getByRole("button", { name: "返回课程资料", exact: true })
+          .getByRole("button", { name: "回看或修改作答", exact: true })
           .isEnabled(),
         true,
         "a real choice-only result offers an available next action without waiting for AI",
@@ -251,7 +252,7 @@ try {
       assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
       await shot("02-all-dont-know-result");
       await page
-        .getByRole("button", { name: "继续本轮作答", exact: true })
+        .getByRole("button", { name: "回看或修改作答", exact: true })
         .click();
       const original1 = `SYNTHETIC_WRITTEN_ONE_${width}`,
         original2 = `SYNTHETIC_WRITTEN_TWO_${width}`;

@@ -78,6 +78,7 @@ export type Task = {
     questionId: string;
     sessionId: string;
     answerId: string;
+    shortReviewId?: string;
   };
   syncError?: string | null;
   conflictVersion?: string | null;
