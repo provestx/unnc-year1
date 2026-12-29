@@ -6,6 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { patchConfig } from "../scripts/patch-production-config.mjs";
 import { verifiedBuild } from "../scripts/release-ci-status.mjs";
 import {
   requireDispatch,
@@ -807,12 +808,14 @@ const missingCandidate = () =>
   });
 test("real Wrangler serialization retains assets and inherits every existing binding without four-addition logic", async (t) => {
   const { active, configPath, names } = retainedUploadFixture(t);
+  patchConfig({ configPath });
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-  config.routes = ["salistudy.com", "unncstudy.online"].map((pattern) => ({
-    pattern,
-    custom_domain: true,
-  }));
-  fs.writeFileSync(configPath, JSON.stringify(config));
+  assert.equal(config.routes.length, 3);
+  assert.deepEqual(config.routes[2], {
+    pattern: "an.unncstudy.online/*",
+    zone_name: "unncstudy.online",
+  });
+  assert.deepEqual(config.triggers, { crons: [] });
   const currentEmail = [
     {
       name: "EMAIL",

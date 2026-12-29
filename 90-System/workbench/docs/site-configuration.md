@@ -23,7 +23,7 @@
 | --- | --- |
 | [站点常量](../lib/study-sites.mjs) | 主域、两个旧入口、公开版本地址及允许的发件地址。实际发件人由生产绑定指定。 |
 | [生产设置](../data/cloud-settings.json) 和 [字段示例](../data/cloud-settings.example.json) | `domain` 为 `salistudy.com`，`legacy_domain` 为 `unncstudy.online`。`database_id` 引用原 D1。示例使用 `null` 防止误发布，不覆盖生产设置。 |
-| [Vite 构建](../vite.config.ts) 和 [完整配置生成器](../scripts/patch-production-config.mjs) | 使用原 Worker 和 D1。完整 Wrangler 配置保留两个根域。旧 `an` 入口由已有外部规则提供，不在此新建域名。 |
+| [Vite 构建](../vite.config.ts) 和 [完整配置生成器](../scripts/patch-production-config.mjs) | 主站完整配置保留两个根域的 Custom Domain 和旧区 `unncstudy.online` 上的 Worker Route `an.unncstudy.online/*`。该路由继续交给原主 Worker 处理，不创建子域或跳转。 |
 | [普通发布](../scripts/deploy-quick.mjs) 和 [版本上传](../scripts/release-retained-upload.mjs) | 保留现有绑定、私有资产与 Worker 前置鉴权。选择版本不会挂载域名、覆盖路由、部署文件 Worker 或重建调度。 |
 | [独立文件配置](../../inscpvp/wrangler.json) | 文件 Worker、`FILES` 桶及 HTTPS 路由独立维护。主站发布不需要再次部署文件服务。 |
 
@@ -31,9 +31,11 @@
 
 - `provestx/unnc-year1` 是 GitHub 仓库，`unnc-workbench` 是私有 npm 包标识。克隆、锁文件、脚本和工作流继续使用原值。网站与邮件显示 SaliStudy，UNNC 指学校。AutoSali 和 ProvMO 保留各自名称。
 - 主 Worker `unncstudy-workbench` 使用 `DB` 对应的 `unncstudy-personal`。`MATERIAL_ORIGINALS` 和 `MATERIAL_CLEAN` 继续分别绑定 `unncstudy-private-originals`、`unncstudy-private-clean`。原件与处理结果留在原账户及存储中，改名不复制数据。
-- `ROUTINE_FIRE` 和 `RoutineFire` 是现有 Durable Object 绑定及类名。保留原命名空间、队列、定时任务、`UNNC_*` 发布变量和版本注释，避免打断后台处理和历史版本核验。
+- `ROUTINE_FIRE` 和 `RoutineFire` 是现有 Durable Object 绑定及类名，按需唤醒后台任务。主站和文件 Worker 当前均无 Cron，未使用 Cloudflare Queues。主站完整配置固定生成 `triggers.crons: []`，不会从旧文件恢复历史定时任务或每分钟轮询。保留原命名空间、`UNNC_*` 发布变量和版本注释。
 - 文件 Worker `unncstudy-inscpvp` 的 `FILES` 使用同名 R2 桶。`inscpvp-device` 仅在原站浏览器中使用，不放进链接或日志。
 - 模型沿用 `MODEL_PROVIDER=deepseek`。`EMAIL` 允许的发件地址和 `EMAIL_FROM` 都保持 `noreply@unncstudy.online`，`EMAIL_VERIFICATION_ENABLED` 沿用生产设置。根域可访问不代表新发件身份已获验证。不要用历史邮件发布模式改变模型或验证状态。原有密钥通过安全配置继承，仓库和日志中不填写密钥值。
+
+主站完整配置的路由清单仅包含两个自定义域名和一条旧路由。完整部署前还须逐项核对生产绑定，不能假定原始构建产物已包含线上所有绑定。文件服务的两组路径由独立 Worker 管理。新域的线上路由限定 HTTPS，旧域线上路由保留原有协议范围。主站常规发版不重写这些路由，也不执行 Cron 同步。
 
 ## 发布与检查
 

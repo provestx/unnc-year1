@@ -42,7 +42,7 @@ test("invites stay on the issuing site and reset CLI uses the primary domain", (
     "http://localhost:5432",
   );
 });
-test("full config keeps both apex domains on one Worker without duplicating DB/storage", (t) => {
+test("full deployment retains the two apex domains and an zone route with no scheduled triggers", (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "study-site-config-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const configPath = path.join(directory, "worker.json");
@@ -51,12 +51,23 @@ test("full config keeps both apex domains on one Worker without duplicating DB/s
     assets: { directory: "../client" },
     d1_databases: [{ binding: "DB", database_id: "fixture" }],
     r2_buckets: [{ binding: "MATERIAL_ORIGINALS", bucket_name: "fixture" }],
+    durable_objects: {
+      bindings: [{ name: "ROUTINE_FIRE", class_name: "RoutineFire" }],
+    },
+    vars: {
+      MODEL_PROVIDER: "deepseek",
+      EMAIL_FROM: "noreply@unncstudy.online",
+      EMAIL_VERIFICATION_ENABLED: "true",
+    },
+    send_email: [
+      { name: "EMAIL", allowed_sender_addresses: ["noreply@unncstudy.online"] },
+    ],
   };
   const actual = read(new URL("../data/cloud-settings.json", import.meta.url));
   assert.equal(actual.domain, hosts[0]);
   assert.equal(actual.legacy_domain, hosts[1]);
-  const patch = (settings) => {
-    writeFileSync(configPath, JSON.stringify(base));
+  const patch = (settings, extra = {}) => {
+    writeFileSync(configPath, JSON.stringify({ ...base, ...extra }));
     writeFileSync(
       settingsPath,
       JSON.stringify({ ...settings, database_id: "fixture" }),
@@ -67,12 +78,44 @@ test("full config keeps both apex domains on one Worker without duplicating DB/s
   for (const settings of [actual, { domain: hosts[1] }]) {
     const config = patch(settings);
     assert.equal(config.name, "unncstudy-workbench");
-    assert.deepEqual(
-      config.routes,
-      hosts.map((pattern) => ({ pattern, custom_domain: true })),
-    );
+    assert.deepEqual(config.routes, [
+      { pattern: "salistudy.com", custom_domain: true },
+      { pattern: "unncstudy.online", custom_domain: true },
+      { pattern: "an.unncstudy.online/*", zone_name: "unncstudy.online" },
+    ]);
+    assert.deepEqual(config.triggers, { crons: [] });
+    assert.equal(config.queues, undefined);
     assert.deepEqual(config.d1_databases, base.d1_databases);
     assert.deepEqual(config.r2_buckets, base.r2_buckets);
+    assert.deepEqual(config.durable_objects, base.durable_objects);
+    assert.deepEqual(config.send_email, base.send_email);
+    assert.deepEqual(config.vars, { ...base.vars, ACCOUNTS_ENABLED: "true" });
+    assert.equal(config.keep_vars, true);
+    for (const crons of [
+      [],
+      ["30,50 14 * * *", "10 15 * * *"],
+      ["* * * * *"],
+    ]) {
+      const repaired = patch(settings, {
+        route: "stale.invalid/*",
+        triggers: { crons },
+      });
+      assert.deepEqual(repaired, config);
+      patchConfig({ configPath, settingsPath });
+      assert.deepEqual(read(configPath), config);
+    }
+  }
+  assert.deepEqual(patch({ domain: "candidate.invalid" }).routes, [
+    { pattern: "candidate.invalid", custom_domain: true },
+  ]);
+  for (const domain of [
+    "an.unncstudy.online",
+    "www.salistudy.com",
+    "an.salistudy.com",
+    "*.salistudy.com",
+  ]) {
+    assert.throws(() => patch({ domain }), /domain pair/);
+    assert.deepEqual(read(configPath), base);
   }
   for (const legacy_domain of [undefined, "untrusted.invalid", hosts[0]])
     assert.throws(
