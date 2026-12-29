@@ -645,16 +645,16 @@ test("provider notice follows selected model provider without exposing configura
   assert.equal(defaultMe.body.modelProvider, "DeepSeek");
 });
 
-test("both study origins keep visitor navigation, private routes, Host cookies and CSRF local", async () => {
+test("all three study origins keep visitor navigation, private routes, Host cookies and CSRF local", async () => {
   const old = "https://unncstudy.online";
   const next = "https://salistudy.com";
-  for (const requestOrigin of [old, next]) {
+  for (const requestOrigin of [old, next, "https://an.unncstudy.online"]) {
     const page = await call("/", { requestOrigin });
     assert.equal(page.status, 200);
     assert.match(page.text, /<title>SaliStudy ·/);
     assert.equal(
       page.text.includes('href="https://salistudy.com/" rel="noreferrer"'),
-      requestOrigin === old,
+      requestOrigin !== next,
     );
     assert.equal(page.headers.has("set-cookie"), false);
     assert.equal(page.headers.has("access-control-allow-origin"), false);

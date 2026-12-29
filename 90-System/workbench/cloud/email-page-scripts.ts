@@ -1,3 +1,8 @@
+import {
+  primaryOrigin,
+  legacyOrigin,
+  legacyPortalOrigin,
+} from "../lib/study-sites.mjs";
 // Static scripts for the nonce-protected, server-rendered account pages.
 // Read credentials from the form, never interpolate them into script source.
 export const inviteCopyScript = String.raw`(() => {
@@ -109,7 +114,12 @@ export const emailIssueScript = String.raw`(() => {
       if (valid(text)) return text;
       try {
         const url = new URL(text);
-        if (url.origin === action.origin && url.pathname === action.pathname && !url.username && !url.password)
+        // Accept an old complete link pasted into the new site's recovery form.
+        // Extract only the fragment locally. No request is sent to its origin.
+        const legacy = action.origin === ${JSON.stringify(primaryOrigin)}
+          && ${JSON.stringify([legacyOrigin, legacyPortalOrigin])}.includes(url.origin)
+          && !url.search;
+        if ((url.origin === action.origin || legacy) && url.pathname === action.pathname && !url.username && !url.password)
           return fromHash(url.hash);
       } catch {}
       return '';

@@ -8,7 +8,6 @@ import {
 } from "../lib/study-sites.mjs";
 
 const versionPath = "/api/public/app-version";
-const redirects = new Set([301, 302, 307, 308]);
 const read = (request, origin, path, method = "GET") =>
   request(origin + path, {
     method,
@@ -18,21 +17,14 @@ const read = (request, origin, path, method = "GET") =>
     signal: AbortSignal.timeout(30000),
   });
 
-function exactRedirect(response, path) {
-  return (
-    redirects.has(response.status) &&
-    response.headers?.get("location") === primaryOrigin + path
-  );
-}
-
-// Accept the two planned states: an intact old origin serving the same build,
-// or an exact one-hop redirect after the separately coordinated edge cutover.
-export async function verifySiteOrigins(request, expectedCommit) {
+// The two old entry points must still serve the site directly. A redirect
+// would break an open tab and cannot stand in for a release identity check.
+class VersionMismatch extends Error {}
+async function verifyOnce(request, expectedCommit) {
   let commit = expectedCommit;
-  for (const origin of [primaryOrigin, legacyOrigin]) {
+  for (const origin of [primaryOrigin, legacyOrigin, legacyPortalOrigin]) {
     const home = await read(request, origin, "/");
     await home.body?.cancel();
-    if (origin === legacyOrigin && exactRedirect(home, "/")) continue;
     if (home.status !== 200)
       throw new Error(`Homepage returned HTTP ${home.status} on ${origin}`);
     const version = await read(request, origin, versionPath);
@@ -46,31 +38,28 @@ export async function verifySiteOrigins(request, expectedCommit) {
       home.headers.get("x-workbench-commit") !== actual ||
       version.headers.get("x-workbench-commit") !== actual
     )
-      throw new Error(`Public release identity mismatch on ${origin}`);
+      throw new VersionMismatch(
+        `Public release identity mismatch on ${origin}`,
+      );
     commit = actual;
   }
   return 200;
 }
 
-// Run explicitly after the last old-device and in-flight-operation exceptions
-// have been cleared. No login/reset form is loaded by this probe.
-export async function verifyLegacyRedirects(request) {
-  for (const origin of [legacyOrigin, legacyPortalOrigin]) {
-    for (const path of [
-      "/",
-      "/hub?check=study%2Fsite&tab=1&tab=2",
-      versionPath,
-      "/public/inscpvp",
-      "/public/inscpvp/",
-    ]) {
-      for (const method of ["GET", "HEAD"]) {
-        const response = await read(request, origin, path, method);
-        await response.body?.cancel();
-        if (!exactRedirect(response, path))
-          throw new Error(
-            `Legacy redirect not confirmed on ${origin}${path} (${method}, HTTP ${response.status})`,
-          );
-      }
+// After version selection the edges can briefly disagree. Repeat only the
+// anonymous reads, never the deployment, migration or any authenticated write.
+export async function verifySiteOrigins(request, expectedCommit) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await verifyOnce(request, expectedCommit);
+    } catch (error) {
+      if (
+        !expectedCommit ||
+        !(error instanceof VersionMismatch) ||
+        attempt >= 3
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
   }
 }
@@ -79,14 +68,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--redirects"))
-    throw new Error("Expected no arguments or --redirects");
+  if (process.argv.length !== 2) throw new Error("Expected no arguments");
   await verifySiteOrigins(fetch);
-  if (args.length) await verifyLegacyRedirects(fetch);
-  console.log(
-    args.length
-      ? "Primary site and both legacy redirects verified"
-      : "Primary and compatibility entry points verified",
-  );
+  console.log("Primary site and both legacy entry points verified");
 }

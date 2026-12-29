@@ -1,8 +1,5 @@
 import test from "node:test";
-import {
-  verifySiteOrigins,
-  verifyLegacyRedirects,
-} from "../scripts/verify-study-origins.mjs";
+import { verifySiteOrigins } from "../scripts/verify-study-origins.mjs";
 import assert from "node:assert/strict";
 import {
   deployQuick,
@@ -40,32 +37,34 @@ test("dual-origin verification rejects redirects, different builds and stale ver
   assert.equal(await verifySiteOrigins(async () => publicResponse(sha)), 200);
 });
 
-test("post-cutover probes require both old hostnames and exact path/query, without credential forwarding", async () => {
-  const hits = new Set();
-  const request = async (url, options) => {
-    assert.equal(options.redirect, "manual");
-    assert.equal(options.credentials, "omit");
-    const parsed = new URL(url);
-    if (parsed.origin === "https://salistudy.com")
-      return publicResponse("a".repeat(40));
-    hits.add(parsed.hostname);
-    return Response.redirect(
-      "https://salistudy.com" + parsed.pathname + parsed.search,
-      302,
-    );
-  };
-  await verifySiteOrigins(request, "a".repeat(40));
-  await verifyLegacyRedirects(request);
-  assert.deepEqual([...hits], ["unncstudy.online", "an.unncstudy.online"]);
-  for (const destination of [
-    "https://salistudy.com/",
-    "https://an.unncstudy.online/",
-    "https://salistudy.com.invalid/",
-  ])
-    await assert.rejects(
-      verifyLegacyRedirects(async () => Response.redirect(destination, 302)),
-      /not confirmed/,
-    );
+test("a new redirect at either legacy site blocks release, including one to the primary site", async () => {
+  for (const domain of ["unncstudy.online", "an.unncstudy.online"]) {
+    for (const path of ["/", "/api/public/app-version"]) {
+      await assert.rejects(
+        verifySiteOrigins(async (url, options) => {
+          assert.equal(options.redirect, "manual");
+          assert.equal(options.credentials, "omit");
+          return url === "https://" + domain + path
+            ? Response.redirect("https://salistudy.com" + path, 307)
+            : publicResponse("a".repeat(40));
+        }),
+        /HTTP 307|Version unavailable/,
+      );
+    }
+  }
+});
+test("only anonymous reads repeat while the new version propagates", async () => {
+  const sha = "a".repeat(40);
+  let reads = 0;
+  assert.equal(
+    await verifySiteOrigins(async (_url, options) => {
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.method, "GET");
+      return publicResponse(++reads <= 2 ? "b".repeat(40) : sha);
+    }, sha),
+    200,
+  );
+  assert.equal(reads, 8);
 });
 
 test("quick deployment retains the active version's assets and checks the homepage", async () => {
@@ -121,6 +120,8 @@ test("quick deployment retains the active version's assets and checks the homepa
     "https://salistudy.com/api/public/app-version",
     "https://unncstudy.online/",
     "https://unncstudy.online/api/public/app-version",
+    "https://an.unncstudy.online/",
+    "https://an.unncstudy.online/api/public/app-version",
     "release",
   ]);
   assert.deepEqual(result, { version: "new", homepageStatus: 200 });

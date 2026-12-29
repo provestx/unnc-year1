@@ -725,8 +725,45 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           String(Date.now() + 60000),
         ),
       );
-      await page.goto(origin + "/auth/invitation?from=chat");
+      const recoveryPage = await page.goto(
+        origin + "/auth/invitation?from=chat",
+      );
       await paste.waitFor();
+      // Intercept the entire new-origin page, including any subrequests. Only
+      // synthetic invitation data from the local Worker is used.
+      const formMarkup = await recoveryPage.text();
+      const migrated = await browser.newPage();
+      const seen = [];
+      await migrated.route("**/*", (route) => {
+        seen.push(route.request().url());
+        return route.request().url() === "https://salistudy.com/auth/invitation"
+          ? route.fulfill({ contentType: "text/html", body: formMarkup })
+          : route.abort();
+      });
+      for (const host of ["unncstudy.online", "an.unncstudy.online"]) {
+        await migrated.goto("https://salistudy.com/auth/invitation");
+        const full = browserInvite.href.replace(origin, "https://" + host);
+        const field = migrated.getByLabel("邀请链接或邀请码");
+        const value = migrated.locator("[name=invitation]");
+        for (const bad of [
+          full.replace(host, host + ".invalid"),
+          full.replace("https:", "http:"),
+          full.replace(host, "user@" + host),
+          full.replace("invitation#", "invitation?token=invalid#"),
+        ]) {
+          await field.fill(bad);
+          assert.equal(await value.inputValue(), "");
+        }
+        await field.fill(full);
+        assert.equal(
+          await value.inputValue(),
+          browserInvite.hash.slice("#invite=".length),
+        );
+      }
+      assert.ok(
+        seen.every((url) => url === "https://salistudy.com/auth/invitation"),
+      );
+      await migrated.close();
       await paste.fill(
         browserInvite.href.replace(origin, "https://other.invalid"),
       );

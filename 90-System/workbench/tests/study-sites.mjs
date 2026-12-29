@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   invitationOrigin,
+  fileEntryRedirect,
   isStudyOrigin,
   primaryOrigin,
   legacyOrigin,
@@ -21,9 +22,9 @@ const filePath = "/public/inscpvp";
 test("invites stay on the issuing site and reset CLI uses the primary domain", () => {
   assert.equal(DEFAULT_ORIGIN, "https://salistudy.com");
   assert.equal(productionOrigin, DEFAULT_ORIGIN);
-  for (const domain of hosts) {
+  for (const domain of [...hosts, "an.unncstudy.online"]) {
     const origin = "https://" + domain;
-    assert.ok(isStudyOrigin(origin));
+    assert.equal(isStudyOrigin(origin), hosts.includes(domain));
     assert.equal(invitationOrigin(origin, false), origin);
   }
   for (const other of [
@@ -86,7 +87,7 @@ test("file Worker uses an exact path and descendants on both sites without shari
     cfg.routes,
     hosts.flatMap((zone_name) =>
       ["", "/*"].map((suffix) => ({
-        pattern: zone_name + filePath + suffix,
+        pattern: "https://" + zone_name + filePath + suffix,
         zone_name,
       })),
     ),
@@ -154,4 +155,51 @@ test("file Worker uses an exact path and descendants on both sites without shari
       403,
     );
   }
+});
+
+test("bare file links preserve duplicate parameters and never reflect Host, redirect twice or replay writes", async () => {
+  const query = "?download=1&name=x%2Fy&name=a+b&empty=";
+  const origin = primaryOrigin;
+  assert.equal(fileEntryRedirect(new URL(origin + filePath), "GET"), null);
+  for (const method of ["GET", "HEAD"]) {
+    for (const protocol of ["http", "https"]) {
+      const url = new URL(origin.replace("https", protocol) + filePath + query);
+      const response = fileEntryRedirect(url, method);
+      assert.equal(response.status, protocol === "http" ? 308 : 302);
+      assert.equal(
+        response.headers.get("Location"),
+        primaryOrigin + filePath + "/" + query,
+      );
+      assert.match(response.headers.get("Cache-Control"), /no-store/);
+      const next = new URL(response.headers.get("Location"));
+      assert.equal(fileEntryRedirect(next, method), null);
+      const page = await fileService.fetch(new Request(next), {});
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /inscpvp-device/);
+    }
+  }
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    assert.equal(
+      fileEntryRedirect(new URL(origin + filePath + query), method),
+      null,
+    );
+  for (const path of ["/files", "/verify", "/0123", "extra", "/"])
+    assert.equal(
+      fileEntryRedirect(new URL(origin + filePath + path + query), "GET"),
+      null,
+    );
+  for (const origin of [
+    legacyOrigin,
+    "https://an.unncstudy.online",
+    "http://an.unncstudy.online",
+    "http://unncstudy.online",
+    "https://unknown.invalid",
+    "https://salistudy.com.invalid",
+    "https://salistudy.com:8443",
+    "http://localhost",
+  ])
+    assert.equal(
+      fileEntryRedirect(new URL(origin + filePath + query), "GET"),
+      null,
+    );
 });
