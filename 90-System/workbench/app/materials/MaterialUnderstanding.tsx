@@ -339,6 +339,28 @@ function sourceLocation({
 }) {
   return `第 ${page} ${unit === "slide" ? "张幻灯片" : unit === "document" ? "部分" : unit === "image" ? "张图片" : "页"}`;
 }
+// A slow response must not pull a learner away from another control or page.
+function readingIntent() {
+  const control = new AbortController();
+  const cancel = () => control.abort();
+  for (const name of [
+    "wheel",
+    "pointerdown",
+    "touchstart",
+    "keydown",
+    "pagehide",
+  ])
+    window.addEventListener(name, cancel, {
+      signal: control.signal,
+      capture: true,
+      passive: true,
+    });
+  document.addEventListener("visibilitychange", cancel, {
+    signal: control.signal,
+  });
+  return control;
+}
+
 export function MaterialUnderstanding(props: Props) {
   if (
     props.principal.kind !== "account" ||
@@ -878,6 +900,63 @@ function BoundUnderstanding({
     session?.answers.filter(
       (answer) => answer.answerId !== explanationAnswer?.answerId,
     ) ?? [];
+  const recordQuestion = useRef<HTMLParagraphElement>(null);
+  const explanationHeading = useRef<HTMLHeadingElement>(null);
+  const verdict = useRef<HTMLParagraphElement>(null);
+  const latest = session?.answers.at(-1);
+  const resultId = latest?.grade ? latest.answerId : "";
+  const reading = useRef<{
+    intent: AbortController;
+    // null denotes a freshly opened history record. An explicit submission
+    // instead waits for an answer other than the one already on screen.
+    previous: string | null;
+  } | null>(null);
+  const expectResult = () => {
+    reading.current?.intent.abort();
+    reading.current = { intent: readingIntent(), previous: resultId };
+  };
+  useLayoutEffect(() => {
+    if (
+      inRecord &&
+      draft.open &&
+      !window.history.state?.workbenchScrollY &&
+      !window.history.state?.workbenchScrollRestoreCancelled
+    )
+      reading.current = { intent: readingIntent(), previous: null };
+    return () => reading.current?.intent.abort();
+  }, [inRecord, draft.open, recordSelectionVersion]);
+  useEffect(() => {
+    const target = reading.current;
+    if (!target || target.intent.signal.aborted || busy || !draft.open) return;
+    if (target.previous !== null && (!resultId || resultId === target.previous))
+      return;
+    const node =
+      target.previous === null
+        ? recordQuestion.current
+        : latest?.grade?.understanding
+          ? explanationHeading.current
+          : verdict.current;
+    if (!node) return;
+    const frame = requestAnimationFrame(() => {
+      if (target.intent.signal.aborted) return;
+      target.intent.abort();
+      if (document.hidden || !node.getClientRects().length) return;
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({
+        block: "center",
+        inline: "nearest",
+        behavior: "instant",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    busy,
+    draft.open,
+    latest,
+    resultId,
+    session?.sessionId,
+    recordSelectionVersion,
+  ]);
   const protectedInput =
     scope.queue.hasPending ||
     scope.working ||
@@ -1051,6 +1130,7 @@ function BoundUnderstanding({
     run(async (current) => {
       if (generateBlockedReason || (!session && (!sourceQuestion || !initial)))
         return;
+      expectResult();
       let value = session;
       if (!value) {
         const question = draft.question.trim() || "请解释我选中的这段资料。";
@@ -1119,6 +1199,7 @@ function BoundUnderstanding({
         return;
       const submittedFollowup = checkDrafts.entries.get(followupKey);
       if (!submittedFollowup) return;
+      expectResult();
       const followupIsCurrent = () =>
         selectionIsCurrent() &&
         checkDrafts.entries.get(followupKey)?.revision ===
@@ -1189,6 +1270,7 @@ function BoundUnderstanding({
         scope.queue.hasPending
       )
         return;
+      expectResult();
       let value = session;
       if (value.answers.at(-1)?.text !== answer || value.answers.at(-1)?.grade)
         value = await perform(
@@ -1220,6 +1302,8 @@ function BoundUnderstanding({
   const refresh = () =>
     run(async (current) => {
       current.revive();
+      if (current.queue.pendingRoute === "grade" || pendingJob || uncertain)
+        expectResult();
       if (current.queue.hasPending) {
         const result = await current.readPending();
         accept(result);
@@ -2157,7 +2241,7 @@ function BoundUnderstanding({
           )}
           {session && (
             <div className="understanding-question">
-              <p>
+              <p ref={recordQuestion} tabIndex={-1}>
                 {followupContext ? "你的追问：" : "你的问题："}
                 {followupContext?.question ?? rawQuestion}
               </p>
@@ -2236,7 +2320,9 @@ function BoundUnderstanding({
           {explanation && (
             <>
               <div className="understanding-result" aria-label="AI解释">
-                <h4>AI 解释</h4>
+                <h4 ref={explanationHeading} tabIndex={-1}>
+                  AI 解释
+                </h4>
                 <StudyText>{explanation.explanation}</StudyText>
               </div>
               {usedSource}
@@ -2440,7 +2526,10 @@ function BoundUnderstanding({
                       <StudyText>{checkAnswer.text}</StudyText>
                       {checkAnswer.grade && (
                         <>
-                          <p>
+                          <p
+                            ref={checkAnswer === latest ? verdict : undefined}
+                            tabIndex={-1}
+                          >
                             {checkAnswer.grade.verdict === "correct"
                               ? "理解已过关，下次独立回忆时再巩固一次。"
                               : "还可以再想一想，补答会另外保留。"}

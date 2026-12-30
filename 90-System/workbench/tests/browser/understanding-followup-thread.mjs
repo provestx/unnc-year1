@@ -179,6 +179,26 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   );
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
+  const resultVisible = async (selector) => {
+    const result = page.locator(selector);
+    await result.waitFor();
+    assert.ok(
+      await result.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return (
+          box.top >= 0 &&
+          box.bottom <= innerHeight &&
+          node.contains(
+            document.elementFromPoint(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            ),
+          )
+        );
+      }),
+      "the new response should be visible without scrolling past the source",
+    );
+  };
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByRole("button", { name: "帮我理解", exact: true }).click();
   await page.getByRole("button", { name: "使用这一段" }).waitFor();
@@ -197,8 +217,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByText("已选择：Synthetic source: the output doub", { exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "生成合成讲解" }).click();
+  await page.getByRole("button", { name: "生成演示讲解" }).click();
   await page.getByText(/THREAD-SEED-ALPHA/).waitFor();
+  await resultVisible(".understanding-result h4:focus");
   assert.equal(f.counters.sends, 1, "initial explanation is one model call");
 
   await page.evaluate(() => {
@@ -218,6 +239,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page.getByText(/你的追问：Why does this condition matter/).waitFor();
   await page.getByText(/THREAD-SEED-BETA/).waitFor();
+  await resultVisible(".understanding-result h4:focus");
   const phases = await page.evaluate(() => window.phases.join(" "));
   assert.match(phases, /正在生成讲解/);
   assert.doesNotMatch(phases, /正在批改检查/);
@@ -231,11 +253,12 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByLabel("继续追问")
     .fill("What changes when the input doubles?");
-  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await page.getByLabel("继续追问").press("Control+Enter");
   await page
     .getByText(/你的追问：What changes when the input doubles/)
     .waitFor();
   await page.getByText(/THREAD-SEED-GAMMA/).waitFor();
+  await resultVisible(".understanding-result h4:focus");
   assert.equal(f.counters.sends, 3, "second follow-up is one more model call");
   const secondFollowup = modelRequests[2].understanding.question;
   assert.ok(
@@ -272,7 +295,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByText(withInstruction, { exact: true }).waitFor();
   await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
   await page.getByRole("button", { name: "保存并检查我的理解" }).click();
-  await page.getByText(/辅助检查通过/).waitFor();
+  await page.getByText(/理解已过关/).waitFor();
+  await resultVisible('[aria-label="辅助检查记录"] p:focus');
   assert.equal(f.counters.sends, 4);
   assert.equal(modelRequests[3].understanding.checkPrompt, withInstruction);
   assert.equal(modelRequests[3].sessionId, modelRequests[2].sessionId);
