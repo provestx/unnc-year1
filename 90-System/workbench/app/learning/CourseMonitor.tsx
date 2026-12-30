@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   useIdleMemoryWarm,
   useMemoryRead,
@@ -303,10 +309,49 @@ export function CourseMonitor({
       discardOnError: discardIdentityFailure,
     },
   );
-  const [expandedRows, setExpandedRows] = useState<Set<string>>(
-    () => new Set(),
+  const [rowChoices, setRowChoices] = useState<Map<string, boolean>>(
+    () => new Map(),
   );
   const result = dashboardRead.value ?? null;
+  const targetTitle = useRef<HTMLButtonElement>(null);
+  const landing = useRef<AbortController | null>(null);
+  const hasTarget =
+    !!materialVersionId &&
+    !!result?.materials.some(
+      (row) => row.materialVersionId === materialVersionId,
+    );
+  // A report or material opens a specific row. Do not interrupt someone who
+  // has already moved on while the dashboard was loading, or a history return.
+  useLayoutEffect(() => {
+    if (!materialVersionId || window.history.state?.workbenchScrollY > 0)
+      return;
+    const intent = new AbortController();
+    landing.current = intent;
+    const cancel = () => intent.abort();
+    for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
+      window.addEventListener(name, cancel, {
+        signal: intent.signal,
+        capture: true,
+        passive: true,
+      });
+    return cancel;
+  }, [materialVersionId]);
+  useEffect(() => {
+    const intent = landing.current;
+    if (!hasTarget || !intent || intent.signal.aborted) return;
+    const frame = requestAnimationFrame(() => {
+      const title = targetTitle.current;
+      if (!title || intent.signal.aborted) return;
+      intent.abort();
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({
+        block: "center",
+        inline: "nearest",
+        behavior: "instant",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hasTarget, materialVersionId]);
   const courses = courseRead.value ?? [];
   const loading = dashboardRead.loading || courseRead.loading;
   const updating = Boolean(result) && dashboardRead.loading;
@@ -443,6 +488,11 @@ export function CourseMonitor({
       )}
       {result && (
         <>
+          {materialVersionId && !hasTarget && !updating && !error && (
+            <p className="monitor-unavailable" role="status">
+              当前列表中找不到指定的资料。可在练习记录中查找以往的作答。
+            </p>
+          )}
           {(result.factsLimited || result.materialsLimited) && (
             <p className="monitor-unavailable" role="status">
               已显示近期练习；更早的历史可在“练习记录”中查看。
@@ -551,7 +601,9 @@ export function CourseMonitor({
                     const course = courses.find(
                       (item) => item.courseId === row.courseId,
                     );
-                    const expanded = expandedRows.has(row.materialVersionId);
+                    const current = row.materialVersionId === materialVersionId;
+                    const expanded =
+                      rowChoices.get(row.materialVersionId) ?? current;
                     // A compact row previews one real action. Keep all six cells
                     // mounted and preserve their original order and handlers.
                     const preview =
@@ -564,16 +616,14 @@ export function CourseMonitor({
                       <tr
                         key={row.materialVersionId}
                         data-expanded={expanded}
-                        data-current={
-                          row.materialVersionId === materialVersionId
-                            ? "true"
-                            : undefined
-                        }
+                        data-current={current || undefined}
                       >
                         <th scope="row" className="mastery-material-th">
                           <button
                             type="button"
                             className="mastery-title"
+                            ref={current ? targetTitle : undefined}
+                            aria-current={current ? "true" : undefined}
                             onClick={() =>
                               onMaterial(
                                 row.materialVersionId,
@@ -603,13 +653,12 @@ export function CourseMonitor({
                             aria-expanded={expanded}
                             aria-label={`${expanded ? "收起" : "展开全部"} · ${row.title}`}
                             onClick={() =>
-                              setExpandedRows((previous) => {
-                                const next = new Set(previous);
-                                if (expanded)
-                                  next.delete(row.materialVersionId);
-                                else next.add(row.materialVersionId);
-                                return next;
-                              })
+                              setRowChoices((previous) =>
+                                new Map(previous).set(
+                                  row.materialVersionId,
+                                  !expanded,
+                                ),
+                              )
                             }
                           >
                             {expanded ? "收起" : "展开全部"}

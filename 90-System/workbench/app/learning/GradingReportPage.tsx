@@ -552,6 +552,14 @@ export function GradingReportPage({
     setReports,
   ]);
   const heading = useRef<HTMLHeadingElement>(null);
+  const masteryLink = useRef<HTMLButtonElement>(null);
+  const [masteryEntry, rememberMasteryEntry] = useRetainedState<number | null>(
+    `learning:mastery-return:${sessionId}:${operationId ?? ""}`,
+    null,
+  );
+  // Only consume a marker inherited on entry, never the one we just set when
+  // leaving. The router restores the scroll position independently.
+  const masteryReturn = useRef(masteryEntry);
   const reportMounted = useRef(false);
   useEffect(() => {
     reportMounted.current = true;
@@ -563,6 +571,17 @@ export function GradingReportPage({
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [sessionId, operationId]);
+  useEffect(() => {
+    if (masteryReturn.current === null || !masteryLink.current) return;
+    const entry = masteryReturn.current;
+    masteryReturn.current = null;
+    rememberMasteryEntry(null);
+    if (
+      window.history.state?.workbenchIndex === entry &&
+      document.activeElement === heading.current
+    )
+      masteryLink.current.focus({ preventScroll: true });
+  }, [state, report?.materialVersionId, rememberMasteryEntry]);
   useEffect(() => {
     if (!eligible) return;
     const controller = new AbortController();
@@ -2018,7 +2037,13 @@ export function GradingReportPage({
                     {onMastery && (
                       <button
                         type="button"
-                        onClick={() => onMastery(report.materialVersionId!)}
+                        ref={masteryLink}
+                        onClick={() => {
+                          const entry = window.history.state?.workbenchIndex;
+                          if (Number.isSafeInteger(entry))
+                            rememberMasteryEntry(entry);
+                          onMastery(report.materialVersionId!);
+                        }}
                       >
                         <ControlIcon icon={BarChart3} />
                         查看此资料的掌握情况
