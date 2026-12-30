@@ -14,6 +14,7 @@ import {
   reconcileAcceptedLearning,
   stage2Runtime,
 } from "./stage2-runtime";
+import { ASSEMBLE_COMPLETED_TEXT_BATCHES_SQL } from "./intake/automatic-processing";
 // Retain the deployed namespace for upload and grading alarms. Historical
 // routine proxy instances no longer forward HTTP requests.
 export class RoutineFire extends DurableObject<CloudEnv> {
@@ -135,6 +136,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
               )
             )
           )
+          OR ${ASSEMBLE_COMPLETED_TEXT_BATCHES_SQL}
         )
         LIMIT 1`,
       )

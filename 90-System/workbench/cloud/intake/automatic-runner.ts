@@ -399,7 +399,11 @@ async function runOneAutomaticUpload(
           await finish(record, "queued");
         break;
       }
-      if (stage !== "parse" && waitingForPageCollection(record)) {
+      if (
+        stage !== "parse" &&
+        waitingForPageCollection(record) &&
+        !completedTextBatchesNeedDraft(record)
+      ) {
         if (holdsLease(record)) await finish(record, "queued");
         break;
       }
@@ -445,7 +449,10 @@ async function runOneAutomaticUpload(
       }
       let currentRecord = claimed;
       let authority = await authorizeAutomaticIntake(repository, currentRecord);
-      if (stage === "parse" || stage === "recognize") {
+      if (
+        (stage === "parse" || stage === "recognize") &&
+        !completedTextBatchesNeedDraft(currentRecord)
+      ) {
         const rebound = await service.rebindLargePdfOriginal(
           authority,
           currentRecord,

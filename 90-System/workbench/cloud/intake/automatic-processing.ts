@@ -827,6 +827,23 @@ export function automaticQueueItem(
   });
 }
 
+// Durable-object still-work and candidate SQL must treat JSON null the same
+// as a missing key. json_type('null') is the string 'null', not SQL NULL.
+export const ASSEMBLE_COMPLETED_TEXT_BATCHES_SQL = `(
+      state='awaiting_confirmation'
+      AND json_type(payload,'$.textBatches')='object'
+      AND json_array_length(payload,'$.textBatches.batches')>=1
+      AND (json_type(payload,'$.draft') IS NULL OR json_type(payload,'$.draft')='null')
+      AND json_extract(payload,'$.status.draft') IS NULL
+      AND json_extract(payload,'$.status.receipt.materialVersionId') IS NULL
+      AND json_extract(payload,'$.status.modelJob.operationId')=json_extract(payload,'$.textBatches.parentOperationId')
+      AND json_extract(payload,'$.status.modelJob.state') IN ('failed','unknown','queued')
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(payload,'$.textBatches.batches') AS batch
+        WHERE json_extract(batch.value,'$.state')!='complete'
+           OR typeof(json_extract(batch.value,'$.outputHash'))!='text'
+           OR length(json_extract(batch.value,'$.outputHash'))!=64))`;
+
 export function completedTextBatchesNeedDraft(record: IntakeRecord): boolean {
   const plan = record.textBatches;
   const job = record.status.modelJob;
