@@ -846,11 +846,28 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     window.recordId = id;
   }, recordId);
   failSessionId = recordId;
-  allowBeforeFailure = 1; // The outer history view reads before the editor.
   failedReadsRemaining = 4;
   await page.getByRole("button", { name: "进入记录" }).click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "理解记录读取未完成" })
+    .waitFor();
+  assert.equal(await page.getByLabel("AI解释", { exact: true }).count(), 0);
+  const sendsBeforeRetry = f.counters.sends;
+  // Completed records use the history response. An unresolved grade still
+  // needs the editor's own reconciliation, which can also fail independently.
+  overriddenSessionId = recordId;
+  overriddenJob = {
+    state: "failed",
+    delivery: "possibly_sent",
+    failureCode: "UNAVAILABLE",
+  };
+  allowBeforeFailure = 1;
+  failedReadsRemaining = 4;
+  await page.getByRole("button", { name: "重试读取理解记录" }).click();
   await page.getByRole("alert").filter({ hasText: "资料尚未就绪" }).waitFor();
   failSessionId = "";
+  overriddenJob = null;
   await page.getByRole("button", { name: "重新读取资料" }).click();
   await page.waitForFunction(
     (id) =>
@@ -862,6 +879,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     recordId,
   );
   await page.getByText(/你的追问：Why does this condition matter/).waitFor();
+  assert.equal(f.counters.sends, sendsBeforeRetry);
   const selectedUrl = await page
     .getByRole("link", { name: "查看这次理解记录" })
     .getAttribute("href");
