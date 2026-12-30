@@ -46,9 +46,20 @@ try {
       .fill("Answer " + n);
   await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
   const complete = page.locator(".report-summary-count:visible");
+  // This fresh fixture completes its first-use guide on the first grade.
+  // That write legitimately invalidates the report. Wait for its receipt
+  // before measuring read-only visits to a settled report.
+  const tutorial = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(
+        "/learning/tutorial-completion",
+      ),
+  );
   await page.getByRole("button", { name: "开始 AI 批改" }).click();
   await page.waitForURL((url) => url.pathname === "/practice/reports/" + id);
   await complete.filter({ hasText: /已批改\s*3\s*\/\s*3/ }).waitFor();
+  assert.equal((await tutorial).status(), 200);
   await page.waitForLoadState("networkidle");
   assert.equal(writes.filter((url) => url.endsWith("/grade")).length, 1);
   warm = true;
