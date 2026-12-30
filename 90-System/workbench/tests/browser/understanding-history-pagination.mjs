@@ -46,7 +46,16 @@ first[1].summary.understandingPage = 7;
 first[1].summary.understandingCheck = "partial";
 first[2].summary.understandingQuestion = "ATP";
 first[2].createdAt = first[2].updatedAt = "2026-10-28T09:00:00.000Z";
-const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{UnderstandingRecords}from'./app/learning/UnderstandingRecords';import{ViewReadCacheProvider}from'./hooks/use-retained-state';const principal=${JSON.stringify(principal)};createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}' sessionToken='synthetic'><UnderstandingRecords principal={principal} csrfToken='synthetic' mode='approved_live' sessionId='' onSelect={id=>window.__selected=id} onMaterial={()=>{}} onProtectionChange={()=>{}}/></ViewReadCacheProvider>);`;
+const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{UnderstandingRecords}from'./app/learning/UnderstandingRecords';import{ViewReadCacheProvider}from'./hooks/use-retained-state';const principal=${JSON.stringify(principal)};
+function History(){
+  const [away, setAway] = React.useState(false);
+  if (away) return <button onClick={() => setAway(false)}>返回理解记录</button>;
+  return <UnderstandingRecords principal={principal} csrfToken='synthetic' mode='approved_live' sessionId='' onSelect={id=>{
+    window.__selected=id;
+    if (id === "${older.sessionId}") setAway(true);
+  }} onMaterial={()=>{}} onProtectionChange={()=>{}}/>
+}
+createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='${owner}' sessionToken='synthetic'><History/></ViewReadCacheProvider>);`;
 const compiled = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,
@@ -59,6 +68,7 @@ const compiled = await build({
 });
 const calls = [];
 let hangNextHistory = false;
+let failOlder = false;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/app.js") {
@@ -68,6 +78,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/local/v2/learning/history") {
     assert.equal(req.headers["x-learning-history"], "understanding-summary");
     calls.push(url);
+    if (url.search && failOlder) {
+      failOlder = false;
+      res.writeHead(503, { "Content-Type": "application/json" });
+      return res.end("{}");
+    }
     if (hangNextHistory) {
       hangNextHistory = false;
       req.on("close", () => res.destroy());
@@ -77,7 +92,11 @@ const server = http.createServer((req, res) => {
     return res.end(
       JSON.stringify({
         contractVersion: "unnc-stage2-v1",
-        history: !url.search ? first : calls.length === 2 ? second : [older],
+        history: !url.search
+          ? first
+          : url.searchParams.get("beforeSessionId") === first.at(-1).sessionId
+            ? second
+            : [older],
         remaining: null,
       }),
     );
@@ -139,6 +158,33 @@ try {
     await page.getByRole("button", { name: "加载更早理解记录" }).count(),
     0,
   );
+  const match = page.getByText("OLDER_SYNTHETIC_RECORD");
+  await search.fill("SYNTHETIC_RECORD");
+  await page.getByRole("link", { name: "继续阅读", exact: true }).click();
+  await page.getByRole("button", { name: "返回理解记录" }).click();
+  await match.waitFor();
+  assert.equal(await search.inputValue(), "SYNTHETIC_RECORD");
+  assert.equal(calls.length, 4, "same first page keeps the previous cursors");
+  assert.equal(await page.getByRole("listitem").count(), 1);
+  await page.getByRole("link", { name: "继续阅读", exact: true }).click();
+  first[49] = item("NEW_BOUNDARY");
+  await page.getByRole("button", { name: "返回理解记录" }).click();
+  await match.waitFor();
+  assert.equal(calls.length, 7);
+  assert.equal(
+    calls[5].searchParams.get("beforeSessionId"),
+    first[49].sessionId,
+  );
+  failOlder = true;
+  await page.reload();
+  await page.getByText(/较早理解记录读取失败/).waitFor();
+  assert.equal(await search.inputValue(), "SYNTHETIC_RECORD");
+  assert.equal(await page.getByText(/没有匹配项/).count(), 0);
+  await page.getByRole("button", { name: "加载更早理解记录" }).click();
+  await match.waitFor();
+  assert.equal(calls.length, 11);
+  assert.equal(calls[8].search, calls[9].search);
+  assert.equal(await page.getByRole("listitem").count(), 1);
   const retryPage = await browser.newPage();
   await retryPage.addInitScript(() => {
     const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
@@ -168,6 +214,8 @@ try {
   await retryPage.evaluate(() => {
     window.simulateTimeout = false;
   });
+  await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
+  await retryPage.getByText("OLDER_0").waitFor();
   await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
   await retryPage.getByText("OLDER_SYNTHETIC_RECORD").waitFor();
 } finally {

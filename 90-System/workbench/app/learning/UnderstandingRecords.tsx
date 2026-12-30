@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ArrowLeft, FolderOpen, History, RefreshCw } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
@@ -9,6 +9,7 @@ import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { MaterialUnderstanding } from "../materials/MaterialUnderstanding";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { deviceReadEpoch } from "../../lib/device-result-cache";
 import {
   canUsePrivateLearning,
   createLearningClient,
@@ -172,6 +173,15 @@ export function UnderstandingRecords(props: Props) {
   );
 }
 
+type EarlierPages = {
+  anchor: string;
+  rows: LearningHistory;
+  cursor: { updatedAt: string; sessionId: string };
+  pages: number;
+  more: boolean;
+};
+const maxRestoredPages = 5;
+
 function OwnedRecords({
   accountId,
   csrfToken,
@@ -182,16 +192,51 @@ function OwnedRecords({
   onProtectionChange,
   principal,
 }: Props & { accountId: string }) {
-  const [history, setHistory] = useState<LearningHistory>([]);
+  const [head, setHead] = useState<LearningHistory>([]);
   const [record, setRecord] = useState<LearningSession | null>(null);
-  const [olderCursor, setOlderCursor] = useState<{
-    updatedAt: string;
-    sessionId: string;
-  } | null>(null);
-  const [olderAvailable, setOlderAvailable] = useState(false);
+  // Store just the query and bounded page depth with this tab's other drafts.
+  // Summaries and cursors stay in memory and require a matching first page.
+  const [savedSearch, setSearch] = useRetainedState(
+    "understanding:draft:history-search",
+    "",
+  );
+  const search = typeof savedSearch === "string" ? savedSearch : "";
+  const [savedDepth, setDepth] = useRetainedState(
+    "understanding:draft:history-depth",
+    0,
+  );
+  const depth =
+    Number.isSafeInteger(savedDepth) && savedDepth > 0
+      ? Math.min(maxRestoredPages, savedDepth)
+      : 0;
+  const [retained, setRetained, beginRead] =
+    useRetainedState<EarlierPages | null>(
+      "learning:understanding:earlier",
+      null,
+    );
+  const boundary = head.at(-1);
+  const anchor = JSON.stringify([
+    accountId,
+    deviceReadEpoch(accountId),
+    boundary?.sessionId,
+    boundary?.updatedAt,
+  ]);
+  const older =
+    head.length === 50 && retained?.anchor === anchor ? retained : null;
+  const pages = older?.pages ?? 0;
+  const olderAvailable = head.length === 50 && older?.more !== false;
+  const restoring = !sessionId && olderAvailable && pages < depth;
+  const history = useMemo(() => {
+    const known = new Set(head.map((row) => row.sessionId));
+    return [
+      ...head.filter((row) => row.mode === "understanding"),
+      ...(older?.rows ?? []).filter((row) => !known.has(row.sessionId)),
+    ];
+  }, [head, older]);
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
   const readEpoch = useRef(0);
+  const refreshOlder = useRef(false);
   const olderRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -202,8 +247,7 @@ function OwnedRecords({
     setPreviousReadKey(readKey);
     setOlderLoading(false);
     setOlderError("");
-    setOlderCursor(null);
-    setOlderAvailable(false);
+    setRecord(null);
     setLoading(true);
     setError("");
   }
@@ -230,6 +274,7 @@ function OwnedRecords({
     let active = true;
     readEpoch.current++;
     olderRequest.current?.abort();
+    olderRequest.current = null;
     void (async () => {
       try {
         if (sessionId) {
@@ -241,10 +286,10 @@ function OwnedRecords({
         } else {
           const entries = await client.history(true);
           if (active) {
-            setHistory(
-              entries.filter((entry) => entry.mode === "understanding"),
-            );
-            setOlderAvailable(entries.length === 50);
+            setHead(entries);
+            if (refreshOlder.current || entries.length < 50) setRetained(null);
+            refreshOlder.current = false;
+            if (entries.length < 50) setDepth(0);
           }
         }
       } catch {
@@ -259,14 +304,22 @@ function OwnedRecords({
       controller.abort();
       olderRequest.current?.abort();
     };
-  }, [accountId, csrfToken, sessionId, retry]);
+  }, [accountId, csrfToken, sessionId, retry, setDepth, setRetained]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [sessionId]);
   const loadOlder = async () => {
-    if (olderLoading || !olderAvailable) return;
-    const last = olderCursor ?? history.at(-1);
+    if (
+      loading ||
+      sessionId ||
+      olderRequest.current ||
+      olderLoading ||
+      !olderAvailable
+    )
+      return;
+    const last = older?.cursor ?? boundary;
     if (!last) return;
+    const commit = beginRead();
     const epoch = readEpoch.current;
     const controller = new AbortController();
     olderRequest.current = controller;
@@ -286,36 +339,44 @@ function OwnedRecords({
         sessionId: last.sessionId,
       });
       if (controller.signal.aborted || readEpoch.current !== epoch) return;
-      setHistory((previous) => {
-        const known = new Set(previous.map((entry) => entry.sessionId));
-        return [
-          ...previous,
-          ...entries.filter(
-            (entry) =>
-              entry.mode === "understanding" && !known.has(entry.sessionId),
-          ),
-        ];
-      });
-      const tail = entries.at(-1);
-      if (tail)
-        setOlderCursor({
-          updatedAt: tail.updatedAt,
-          sessionId: tail.sessionId,
-        });
-      setOlderAvailable(entries.length === 50);
+      const known = new Set(history.map((entry) => entry.sessionId));
+      const tail = entries.at(-1) ?? last;
+      const count = pages + (entries.length ? 1 : 0);
+      const more = entries.length === 50;
+      if (
+        commit({
+          anchor,
+          rows: [
+            ...(older?.rows ?? []),
+            ...entries.filter(
+              (row) =>
+                row.mode === "understanding" && !known.has(row.sessionId),
+            ),
+          ],
+          cursor: { updatedAt: tail.updatedAt, sessionId: tail.sessionId },
+          pages: count,
+          more,
+        })
+      )
+        setDepth(
+          Math.min(maxRestoredPages, more ? Math.max(depth, count) : count),
+        );
     } catch {
       if (!controller.signal.aborted && readEpoch.current === epoch)
         setOlderError("较早理解记录读取失败，请重试。已显示的记录仍保留。");
     } finally {
+      if (olderRequest.current === controller) olderRequest.current = null;
       if (!controller.signal.aborted && readEpoch.current === epoch)
         setOlderLoading(false);
     }
   };
+  const restorePage = useEffectEvent(loadOlder);
+  useEffect(() => {
+    if (!restoring || loading || error || olderError || olderLoading) return;
+    const frame = requestAnimationFrame(() => void restorePage());
+    return () => cancelAnimationFrame(frame);
+  }, [restoring, loading, error, olderError, olderLoading, pages, anchor]);
   const selected = record?.sessionId === sessionId ? record : null;
-  const [search, setSearch] = useRetainedState(
-    "understanding:search:" + accountId,
-    "",
-  );
   const groups = useMemo(() => conversations(history), [history]);
   const matches = groups.filter((group) =>
     search
@@ -380,7 +441,12 @@ function OwnedRecords({
           disabled={loading}
           title={loading ? "正在读取，请稍候" : undefined}
           {...actionPendingProps(loading)}
-          onClick={() => beginPending(() => setRetry((value) => value + 1))}
+          onClick={() =>
+            beginPending(() => {
+              if (!sessionId) refreshOlder.current = true;
+              setRetry((value) => value + 1);
+            })
+          }
         >
           <ControlIcon icon={RefreshCw} />
           <ActionPendingLabel pending={loading} pendingLabel="正在刷新…">
@@ -405,7 +471,12 @@ function OwnedRecords({
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          {!matches.length && <p role="status">已读取的会话中没有匹配项。</p>}
+          {restoring && !loading && !error && !olderError && (
+            <p role="status">正在恢复之前加载的较早理解记录…</p>
+          )}
+          {!matches.length && !restoring && !loading && (
+            <p role="status">已读取的会话中没有匹配项。</p>
+          )}
           <ul className="understanding-conversations">
             {matches.map(({ id, title, latest, rounds, location, check }) => (
               <li key={id}>
@@ -502,6 +573,7 @@ function OwnedRecords({
             initialOpen
             inRecord
             initialSessionId={selected.sessionId}
+            initialRecord={selected}
             recordSelectionVersion={selectionVersion}
             onViewRecord={(id) => onSelect(id ?? "")}
             mode={mode}

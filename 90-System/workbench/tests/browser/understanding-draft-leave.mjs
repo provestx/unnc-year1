@@ -58,6 +58,12 @@ test(
       .getByLabel("AI解释", { exact: true })
       .waitFor({ timeout: 20000 });
     await page.setViewportSize({ width: 390, height: 844 });
+    const reads = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/learning/session"))
+        reads.push(url.searchParams.get("sessionId"));
+    });
     await page
       .getByRole("link", { name: "查看这次理解记录", exact: true })
       .click();
@@ -67,6 +73,13 @@ test(
     });
     await region.getByLabel("AI解释", { exact: true }).waitFor();
     await region.locator(".understanding-question p:focus").waitFor();
+    const id = new URL(page.url()).searchParams.get("hsid");
+    assert.ok(id);
+    assert.deepEqual(
+      reads,
+      [id],
+      "a completed record needs just its authenticated read",
+    );
     assert.ok(
       await region.locator(".understanding-result h4").evaluate((heading) => {
         const rect = heading.getBoundingClientRect();
@@ -77,6 +90,18 @@ test(
           ),
         );
       }),
+    );
+    const response = page.waitForResponse((r) =>
+      new URL(r.url()).pathname.endsWith("/learning/session"),
+    );
+    await region
+      .getByRole("button", { name: "重新读取当前状态", exact: true })
+      .click();
+    await (await response).finished();
+    assert.deepEqual(
+      reads,
+      [id, id],
+      "a manual refresh reads the record again",
     );
     await region.getByRole("button", { name: "测一下", exact: true }).click();
     await region
