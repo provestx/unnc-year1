@@ -1,0 +1,3 @@
+{
+  "install": "SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci --prefix 90-System/workbench --workspaces=false --include=dev --include=optional --no-audit --no-fund"
+}
