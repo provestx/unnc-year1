@@ -47,8 +47,8 @@ try {
   await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
   const complete = page.locator(".report-summary-count:visible");
   // This fresh fixture completes its first-use guide on the first grade.
-  // That write legitimately invalidates the report. Wait for its receipt
-  // before measuring read-only visits to a settled report.
+  // That write legitimately invalidates the report. Prime a clean, read-only
+  // document after the receipt, so no previous SPA reads count towards reload.
   const tutorial = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -59,7 +59,11 @@ try {
   await page.getByRole("button", { name: "开始 AI 批改" }).click();
   await page.waitForURL((url) => url.pathname === "/practice/reports/" + id);
   await complete.filter({ hasText: /已批改\s*3\s*\/\s*3/ }).waitFor();
-  assert.equal((await tutorial).status(), 200);
+  const receipt = await tutorial;
+  assert.equal(receipt.status(), 200);
+  await receipt.finished();
+  await page.reload();
+  await complete.waitFor();
   await page.waitForLoadState("networkidle");
   assert.equal(writes.filter((url) => url.endsWith("/grade")).length, 1);
   warm = true;
@@ -70,9 +74,14 @@ try {
       new URL(response.url()).pathname.endsWith("/learning/followups"),
     );
     await navigate();
-    await ready;
+    await (await ready).finished();
     await complete.waitFor();
-    await page.waitForLoadState("networkidle");
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     assert.deepEqual(
       reads,
       [id],
