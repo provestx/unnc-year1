@@ -133,7 +133,7 @@ type WorkspaceProps = {
   uploadOpen?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
-  onUploadStarted?: () => void;
+  onUploadStarted?: (reference: string) => void;
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
   onMaterialClose?: (materialVersionId: string) => void;

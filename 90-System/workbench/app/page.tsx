@@ -91,6 +91,7 @@ import {
 } from "../hooks/use-short-form-navigation";
 import { FirstPracticeProvider } from "./account/first-practice-state";
 import { BackgroundIntakeUploadProvider } from "../hooks/use-background-intake-uploads";
+import { UploadProgressNotice } from "./intake/UploadProgressNotice";
 import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
 import { SiteMaintenance } from "./account/site-maintenance";
@@ -340,7 +341,10 @@ function WorkbenchContent() {
     understandingIntent?: string;
   } | null>(null);
   const uploadDialogId = useId();
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<{
+    scope: string;
+    reference: string;
+  } | null>(null);
   const [exitScope, setExitScope] = useState<string | null>(null);
   const [savingExit, setSavingExit] = useState(false);
   const [exitError, setExitError] = useState("");
@@ -1177,7 +1181,8 @@ function WorkbenchContent() {
     (uploadRequest.scope !== uploadScopeKey || uploadRequest.view !== view)
   )
     setUploadRequest(null);
-  if (uploadNotice && uploadNotice !== uploadScopeKey) setUploadNotice(null);
+  if (uploadNotice && uploadNotice.scope !== uploadScopeKey)
+    setUploadNotice(null);
   if (exitScope && exitScope !== uploadScopeKey) setExitScope(null);
   const uploadOpen =
     uploadRequest?.scope === uploadScopeKey &&
@@ -3156,27 +3161,17 @@ function WorkbenchContent() {
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-              {uploadNotice === uploadScopeKey && view !== "processing" && (
-                <div className="upload-progress-notice" role="status">
-                  <span>已提交上传</span>
-                  <Button
-                    variant="link"
-                    onClick={() => {
-                      navigate({ view: "processing" });
-                      setUploadNotice(null);
+              {uploadNotice?.scope === uploadScopeKey &&
+                view !== "processing" && (
+                  <UploadProgressNotice
+                    reference={uploadNotice.reference}
+                    onOpen={(intake) => {
+                      if (navigate({ view: "processing", intake }))
+                        setUploadNotice(null);
                     }}
-                  >
-                    查看处理进度
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label="关闭上传提示"
-                    onClick={() => setUploadNotice(null)}
-                  >
-                    ×
-                  </Button>
-                </div>
-              )}
+                    onClose={() => setUploadNotice(null)}
+                  />
+                )}
               {leaveNotice && (
                 <p className="sync-warning" role="status">
                   {leaveNotice}
@@ -3928,9 +3923,9 @@ function WorkbenchContent() {
                               }
                             : undefined
                         }
-                        onUploadStarted={() => {
+                        onUploadStarted={(reference) => {
                           onUploadOpenChange(false);
-                          setUploadNotice(uploadScopeKey);
+                          setUploadNotice({ scope: uploadScopeKey, reference });
                         }}
                         onUploadOpenChange={onUploadOpenChange}
                         uploadDialogId={uploadDialogId}

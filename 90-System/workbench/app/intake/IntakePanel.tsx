@@ -120,7 +120,7 @@ export type IntakePanelProps = {
   actionsContainer?: HTMLElement | null;
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
-  onUploadStarted?: () => void;
+  onUploadStarted?: (reference: string) => void;
   onQueued?: (intakeId: string) => void;
   onPractice?: (materialVersionId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
@@ -1764,7 +1764,7 @@ function OwnedIntakePanel({
                 onProtectionChange?.(false, []);
                 if (queueUploads && onUploadStarted) {
                   selectNextUpload();
-                  onUploadStarted();
+                  onUploadStarted(localId);
                 } else setBackgroundUploadId(localId);
               } catch (failure) {
                 inProgress.current = false;
@@ -1850,7 +1850,7 @@ function OwnedIntakePanel({
                   intakeId: next.intakeId,
                   courseId: upload.autoProcess.courseId,
                 });
-                if (onUploadStarted) onUploadStarted();
+                if (onUploadStarted) onUploadStarted(next.intakeId);
                 else onQueued?.(next.intakeId);
                 return;
               }

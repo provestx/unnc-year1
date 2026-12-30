@@ -9,7 +9,13 @@ import { officeSample } from "../fixtures/stage2-dataset.mjs";
 
 const evidence = process.env.GUIDE_RECOVERY_DIR;
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
-const users = ["guide_mobile", "guide_recovery", "guide_tabs", "guide_file"];
+const users = [
+  "guide_mobile",
+  "guide_recovery",
+  "guide_tabs",
+  "guide_file",
+  "guide_notice",
+];
 const f = await startNativeFixture({
   usernames: users,
   emptyAccounts: users,
@@ -279,6 +285,81 @@ const tests = {
     await btn("开始计时").waitFor();
     assert.equal(await warning.count(), 0);
   },
+  async notice() {
+    await start(4, { viewport: { width: 320, height: 568 } });
+    await course();
+    const notice = page.locator(".upload-progress-notice");
+    const posts = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path.includes("/intake/"))
+        posts.push(path);
+    });
+    // The isolated Worker has no large-file binding. Only file size matters
+    // here: preflight must stop before reading or sending image bytes.
+    await btn("上传资料").click();
+    await page.locator("dialog[open] input[type=file]").setInputFiles({
+      name: "large-scan.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(8 * 1024 * 1024 + 1),
+    });
+    await btn(/^(上传并识别|直接保存到课程)$/).click();
+    await notice.getByText("上传未完成", { exact: true }).waitFor();
+    await guide()
+      .getByText(/当前无法处理这类大文件/)
+      .waitFor();
+    assert.deepEqual(posts, []);
+    assert.equal(
+      await guide()
+        .getByText(/尚未确认接收/)
+        .count(),
+      0,
+    );
+    await snap("failed-before-transfer");
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const upload = "**/api/local/v2/intake/upload";
+    await page.route(
+      upload,
+      async (route) => {
+        await gate;
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    try {
+      await selectFile();
+      const sending = page.waitForRequest(upload);
+      await btn(/^(上传并识别|直接保存到课程)$/).click();
+      await sending;
+      await notice.getByText("正在上传", { exact: true }).waitFor();
+      await snap("still-sending");
+    } finally {
+      release();
+    }
+    await notice.getByText("上传结果待确认", { exact: true }).waitFor();
+    await guide()
+      .getByText(/尚未确认接收/)
+      .waitFor();
+    assert.ok(
+      await notice.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return (
+          box.left >= 0 && box.right <= innerWidth && box.bottom < innerHeight
+        );
+      }),
+    );
+    await snap("unknown-transfer");
+    await btn("查看处理进度", notice).press("Enter");
+    const row = page.locator('[data-upload-phase="unknown"]');
+    await row.waitFor();
+    assert.equal(
+      new URL(page.url()).searchParams.get("intake"),
+      await row.getAttribute("data-background-upload"),
+    );
+    assert.equal(await notice.count(), 0);
+    assert.deepEqual(posts, ["/api/local/v2/intake/upload"]);
+  },
   async rejection() {
     await start(3);
     await course();
@@ -289,6 +370,10 @@ const tests = {
     await btn(/^(上传并识别|直接保存到课程)$/).click();
     assert.equal((await response).status(), 415);
     await guide().getByText("换一个支持的文件").waitFor();
+    await page
+      .locator(".upload-progress-notice")
+      .getByText("文件未接收")
+      .waitFor();
     await btn("查看处理进度").click();
     await btn("移除本地记录").waitFor();
     await page.reload();
@@ -304,6 +389,10 @@ const tests = {
     await primary();
     await selectFile();
     await btn(/^(上传并识别|直接保存到课程)$/).click();
+    await page
+      .locator(".upload-progress-notice")
+      .getByText("上传已接收")
+      .waitFor();
     await btn("查看本次处理状态").click();
     await stage(3);
   },
