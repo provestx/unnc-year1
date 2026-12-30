@@ -10,6 +10,7 @@ import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
+import { deviceReadEpoch } from "../../lib/device-result-cache";
 import { PracticeAnswerHistory } from "./PracticeAnswerHistory";
 import { StudyText } from "../../components/StudyText";
 import { ContentLoading } from "../../components/content-loading";
@@ -17,6 +18,7 @@ import { Button } from "../../components/ui/button";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -155,6 +157,16 @@ type LearningScope = {
   queue: LearningMutationQueue;
   historyRead: number;
 };
+type OlderRecords = {
+  anchor: string;
+  rows: LearningHistory;
+  cursor: { updatedAt: string; sessionId: string };
+  exhausted: boolean;
+  pages: number;
+};
+// Only a small page count may survive a full reload. The rows and cursors
+// stay in the verified document's memory, never in device preferences.
+const maxRestoredPages = 5;
 export function PrivateLearningPanel(props: Props) {
   if (
     !canUsePrivateLearning(props.principal) ||
@@ -296,49 +308,69 @@ function BoundPrivateLearningPanel({
   const [unread] = useState<LearningHistory>(() => []);
   const [history, setHistory, beginHistoryRead] =
     useRetainedState<LearningHistory>("learning:history", unread);
-  const [olderHistory, setOlderHistory] = useState<LearningHistory>([]);
-  const [olderCursor, setOlderCursor] = useState<{
-    updatedAt: string;
-    sessionId: string;
-  } | null>(null);
-  const [olderExhausted, setOlderExhausted] = useState(false);
+  const historyOnly = presentation === "history";
+  const tail = history.at(-1);
+  // An unchanged first-page cursor can be revalidated without dropping the
+  // reader's earlier pages. Writes or a shifted boundary need new reads.
+  const anchor = JSON.stringify([
+    accountId,
+    deviceReadEpoch(accountId),
+    tail?.updatedAt,
+    tail?.sessionId,
+  ]);
+  const [retainedOlder, setRetainedOlder, beginOlderRead] =
+    useRetainedState<OlderRecords | null>(
+      historyOnly ? "learning:history:older" : "learning:history:inline-older",
+      null,
+    );
+  const [savedDepth, setSavedDepth] = useRetainedState("ui:records:depth", 0);
+  const depth =
+    historyOnly && Number.isSafeInteger(savedDepth) && savedDepth > 0
+      ? Math.min(savedDepth, maxRestoredPages)
+      : 0;
+  const older =
+    history.length === 50 && retainedOlder?.anchor === anchor
+      ? retainedOlder
+      : null;
+  const olderExhausted = !!older?.exhausted;
+  const pages = older?.pages ?? 0;
+  const restoring = history.length === 50 && !olderExhausted && pages < depth;
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
   const olderRequest = useRef<AbortController | null>(null);
-  const historyBaseRef = useRef(history);
+  const historyBaseRef = useRef(anchor);
   useLayoutEffect(() => {
-    historyBaseRef.current = history;
+    historyBaseRef.current = anchor;
     return () => {
       olderRequest.current?.abort();
       olderRequest.current = null;
     };
-  }, [history]);
+  }, [anchor]);
   const [historyIdentity, setHistoryIdentity] = useState({
-    accountId,
+    anchor,
     history,
   });
   const [checkedFollowups, setCheckedFollowups] = useState(
     () => new Map<LearningHistory[number], number>(),
   );
   if (
-    historyIdentity.accountId !== accountId ||
+    historyIdentity.anchor !== anchor ||
     historyIdentity.history !== history
   ) {
-    setHistoryIdentity({ accountId, history });
+    setHistoryIdentity({ anchor, history });
     setCheckedFollowups(new Map());
-    setOlderHistory([]);
-    setOlderCursor(null);
-    setOlderExhausted(false);
-    setOlderLoading(false);
-    setOlderError("");
+    if (historyIdentity.anchor !== anchor) {
+      setOlderLoading(false);
+      setOlderError("");
+    }
   }
   const loadOlderHistory = async () => {
     const scope = scopeRef.current;
     if (!scope || olderRequest.current || olderLoading || olderExhausted)
       return;
-    const last = olderCursor ?? history.at(-1);
+    const last = older?.cursor ?? tail;
     if (!last) return;
-    const base = history;
+    const commit = beginOlderRead();
     const controller = new AbortController();
     olderRequest.current = controller;
     setOlderLoading(true);
@@ -356,30 +388,40 @@ function BoundPrivateLearningPanel({
       if (
         controller.signal.aborted ||
         scope.controller.signal.aborted ||
-        historyBaseRef.current !== base
+        historyBaseRef.current !== anchor
       )
         return;
-      setOlderHistory((previous) => {
-        const known = new Set(
-          [...base, ...previous].map((entry) => entry.sessionId),
+      const previous = older?.rows ?? [];
+      const known = new Set(
+        [...history, ...previous].map((entry) => entry.sessionId),
+      );
+      const end = rows.at(-1) ?? last;
+      const exhausted = rows.length < 50;
+      const count = pages + (rows.length ? 1 : 0);
+      if (
+        commit({
+          anchor,
+          rows: [
+            ...previous,
+            ...rows.filter((entry) => !known.has(entry.sessionId)),
+          ],
+          cursor: { updatedAt: end.updatedAt, sessionId: end.sessionId },
+          exhausted,
+          pages: count,
+        }) &&
+        historyOnly
+      )
+        setSavedDepth(
+          Math.min(
+            maxRestoredPages,
+            exhausted ? count : Math.max(depth, count),
+          ),
         );
-        return [
-          ...previous,
-          ...rows.filter((entry) => !known.has(entry.sessionId)),
-        ];
-      });
-      const tail = rows.at(-1);
-      if (tail)
-        setOlderCursor({
-          updatedAt: tail.updatedAt,
-          sessionId: tail.sessionId,
-        });
-      setOlderExhausted(rows.length < 50);
     } catch {
       if (
         !controller.signal.aborted &&
         !scope.controller.signal.aborted &&
-        historyBaseRef.current === base
+        historyBaseRef.current === anchor
       )
         setOlderError("较早记录读取失败，请重试。已显示的记录仍保留。");
     } finally {
@@ -392,6 +434,28 @@ function BoundPrivateLearningPanel({
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
+  const restorePage = useEffectEvent(loadOlderHistory);
+  useEffect(() => {
+    if (
+      !restoring ||
+      historyState !== "ready" ||
+      suspended ||
+      olderError ||
+      olderLoading
+    )
+      return;
+    // Paint each confirmed page and let navigation cancel the next read.
+    const frame = requestAnimationFrame(() => void restorePage());
+    return () => cancelAnimationFrame(frame);
+  }, [
+    restoring,
+    historyState,
+    suspended,
+    olderError,
+    olderLoading,
+    pages,
+    anchor,
+  ]);
   const [initialState, setInitialState] = useState<
     "loading" | "ready" | "failed"
   >("loading");
@@ -738,6 +802,11 @@ function BoundPrivateLearningPanel({
       );
       if (current()) {
         archives.acceptHistory(rows, completed);
+        // An explicit refresh also checks pages beyond the first cursor.
+        if (historyOnly) {
+          setRetainedOlder(null);
+          setOlderError("");
+        }
         setHistoryState("ready");
         setHistoryError("");
       }
@@ -1425,10 +1494,9 @@ function BoundPrivateLearningPanel({
       ready: Boolean(initial?.questions.length),
     },
   );
-  const historyOnly = presentation === "history";
   const historyWithPending = [
     ...history,
-    ...olderHistory.filter(
+    ...(older?.rows ?? []).filter(
       (entry) => !history.some((item) => item.sessionId === entry.sessionId),
     ),
   ];
@@ -2415,13 +2483,15 @@ function BoundPrivateLearningPanel({
         className="learning-history"
         {...(!historyOnly ? { open: true } : {})}
       >
-        {historyOnly && history.length >= 50 && (
+        {historyOnly && history.length === 50 && !olderExhausted && (
           <p role="status">
-            列表读取最多包含最近更新的 50 条记录，较早记录可能未列出。
+            {restoring && !olderError && historyState !== "failed"
+              ? "正在恢复之前加载的较早记录…"
+              : "每次最多读取 50 条记录。可在列表末尾加载更早记录。"}
           </p>
         )}
         {!historyOnly && <DisclosureSummary>最近保存的作答</DisclosureSummary>}
-        {!visibleHistory.length && historyState === "ready" && (
+        {!visibleHistory.length && historyState === "ready" && !restoring && (
           <div className="learning-history-empty">
             <p>{showDeleted ? "暂无练习记录。" : "暂无可见的练习记录。"}</p>
             {onStartPractice && (
@@ -2549,7 +2619,7 @@ function BoundPrivateLearningPanel({
             }
           />
         )}
-        {visibleHistory.length > 0 && !foundHistory.length && (
+        {visibleHistory.length > 0 && !foundHistory.length && !restoring && (
           <div className="learning-history-empty">
             <p role="status">已加载的记录中没有匹配项。</p>
             <Button
