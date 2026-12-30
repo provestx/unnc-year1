@@ -198,8 +198,7 @@ export function RecallAnswerPage(props: Props) {
     }
     return copies;
   });
-  // Retire a copy only once that exact wording is confirmed. A failed
-  // attempt still leaves it available after another reload.
+  // A matching confirmed answer no longer needs a separate copy.
   const differs = (item: LocalText) =>
     editorText(saved.get(item.questionId)?.text) !== item.text;
   if (!unmerged.every(differs)) setUnmerged(unmerged.filter(differs));
@@ -614,6 +613,8 @@ export function RecallAnswerPage(props: Props) {
     setDrafts((previous) => ({ ...previous, [questionId]: text }));
   };
   const copyId = (id: string) => `recall-copy-${session.sessionId}-${id}`;
+  const removeCopy = (id: string) =>
+    setUnmerged((current) => current.filter((item) => item.questionId !== id));
   const firstCopy = unmerged[0];
   const showCopies = !props.withdrawn && !props.suspended;
   const canUseCopy =
@@ -1110,6 +1111,9 @@ export function RecallAnswerPage(props: Props) {
                             performance.now(),
                             item.hinted,
                           );
+                          // Move this text into the normal editable draft before
+                          // positioning it. A late save must not move it again.
+                          removeCopy(item.questionId);
                           setFocusedQuestion(item.questionId);
                           setNavigation({
                             headingId: `recall-${item.questionId}`,
@@ -1130,11 +1134,7 @@ export function RecallAnswerPage(props: Props) {
                       onClick={() => {
                         if (!window.confirm("保留现有作答并清除这份本机草稿？"))
                           return;
-                        setUnmerged((current) =>
-                          current.filter(
-                            (copy) => copy.questionId !== item.questionId,
-                          ),
-                        );
+                        removeCopy(item.questionId);
                         jumpToQuestion(item.questionId);
                       }}
                     >

@@ -175,6 +175,15 @@ try {
         await useDraft.click();
         await saved.waitFor();
         await show.waitFor({ state: "hidden" });
+        assert.ok(
+          await third.evaluate((input) => {
+            const rect = input.getBoundingClientRect();
+            return (
+              document.elementFromPoint(rect.x + 12, rect.y + 12) === input
+            );
+          }),
+          "the first line stays visible after the copy is saved",
+        );
         assert.deepEqual(writes, [answerPath, answerPath]);
       } else await saved.waitFor();
       await page.reload();
