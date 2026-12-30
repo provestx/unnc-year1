@@ -147,6 +147,21 @@ try {
     await todayButton.evaluate(visible),
     "return control stays in view",
   );
+  await grid.getByRole("button", { name: "展开月历" }).tap();
+  assert.ok(
+    await selected.evaluate(visible),
+    "month opens on the current date",
+  );
+  await selected.focus();
+  const monday = -((new Date(day(0)).getUTCDay() + 6) % 7);
+  await keyTo("Home", day(monday));
+  await keyTo("ArrowLeft", day(monday - 1));
+  await keyTo("ArrowRight", day(monday));
+  await keyTo("End", day(monday + 6));
+  await keyTo("ArrowRight", day(monday + 7));
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await todayButton.evaluate((el) => el === document.activeElement));
+  await grid.getByRole("button", { name: "收起月历" }).tap();
   await page.setViewportSize({ width: 390, height: 844 });
   const original = await card.innerText();
   assert.equal(await card.count(), 1);

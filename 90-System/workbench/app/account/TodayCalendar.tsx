@@ -344,10 +344,14 @@ export function TodayCalendar({
     ).find((button) => button.getClientRects().length);
     if (reveal.current === "focus") target?.focus({ preventScroll: true });
     reveal.current = null;
-    // Returning to today inserts the agenda above the grid. Keep the
-    // date clear of the fixed navigation even on a short phone screen.
-    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }, [cursor, selected]);
+    // The agenda and month rows can move the date behind the fixed dock.
+    // Keep a keyboard-operated heading button visible too.
+    const nearest = { block: "nearest", behavior: "instant" } as const;
+    target?.scrollIntoView(nearest);
+    panel.current
+      .querySelector(".calendar-heading :focus")
+      ?.scrollIntoView(nearest);
+  }, [cursor, selected, mobileMonth, desktopWeek]);
   const selectMonth = (delta: number) => {
     const date = dateOf(month);
     date.setUTCMonth(date.getUTCMonth() + delta);
@@ -876,7 +880,10 @@ export function TodayCalendar({
               className="calendar-expand"
               type="button"
               aria-expanded={mobileMonth}
-              onClick={() => setMobileMonth(!mobileMonth)}
+              onClick={() => {
+                reveal.current = "selection";
+                setMobileMonth(!mobileMonth);
+              }}
             >
               {mobileMonth ? "收起月历" : "展开月历"}
             </button>
@@ -884,7 +891,10 @@ export function TodayCalendar({
               className="calendar-desktop-toggle"
               type="button"
               aria-pressed={desktopWeek}
-              onClick={() => setDesktopWeek(!desktopWeek)}
+              onClick={() => {
+                reveal.current = "selection";
+                setDesktopWeek(!desktopWeek);
+              }}
             >
               {desktopWeek ? "显示整月" : "显示本周"}
             </button>
