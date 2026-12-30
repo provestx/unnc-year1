@@ -148,6 +148,26 @@ test(
     await page.evaluate(() => window.bfcache());
     assert.equal(await page.locator("#answer").inputValue(), "未提交作答仍在");
     assert.equal(await page.evaluate(() => window.scrollY), scroll);
+    // Returning to the browser window (address bar, file picker) and network
+    // recovery can happen while the document has been visible the whole time.
+    // Neither should drag the learner back to the last hidden position.
+    await page.evaluate(() => window.scrollTo(0, 1350));
+    const reading = await page.evaluate(() => window.scrollY);
+    assert.ok(reading > scroll);
+    for (const event of ["focus", "online"]) {
+      const count = await page.evaluate(() => window.resumes);
+      await page.evaluate(
+        (type) => window.dispatchEvent(new Event(type)),
+        event,
+      );
+      await page.waitForFunction((n) => window.resumes > n, count);
+      assert.equal(await page.evaluate(() => window.scrollY), reading, event);
+    }
+    await page.evaluate(() => window.hideTab());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => window.showTab());
+    await page.waitForFunction((y) => window.scrollY === y, reading);
+    assert.equal(await page.locator("#answer").inputValue(), "未提交作答仍在");
     assert.equal(
       await page.evaluate(() =>
         document.querySelector("[data-workbench-loading-screen]"),
