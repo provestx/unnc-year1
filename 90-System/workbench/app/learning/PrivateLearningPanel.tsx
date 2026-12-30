@@ -504,6 +504,7 @@ function BoundPrivateLearningPanel({
     Boolean(reviewStartBasis) &&
     presentation === "practice" &&
     !practiceSessionId;
+  const savedRound = presentation === "practice" && Boolean(practiceSessionId);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
@@ -578,7 +579,9 @@ function BoundPrivateLearningPanel({
   }, [accountId, csrfToken, operationIdentity]);
   useEffect(() => {
     const scope = scopeRef.current;
-    if (!scope || suspended) return;
+    // Opening an existing round reads its own session and immediately
+    // invalidates list reads. Wait until the learner needs the picker again.
+    if (!scope || suspended || savedRound) return;
     const { signal } = scope.controller;
     const historyRead = ++scope.historyRead;
     const completed = archives.completed();
@@ -614,6 +617,7 @@ function BoundPrivateLearningPanel({
     beginHistoryRead,
     presentation,
     suspended,
+    savedRound,
     archives,
   ]);
   useEffect(() => {
@@ -621,6 +625,7 @@ function BoundPrivateLearningPanel({
     if (
       !scope ||
       presentation === "history" ||
+      savedRound ||
       !materialVersionId ||
       !uuid.safeParse(materialVersionId).success
     )
@@ -703,6 +708,7 @@ function BoundPrivateLearningPanel({
     materialVersionId,
     initialRevision,
     presentation,
+    savedRound,
     initialQuestionReader,
     initialRetry,
     checkRequest,
@@ -1569,6 +1575,35 @@ function BoundPrivateLearningPanel({
       onReviewTaskChanged,
     );
   };
+  // A slow or failed session GET is never an invitation to start another
+  // round. Keep the original read-only recovery path and a way back.
+  if (savedRound && !session && !pending && !conflict && !writing) {
+    const failed =
+      sessionRead?.sessionId === practiceSessionId &&
+      (sessionRead?.state === "failed" || sessionRead?.state === "unavailable");
+    return (
+      <section
+        id="personal-practice"
+        className="private-learning-panel"
+        aria-label="恢复本轮练习"
+      >
+        {failed ? (
+          <p role="alert">{error}</p>
+        ) : (
+          <ContentLoading label="正在读取本轮练习和已保存的作答…" rows={2} />
+        )}
+        <div className="private-learning-actions">
+          {sessionReadRecovery}
+          {onSessionClose && (
+            <button type="button" onClick={() => onSessionClose()}>
+              <ControlIcon icon={ArrowLeft} />
+              {theme.backButton}
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
   if (
     presentation === "practice" &&
     focused &&
