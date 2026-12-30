@@ -12,6 +12,7 @@ import {
   useGuideLibraryControls,
 } from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
+import { CourseUploadSync } from "./materials/CourseUploadSync";
 import {
   useCallback,
   useEffect,
@@ -1635,6 +1636,14 @@ function WorkspaceSession({
       data-presentation={presentation}
       data-practice-root={practiceRoot ? "true" : undefined}
     >
+      {canUseIntake(principal, "own:uploads:write") && (
+        <CourseUploadSync
+          accountId={queryAccountId}
+          active={presentation === "courses" && !!currentCourseId}
+          courseId={showAllCourses ? undefined : currentCourseId}
+          library={storedLibrary}
+        />
+      )}
       {followupEntryLocked &&
         presentation === "practice" &&
         practiceMode === "drill" &&
