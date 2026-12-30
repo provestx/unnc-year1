@@ -163,6 +163,11 @@ try {
   assert.ok(await todayButton.evaluate((el) => el === document.activeElement));
   await grid.getByRole("button", { name: "收起月历" }).tap();
   await page.setViewportSize({ width: 390, height: 844 });
+  // The agenda is above the date we just reached. Swipe the actual card.
+  await card.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  assert.ok(await card.evaluate(visible));
   const original = await card.innerText();
   assert.equal(await card.count(), 1);
   await turn(-85);
