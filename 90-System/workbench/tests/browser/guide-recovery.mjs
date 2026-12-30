@@ -344,8 +344,17 @@ const tests = {
     assert.ok(
       await notice.evaluate((node) => {
         const box = node.getBoundingClientRect();
+        const [open, close] = Array.from(
+          node.querySelectorAll("button"),
+          (el) => el.getBoundingClientRect(),
+        );
         return (
-          box.left >= 0 && box.right <= innerWidth && box.bottom < innerHeight
+          box.left >= 0 &&
+          box.right <= innerWidth &&
+          box.bottom < innerHeight &&
+          Math.abs(open.top - close.top) < 1 &&
+          close.width >= 44 &&
+          close.height >= 44
         );
       }),
     );
