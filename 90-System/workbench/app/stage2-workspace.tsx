@@ -3127,6 +3127,7 @@ function WorkspaceSession({
                 accountId={principal.accountId}
                 csrfToken={csrfToken}
                 materialVersionId={previewVersion}
+                deferInitialRead={Boolean(practiceSessionId)}
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
                 pageText={currentOriginal?.pageText}

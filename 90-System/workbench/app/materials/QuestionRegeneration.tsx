@@ -57,6 +57,7 @@ type Props = {
   onMaterial?: () => void;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
+  deferInitialRead?: boolean;
   pageText?: "present" | "empty";
   alwaysVisible?: boolean;
 };
@@ -225,7 +226,11 @@ function BoundQuestionRegeneration(props: Props) {
     scope.current = controller;
     return () => controller.abort();
   }, []);
+  // The saved round carries its own questions. An outstanding generation
+  // still needs its existing reconciliation even while preparation is hidden.
+  const deferInitialRead = props.deferInitialRead && !pending;
   useEffect(() => {
+    if (deferInitialRead) return;
     const controller = new AbortController();
     let active = true;
     void Promise.resolve().then(() => {
@@ -274,6 +279,7 @@ function BoundQuestionRegeneration(props: Props) {
     materialVersionId,
     initialRevision,
     initialQuestionReader,
+    deferInitialRead,
     readRetry,
     rememberOperation,
   ]);
