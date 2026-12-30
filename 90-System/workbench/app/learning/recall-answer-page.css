@@ -61,7 +61,7 @@
 }
 
 .recall-answer-page button,
-.recall-answer-page footer a {
+.recall-answer-page :is(footer, .recall-floating-actions) a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -370,14 +370,16 @@
   font-weight: 600;
 }
 
-.recall-answer-page .recall-grade-button:disabled {
+.recall-answer-page .recall-grade-button:disabled,
+#workbench-main .recall-answer-page .recall-grade-button:disabled {
   border-color: var(--border, #e3e1d9);
   background: var(--secondary, #ecebe4);
   color: var(--muted-foreground, #61707c);
   opacity: 1;
+  box-shadow: none;
 }
 
-.recall-answer-page footer a {
+.recall-answer-page :is(footer, .recall-floating-actions) a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -385,7 +387,9 @@
   text-decoration: none;
 }
 
-.recall-answer-page footer a.recall-report-primary {
+.recall-answer-page
+  :is(footer, .recall-floating-actions)
+  a.recall-report-primary {
   background: var(--primary, #30529c);
   color: var(--primary-foreground, #fff);
   font-weight: 600;
@@ -471,6 +475,10 @@
 }
 .recall-action-count {
   min-width: 100px;
+  font-variant-numeric: tabular-nums;
+}
+.recall-action-count > span {
+  display: block;
 }
 .recall-save-indicator {
   display: inline-flex;
@@ -575,7 +583,11 @@
     gap: 4px;
     justify-content: space-between;
   }
-  .recall-answer-page .recall-floating-actions .recall-grade-button {
+  .recall-answer-page .recall-floating-actions .recall-grade-button,
+  #workbench-main
+    .recall-answer-page
+    .recall-floating-actions
+    :is(.recall-grade-button, .recall-report-primary) {
     min-width: 0;
     padding-inline: 8px;
   }

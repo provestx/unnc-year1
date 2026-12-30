@@ -660,6 +660,59 @@ export function RecallAnswerPage(props: Props) {
     props.aiEnabled &&
     !afterSave &&
     (dirty.length || saving ? completed > 0 && !saveFailed : props.gradeable);
+  // Only replace the disabled grading action once every current response
+  // has a confirmed outcome. Never promote stale feedback during a save.
+  const pinResults =
+    canSubmit &&
+    !afterSave &&
+    !dirty.length &&
+    !saving &&
+    !props.gradeable &&
+    !props.gradeRequestPending &&
+    !props.recovery &&
+    !props.operationAttention &&
+    savedResponses > 0 &&
+    session.source.questions.every(({ questionId }) => {
+      const answer = saved.get(questionId);
+      return answer?.kind === "dont_know" || hasConfirmedGrade(answer);
+    });
+  const reportLink = !afterSave &&
+    (hasGrades || session.job || (!dirty.length && !saving)) && (
+      <a
+        data-first-practice="view-results"
+        className={
+          !dirty.length &&
+          !saving &&
+          (allGraded || !props.gradeable) &&
+          !firstIncomplete
+            ? "recall-report-primary"
+            : undefined
+        }
+        href={`/practice/reports/${session.sessionId}`}
+        onClick={(event) => {
+          if (
+            props.onViewReport &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.button === 0
+          ) {
+            event.preventDefault();
+            props.onViewReport();
+          }
+        }}
+      >
+        <ControlIcon icon={ClipboardCheck} />
+        {progress?.needsReview
+          ? "查看待核对题目"
+          : hasGrades
+            ? "查看批改报告"
+            : session.job
+              ? "查看批改进度"
+              : "查看本轮结果"}
+      </a>
+    );
   const reviewConsequence = session.reviewBasis && (
     <p role="status" className="recall-answer-status">
       {session.job
@@ -1192,7 +1245,16 @@ export function RecallAnswerPage(props: Props) {
         aria-label="作答操作"
       >
         <span className="recall-action-count">
-          已写 {completed} / {session.source.questions.length} 题
+          {dontKnow ? (
+            <>
+              已写 {completed} · 不会 {dontKnow}
+              <span>共 {session.source.questions.length} 题</span>
+            </>
+          ) : (
+            <>
+              已写 {completed} / {session.source.questions.length} 题
+            </>
+          )}
         </span>
         <span className="recall-save-indicator" aria-hidden="true">
           {(saving || (dirty.length > 0 && !saveFailed)) &&
@@ -1241,6 +1303,8 @@ export function RecallAnswerPage(props: Props) {
                 : "核对本次保存"}
             </ActionPendingLabel>
           </button>
+        ) : pinResults ? (
+          reportLink
         ) : (
           <button
             type="button"
@@ -1366,43 +1430,7 @@ export function RecallAnswerPage(props: Props) {
             下一题
           </button>
         )}
-        {!afterSave &&
-          (hasGrades || session.job || (!dirty.length && !saving)) && (
-            <a
-              data-first-practice="view-results"
-              className={
-                !dirty.length &&
-                !saving &&
-                (allGraded || !props.gradeable) &&
-                !firstIncomplete
-                  ? "recall-report-primary"
-                  : undefined
-              }
-              href={`/practice/reports/${session.sessionId}`}
-              onClick={(event) => {
-                if (
-                  props.onViewReport &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey &&
-                  event.button === 0
-                ) {
-                  event.preventDefault();
-                  props.onViewReport();
-                }
-              }}
-            >
-              <ControlIcon icon={ClipboardCheck} />
-              {progress?.needsReview
-                ? "查看待核对题目"
-                : hasGrades
-                  ? "查看批改报告"
-                  : session.job
-                    ? "查看批改进度"
-                    : "查看本轮结果"}
-            </a>
-          )}
+        {!pinResults && reportLink}
       </footer>
     </section>
   );

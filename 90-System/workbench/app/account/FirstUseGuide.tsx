@@ -847,7 +847,7 @@ export function FirstUseGuide({
       step = 7;
       heading = "查看本轮批改报告";
       detail = "批改已提交，请查看本次报告状态。";
-      selector = '.recall-answer-next a[href*="/practice/reports/"]';
+      selector = '[data-first-practice="view-results"]';
       destination = () => onReport(sessionId);
       action = "打开本轮报告";
       if (report) {
