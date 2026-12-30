@@ -13,6 +13,7 @@ import {
   useDeferredValue,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -67,6 +68,9 @@ import {
   type PracticeThemeInfo,
 } from "../../lib/learning/practice-theme";
 import "./recall-answer-page.css";
+
+type LocalText = { questionId: string; text: string; hinted: boolean };
+type TabDraft = RecallDraftSnapshot & { unmerged?: LocalText[] };
 
 const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
   const deferredText = useDeferredValue(text);
@@ -158,17 +162,60 @@ export function RecallAnswerPage(props: Props) {
     return () => observer.disconnect();
   }, []);
   const saved = latestAnswers(session);
-  const [retainedDraft, retainDraft] =
-    useRetainedState<RecallDraftSnapshot | null>(
-      `recall-draft:${session.sessionId}`,
-      null,
-    );
+  const [retainedDraft, retainDraft] = useRetainedState<TabDraft | null>(
+    `recall-draft:${session.sessionId}`,
+    null,
+  );
   const restored = retainedDraft;
   const restoreQuestion = (questionId: string) =>
     shouldRestoreRecallDraft(restored, questionId, session.revision, saved);
   const restoredIds = session.source.questions
     .map(({ questionId }) => questionId)
     .filter(restoreQuestion);
+  // A receipt can be lost after the server accepts an earlier edit. Keep
+  // newer typing separate from the confirmed answer and the autosave queue.
+  const [unmerged, setUnmerged] = useState<LocalText[]>(() => {
+    const copies: LocalText[] = [];
+    for (const { questionId } of session.source.questions) {
+      const previous = restored?.unmerged?.find(
+        (item) => item.questionId === questionId,
+      );
+      const text =
+        restored?.ids.includes(questionId) &&
+        !restoredIds.includes(questionId) &&
+        restored.revision !== session.revision &&
+        restored.kinds[questionId] === "text"
+          ? editorText(restored.drafts[questionId])
+          : "";
+      const confirmed = editorText(saved.get(questionId)?.text);
+      if (text && text !== confirmed) {
+        copies.push({
+          questionId,
+          text,
+          hinted: restored?.conditions[questionId] === "hinted",
+        });
+      } else if (previous && previous.text !== confirmed) copies.push(previous);
+    }
+    return copies;
+  });
+  // A matching confirmed answer no longer needs a separate copy.
+  const differs = (item: LocalText) =>
+    editorText(saved.get(item.questionId)?.text) !== item.text;
+  if (!unmerged.every(differs)) setUnmerged(unmerged.filter(differs));
+  const copiesOnly = useMemo<TabDraft | null>(
+    () =>
+      unmerged.length
+        ? {
+            revision: session.revision,
+            ids: [],
+            drafts: {},
+            kinds: {},
+            conditions: {},
+            unmerged,
+          }
+        : null,
+    [session.revision, unmerged],
+  );
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
@@ -320,13 +367,14 @@ export function RecallAnswerPage(props: Props) {
             kinds,
             conditions,
             ids: dirty.map((q) => q.questionId),
+            unmerged,
           }
-        : null,
+        : copiesOnly,
     );
   useForegroundPause(persistDraft);
   useEffect(() => {
-    if (!dirty.length) retainDraft(null);
-  }, [dirty.length, retainDraft]);
+    if (!dirty.length) retainDraft(copiesOnly);
+  }, [dirty.length, copiesOnly, retainDraft]);
   useEffect(() => {
     const hide = () => persistDraft();
     window.addEventListener("pagehide", hide);
@@ -537,6 +585,45 @@ export function RecallAnswerPage(props: Props) {
     setSaveFailed(false);
     setRetry((value) => value + 1);
   };
+  const canRetrySave =
+    saveFailed &&
+    dirty.length > 0 &&
+    !blocked &&
+    !props.conflict &&
+    !props.pending &&
+    !props.suspended &&
+    !afterSave;
+  const editText = (
+    questionId: string,
+    text: string,
+    time: number,
+    hinted = false,
+  ) => {
+    editedQuestions.current.add(questionId);
+    editedAt.current.set(questionId, time);
+    setSaveFailed(false);
+    if (
+      hinted ||
+      session.answers.some(
+        (a) =>
+          a.questionId === questionId && (a.grade || a.condition === "hinted"),
+      )
+    )
+      setConditions((current) => ({ ...current, [questionId]: "hinted" }));
+    setDrafts((previous) => ({ ...previous, [questionId]: text }));
+  };
+  const copyId = (id: string) => `recall-copy-${session.sessionId}-${id}`;
+  const removeCopy = (id: string) =>
+    setUnmerged((current) => current.filter((item) => item.questionId !== id));
+  const firstCopy = unmerged[0];
+  const showCopies = !props.withdrawn && !props.suspended;
+  const canUseCopy =
+    !blocked &&
+    !props.pending &&
+    !props.conflict &&
+    !saving &&
+    !afterSave &&
+    !dirty.length;
   const saveStatus =
     props.conflict && dirty.length
       ? "保存失败，练习状态已变化，当前输入仍保留"
@@ -548,9 +635,11 @@ export function RecallAnswerPage(props: Props) {
             ? "保存失败，当前输入仍保留"
             : dirty.length
               ? "有作答待保存"
-              : saved.size === 0
-                ? "尚未作答"
-                : "作答已自动保存并确认";
+              : unmerged.length
+                ? "当前作答已保存，另有本机草稿待核对"
+                : saved.size === 0
+                  ? "尚未作答"
+                  : "作答已自动保存并确认";
   const backToPractice = () => {
     setAfterSave(null);
     persistDraft();
@@ -777,7 +866,7 @@ export function RecallAnswerPage(props: Props) {
           }
         >
           {props.messages}
-          {saveFailed && dirty.length > 0 && !locked && !props.pending && (
+          {canRetrySave && (
             <button
               data-first-practice="save-recovery"
               type="button"
@@ -988,6 +1077,72 @@ export function RecallAnswerPage(props: Props) {
               参考原资料第 {page} 页
             </button>
           ))}
+          {showCopies &&
+            unmerged
+              .filter((item) => item.questionId === question.questionId)
+              .map((item) => (
+                <section
+                  key={item.questionId}
+                  tabIndex={-1}
+                  id={copyId(item.questionId)}
+                  className="recall-local-copy"
+                  aria-label={`第 ${index + 1} 题未保存的草稿`}
+                >
+                  <strong>这台设备上还有一份草稿</strong>
+                  <p>请与下方作答核对。选择使用草稿会替换当前回答。</p>
+                  <pre tabIndex={0} aria-label="本机草稿内容">
+                    {item.text}
+                  </pre>
+                  <div className="recall-local-actions">
+                    {!session.readOnly && (
+                      <button
+                        type="button"
+                        className="recall-apply-copy"
+                        disabled={!canUseCopy}
+                        onClick={() => {
+                          if (kinds[item.questionId] === "dont_know")
+                            setKinds((current) => ({
+                              ...current,
+                              [item.questionId]: "text",
+                            }));
+                          editText(
+                            item.questionId,
+                            item.text,
+                            performance.now(),
+                            item.hinted,
+                          );
+                          // Move this text into the normal editable draft before
+                          // positioning it. A late save must not move it again.
+                          removeCopy(item.questionId);
+                          setFocusedQuestion(item.questionId);
+                          setNavigation({
+                            headingId: `recall-${item.questionId}`,
+                          });
+                        }}
+                      >
+                        使用这份草稿并保存
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={
+                        saving ||
+                        !!props.pending ||
+                        !!afterSave ||
+                        dirty.length > 0
+                      }
+                      onClick={() => {
+                        if (!window.confirm("保留现有作答并清除这份本机草稿？"))
+                          return;
+                        removeCopy(item.questionId);
+                        jumpToQuestion(item.questionId);
+                      }}
+                    >
+                      放弃这份草稿
+                    </button>
+                  </div>
+                </section>
+              ))}
           <div className="recall-answer-field-heading" aria-hidden="true">
             <span>你的回答</span>
             <small>先用自己的话回答</small>
@@ -1050,27 +1205,13 @@ export function RecallAnswerPage(props: Props) {
                 ? "已选择不会。改为作答可恢复本页原输入。"
                 : "在这里填写你的回答"
             }
-            onChange={(event) => {
-              const text = event.target.value;
-              editedQuestions.current.add(question.questionId);
-              editedAt.current.set(question.questionId, performance.now());
-              setSaveFailed(false);
-              if (
-                session.answers.some(
-                  (a) =>
-                    a.questionId === question.questionId &&
-                    (a.grade || a.condition === "hinted"),
-                )
+            onChange={(event) =>
+              editText(
+                question.questionId,
+                event.target.value,
+                performance.now(),
               )
-                setConditions((current) => ({
-                  ...current,
-                  [question.questionId]: "hinted",
-                }));
-              setDrafts((previous) => ({
-                ...previous,
-                [question.questionId]: text,
-              }));
-            }}
+            }
             onBlur={() => {
               composingAnswer.current = null;
               // A blur and a submit drain the same autosave queue.
@@ -1303,6 +1444,16 @@ export function RecallAnswerPage(props: Props) {
                 : "核对本次保存"}
             </ActionPendingLabel>
           </button>
+        ) : canRetrySave ? (
+          <button
+            data-first-practice="save-recovery"
+            className="recall-grade-button"
+            type="button"
+            onClick={retryAutoSave}
+          >
+            <ControlIcon icon={Save} />
+            重试保存本轮作答
+          </button>
         ) : pinResults ? (
           reportLink
         ) : (
@@ -1321,6 +1472,23 @@ export function RecallAnswerPage(props: Props) {
             >
               开始 AI 批改
             </ActionPendingLabel>
+          </button>
+        )}
+        {showCopies && firstCopy && !props.recovery && !canRetrySave && (
+          <button
+            type="button"
+            className="recall-local-jump"
+            aria-controls={copyId(firstCopy.questionId)}
+            onClick={() => {
+              setFocusedQuestion(firstCopy.questionId);
+              setNavigation({ headingId: copyId(firstCopy.questionId) });
+            }}
+          >
+            查看第{" "}
+            {session.source.questions.findIndex(
+              (q) => q.questionId === firstCopy.questionId,
+            ) + 1}{" "}
+            题未保存的草稿
           </button>
         )}
         {(props.conflict ||
@@ -1374,16 +1542,6 @@ export function RecallAnswerPage(props: Props) {
             (props.pending && !props.gradeOperationId),
           )}
         />
-        {saveFailed && dirty.length > 0 && !locked && !props.pending && (
-          <button
-            data-first-practice="save-recovery"
-            type="button"
-            onClick={retryAutoSave}
-          >
-            <ControlIcon icon={Save} />
-            重试保存本轮作答
-          </button>
-        )}
         {!props.pending &&
           (grading ||
             (hasGrades && !allGraded && !progress?.needsReview) ||

@@ -530,6 +530,45 @@
 .recall-action-notice {
   flex-basis: 100%;
 }
+.recall-local-copy {
+  scroll-margin-top: calc(
+    var(--recall-top) + var(--recall-switch-height, 0px) + 16px
+  );
+  min-width: 0;
+  padding: 12px;
+  border-inline-start: 3px solid var(--academic-primary);
+  background: var(--academic-surface);
+}
+.recall-local-copy pre {
+  max-height: 24dvh;
+  margin-block: 8px;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.recall-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recall-local-actions button,
+.recall-floating-actions .recall-local-jump {
+  justify-content: center;
+  min-height: 44px;
+}
+.recall-local-actions button {
+  flex: 1 0 auto;
+}
+.recall-local-actions .recall-apply-copy:enabled {
+  color: var(--primary-foreground, #fff);
+  background: var(--primary, #30529c);
+}
+.recall-floating-actions .recall-local-jump {
+  flex-basis: 100%;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 @media (prefers-reduced-motion: reduce) {
   .recall-save-shape {
     animation: none;
@@ -567,6 +606,12 @@
   field-sizing: content;
   max-height: 65dvh;
   scroll-margin-bottom: calc(var(--workbench-dock-space, 0px) + 24px);
+}
+/* Override the mobile folio's 12px form-field margin below its sticky bar. */
+.academic-folio .recall-answer-page textarea.studio-ruled-textarea {
+  scroll-margin-block-start: calc(
+    var(--recall-top) + var(--recall-switch-height, 0px) + 16px
+  );
 }
 @media (max-width: 768px) {
   .recall-answer-page .recall-view-switch {
