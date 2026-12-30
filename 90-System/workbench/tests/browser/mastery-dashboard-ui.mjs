@@ -110,7 +110,8 @@ import{CourseMonitor}from'./app/learning/CourseMonitor';
 const owner=${JSON.stringify(owner)};
 const principal={kind:'account',accountId:owner,dataOwner:owner,grantRevision:'grant1',capabilities:['own:learning:read','own:learning:write']};
 window.__opened=[];
-function App(){return <ViewReadCacheProvider scope='owner' accountId={owner} sessionToken='token' navigationKey='monitor'><CourseMonitor principal={principal} csrfToken='token' onMaterials={(course)=>window.__opened.push(['materials',course])} onMaterial={(id,course)=>window.__opened.push(['material',id,course])} onPractice={(id)=>window.__opened.push(['practice',id])} onDrill={(id)=>window.__opened.push(['drill',id])} onReport={()=>{}} onHistory={()=>window.__opened.push(['history'])} onOpenReview={(id)=>window.__opened.push(['review',id])}/></ViewReadCacheProvider>}
+const target=new URLSearchParams(location.search).get('mid')||'';
+function App(){return <ViewReadCacheProvider scope='owner' accountId={owner} sessionToken='token' navigationKey='monitor'><CourseMonitor principal={principal} csrfToken='token' materialVersionId={target} onMaterials={(course)=>window.__opened.push(['materials',course])} onMaterial={(id,course)=>window.__opened.push(['material',id,course])} onPractice={(id)=>window.__opened.push(['practice',id])} onDrill={(id)=>window.__opened.push(['drill',id])} onReport={()=>{}} onHistory={()=>window.__opened.push(['history'])} onOpenReview={(id)=>window.__opened.push(['review',id])}/></ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
 
 const bundle = await build({
@@ -209,7 +210,15 @@ test(
     });
     await desktop.goto(origin);
     await desktop.getByRole("table").waitFor();
-    assert.equal((await desktop.getByText("到期任务").count()) > 0, true);
+    for (const [label, count] of [
+      ["已逾期", 2],
+      ["今天到期", 1],
+    ]) {
+      const stat = desktop
+        .locator(".mastery-stat-item")
+        .filter({ hasText: label });
+      assert.equal(await stat.locator("strong").innerText(), String(count));
+    }
     assert.equal(
       (await desktop.getByText("Synthetic calculus.pdf").count()) > 0,
       true,
@@ -229,7 +238,7 @@ test(
       .click();
     await desktop.getByRole("button", { name: /复习\/复测 · 已到期/ }).click();
     await desktop
-      .getByRole("button", { name: /精细追问 · 未开始/ })
+      .getByRole("button", { name: /错题追问 · 未开始/ })
       .first()
       .click();
     await desktop
@@ -261,5 +270,34 @@ test(
       path: path.join(artifacts, "mastery_dashboard_phone.png"),
       fullPage: true,
     });
+    assert.equal(await phone.locator('tr[data-expanded="true"]').count(), 0);
+    const delayed = Promise.withResolvers();
+    await phone.route(
+      "**/learning/dashboard*",
+      (route) => delayed.resolve(route),
+      {
+        times: 1,
+      },
+    );
+    await phone.goto(origin + "/?mid=" + materialB);
+    const read = await delayed.promise;
+    await phone.keyboard.press("Tab");
+    await read.continue();
+    const current = phone.locator('tr[data-current="true"]');
+    await current.waitFor();
+    await phone.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    assert.equal(await current.getAttribute("data-expanded"), "true");
+    assert.equal(await current.locator(".mastery-cell:visible").count(), 6);
+    assert.equal(await current.locator(":focus").count(), 0);
+    assert.equal(await phone.evaluate(() => scrollY), 0);
+    await phone.goto(origin + "/?mid=" + crypto.randomUUID());
+    await phone.getByText(/当前列表中找不到指定的资料/).waitFor();
+    assert.equal(await phone.locator('tr[data-current="true"]').count(), 0);
+    assert.deepEqual(await phone.evaluate(() => window.__opened), []);
   },
 );
