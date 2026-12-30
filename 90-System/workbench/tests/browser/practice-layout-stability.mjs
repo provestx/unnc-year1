@@ -194,6 +194,8 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }));
   };
+  if (req.method === "GET" && u.pathname.endsWith("/tutorial-completion"))
+    return json({ complete: false });
   if (u.pathname.endsWith("/history"))
     return json({
       history: [
@@ -283,7 +285,7 @@ const browser = await chromium.launch({
 try {
   for (const width of process.env.PRACTICE_STABILITY_WIDTH
     ? [Number(process.env.PRACTICE_STABILITY_WIDTH)]
-    : [375, 390, 1280])
+    : [320, 375, 390, 1280])
     for (const guide of [false, true]) {
       const name = width + "-" + guide,
         state = { session: fresh(), ops: new Map(), posts: [] };

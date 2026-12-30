@@ -110,14 +110,19 @@ try {
       const firstText = "A confirmed third answer";
       const latest = firstText + " plus another sentence.";
       const answerPath = "/api/local/v2/learning/answer";
-      let finishWrite;
-      const committed = new Promise((resolve) => (finishWrite = resolve));
+      const answerRequests = [];
+      page.on("request", (req) => {
+        if (
+          req.method() === "POST" &&
+          new URL(req.url()).pathname === answerPath
+        )
+          answerRequests.push(req.postDataJSON());
+      });
       await page.route(
         "**" + answerPath,
         async (route) => {
           const response = await route.fetch();
           assert.ok(response.ok());
-          finishWrite();
           await third.fill(latest);
           await second.fill("Another unsent answer");
           await third.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -126,7 +131,6 @@ try {
         { times: 1 },
       );
       await third.fill(firstText);
-      await committed;
       const reconcile = dock.getByRole("button", { name: "核对本次保存" });
       await reconcile.waitFor();
       assert.equal(await third.inputValue(), latest);
@@ -143,13 +147,16 @@ try {
         await reconcile.waitFor({ state: "hidden" });
         assert.equal(await third.inputValue(), latest);
         assert.deepEqual(writes, [answerPath]);
+        assert.deepEqual(answerRequests[1], answerRequests[0]);
       }
       const retrySave = dock.getByRole("button", { name: "重试保存本轮作答" });
       await retrySave.waitFor();
       assert.ok(await retrySave.evaluate(visible));
       await retrySave.press("Enter");
-      await saved.waitFor();
       if (width === 390) {
+        await page
+          .getByText("当前作答已保存，另有本机草稿待核对", { exact: true })
+          .waitFor();
         assert.deepEqual(writes, [answerPath]);
         await page.reload();
         await third.waitFor();
@@ -169,7 +176,7 @@ try {
         await saved.waitFor();
         await show.waitFor({ state: "hidden" });
         assert.deepEqual(writes, [answerPath, answerPath]);
-      }
+      } else await saved.waitFor();
       await page.reload();
       await third.waitFor();
       assert.equal(await third.inputValue(), latest);
@@ -181,6 +188,10 @@ try {
       );
       assert.equal(new URL(page.url()).searchParams.get("psid"), sid);
       assert.ok(writes.every((path) => path === answerPath));
+      assert.equal(
+        new Set(answerRequests.map((req) => req.operationId)).size,
+        3,
+      );
       writes.length = 0;
 
       // A genuinely missing round offers a safe exit, not another submission.

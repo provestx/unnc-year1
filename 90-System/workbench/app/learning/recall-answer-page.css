@@ -547,9 +547,22 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.recall-local-copy button,
+.recall-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recall-local-actions button,
 .recall-floating-actions .recall-local-jump {
+  justify-content: center;
   min-height: 44px;
+}
+.recall-local-actions button {
+  flex: 1 0 auto;
+}
+.recall-local-actions .recall-apply-copy:enabled {
+  color: var(--primary-foreground, #fff);
+  background: var(--primary, #30529c);
 }
 .recall-floating-actions .recall-local-jump {
   flex-basis: 100%;

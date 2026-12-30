@@ -44,7 +44,8 @@
 }
 
 .recall-answer-page .practice-save-feedback-trigger {
-  width: 102px;
+  /* Allow both 保存详情 and 保存与恢复 without shifting the answer sheet. */
+  width: calc(5em + 48px);
   min-height: 44px;
   padding-inline: 8px;
   background: transparent;

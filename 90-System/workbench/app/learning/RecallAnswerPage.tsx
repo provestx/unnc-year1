@@ -161,7 +161,7 @@ export function RecallAnswerPage(props: Props) {
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-  const saved = useMemo(() => latestAnswers(session), [session]);
+  const saved = latestAnswers(session);
   const [retainedDraft, retainDraft] = useRetainedState<TabDraft | null>(
     `recall-draft:${session.sessionId}`,
     null,
@@ -634,9 +634,11 @@ export function RecallAnswerPage(props: Props) {
             ? "保存失败，当前输入仍保留"
             : dirty.length
               ? "有作答待保存"
-              : saved.size === 0
-                ? "尚未作答"
-                : "作答已自动保存并确认";
+              : unmerged.length
+                ? "当前作答已保存，另有本机草稿待核对"
+                : saved.size === 0
+                  ? "尚未作答"
+                  : "作答已自动保存并确认";
   const backToPractice = () => {
     setAfterSave(null);
     persistDraft();
@@ -1086,48 +1088,59 @@ export function RecallAnswerPage(props: Props) {
                   aria-label={`第 ${index + 1} 题未保存的草稿`}
                 >
                   <strong>这台设备上还有一份草稿</strong>
-                  <p>请与下方的作答核对。只有选择使用草稿才会替换当前回答。</p>
-                  <pre>{item.text}</pre>
-                  {!session.readOnly && (
+                  <p>请与下方作答核对。选择使用草稿会替换当前回答。</p>
+                  <pre tabIndex={0} aria-label="本机草稿内容">
+                    {item.text}
+                  </pre>
+                  <div className="recall-local-actions">
+                    {!session.readOnly && (
+                      <button
+                        type="button"
+                        className="recall-apply-copy"
+                        disabled={!canUseCopy}
+                        onClick={() => {
+                          if (kinds[item.questionId] === "dont_know")
+                            setKinds((current) => ({
+                              ...current,
+                              [item.questionId]: "text",
+                            }));
+                          editText(
+                            item.questionId,
+                            item.text,
+                            performance.now(),
+                            item.hinted,
+                          );
+                          setFocusedQuestion(item.questionId);
+                          setNavigation({
+                            headingId: `recall-${item.questionId}`,
+                          });
+                        }}
+                      >
+                        使用这份草稿并保存
+                      </button>
+                    )}
                     <button
                       type="button"
-                      disabled={!canUseCopy}
+                      disabled={
+                        saving ||
+                        !!props.pending ||
+                        !!afterSave ||
+                        dirty.length > 0
+                      }
                       onClick={() => {
-                        if (kinds[item.questionId] === "dont_know")
-                          setKinds((current) => ({
-                            ...current,
-                            [item.questionId]: "text",
-                          }));
-                        editText(
-                          item.questionId,
-                          item.text,
-                          performance.now(),
-                          item.hinted,
+                        if (!window.confirm("保留现有作答并清除这份本机草稿？"))
+                          return;
+                        setUnmerged((current) =>
+                          current.filter(
+                            (copy) => copy.questionId !== item.questionId,
+                          ),
                         );
-                        setFocusedQuestion(item.questionId);
-                        setNavigation({
-                          headingId: `recall-${item.questionId}`,
-                        });
+                        jumpToQuestion(item.questionId);
                       }}
                     >
-                      使用这份草稿并保存
+                      放弃这份草稿
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!window.confirm("保留现有作答并清除这份本机草稿？"))
-                        return;
-                      setUnmerged((current) =>
-                        current.filter(
-                          (copy) => copy.questionId !== item.questionId,
-                        ),
-                      );
-                      jumpToQuestion(item.questionId);
-                    }}
-                  >
-                    放弃这份草稿
-                  </button>
+                  </div>
                 </section>
               ))}
           <div className="recall-answer-field-heading" aria-hidden="true">
