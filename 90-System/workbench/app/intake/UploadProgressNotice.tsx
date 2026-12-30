@@ -39,7 +39,12 @@ export function UploadProgressNotice({
       >
         查看处理进度
       </Button>
-      <Button variant="ghost" aria-label="关闭上传提示" onClick={onClose}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="关闭上传提示"
+        onClick={onClose}
+      >
         ×
       </Button>
     </div>
