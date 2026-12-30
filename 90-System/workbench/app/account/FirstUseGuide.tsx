@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { ControlIcon } from "../../components/control-icon";
+import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
@@ -320,6 +321,10 @@ export function FirstUseGuide({
     : choice?.uploadLocalId;
   const followedTransfer =
     transfer?.localId === followedLocalId ? transfer : undefined;
+  const background = useBackgroundIntakeUploads();
+  const localUpload = followedLocalId
+    ? background.get(followedLocalId)
+    : undefined;
   const followedReference = followedLocalId
     ? followedTransfer?.intakeId ||
       (choice?.uploadLocalId === followedLocalId
@@ -583,6 +588,14 @@ export function FirstUseGuide({
       followedTransfer?.state === "uploading"
         ? "文件正在准备或传送中，服务器尚未确认接收。可继续浏览，进度会保留在本次上传中，请勿重复选择上传。"
         : "上传结果尚未确认，请先查看上传进度再决定是否重试。";
+    if (
+      localUpload?.phase === "failed" &&
+      localUpload.outcomeUnconfirmed === false &&
+      !localUpload.intakeId
+    ) {
+      heading = "上传未完成";
+      detail = localUpload.message;
+    }
     selector = `[data-guide-local-upload="${selectorId(followedLocalId)}"] [data-guide-local-action]`;
     destination = () => onProcessing(followedLocalId);
     action = "查看本次上传";

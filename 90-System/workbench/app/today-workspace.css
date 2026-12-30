@@ -619,3 +619,12 @@
   background: var(--background);
   box-shadow: 0 6px 24px #463d2b18;
 }
+@media (max-width: 375px) {
+  .upload-progress-notice {
+    padding-inline: 12px 4px;
+    column-gap: 4px;
+  }
+  .upload-progress-notice button {
+    padding-inline: 8px;
+  }
+}
