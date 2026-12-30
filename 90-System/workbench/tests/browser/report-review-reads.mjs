@@ -104,6 +104,45 @@ try {
   );
   await refreshed;
   assert.deepEqual(reads, [id, id]);
+  // The report points at one document in the complete dashboard. Start far
+  // enough down the list to catch a highlight left outside the viewport.
+  await page.route("**/learning/dashboard*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const [target] = body.dashboard.materials;
+    assert.equal(target.materialVersionId, seed.materialVersionId);
+    body.dashboard.materials.unshift(
+      ...Array.from({ length: 20 }, (_, index) => ({
+        ...target,
+        title: "Synthetic lecture " + index + ".docx",
+        materialVersionId: crypto.randomUUID(),
+      })),
+    );
+    await route.fulfill({ response, json: body });
+  });
+  const mastery = page.getByRole("button", {
+    name: "查看此资料的掌握情况",
+  });
+  await mastery.scrollIntoViewIfNeeded();
+  await mastery.press("Enter");
+  const target = page.locator('tr[data-current="true"]');
+  await target.locator(".mastery-title:focus").waitFor();
+  assert.equal(await target.getAttribute("data-expanded"), "true");
+  assert.ok(
+    await target.locator(".mastery-title").evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom < innerHeight;
+    }),
+  );
+  await page.keyboard.press("Tab");
+  await target.locator(".mastery-toggle:focus").waitFor();
+  await page.keyboard.press("Enter");
+  assert.equal(await target.getAttribute("data-expanded"), "false");
+  await check(() => page.goBack());
+  assert.ok(
+    await mastery.evaluate((button) => document.activeElement === button),
+  );
+  assert.ok(await page.evaluate(() => scrollY > 0));
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(
