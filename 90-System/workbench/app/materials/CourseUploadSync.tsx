@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { refreshResultQuery } from "../../lib/device-result-cache";
-import { createIntakeClient } from "../../lib/intake/client";
+import { createIntakeClient, IntakeClientError } from "../../lib/intake/client";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { UploadQueueItem } from "../../lib/stage2-contracts";
 import {
@@ -13,6 +13,8 @@ import {
 // The upload POST can settle before the server archives the file. Read one
 // shared queue window for the current directory, never restart the transfer.
 const delays = [1000, 3000, 6000, 12000, 24000, 30000];
+const running = (item: UploadQueueItem) =>
+  item.state === "queued" || item.state === "processing";
 export function CourseUploadSync({
   accountId,
   active,
@@ -26,8 +28,13 @@ export function CourseUploadSync({
 }) {
   const { entries } = useBackgroundIntakeUploads();
   const publish = useFirstPracticePublisher();
-  const { upload } = useFirstPracticeState(accountId);
+  const { upload, queue } = useFirstPracticeState(accountId);
   const settled = useRef(new Set<string>());
+  // Seeing a transfer in the queue acknowledges receipt, even if the learner
+  // returned to the directory before that transfer finished processing.
+  const processing = new Set(
+    queue?.items.filter(running).map((item) => item.intakeId),
+  );
   const targets = JSON.stringify(
     entries
       .filter(
@@ -35,17 +42,19 @@ export function CourseUploadSync({
           entry.phase === "accepted" &&
           entry.intakeId &&
           !entry.continuationPending &&
-          !entry.acknowledged &&
+          (!entry.acknowledged || processing.has(entry.intakeId)) &&
           (!courseId || entry.courseId === courseId),
       )
       .slice(-50)
       .map((entry) => [entry.intakeId, entry.courseId]),
   );
   const currentLibrary = useEffectEvent(() => library);
-  const reportSaved = useEffectEvent((items: UploadQueueItem[]) => {
-    if (upload && items.some((item) => item.intakeId === upload.intakeId))
-      publish(accountId, "queue", { ready: true, error: false, items });
-  });
+  const reportSaved = useEffectEvent(
+    (confirmed: UploadQueueItem[], items: UploadQueueItem[]) => {
+      if (upload && confirmed.some((item) => item.intakeId === upload.intakeId))
+        publish(accountId, "queue", { ready: true, error: false, items });
+    },
+  );
   useEffect(() => {
     if (!active) return;
     const pending = new Map<string, string>(JSON.parse(targets));
@@ -87,7 +96,7 @@ export function CourseUploadSync({
       attempt++;
       try {
         const { items } = await client.queue(undefined, 50);
-        if (signal.aborted) return;
+        if (signal.aborted || document.hidden) return;
         const rows = items.filter(
           (item) => pending.get(item.intakeId) === item.courseId,
         );
@@ -110,18 +119,16 @@ export function CourseUploadSync({
           materials = fresh;
         }
         const confirmed = saved.filter(listed);
-        if (confirmed.length) reportSaved(confirmed);
+        if (confirmed.length) reportSaved(confirmed, items);
         for (const item of rows) {
-          if (
-            item.state === "queued" ||
-            item.state === "processing" ||
-            (item.state === "archived" && !listed(item))
-          )
+          if (running(item) || (item.state === "archived" && !listed(item)))
             continue;
           pending.delete(item.intakeId);
           settled.current.add(item.intakeId);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof IntakeClientError && !error.retryable)
+          pending.clear();
         // A transient read cannot confirm an archive. The queue remains
         // available for longer jobs, review, and explicit recovery.
       } finally {

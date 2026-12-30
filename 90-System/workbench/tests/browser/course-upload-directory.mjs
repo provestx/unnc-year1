@@ -33,9 +33,7 @@ try {
       navigations.push(url.pathname);
     if (tracking && request.method() === "POST") {
       writes.push(url.pathname);
-      if (writes.length === 1) {
-        await release.promise;
-      }
+      if (writes.length === 1) await release.promise;
     }
     if (
       writes.length &&
@@ -95,16 +93,18 @@ try {
     const result = await fixture.api(context, "/api/local/v2/intake/queue");
     assert.equal(result.status(), 200);
     const { items } = await result.json();
-    archived = names.every((name) =>
-      items.some(
-        (item) =>
-          item.filename === name &&
-          item.courseId === course &&
-          item.state === "archived" &&
-          item.materialVersionId,
-      ),
-    );
-    if (archived && stale) break;
+    archived =
+      stale > 0 &&
+      names.every((name) =>
+        items.some(
+          (item) =>
+            item.filename === name &&
+            item.courseId === course &&
+            item.state === "archived" &&
+            item.materialVersionId,
+        ),
+      );
+    if (archived) break;
     await page.waitForTimeout(250);
   }
   assert.ok(
@@ -116,9 +116,12 @@ try {
     await row.waitFor();
     assert.equal(await row.count(), 1);
   }
+  // The guide must point at the second upload, not the first completed file
+  // or the pre-existing seed material.
   await page
-    .getByRole("button", { name: "定位这份资料", exact: true })
-    .waitFor();
+    .getByRole("button", { name: "定位当前操作", exact: true })
+    .press("Enter");
+  await directory.locator("button:focus").getByText(names[1]).waitFor();
   assert.deepEqual(writes, Array(2).fill("/api/local/v2/intake/upload"));
   assert.deepEqual(navigations, []);
   assert.deepEqual(errors, []);
