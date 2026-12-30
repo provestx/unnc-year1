@@ -300,6 +300,31 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(f.counters.sends, 4);
   assert.equal(modelRequests[3].understanding.checkPrompt, withInstruction);
   assert.equal(modelRequests[3].sessionId, modelRequests[2].sessionId);
+  // Let the learner leave the result area before a later reply comes back.
+  await page.getByRole("button", { name: "返回追问" }).click();
+  await page.getByLabel("继续追问").fill("What if we reverse that example?");
+  let moved = false;
+  await page.route(
+    "**/learning/grade*",
+    async (route) => {
+      await page.keyboard.press("End");
+      moved = true;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await page.getByText(/THREAD-SEED-LATE/).waitFor();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  assert.equal(moved, true);
+  assert.equal(await page.locator(".understanding-result h4:focus").count(), 0);
+  assert.ok(await page.evaluate(() => scrollY > innerHeight / 2));
+  assert.equal(f.counters.sends, 5);
   assert.equal((await f.repository.monitoringSessions(aliceId, 100)).length, 0);
   assert.deepEqual(runtimeErrors, []);
 });

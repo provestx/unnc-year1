@@ -390,7 +390,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     assert.equal(await deniedPage.getByLabel("资料原文").count(), 0);
     assert.equal((await deniedPage.content()).includes(sourceText), false);
     assert.equal(
-      await deniedPage.getByRole("button", { name: "生成合成讲解" }).count(),
+      await deniedPage.getByRole("button", { name: "生成演示讲解" }).count(),
       0,
     );
     assert.equal(f.counters.sends, 0);
@@ -478,7 +478,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await locator.fill("21");
     await page.getByText(/未找到匹配文字/).waitFor();
     assert.equal(
-      await page.getByRole("button", { name: "生成合成讲解" }).isDisabled(),
+      await page.getByRole("button", { name: "生成演示讲解" }).isDisabled(),
       true,
     );
     await page.getByRole("button", { name: "清除原文搜索" }).click();
@@ -536,12 +536,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.match(await page.getByLabel("资料原文").innerText(), /第 3 张幻灯片/);
   assert.equal(await page.getByRole("link", { name: "查看原资料" }).count(), 1);
   await page
-    .getByText(
-      "本次讲解占 1 次练习额度；随后做理解检查再占 1 次。每次追问另占 1 次。",
-      { exact: true },
-    )
+    .getByText("演示模式。讲解、追问和检查每次各计 1 题。", { exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "生成合成讲解" }).click();
+  await page.getByRole("button", { name: "生成演示讲解" }).click();
   await page
     .getByRole("alert")
     .waitFor()
@@ -561,12 +558,14 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "回到资料" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
   await page
-    .getByText("每次追问占 1 次练习额度，将结合当前上下文继续深入解答。", {
+    .getByText("演示模式。讲解、追问和检查每次各计 1 题。", {
       exact: true,
     })
     .waitFor();
   await page.getByRole("button", { name: "测一下", exact: true }).click();
-  await page.getByText("提交检查占 1 次练习额度。", { exact: true }).waitFor();
+  await page
+    .getByText("演示模式。讲解、追问和检查每次各计 1 题。", { exact: true })
+    .waitFor();
   const usedSource = page.locator(".understanding-used-source");
   assert.match(await usedSource.innerText(), /选中的文字/);
   assert.equal(
@@ -771,8 +770,15 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     window.recordId = id;
   }, recordId);
   await page.getByRole("button", { name: "进入记录" }).click();
-  await page.getByRole("button", { name: "测一下", exact: true }).click();
+  await page.getByRole("button", { name: /^(返回追问|测一下)$/ }).waitFor();
+  // Reopening the same record can restore the active check pane directly.
+  if (!(await page.getByLabel("理解检查答案").isVisible()))
+    await page.getByRole("button", { name: "测一下", exact: true }).click();
   await page.getByLabel("理解检查答案").waitFor();
+  assert.equal(
+    await page.getByLabel("理解检查答案").inputValue(),
+    "Follow-up draft during old save.",
+  );
   await page
     .getByLabel("理解检查答案")
     .fill("Follow-up draft after switching.");
@@ -981,7 +987,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, originalId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByText(/额度不足，本次未发送/).waitFor();
-  await page.getByRole("button", { name: "测一下", exact: true }).click();
+  if (!(await page.getByLabel("理解检查答案").isVisible()))
+    await page.getByRole("button", { name: "测一下", exact: true }).click();
+  await page.getByLabel("理解检查答案").waitFor();
   const sendsBeforeStatus = f.counters.sends;
   overriddenJob = {
     state: "failed",
@@ -991,7 +999,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
     .click();
-  await page.getByText(/模型投递或结果仍待确认/).waitFor();
+  await page.getByText(/发送结果和批改额度待确认/).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "保存并检查我的理解" }).isDisabled(),
     true,
@@ -1004,7 +1012,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
     .click();
-  await page.getByText(/模型投递或结果仍待确认/).waitFor();
+  await page.getByText(/发送结果和批改额度待确认/).waitFor();
   assert.equal(
     await page.getByText("等待生成讲解", { exact: true }).count(),
     0,

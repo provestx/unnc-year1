@@ -326,7 +326,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       const previous = gradeOperations.length;
       await page.getByLabel("针对当前资料的问题").fill(text);
       await page
-        .getByRole("button", { name: "生成合成讲解", exact: true })
+        .getByRole("button", { name: "生成演示讲解", exact: true })
         .click();
       await page.getByText("你的问题：" + text, { exact: true }).waitFor();
       await page.waitForFunction(
@@ -350,7 +350,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       );
     };
     const newQuestion = async () => {
-      await page.getByRole("button", { name: "问新问题", exact: true }).click();
+      await page
+        .getByRole("button", { name: "开始新提问", exact: true })
+        .click();
       await page.getByLabel("针对当前资料的问题").waitFor();
     };
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -393,7 +395,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       .waitFor();
     await start(false);
     await page
-      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
+      .getByText("理解已过关，下次独立回忆时再巩固一次。", {
         exact: true,
       })
       .waitFor();
@@ -410,7 +412,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByRole("button", { name: "回到资料", exact: true }).click();
     await waitModel();
     await page
-      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
+      .getByText("理解已过关，下次独立回忆时再巩固一次。", {
         exact: true,
       })
       .waitFor();
@@ -418,7 +420,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await open();
     await waitModel();
     await page
-      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
+      .getByText("理解已过关，下次独立回忆时再巩固一次。", {
         exact: true,
       })
       .waitFor();
