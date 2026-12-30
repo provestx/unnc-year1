@@ -412,14 +412,19 @@ export function GradingReportPage({
     `learning:reports:session:${sessionId}`,
     null,
   );
-  const currentReport =
-    eligible && archive?.phase === "complete" && archive.session
-      ? gradingReport(archive.session)
-      : eligible &&
-          loaded?.sessionId === sessionId &&
-          loaded.ownerId === accountId
-        ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
-        : cached;
+  // Validation reconstructs every question and grade. Reuse that projection
+  // on local UI updates, still validating each new account/session snapshot.
+  const currentReport = useMemo(() => {
+    if (eligible && archive?.phase === "complete" && archive.session)
+      return gradingReport(archive.session);
+    if (
+      eligible &&
+      loaded?.sessionId === sessionId &&
+      loaded.ownerId === accountId
+    )
+      return cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId);
+    return cached;
+  }, [eligible, archive, loaded, sessionId, accountId, cached]);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [historical, setHistorical] = useState<{
     key: string;
@@ -451,6 +456,7 @@ export function GradingReportPage({
     Record<string, boolean>
   >(`ui:review-manual:${sessionId}`, {});
   const [planRevision, refreshPlan] = useState(0);
+  const reviewRevision = `${report?.revision}:${planRevision}:${retry}`;
   const viewKey = `ui:report:${sessionId}:${operationId ?? ""}:${answerId ?? ""}`;
   const [needsReviewOnly, setNeedsReviewOnly] = useRetainedState(
     viewKey + ":filter",
@@ -1501,7 +1507,7 @@ export function GradingReportPage({
                         refreshPlan((v) => v + 1);
                         onScheduled?.();
                       }}
-                      revision={report.revision + ":" + planRevision}
+                      revision={reviewRevision}
                       sessionId={report.sessionId}
                       csrfToken={csrfToken}
                       tasks={tasks}
@@ -1901,7 +1907,7 @@ export function GradingReportPage({
                                 }
                                 answer={answer}
                                 unconfirmed={failedFor(answer)}
-                                planRevision={planRevision}
+                                planRevision={reviewRevision}
                                 onManualPlan={(manual) =>
                                   setManualPlans((current) => ({
                                     ...current,

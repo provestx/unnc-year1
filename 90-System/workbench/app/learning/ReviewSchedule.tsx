@@ -81,13 +81,16 @@ const nextSchema = z.object({
 const reviewRow = itemSchema.and(nextSchema);
 const resultsSchema = z.object({ results: z.array(reviewRow).max(100) });
 type ReviewResult = z.infer<typeof reviewRow>;
-const pending = new Map<string, Promise<ReviewResult[]>>();
-// Only coalesce in-flight reads, scoped to the authenticated token and session.
+const pending = new Map<
+  string,
+  { revision?: string; request: Promise<ReviewResult[]> }
+>();
+// Only share in-flight reads for the same token, session and report revision.
 // No settled result is retained, so a later feedback mutation cannot be hidden.
-function readResults(sessionId: string, csrfToken: string) {
+function readResults(sessionId: string, csrfToken: string, revision?: string) {
   const key = `${csrfToken}:${sessionId}`;
   const existing = pending.get(key);
-  if (existing) return existing;
+  if (existing && existing.revision === revision) return existing.request;
   const query = new URLSearchParams({ sessionId });
   const request = fetch(`/api/local/v2/learning/review-results?${query}`, {
     credentials: "same-origin",
@@ -99,9 +102,9 @@ function readResults(sessionId: string, csrfToken: string) {
       return resultsSchema.parse(await boundedLearningJson(response)).results;
     })
     .finally(() => {
-      if (pending.get(key) === request) pending.delete(key);
+      if (pending.get(key)?.request === request) pending.delete(key);
     });
-  pending.set(key, request);
+  pending.set(key, { revision, request });
   return request;
 }
 
@@ -241,7 +244,7 @@ export function ReviewSchedule({
   tasks?: Task[];
   onScheduled?: () => void;
   onManualPlan?: (manual: boolean) => void;
-  planRevision?: number;
+  planRevision?: string;
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onToday?: (target: {
@@ -284,7 +287,7 @@ export function ReviewSchedule({
   });
   useEffect(() => {
     let active = true;
-    void readResults(sessionId, csrfToken)
+    void readResults(sessionId, csrfToken, planRevision)
       .then((rows) => {
         if (active) {
           setResult(
@@ -306,7 +309,6 @@ export function ReviewSchedule({
     sessionId,
     csrfToken,
     answer.answerId,
-    answer.grade,
     answer.kind,
     planRevision,
     revision,
@@ -752,7 +754,7 @@ export function ReviewOverview({
   }>();
   useEffect(() => {
     let active = true;
-    void readResults(sessionId, csrfToken).then(
+    void readResults(sessionId, csrfToken, revision).then(
       (results) => {
         if (active) setSnapshot({ revision, results });
       },
