@@ -8,6 +8,7 @@ import {
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -164,6 +165,15 @@ function weekStart(day: string) {
   const date = dateOf(day);
   return shift(day, -((date.getUTCDay() + 6) % 7));
 }
+function daysOfMonth(month: string) {
+  const first = weekStart(month);
+  const last = dateOf(month);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const end = shift(weekStart(stamp(last)), 6);
+  const days = [];
+  for (let day = first; day <= end; day = shift(day, 1)) days.push(day);
+  return days;
+}
 
 export function TodayCalendar({
   today,
@@ -240,7 +250,15 @@ export function TodayCalendar({
   );
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(true);
+  const panel = useRef<HTMLDivElement>(null);
+  const [cursor, setCursor] = useState<{ day: string; month: string } | null>(
+    null,
+  );
+  const focusDay = cursor?.day ?? selected;
+  const reveal = useRef<"focus" | "selection" | null>(null);
   const setSelected = (day: string, follow = false) => {
+    reveal.current = day !== selected ? "selection" : null;
+    setCursor(null);
     setSelectedState(day);
     setFollowToday(follow);
     onViewChange?.({ selected: day, module, followToday: follow });
@@ -304,24 +322,32 @@ export function TodayCalendar({
     onViewChange,
     followToday,
   ]);
-  const month = monthStart(selected);
-  const monthDays = useMemo(() => {
-    const first = weekStart(month);
-    const last = new Date(dateOf(month));
-    last.setUTCMonth(last.getUTCMonth() + 1);
-    last.setUTCDate(0);
-    const end = shift(weekStart(stamp(last)), 6);
-    const days = [];
-    for (let day = first; day <= end; day = shift(day, 1)) days.push(day);
-    return days;
-  }, [month]);
+  // Arrow keys move a temporary focus cursor. Only a confirmed selection
+  // changes the summary, stored view or authenticated month reads.
+  const selectedMonth = monthStart(selected);
+  const month = cursor?.month ?? selectedMonth;
+  const monthDays = useMemo(() => daysOfMonth(month), [month]);
   useEffect(() => {
-    onRangeChange?.(monthDays[0], monthDays[monthDays.length - 1]);
-  }, [monthDays, onRangeChange]);
+    const range = daysOfMonth(selectedMonth);
+    onRangeChange?.(range[0], range[range.length - 1]);
+  }, [selectedMonth, onRangeChange]);
   const week = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => shift(weekStart(selected), i)),
-    [selected],
+    () => Array.from({ length: 7 }, (_, i) => shift(weekStart(focusDay), i)),
+    [focusDay],
   );
+  useLayoutEffect(() => {
+    if (!panel.current || !reveal.current) return;
+    const target = Array.from(
+      panel.current.querySelectorAll<HTMLButtonElement>(
+        '.calendar-day[tabindex="0"]',
+      ),
+    ).find((button) => button.getClientRects().length);
+    if (reveal.current === "focus") target?.focus({ preventScroll: true });
+    reveal.current = null;
+    // Returning to today inserts the agenda above the grid. Keep the
+    // date clear of the fixed navigation even on a short phone screen.
+    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [cursor, selected]);
   const selectMonth = (delta: number) => {
     const date = dateOf(month);
     date.setUTCMonth(date.getUTCMonth() + delta);
@@ -613,7 +639,7 @@ export function TodayCalendar({
           key={day}
           type="button"
           className={`calendar-day${day === selected ? " is-selected" : ""}${day === today ? " is-today" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
-          tabIndex={day === selected ? 0 : -1}
+          tabIndex={day === focusDay ? 0 : -1}
           aria-current={day === today ? "date" : undefined}
           aria-pressed={day === selected}
           aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${reviewCount ? `，已安排复习 ${reviewCount} 项` : ""}${suggestionCount ? `，复习建议 ${suggestionCount} 项` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
@@ -634,25 +660,18 @@ export function TodayCalendar({
             if (event.nativeEvent.isComposing) return;
             const offset = offsets[event.key];
             if (!offset && event.key !== "Home" && event.key !== "End") return;
-            const days = Array.from(
-              event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
-                ".calendar-day",
-              ),
-            );
-            const position = days.indexOf(event.currentTarget);
-            const weekStart = position - (position % 7);
-            const target =
-              days[
-                event.key === "Home"
-                  ? weekStart
-                  : event.key === "End"
-                    ? weekStart + 6
-                    : position + offset
-              ];
-            if (target) {
-              event.preventDefault();
-              target.focus();
-            }
+            event.preventDefault();
+            const next =
+              event.key === "Home"
+                ? weekStart(day)
+                : event.key === "End"
+                  ? shift(weekStart(day), 6)
+                  : shift(day, offset);
+            reveal.current = "focus";
+            setCursor({
+              day: next,
+              month: days.includes(next) ? month : monthStart(next),
+            });
           }}
           onClick={() => setSelected(day)}
         >
@@ -820,7 +839,14 @@ export function TodayCalendar({
           }}
         />
       )}
-      <div className="calendar-grid-panel">
+      <div
+        ref={panel}
+        className="calendar-grid-panel"
+        onBlur={(event) => {
+          if (reveal.current === "focus") return;
+          if (!event.relatedTarget?.closest?.(".calendar-day")) setCursor(null);
+        }}
+      >
         <header className="calendar-heading">
           <div className="calendar-heading-title">
             <h2>学习日历</h2>
