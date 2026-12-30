@@ -52,11 +52,12 @@ test(
       .getByLabel("针对当前资料的问题")
       .fill("A synthetic explanation request");
     await page
-      .getByRole("button", { name: /^(解释这段资料 · 1 次|生成合成讲解)$/ })
+      .getByRole("button", { name: /^(解释这段资料|生成演示讲解)$/ })
       .click();
     await page
       .getByLabel("AI解释", { exact: true })
       .waitFor({ timeout: 20000 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page
       .getByRole("link", { name: "查看这次理解记录", exact: true })
       .click();
@@ -65,7 +66,18 @@ test(
       exact: true,
     });
     await region.getByLabel("AI解释", { exact: true }).waitFor();
-    await page.setViewportSize({ width: 390, height: 844 });
+    await region.locator(".understanding-question p:focus").waitFor();
+    assert.ok(
+      await region.locator(".understanding-result h4").evaluate((heading) => {
+        const rect = heading.getBoundingClientRect();
+        return heading.contains(
+          document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+          ),
+        );
+      }),
+    );
     await region.getByRole("button", { name: "测一下", exact: true }).click();
     await region
       .getByLabel("理解检查答案")
