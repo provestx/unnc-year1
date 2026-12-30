@@ -1,11 +1,14 @@
-// Built Worker, disposable D1/R2 and a synthetic learner. Only the first
-// session GET after reload is delayed and rejected, never a write.
+// Built Worker, disposable D1/R2 and a synthetic learner. Simulate a failed
+// session read and a lost receipt after a successful local write.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 
-const fixture = await startNativeFixture({ usernames: ["native_alice"] });
+const fixture = await startNativeFixture({
+  usernames: ["native_alice"],
+  questionCount: 3,
+});
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
 });
@@ -15,6 +18,7 @@ try {
       viewport: { width, height: 844 },
     });
     const page = await context.newPage();
+    page.on("dialog", (dialog) => dialog.accept());
     const reads = [],
       writes = [],
       errors = [];
@@ -92,6 +96,92 @@ try {
       );
       assert.ok(!reads.some((p) => p.endsWith("/materials/initial-questions")));
       assert.deepEqual(writes, []);
+
+      const third = page.getByLabel("第 3 题作答", { exact: true });
+      const second = page.getByLabel("第 2 题作答", { exact: true });
+      const dock = page.getByRole("complementary", { name: "作答操作" });
+      const saved = page.getByText("作答已自动保存并确认", { exact: true });
+      const visible = (element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(
+          document.elementFromPoint(x + width / 2, y + height / 2),
+        );
+      };
+      const firstText = "A confirmed third answer";
+      const latest = firstText + " plus another sentence.";
+      const answerPath = "/api/local/v2/learning/answer";
+      let finishWrite;
+      const committed = new Promise((resolve) => (finishWrite = resolve));
+      await page.route(
+        "**" + answerPath,
+        async (route) => {
+          const response = await route.fetch();
+          assert.ok(response.ok());
+          finishWrite();
+          await third.fill(latest);
+          await second.fill("Another unsent answer");
+          await third.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          await route.abort();
+        },
+        { times: 1 },
+      );
+      await third.fill(firstText);
+      await committed;
+      const reconcile = dock.getByRole("button", { name: "核对本次保存" });
+      await reconcile.waitFor();
+      assert.equal(await third.inputValue(), latest);
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.reload();
+        await third.waitFor();
+        // The authenticated snapshot must win until the learner chooses
+        // their newer local wording. A second reload must retain that choice.
+        assert.equal(await third.inputValue(), firstText);
+        assert.equal(await second.inputValue(), "Another unsent answer");
+      } else {
+        await reconcile.click();
+        await reconcile.waitFor({ state: "hidden" });
+        assert.equal(await third.inputValue(), latest);
+        assert.deepEqual(writes, [answerPath]);
+      }
+      const retrySave = dock.getByRole("button", { name: "重试保存本轮作答" });
+      await retrySave.waitFor();
+      assert.ok(await retrySave.evaluate(visible));
+      await retrySave.press("Enter");
+      await saved.waitFor();
+      if (width === 390) {
+        assert.deepEqual(writes, [answerPath]);
+        await page.reload();
+        await third.waitFor();
+        assert.equal(await third.inputValue(), firstText);
+        const show = dock.getByRole("button", {
+          name: "查看第 3 题未保存的草稿",
+        });
+        await show.waitFor();
+        assert.ok(await show.evaluate(visible));
+        await show.press("Enter");
+        await page.getByText(latest, { exact: true }).waitFor();
+        assert.deepEqual(writes, [answerPath]);
+        const useDraft = page.getByRole("button", {
+          name: "使用这份草稿并保存",
+        });
+        await useDraft.click();
+        await saved.waitFor();
+        await show.waitFor({ state: "hidden" });
+        assert.deepEqual(writes, [answerPath, answerPath]);
+      }
+      await page.reload();
+      await third.waitFor();
+      assert.equal(await third.inputValue(), latest);
+      assert.equal(await second.inputValue(), "Another unsent answer");
+      assert.equal(await answer.inputValue(), "Keep the original answer");
+      assert.equal(
+        await dock.getByRole("button", { name: /未保存的草稿/ }).count(),
+        0,
+      );
+      assert.equal(new URL(page.url()).searchParams.get("psid"), sid);
+      assert.ok(writes.every((path) => path === answerPath));
+      writes.length = 0;
 
       // A genuinely missing round offers a safe exit, not another submission.
       target.searchParams.set("psid", randomUUID());

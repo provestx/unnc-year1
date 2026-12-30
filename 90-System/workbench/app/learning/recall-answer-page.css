@@ -530,6 +530,32 @@
 .recall-action-notice {
   flex-basis: 100%;
 }
+.recall-local-copy {
+  scroll-margin-top: calc(
+    var(--recall-top) + var(--recall-switch-height, 0px) + 16px
+  );
+  min-width: 0;
+  padding: 12px;
+  border-inline-start: 3px solid var(--academic-primary);
+  background: var(--academic-surface);
+}
+.recall-local-copy pre {
+  max-height: 24dvh;
+  margin-block: 8px;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.recall-local-copy button,
+.recall-floating-actions .recall-local-jump {
+  min-height: 44px;
+}
+.recall-floating-actions .recall-local-jump {
+  flex-basis: 100%;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 @media (prefers-reduced-motion: reduce) {
   .recall-save-shape {
     animation: none;
