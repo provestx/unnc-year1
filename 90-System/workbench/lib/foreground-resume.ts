@@ -39,6 +39,10 @@ function emitResume(event: ForegroundResumeEvent) {
 }
 
 function queueResume(event: ForegroundResumeEvent) {
+  // A tab can become visible and regain focus in the same turn. Keep the
+  // visibility transition so consumers can distinguish it from a focus-only
+  // event while the page has stayed on screen.
+  if (resumeQueued?.reason === "visible" && event.reason === "focus") return;
   const next =
     resumeQueued && resumeQueued.persisted
       ? { ...event, persisted: true }

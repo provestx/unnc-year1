@@ -865,12 +865,15 @@ function BoundReadCache({
           document.documentElement.hasAttribute(
             "data-workbench-auth-recheck",
           ) ||
-          document.documentElement.hasAttribute("data-workbench-revalidating") ||
+          document.documentElement.hasAttribute(
+            "data-workbench-revalidating",
+          ) ||
           (cache.accountId && workbenchAccountId() !== cache.accountId)
         )
           return;
         for (const [key, entry] of cache.memoryReads) {
-          if (!entry.background || entry.pending || cache.blocked(key)) continue;
+          if (!entry.background || entry.pending || cache.blocked(key))
+            continue;
           if (
             entry.value !== undefined &&
             Date.now() - entry.savedAt < (entry.freshMs ?? MEMORY_FRESH_MS)
@@ -883,10 +886,14 @@ function BoundReadCache({
     };
     const stopResume = subscribeForegroundResume((event) => {
       if (!event.visible) return;
-      const account = cache.accountId || workbenchAccountId();
-      const href = window.location.pathname + window.location.search;
-      const top = account ? restoreForegroundScroll(account, href) : null;
-      if (top != null) window.scrollTo({ top, behavior: "instant" });
+      // Focus and reconnect can arrive long after the last tab switch. The
+      // learner's current reading position then supersedes the saved one.
+      if (event.reason === "visible" || event.persisted) {
+        const account = cache.accountId || workbenchAccountId();
+        const href = window.location.pathname + window.location.search;
+        const top = account ? restoreForegroundScroll(account, href) : null;
+        if (top != null) window.scrollTo({ top, behavior: "instant" });
+      }
       refreshVisibleQuietly();
     });
     const stopPause = subscribeForegroundPause(() => {
