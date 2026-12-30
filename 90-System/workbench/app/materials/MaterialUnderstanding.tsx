@@ -65,6 +65,7 @@ type Props = {
   embedded?: boolean;
   inRecord?: boolean;
   initialSessionId?: string;
+  initialRecord?: LearningSession;
   recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
@@ -393,6 +394,7 @@ function BoundUnderstanding({
   embedded = false,
   inRecord = false,
   initialSessionId,
+  initialRecord,
   recordSelectionVersion,
   onViewRecord,
   onPrepareQuestions,
@@ -437,6 +439,7 @@ function BoundUnderstanding({
   const [resumeReadFailed, setResumeReadFailed] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const openingRecord = useRef(initialRecord);
   const unverified = Boolean(draft.needsSelection && !session);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -605,6 +608,14 @@ function BoundUnderstanding({
     const current = scope;
     if (!current) return;
     current.revive();
+    // The parent just read this record with its authenticated session client.
+    // Use it once on entry only. A pending operation, a reopened panel or
+    // another round needs its own fresh reconciliation.
+    const opened =
+      !current.working && !current.queue.hasPending
+        ? openingRecord.current
+        : undefined;
+    openingRecord.current = undefined;
     let active = true;
     const readController = new AbortController();
     const readClient = createLearningClient({
@@ -647,13 +658,18 @@ function BoundUnderstanding({
           // The record can lead to a new follow-up session. On remount, resume
           // the confirmed current session rather than replacing it with the
           // original history selection.
-          const saved = await readClient.session(
-            selectedAnotherRecord
-              ? initialSessionId
-              : (draft.sessionId ??
-                  scope.session?.sessionId ??
-                  initialSessionId),
-          );
+          const id = selectedAnotherRecord
+            ? initialSessionId
+            : (draft.sessionId ?? scope.session?.sessionId ?? initialSessionId);
+          const saved =
+            opened?.sessionId === id &&
+            opened.ownerId === accountId &&
+            opened.mode === "understanding" &&
+            opened.source.selection.materialVersionId === materialVersionId &&
+            opened.answers.at(-1)?.grade &&
+            (!opened.job || opened.job.state === "complete")
+              ? opened
+              : await readClient.session(id);
           if (active) {
             accept(saved);
             setInitialReadState("ready");
