@@ -89,6 +89,85 @@ try {
   };
   assert.equal(await page.locator(".calendar-task-row").count(), 1);
   assert.match(await page.locator(".day-lead").innerText(), /计量经济学/);
+  const grid = page.locator(".calendar-grid-panel");
+  const selected = grid.locator('.calendar-day[aria-pressed="true"]:visible');
+  const visible = (element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return element.contains(
+      document.elementFromPoint(x + width / 2, y + height / 2),
+    );
+  };
+  const keyTo = async (key, expected) => {
+    await page.keyboard.press(key);
+    const active = grid.locator(".calendar-day:focus");
+    assert.equal(await active.count(), 1, key);
+    assert.equal(
+      (await active.getAttribute("aria-label")).slice(0, 10),
+      expected,
+      key,
+    );
+    assert.ok(await active.evaluate(visible), key);
+    assert.equal(
+      await grid.locator('.calendar-day[tabindex="0"]:visible').count(),
+      1,
+    );
+  };
+  const reads = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/learning/calendar"))
+      reads.push(request.url());
+  });
+  await selected.focus();
+  const beforeBrowse = reads.length;
+  await keyTo("ArrowDown", day(7));
+  await keyTo("ArrowLeft", day(6));
+  await keyTo("ArrowUp", day(-1));
+  await keyTo("ArrowRight", day(0));
+  await keyTo("ArrowDown", day(7));
+  assert.equal(reads.length, beforeBrowse);
+  assert.equal(
+    await page.locator(".calendar-summary h3").innerText(),
+    "今日明细",
+  );
+  await page.keyboard.press("Tab");
+  assert.equal(await grid.locator(".calendar-day:focus").count(), 0);
+  assert.ok(await selected.getAttribute("aria-current"));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await selected.focus();
+  await keyTo("ArrowDown", day(7));
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".calendar-summary h3").innerText(), day(7));
+  assert.ok(await selected.evaluate((el) => el === document.activeElement));
+  const todayButton = grid.getByRole("button", { name: "回到今天" });
+  await todayButton.tap();
+  await ledger.waitFor();
+  await snap("today-return");
+  assert.ok(await selected.evaluate(visible), "today is clear of the dock");
+  assert.ok(
+    await todayButton.evaluate(visible),
+    "return control stays in view",
+  );
+  await grid.getByRole("button", { name: "展开月历" }).tap();
+  assert.ok(
+    await selected.evaluate(visible),
+    "month opens on the current date",
+  );
+  await selected.focus();
+  const monday = -((new Date(day(0)).getUTCDay() + 6) % 7);
+  await keyTo("Home", day(monday));
+  await keyTo("ArrowLeft", day(monday - 1));
+  await keyTo("ArrowRight", day(monday));
+  await keyTo("End", day(monday + 6));
+  await keyTo("ArrowRight", day(monday + 7));
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await todayButton.evaluate((el) => el === document.activeElement));
+  await grid.getByRole("button", { name: "收起月历" }).tap();
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The agenda is above the date we just reached. Swipe the actual card.
+  await card.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  assert.ok(await card.evaluate(visible));
   const original = await card.innerText();
   assert.equal(await card.count(), 1);
   await turn(-85);

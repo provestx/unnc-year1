@@ -72,6 +72,10 @@
 .calendar-month {
   grid-template-rows: repeat(6, minmax(44px, max-content));
 }
+.calendar-heading button,
+.calendar-day {
+  scroll-margin-block: 68px calc(var(--workbench-dock-space, 0px) + 12px);
+}
 .calendar-day {
   position: relative;
   min-height: 44px;
