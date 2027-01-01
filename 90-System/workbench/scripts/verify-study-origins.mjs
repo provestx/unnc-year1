@@ -7,6 +7,8 @@ import {
   legacyPortalOrigin,
 } from "../lib/study-sites.mjs";
 
+// Existing Cloudflare page rule. Never construct a request from Location.
+const pageOrigin = "https://sal.salistudy.com";
 const versionPath = "/api/public/app-version";
 const read = (request, origin, path, method = "GET") =>
   request(origin + path, {
@@ -22,10 +24,16 @@ const read = (request, origin, path, method = "GET") =>
 class VersionMismatch extends Error {}
 async function verifyOnce(request, expectedCommit) {
   let commit = expectedCommit;
-  for (const origin of [primaryOrigin, legacyOrigin, legacyPortalOrigin]) {
+  const origins = [primaryOrigin, legacyOrigin, legacyPortalOrigin];
+  for (const origin of origins) {
     const home = await read(request, origin, "/");
     await home.body?.cancel();
-    if (home.status !== 200)
+    const redirected =
+      origin === primaryOrigin &&
+      home.status === 302 &&
+      home.headers.get("location") === pageOrigin + "/";
+    if (redirected) origins.push(pageOrigin);
+    else if (home.status !== 200)
       throw new Error(`Homepage returned HTTP ${home.status} on ${origin}`);
     const version = await read(request, origin, versionPath);
     if (version.status !== 200)
@@ -35,7 +43,7 @@ async function verifyOnce(request, expectedCommit) {
       typeof actual !== "string" ||
       !/^[a-f0-9]{40}$/.test(actual) ||
       (commit && commit !== actual) ||
-      home.headers.get("x-workbench-commit") !== actual ||
+      (!redirected && home.headers.get("x-workbench-commit") !== actual) ||
       version.headers.get("x-workbench-commit") !== actual
     )
       throw new VersionMismatch(

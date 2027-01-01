@@ -800,3 +800,9 @@
   - `50764421070`：DNS 恢复后重试命中 `deploy-quick.mjs` 幂等恢复分支，确认线上已生效版本为 `756407a3-255f-4351-a761-74be1ae059cf` 并收口 checkpoint 为 `selected`，但 GitHub Actions runner 侧 `fetch("https://unncstudy.online/")` 收到 `HTTP 403`；用户 `provest` 本人浏览器实测主页与新入口可正常访问，确认属 Cloudflare 边缘规则拦截无头 runner 请求。
 - **待查事实**：Cloudflare 控制台针对 GitHub Actions 机房 IP 的 WAF / Bot Fight Mode 规则放行策略。
 - **最小验证**：用户本人浏览器实测 `https://unncstudy.online/` 与 `/hub` 可达，并核对 `/api/public/app-version` 对应 `f648199`。
+
+### 主域首页现有跳转与发布检查
+
+- [53156677004](https://github.com/provestx/unnc-year1/actions/runs/53156677004) 的候选和实际 checkout 均为 `6e436593826a92b373507d87b7c529eb218b848c`。主域首页预检收到 302，构建、上传、切流均未执行。
+- 只读核对确认 Cloudflare 已配置主域页面跳转至 https://sal.salistudy.com/，主域版本接口仍直连。规则启用时间未核实。四个版本接口当时均为上一版本。
+- 保持匿名手动检查，只识别主域首页的精确 302 目标，独立检查目标首页和版本，并保留主域版本及两个旧入口检查。用 tests/deploy-quick.mjs 覆盖错误目标、状态、二次跳转和版本不一致，再以 scripts/verify-study-origins.mjs 核对公开入口。

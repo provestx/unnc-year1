@@ -326,3 +326,38 @@ test("interrupted unverified selection is reconciled only if the recorded target
   });
   assert.deepEqual(actions, ["acquire", "assert", "selected", "release"]);
 });
+
+test("only the configured apex 302 adds a separately verified page origin", async () => {
+  const apex = "https://salistudy.com/";
+  const page = "https://sal.salistudy.com/";
+  const sha = "a".repeat(40);
+  const version = "api/public/app-version";
+  const reads = new Set();
+  const fixture = async (url, options) => {
+    assert.equal(options.redirect, "manual");
+    assert.equal(options.credentials, "omit");
+    reads.add(url);
+    return url === apex ? Response.redirect(page, 302) : publicResponse(sha);
+  };
+  assert.equal(await verifySiteOrigins(fixture), 200);
+  assert.equal(reads.size, 8);
+  for (const url of [apex, apex + version, page, page + version])
+    assert.ok(reads.has(url));
+  for (const [target, response] of [
+    [apex, Response.redirect(page + "unexpected", 302)],
+    [apex, Response.redirect("https://sal.salistudy.com.example.org/", 302)],
+    [apex, Response.redirect(page, 301)],
+    [apex + version, Response.redirect(page + version, 302)],
+    [page, Response.redirect(apex, 302)],
+    [page, publicResponse("b".repeat(40))],
+    [page + version, publicResponse("b".repeat(40))],
+    [page + version, Response.redirect(apex + version, 302)],
+  ]) {
+    await assert.rejects(
+      verifySiteOrigins((url, options) =>
+        url === target ? response : fixture(url, options),
+      ),
+      /HTTP 30[12]|Version unavailable|identity mismatch/,
+    );
+  }
+});
