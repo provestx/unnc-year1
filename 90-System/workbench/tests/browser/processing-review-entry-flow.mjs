@@ -365,6 +365,7 @@ for (const width of [1280, 390, 320]) {
         path: path.join(evidence, `review-${width}.png`),
       });
       const title = dialog.getByLabel("待办标题", { exact: true });
+      await dialog.getByRole("checkbox", { name: "保存待办 1" }).check();
       await title.fill("Synthetic retained unsaved draft");
       await page.waitForFunction(() => window.__protected === true);
       await title.evaluate((element) => {
