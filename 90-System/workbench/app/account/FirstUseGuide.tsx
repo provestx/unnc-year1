@@ -115,6 +115,7 @@ export function FirstUseGuide({
   );
   const [syncAttempt, setSyncAttempt] = useState(0);
   const [openReportHelp, setOpenReportHelp] = useState("");
+  const [slowHistory, setSlowHistory] = useState(false);
   const [historyState, setHistoryState] = useState("loading");
   const [historyComplete, setHistoryComplete] = useState(false);
   const [completionNotice, setCompletionNotice] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export function FirstUseGuide({
   }, [active, title]);
   useEffect(() => {
     const controller = new AbortController();
+    const slow = setTimeout(() => setSlowHistory(true), 1500);
     const timeout = setTimeout(() => {
       controller.abort();
       setHistoryState("failed");
@@ -208,8 +210,12 @@ export function FirstUseGuide({
       .catch(() => {
         if (!controller.signal.aborted) setHistoryState("failed");
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(slow);
+        clearTimeout(timeout);
+      });
     return () => {
+      clearTimeout(slow);
       clearTimeout(timeout);
       controller.abort();
     };
@@ -559,6 +565,15 @@ export function FirstUseGuide({
       ? evidence.materialRead
       : null;
   const selectorId = (value: string | undefined) => CSS.escape(value ?? "");
+  // An empty catalog is enough to start. Never infer an empty library
+  // from a pending read, or bypass recovery of a saved practice.
+  const canStartCourse =
+    library?.coursesReady &&
+    !library.courses.length &&
+    !courseId &&
+    !materialId &&
+    !sessionId &&
+    !uploadReference;
   let step = 1,
     heading = "建一门课程",
     detail = "打开“新建课程”，填写名称后创建。",
@@ -608,18 +623,40 @@ export function FirstUseGuide({
     selector = `[data-guide-upload-status="${selectorId(uploadReference)}"]`;
     destination = () => onProcessing(uploadReference);
     action = "查看本次处理状态";
-  } else if ((!library?.ready || library.error) && !queueItem) {
-    heading = library?.error ? "课程资料暂未读到" : "正在核对课程与资料";
-    detail = library?.error
-      ? "尚未确认进度，请重新读取课程资料。"
-      : "正在读取账号数据，稍后可暂停或重试。";
-    selector = ".first-practice-no-target";
-    waitingForCurrentPage = !library?.error || Boolean(library.busy);
-    action = waitingForCurrentPage ? "正在读取…" : "重新读取课程资料";
-    destination = () => {
-      if (location.view !== "courses" && location.view !== "today") onCourses();
-      currentLibrary()?.refresh();
-    };
+  } else if (
+    (!library?.ready || library.error) &&
+    !queueItem &&
+    !canStartCourse
+  ) {
+    // Some views suspend material reads until the course page opens.
+    if (library?.error && !library.busy) {
+      heading = "课程资料暂未读到";
+      detail = "请重新读取课程资料，已有进度会保留。";
+      selector = ".first-practice-no-target";
+      action = "重新读取课程资料";
+      destination = () => {
+        if (location.view !== "courses" && location.view !== "today")
+          onCourses();
+        currentLibrary()?.refresh();
+      };
+    } else if (
+      library?.coursesReady &&
+      courseId &&
+      library.courses.some((c) => c.courseId === courseId)
+    ) {
+      heading = "查看课程资料";
+      detail = "可以先打开课程。资料更新后，引导会自动继续。";
+      selector =
+        location.view === "courses" && location.course === courseId
+          ? '[data-first-practice="course-materials"]'
+          : ".first-practice-no-target";
+      action = "打开这门课程";
+      destination = () => onCourses(courseId);
+    } else {
+      heading = "选择或新建课程";
+      detail = "先选一门已有课程。如果还没有课程，点击“新建课程”。";
+      if (location.view !== "courses") selector = ".first-practice-no-target";
+    }
   } else if (library?.courses.length || queueItem) {
     step = 2;
     heading = "上传一份课程资料";
@@ -1483,6 +1520,24 @@ export function FirstUseGuide({
       </section>
     );
   if (historyComplete) return null;
+  if (
+    historyState === "loading" &&
+    slowHistory &&
+    !finished &&
+    (!choice || active) &&
+    location.view === "today"
+  )
+    return (
+      <div className="guide-space" data-intro data-slow>
+        <section className="first-use-guide first-practice-guide-idle">
+          <span role="status">正在核对练习进度，可以先去选课。</span>
+          <button type="button" onClick={() => onCourses()}>
+            <ControlIcon icon={ArrowRight} />
+            前往课程
+          </button>
+        </section>
+      </div>
+    );
   if (historyState === "loading")
     return finished ? null : (
       <div
@@ -1535,6 +1590,7 @@ export function FirstUseGuide({
         <button
           type="button"
           onClick={() => {
+            setSlowHistory(false);
             setHistoryState("loading");
             setRetry((value) => value + 1);
           }}
@@ -1584,6 +1640,7 @@ export function FirstUseGuide({
           <button
             type="button"
             onClick={() => {
+              setSlowHistory(false);
               setHistoryState("loading");
               setRetry((value) => value + 1);
             }}
@@ -1674,7 +1731,8 @@ export function FirstUseGuide({
           type="button"
           disabled={
             waitingForCurrentPage ||
-            (location.view === "practice" &&
+            (step !== 1 &&
+              location.view === "practice" &&
               !sessionId &&
               !followingTransfer &&
               Boolean(routeMaterial) &&

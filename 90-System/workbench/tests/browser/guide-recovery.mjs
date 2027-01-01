@@ -15,6 +15,7 @@ const users = [
   "guide_tabs",
   "guide_file",
   "guide_notice",
+  "guide_slow",
 ];
 const f = await startNativeFixture({
   usernames: users,
@@ -114,6 +115,38 @@ const checkHit = async () => {
   return point;
 };
 const tests = {
+  async slowStart() {
+    await start(5);
+    const history = Promise.withResolvers();
+    const materials = Promise.withResolvers();
+    await page.route("**/learning/tutorial-completion", async (route) => {
+      await history.promise;
+      await route.continue();
+    });
+    await page.route("**/materials/mine", async (route) => {
+      await materials.promise;
+      await route.continue();
+    });
+    try {
+      await page.goto(f.url + "/today");
+      await page.getByText("正在核对练习进度，可以先去选课。").waitFor();
+      await btn("前往课程").click();
+      await page.waitForURL("**/courses");
+      history.resolve();
+      await guide().getByText("建一门课程").waitFor();
+      await primary();
+      await page.locator('[data-first-practice="open-course"]').click();
+      await page.locator(".course-create-dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.goto(f.url + "/tasks");
+      await btn("前往课程").click();
+      await page.waitForURL("**/courses");
+      await guide().getByText("建一门课程").waitFor();
+    } finally {
+      history.resolve();
+      materials.resolve();
+    }
+  },
   async mobile() {
     await start(0);
     await course();

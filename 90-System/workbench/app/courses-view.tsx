@@ -766,6 +766,9 @@ export function CoursesView({
                 ].map(([ctab, label]) => (
                   <Button
                     key={ctab}
+                    data-first-practice={
+                      ctab === "materials" ? "course-materials" : undefined
+                    }
                     disabled={ctab === "practice" && practiceDisabled}
                     variant={location.ctab === ctab ? "default" : "outline"}
                     aria-current={location.ctab === ctab ? "page" : undefined}

@@ -170,14 +170,14 @@
   justify-content: flex-start;
 }
 
-/* Reserve the guide's row without presenting controls before the account check. */
+/* Keep the reserved row stable when slow reads reveal the course shortcut. */
 #workbench-main .guide-space {
   height: 32px;
   margin-block: -8px;
   display: flex;
   align-items: center;
 }
-#workbench-main .guide-space::before {
+#workbench-main .guide-space:not([data-slow])::before {
   content: "";
   height: 12px;
   width: min(180px, 65%);
@@ -187,6 +187,12 @@
 #workbench-main .guide-space[data-intro] {
   height: 96px;
   margin-block: 12px 24px;
+}
+#workbench-main
+  .guide-space[data-slow]
+  > .first-use-guide.first-practice-guide-idle {
+  align-self: center;
+  margin: 0;
 }
 #workbench-main .guide-space[data-task-guide] {
   height: 44px;
