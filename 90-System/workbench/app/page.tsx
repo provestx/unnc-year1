@@ -496,32 +496,38 @@ function WorkbenchContent() {
           method === "POST" &&
           url.pathname === "/api/local/v2/intake/large-part"
         );
+      // Exam writes change the library and generation progress, not the
+      // material catalog. Do not evict every private read for each step.
       const prefixes =
-        url.pathname === "/api/local/v2/courses"
-          ? ["courses:", "materials:", "tasks:", "learning:"]
-          : url.pathname.includes("/tasks/")
-            ? ["tasks:", "courses:", "reports:", "learning:dashboard:"]
-            : url.pathname.includes("/intake/")
-              ? [
-                  "queue:",
-                  "materials:",
-                  "courses:",
-                  "tasks:",
-                  "reports:",
-                  "learning:reports:",
-                ]
-              : url.pathname.includes("/materials/")
+        url.pathname === "/api/local/v2/exams"
+          ? ["exams:"]
+          : url.pathname === "/api/local/v2/courses"
+            ? ["courses:", "materials:", "tasks:", "learning:"]
+            : url.pathname.includes("/tasks/")
+              ? ["tasks:", "courses:", "reports:", "learning:dashboard:"]
+              : url.pathname.includes("/intake/")
                 ? [
-                    "materials:",
                     "queue:",
+                    "materials:",
+                    "exams:",
                     "courses:",
-                    "learning:",
-                    "followup:",
+                    "tasks:",
                     "reports:",
+                    "learning:reports:",
                   ]
-                : url.pathname.includes("/learning/")
-                  ? ["learning:", "followup:", "reports:"]
-                  : [];
+                : url.pathname.includes("/materials/")
+                  ? [
+                      "materials:",
+                      "exams:",
+                      "queue:",
+                      "courses:",
+                      "learning:",
+                      "followup:",
+                      "reports:",
+                    ]
+                  : url.pathname.includes("/learning/")
+                    ? ["learning:", "followup:", "reports:"]
+                    : [];
       // Capture the dispatch identity: a later account switch must never aim
       // settlement invalidation at the new account. This path never retries a write.
       const writeSession = confirmedAccountSession.current;

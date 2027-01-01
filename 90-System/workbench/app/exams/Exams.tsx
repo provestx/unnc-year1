@@ -14,7 +14,10 @@ import {
   StudioResponsiveSheet,
 } from "@/components/ui/studio";
 import { ContentLoading } from "@/components/content-loading";
-import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  useMemoryRead,
+  useRetainedState,
+} from "../../hooks/use-retained-state";
 import { resolveMaterialCourseId } from "../../lib/materials/display";
 import {
   type Batch,
@@ -69,7 +72,16 @@ const states = {
   cancelled: "已停止",
 };
 const modes = { mock: "模拟试卷", notes: "考前讲义" };
-type Catalog = Awaited<ReturnType<Client["catalog"]>>;
+// The page provider is keyed by authenticated account, grants and session.
+// Keep private metadata in this tab only. Live batches, previews and downloads
+// still go through the server on every explicit open.
+const catalogOptions = {
+  enabled: true,
+  freshMs: 60_000,
+  timeoutMs: 30_000,
+  discardOnError: () => true,
+};
+const historyOptions = { ...catalogOptions, freshMs: 15_000 };
 const failure = {
   invalid: "上一轮没有生成完整内容。可从这里继续，无需重新选材。",
   exam_schema: "本次内容不完整，可补齐缺少的部分。",
@@ -300,7 +312,24 @@ export default function Exams({
   onCourses,
 }: Props) {
   const client = useMemo(() => examClient(owner, csrf), [owner, csrf]);
-  const [catalog, load] = useState<Catalog>();
+  const courses = useMemoryRead(
+    "courses:catalog:exams",
+    client.courses,
+    catalogOptions,
+  );
+  const materials = useMemoryRead(
+    "materials:library:exams",
+    client.materials,
+    catalogOptions,
+  );
+  const catalog = useMemo(
+    () =>
+      courses.value && materials.value
+        ? { courses: courses.value, materials: materials.value }
+        : undefined,
+    [courses.value, materials.value],
+  );
+  const initialized = useRef(false);
   const drafts = useMemo(() => examDrafts(owner), [owner]);
   const [entryCourse] = useState(initialCourse);
   const [input, select] = useState<Draft>({
@@ -347,9 +376,14 @@ export default function Exams({
   const [previewSpan, setPreviewSpan] = useState<[number, number]>();
   const previewTrigger = useRef<HTMLButtonElement>(null);
   const [library, showLibrary] = useState(false);
-  const [history, list] = useState<BatchSummary[]>();
 
   const [batch, setBatch] = useState<Batch>();
+  const libraryRead = useMemoryRead(
+    "exams:history:" + course,
+    async (signal) => (await client.get({ courseId: course }, signal)).list,
+    { ...historyOptions, enabled: !!course && (!batch || library) },
+  );
+  const history = libraryRead.value;
   const downloadBatch = batch && availableFiles(batch);
   const [advancing, setAdvancing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -402,118 +436,76 @@ export default function Exams({
     }
   }, []);
   const [error, fail] = useState("");
-  const [reload, refresh] = useState(0);
+
   const [issue, setIssue] = useState<ExamError>();
   const [retryStop, setRetryStop] = useState(false);
-  const [historyError, setHistoryError] = useState(false);
-  const [historyRefresh, refreshHistory] = useState(0);
+
   const [readingId, setReadingId] = useState("");
   const op = useRef({ key: "", id: "" });
   const active = useRef(0);
   const readTarget = useRef("");
   const stopTarget = useRef<Batch | null>(null);
   const heading = useRef<HTMLDivElement>(null);
+  const catalogError = courses.error || materials.error;
+  const refreshCatalog = () => {
+    courses.refresh();
+    materials.refresh();
+  };
   useEffect(() => {
-    const controller = new AbortController();
-    client
-      .catalog(controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        load(data);
-        const requested = resolveMaterialCourseId(entryCourse, data.courses);
-        const pending = client.pendingSelection();
-        if (
-          pending &&
-          (!entryCourse || requested === pending.input.courseId) &&
-          pending.input.sources.every((s) =>
-            data.materials.some(
-              (m) =>
-                m.courseId === pending.input.courseId &&
-                m.materialVersionId === s.versionId,
-            ),
-          )
-        ) {
-          select({
-            ...drafts.restore(
-              pending.input.courseId,
-              data.materials,
-              pending.input.mode,
-            ),
-            ...pending.input,
-          });
-          op.current = { key: JSON.stringify(pending.input), id: pending.id };
-          setReadingId(pending.id);
-          setIssue(
-            new ExamError("SOURCE_UNAVAILABLE", "file-empty-" + pending.index),
-          );
-          fail("resume-scan");
-          return;
-        }
-        const initial = entryCourse
-          ? (requested ?? "")
-          : (requested ??
-            resolveMaterialCourseId(
-              drafts.recent() ?? undefined,
-              data.courses,
-            ) ??
-            data.courses.find((c) =>
-              data.materials.some((m) => m.courseId === c.courseId),
-            )?.courseId ??
-            data.courses[0]?.courseId ??
-            "");
-        select(drafts.restore(initial, data.materials));
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) {
-          controller.abort();
-          fail(errorText(e));
-        }
+    if (!catalog || initialized.current) return;
+    // Background revalidation must never replace a draft under edit.
+    initialized.current = true;
+    const data = catalog;
+    const requested = resolveMaterialCourseId(entryCourse, data.courses);
+    const pending = client.pendingSelection();
+    if (
+      pending &&
+      (!entryCourse || requested === pending.input.courseId) &&
+      pending.input.sources.every((s) =>
+        data.materials.some(
+          (m) =>
+            m.courseId === pending.input.courseId &&
+            m.materialVersionId === s.versionId,
+        ),
+      )
+    ) {
+      select({
+        ...drafts.restore(
+          pending.input.courseId,
+          data.materials,
+          pending.input.mode,
+        ),
+        ...pending.input,
       });
-    return () => controller.abort();
-  }, [client, entryCourse, reload, drafts]);
+      op.current = { key: JSON.stringify(pending.input), id: pending.id };
+      setReadingId(pending.id);
+      setIssue(
+        new ExamError("SOURCE_UNAVAILABLE", "file-empty-" + pending.index),
+      );
+      fail("resume-scan");
+      return;
+    }
+    const initial = entryCourse
+      ? (requested ?? "")
+      : (requested ??
+        resolveMaterialCourseId(drafts.recent() ?? undefined, data.courses) ??
+        data.courses.find((c) =>
+          data.materials.some((m) => m.courseId === c.courseId),
+        )?.courseId ??
+        data.courses[0]?.courseId ??
+        "");
+    select(drafts.restore(initial, data.materials));
+  }, [client, entryCourse, catalog, drafts]);
   useEffect(() => {
     if (course) drafts.save(input);
   }, [course, input, drafts]);
-  useEffect(() => {
-    if (!course || (batch && !library)) return;
-    let open = true;
-    client
-      .get({ courseId: course })
-      .then((r) => {
-        if (open) {
-          list(r.list);
-          setHistoryError(false);
-        }
-      })
-      .catch(() => {
-        if (open) setHistoryError(true);
-      });
-    return () => {
-      open = false;
-    };
-  }, [client, course, library, batch, reload, historyRefresh]);
-  // Older summaries contain only a counter of finished books. Read the
-  // latest saved steps on demand, never trigger a model call on inspection.
-  useEffect(() => {
-    if (!historyContentOrder || batch) return;
-    const controller = new AbortController();
-    for (const item of historyContentOrder.slice(0, 4)) {
-      client
-        .get({ id: item.id }, controller.signal)
-        .then(({ batch: detail }) => {
-          if (
-            !controller.signal.aborted &&
-            detail.id === item.id &&
-            detail.input.courseId === course
-          )
-            setRecent((current) => ({ ...current, [item.id]: detail }));
-        })
-        .catch(() => {
-          /* A revoked record remains selectable for its precise error. */
-        });
-    }
-    return () => controller.abort();
-  }, [client, course, historyContentOrder, batch]);
+  const rememberRecent = useCallback((detail: Batch) => {
+    setRecent((current) =>
+      current[detail.id] === detail
+        ? current
+        : { ...current, [detail.id]: detail },
+    );
+  }, []);
   const run = useCallback(
     async (work: () => Promise<Batch>, background = false) => {
       const seq = ++active.current;
@@ -870,8 +862,6 @@ export default function Exams({
     reset();
     filter("");
     if (next !== course) {
-      list(undefined);
-      setHistoryError(false);
       setRecent({});
       setLatestId("");
       setTotals({});
@@ -956,14 +946,10 @@ export default function Exams({
           : "暂时无法读取。请在课程中查看或恢复原文件。")
     : error;
   const historyContent = (limit?: number) =>
-    historyError ? (
+    libraryRead.error ? (
       <p role="alert">
         考试库暂时无法读取。{" "}
-        <Button
-          variant="outline"
-          type="button"
-          onClick={() => refreshHistory((n) => n + 1)}
-        >
+        <Button variant="outline" type="button" onClick={libraryRead.refresh}>
           重试
         </Button>
       </p>
@@ -976,6 +962,18 @@ export default function Exams({
     );
   return (
     <StudioPage className="exam-space">
+      {!batch &&
+        historyContentOrder
+          ?.slice(0, 4)
+          .map((item) => (
+            <RecentBatch
+              key={item.id}
+              client={client}
+              course={course}
+              item={item}
+              remember={rememberRecent}
+            />
+          ))}
       <StudioMasthead
         illustration="tower"
         title="备考 · 讲义与模拟卷"
@@ -1094,7 +1092,7 @@ export default function Exams({
                 else if (stopTarget.current) stop(stopTarget.current);
                 else if (issue?.code === "NOT_FOUND") reset();
                 else if (readTarget.current) void read(readTarget.current);
-                else refresh((n) => n + 1);
+                else refreshCatalog();
               }}
             >
               {singleBlank
@@ -1123,7 +1121,14 @@ export default function Exams({
           </div>
         )
       )}
-      {!catalog && !error ? (
+      {!batch && catalogError ? (
+        <p className="exam-warning" role="alert">
+          {errorText(catalogError)}{" "}
+          <Button variant="outline" type="button" onClick={refreshCatalog}>
+            重新读取课程和资料
+          </Button>
+        </p>
+      ) : !catalog && !error && !batch ? (
         <ContentLoading label="正在读取课程…" rows={3} />
       ) : !batch && catalog ? (
         <div
@@ -1445,6 +1450,39 @@ export default function Exams({
       </StudioResponsiveSheet>
     </StudioPage>
   );
+}
+
+function RecentBatch({
+  client,
+  course,
+  item,
+  remember,
+}: {
+  client: Client;
+  course: string;
+  item: BatchSummary;
+  remember: (detail: Batch) => void;
+}) {
+  const detail = useMemoryRead(
+    `exams:recent:${course}:${item.id}:${item.state}:${item.done}`,
+    async (signal) => {
+      const { batch } = await client.get({ id: item.id }, signal);
+      if (batch.id !== item.id || batch.input.courseId !== course)
+        throw Error("记录与课程不符");
+      return batch;
+    },
+    {
+      ...historyOptions,
+      freshMs:
+        item.state === "queued" || item.state === "running"
+          ? 0
+          : historyOptions.freshMs,
+    },
+  );
+  useEffect(() => {
+    if (detail.value) remember(detail.value);
+  }, [detail.value, remember]);
+  return null;
 }
 
 function History({

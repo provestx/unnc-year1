@@ -133,15 +133,13 @@ export function examClient(owner: string, csrf: string) {
         sessionStorage.removeItem(draftKey);
       } catch {}
     },
-    async catalog(signal?: AbortSignal) {
-      // Only subsequent pages depend on a cursor. Start both initial reads together.
-      const [{ courses }, first] = await Promise.all([
-        send("courses", undefined, signal),
-        send("materials/mine", undefined, signal),
-      ]);
+    async courses(signal: AbortSignal) {
+      return (await send("courses", undefined, signal)).courses;
+    },
+    async materials(signal: AbortSignal) {
       const materials: OwnedMaterial[] = [];
       let before = "";
-      let data = first;
+      let data = await send("materials/mine", undefined, signal);
       for (;;) {
         materials.push(...data.materials);
         if (data.materials.length < 1000) break;
@@ -150,7 +148,7 @@ export function examClient(owner: string, csrf: string) {
         before = last;
         data = await send("materials/mine?before=" + before, undefined, signal);
       }
-      return { courses, materials };
+      return materials;
     },
     async get(
       params: Record<string, string | number>,
