@@ -1663,9 +1663,6 @@
 }
 
 /* The current upload keeps its place as the transfer becomes a queue row. */
-.processing-group[data-group="current"] .background-upload-list {
-  margin: 0;
-}
 .processing-group[data-group="current"] .studio-queue-card {
   min-block-size: 296px;
   align-content: start;
@@ -1675,6 +1672,24 @@
     min-block-size: 336px;
   }
 }
-.processing-tail:not([style*="height"]) {
-  display: none;
+
+.processing-group[data-group="current"]
+  :is(.processing-transfer, .processing-item-compact)
+  .processing-item-body {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.processing-group[data-group="current"] .processing-compact-quick-actions,
+.processing-transfer .processing-item-note {
+  margin-block: auto;
+  padding-block: 10px;
+}
+.processing-transfer .processing-item-body > button {
+  align-self: flex-start;
+}
+@media (max-width: 600px) {
+  .studio-flow-queue:has([data-group="current"]) .processing-sync-active {
+    min-height: 44px;
+  }
 }

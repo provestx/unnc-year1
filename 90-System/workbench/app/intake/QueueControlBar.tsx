@@ -27,6 +27,7 @@ export function QueueControlBar({
   onResetFilters,
   totalCount,
   visibleCount,
+  pendingUpload,
   hasRunningItems,
   runningCount,
   showGroupToggle,
@@ -46,6 +47,7 @@ export function QueueControlBar({
   onResetFilters: () => void;
   totalCount: number;
   visibleCount: number;
+  pendingUpload?: boolean;
   hasRunningItems: boolean;
   runningCount: number;
   showGroupToggle: boolean;
@@ -170,6 +172,9 @@ export function QueueControlBar({
           </button>
         )}
 
+        {pendingUpload && !hasRunningItems && (
+          <span className="processing-sync-active">正在同步队列</span>
+        )}
         {hasRunningItems && (
           <span className="processing-sync-active">
             <RefreshCw size={12} className="spin" aria-hidden="true" />

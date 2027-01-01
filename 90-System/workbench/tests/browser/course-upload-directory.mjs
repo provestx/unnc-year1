@@ -66,6 +66,11 @@ try {
     .waitFor();
   const course = new URL(page.url()).searchParams.get("course");
   assert.ok(course);
+  const originalRow = directory
+    .locator(".material-directory-row-actions > button:first-child")
+    .first();
+  const originalName = await originalRow.getAttribute("aria-label");
+  assert.ok(originalName);
   tracking = true;
   const upload = async (index) => {
     await directory
@@ -116,6 +121,11 @@ try {
     await row.waitFor();
     assert.equal(await row.count(), 1);
   }
+  assert.equal(
+    await originalRow.getAttribute("aria-label"),
+    originalName,
+    "newly archived uploads must not replace the current first row",
+  );
   // The guide must point at the second upload, not the first completed file
   // or the pre-existing seed material.
   await page

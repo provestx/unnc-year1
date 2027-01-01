@@ -440,6 +440,8 @@ export function ProcessingQueue({
   const localTarget = targetIntakeId?.startsWith("local:")
     ? background.get(targetIntakeId)
     : undefined;
+  // Only this mounted queue's validated GET can link a lost response to a
+  // local operation. Device and retained rows are for presentation only.
   const [verifiedUploads, setVerifiedUploads] = useState<UploadQueueItem[]>([]);
   // A validated GET can beat the POST response. Link presentation only:
   // the uploader still owns acknowledgment, retries and continuation work.
@@ -485,9 +487,6 @@ export function ProcessingQueue({
   });
   const [page, setPage, beginPageRead] =
     useRetainedState<UploadQueuePage | null>("queue:page", null);
-  // Only this mounted queue's validated GET can link a lost response to a
-  // local operation. Device and retained rows are for presentation only.
-
   const [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [refreshResult, setRefreshResult] = useState<ActionResult | null>(null);
@@ -502,7 +501,7 @@ export function ProcessingQueue({
   );
   const [searchQuery, setSearchQuery] = useRetainedState("ui:queue:query", "");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [groupOpenOverrides, setGroupOpenOverrides] = useRetainedState<
+  const [storedGroups, setGroupOpenOverrides] = useRetainedState<
     Record<string, boolean>
   >("ui:queue:groups", {});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
@@ -557,16 +556,19 @@ export function ProcessingQueue({
   // on collapse. Release it as the reader scrolls up or content grows.
   const tail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const node = tail.current;
     const root = queueRoot.current;
-    if (!node || !root) return;
+    if (!root) return;
     const trim = () => {
-      if (!node.style.height) return;
+      const node = tail.current;
+      if (!node?.style.paddingBottom) return;
       const excess =
         document.documentElement.scrollHeight - innerHeight - scrollY;
       if (excess < 1) return;
-      const remaining = Math.max(0, node.offsetHeight - Math.floor(excess));
-      node.style.height = remaining ? remaining + "px" : "";
+      const remaining = Math.max(
+        0,
+        parseFloat(node.style.paddingBottom) - Math.floor(excess),
+      );
+      node.style.paddingBottom = remaining ? remaining + "px" : "";
     };
     const observer = new ResizeObserver(trim);
     observer.observe(root);
@@ -592,8 +594,10 @@ export function ProcessingQueue({
     const available =
       document.documentElement.scrollHeight - innerHeight - scrollY;
     if (lost > available)
-      node.style.height =
-        node.offsetHeight + Math.ceil(lost - available) + "px";
+      node.style.paddingBottom =
+        (parseFloat(node.style.paddingBottom) || 0) +
+        Math.ceil(lost - available) +
+        "px";
   };
   const [batchPreview, setBatchPreview] = useState<UploadQueueItem[] | null>(
     null,
@@ -1579,6 +1583,8 @@ export function ProcessingQueue({
           .guideIntake ??
         target.closest<HTMLElement>("[data-guide-review-intake]")?.dataset
           .guideReviewIntake ??
+        target.closest<HTMLElement>("[data-guide-upload-status]")?.dataset
+          .guideUploadStatus ??
         null;
     };
     document.addEventListener("focusin", track);
@@ -1772,9 +1778,15 @@ export function ProcessingQueue({
   const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(
     activeCount,
     true,
-    groupOpenOverrides.active,
+    storedGroups.active,
     !!page,
   );
+  // A new upload should not inherit the previous target's collapsed state.
+  const targetKey = "current:" + (targetIntakeId || archivedVersion || "");
+  const groupOpenOverrides: Record<string, boolean> = {
+    ...storedGroups,
+    current: storedGroups[targetKey] ?? true,
+  };
   const allGroupsExpanded = visibleGroups.every((group) =>
     group.id === "active"
       ? activeGroupOpen
@@ -1783,9 +1795,9 @@ export function ProcessingQueue({
   const toggleAllGroups = () => {
     const nextOpen = !allGroupsExpanded;
     setActiveGroupOpen(nextOpen);
-    const nextOverrides: Record<string, boolean> = {};
+    const nextOverrides: Record<string, boolean> = { ...storedGroups };
     for (const group of visibleGroups) {
-      nextOverrides[group.id] = nextOpen;
+      nextOverrides[group.id === "current" ? targetKey : group.id] = nextOpen;
     }
     setGroupOpenOverrides(nextOverrides);
   };
@@ -2030,6 +2042,7 @@ export function ProcessingQueue({
           onResetFilters={resetFilters}
           totalCount={items.length}
           visibleCount={visible.length}
+          pendingUpload={!!pendingCard}
           hasRunningItems={hasRunningItems}
           runningCount={runningCount}
           showGroupToggle={visibleGroups.length > 1}
@@ -2212,7 +2225,7 @@ export function ProcessingQueue({
             }
           />
         ) : (
-          <div className="processing-groups">
+          <div className="processing-groups" ref={tail}>
             {visibleGroups.map((group) => (
               <details
                 key={group.id}
@@ -2229,7 +2242,7 @@ export function ProcessingQueue({
                   if (groupOpenOverrides[group.id] !== nextOpen)
                     setGroupOpenOverrides((prev) => ({
                       ...prev,
-                      [group.id]: nextOpen,
+                      [group.id === "current" ? targetKey : group.id]: nextOpen,
                     }));
                 }}
               >
@@ -2244,10 +2257,71 @@ export function ProcessingQueue({
                 <p className="processing-group-copy">{group.description}</p>
                 <StudioLedger dense divided={false} className="processing-list">
                   {group.id === "current" && pendingCard && (
-                    <BackgroundUploadList
-                      onlyLocalId={pendingCard.localId}
-                      onOpen={openBackground}
-                    />
+                    <QueueCardShell
+                      className="processing-item processing-transfer"
+                      highlighted
+                      tone="active"
+                      data-background-upload={pendingCard.localId}
+                      data-guide-local-upload={pendingCard.localId}
+                      data-upload-phase={pendingCard.phase}
+                    >
+                      <FileTypeEmblem
+                        filename={pendingCard.filename}
+                        size="md"
+                        className="processing-file-icon"
+                      />
+                      <div className="processing-item-body">
+                        <div className="processing-item-heading">
+                          <h3>{pendingCard.filename}</h3>
+                          <div className="processing-item-badges">
+                            <strong className="processing-current-tag">
+                              当前上传
+                            </strong>
+                            <StatusPill
+                              tone="primary"
+                              className="processing-state"
+                            >
+                              {pendingCard.phase === "accepted"
+                                ? "已接收"
+                                : pendingCard.phase === "preparing"
+                                  ? "准备中"
+                                  : "上传中"}
+                            </StatusPill>
+                          </div>
+                        </div>
+                        <p className="processing-course">
+                          <span className="processing-course-badge">
+                            <BookOpen size={12} aria-hidden="true" />
+                            {courses.find(
+                              (c) => c.courseId === pendingCard.courseId,
+                            )?.name ?? "课程资料"}
+                          </span>
+                          {Math.max(
+                            1,
+                            Math.ceil(pendingCard.size / 1024),
+                          ).toLocaleString()}{" "}
+                          KB
+                        </p>
+                        <p role="status" className="processing-item-note">
+                          {pendingCard.message}
+                        </p>
+                        {pendingCard.intakeId && (
+                          <Button
+                            variant="outline"
+                            data-guide-local-action
+                            data-guide-upload-status={pendingCard.intakeId}
+                            onClick={(event) =>
+                              openBackground(
+                                pendingCard.intakeId!,
+                                event.currentTarget,
+                              )
+                            }
+                          >
+                            查看处理进度
+                          </Button>
+                        )}
+                      </div>
+                    </QueueCardShell>
                   )}
                   {group.rows.map((item) => {
                     const isCompactArchived =
@@ -3361,7 +3435,6 @@ export function ProcessingQueue({
           </footer>
         </dialog>
       )}
-      <div ref={tail} aria-hidden="true" className="processing-tail" />
     </section>
   );
 }

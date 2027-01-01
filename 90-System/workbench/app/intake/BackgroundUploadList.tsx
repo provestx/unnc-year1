@@ -8,14 +8,12 @@ import "./background-upload-list.css";
 import { StudioLedger, QueueCardShell } from "@/components/ui/studio";
 
 export function BackgroundUploadList({
-  onlyLocalId,
   excludeLocalIds,
   verifiedUploads,
   serverIntakeIds = [],
   onOpen,
   onReplace,
 }: {
-  onlyLocalId?: string;
   excludeLocalIds?: ReadonlySet<string>;
   verifiedUploads?: readonly UploadQueueItem[];
   serverIntakeIds?: readonly string[];
@@ -26,17 +24,10 @@ export function BackgroundUploadList({
   const [fileError, setFileError] = useState("");
   const acknowledge = background.acknowledge;
   useLayoutEffect(() => {
-    if (!onlyLocalId) acknowledge(serverIntakeIds, verifiedUploads);
-  }, [
-    onlyLocalId,
-    acknowledge,
-    serverIntakeIds,
-    verifiedUploads,
-    background.entries,
-  ]);
+    acknowledge(serverIntakeIds, verifiedUploads);
+  }, [acknowledge, serverIntakeIds, verifiedUploads, background.entries]);
   const entries = background.entries.filter(
     (entry) =>
-      (!onlyLocalId || onlyLocalId === entry.localId) &&
       !excludeLocalIds?.has(entry.localId) &&
       !entry.acknowledged &&
       (entry.continuationPending ||
@@ -44,7 +35,7 @@ export function BackgroundUploadList({
         !serverIntakeIds.includes(entry.intakeId)),
   );
   const confirmations = background.confirmations.filter(
-    (entry) => !onlyLocalId && entry.phase !== "confirmed",
+    (entry) => entry.phase !== "confirmed",
   );
   if (!entries.length && !confirmations.length) return null;
   return (
