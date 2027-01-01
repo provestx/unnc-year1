@@ -3,7 +3,7 @@ import { QuestionSheet, RuledTextarea } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
-import { StudyMarkdown } from "../../components/StudyMarkdown";
+import { StudyMarkdown } from "../../components/lazy-study-markdown";
 import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import { useRegisterLeaveSave } from "../../hooks/use-save-before-leave";

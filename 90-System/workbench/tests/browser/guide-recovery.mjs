@@ -16,6 +16,7 @@ const users = [
   "guide_file",
   "guide_notice",
   "guide_slow",
+  "guide_catalog",
 ];
 const f = await startNativeFixture({
   usernames: users,
@@ -115,6 +116,56 @@ const checkHit = async () => {
   return point;
 };
 const tests = {
+  async catalog() {
+    await start(6);
+    const chunk = /\/courses-view-[^/]+\.js(?:\?.*)?$/;
+    let requests = 0;
+    let offline = false;
+    let writes = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/v2/courses"))
+        writes++;
+    });
+    await page.route(chunk, (route) => {
+      requests++;
+      return offline || requests === 1
+        ? route.abort("failed")
+        : route.continue();
+    });
+    await page.route(/\/(StudyMarkdown|tasks-view)-[^/]+\.js$/, (route) =>
+      route.abort("failed"),
+    );
+    await page.goto(f.url + "/courses");
+    await page.locator('[data-first-practice="open-course"]').waitFor();
+    assert.ok(requests >= 2);
+    assert.equal(writes, 0);
+    offline = true;
+    await page.reload();
+    const fallback = page.getByRole("region", { name: "简版课程目录" });
+    await fallback.waitFor();
+    await snap("catalog-recovery");
+    await guide().getByText("定位当前操作").waitFor();
+    const name = fallback.getByLabel("课程名称", { exact: true });
+    await primary();
+    await name.fill("课程加载恢复测试");
+    assert.equal(await btn("重新加载完整目录").isDisabled(), true);
+    await btn("创建课程").click();
+    await stage(2);
+    await btn("上传资料").waitFor();
+    assert.equal(writes, 1);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await snap("catalog-created");
+    offline = false;
+    await btn("重新加载完整目录").click();
+    await fallback.waitFor({ state: "detached" });
+    await btn("上传资料").waitFor();
+    assert.equal(writes, 1);
+  },
   async slowStart() {
     await start(5);
     const history = Promise.withResolvers();

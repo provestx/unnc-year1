@@ -6,6 +6,7 @@ import {
   StudyPanel,
 } from "../components/studio/workspace";
 import { SessionModelProvider } from "../components/model-provider-name";
+import { CourseRecovery } from "./course-recovery";
 import { lazyView } from "../components/lazy-view";
 
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
@@ -164,7 +165,10 @@ const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
->(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
+>(() => import("./courses-view").then((m) => ({ default: m.CoursesView })), {
+  retryImport: true,
+  fallback: CourseRecovery,
+});
 const CourseMonitor = lazyView<
   Parameters<typeof import("./learning/CourseMonitor").CourseMonitor>[0]
 >(() =>
@@ -216,8 +220,10 @@ const UnderstandingRecords = lazyView<
 );
 const Stage2Workspace = lazyView<
   Parameters<typeof import("./stage2-workspace").Stage2Workspace>[0]
->(() =>
-  import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
+>(
+  () =>
+    import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
+  { retryImport: true },
 );
 const ProcessingQueue = lazyView<
   Parameters<typeof import("./intake/ProcessingQueue").ProcessingQueue>[0]
