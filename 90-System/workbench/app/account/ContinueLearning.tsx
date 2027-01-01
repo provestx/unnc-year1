@@ -268,9 +268,7 @@ export function ContinueLearning({
     source?.courseId && Array.isArray(catalog)
       ? catalog.find((item) => item?.courseId === source.courseId)
       : undefined;
-  const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
-    ? chosen
-    : "";
+  const effectiveChosen = selected?.sessionId ?? result?.session.sessionId;
   const position = Math.max(
     0,
     choices.findIndex((entry) => entry.sessionId === effectiveChosen),
