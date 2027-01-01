@@ -639,8 +639,9 @@
   .recall-action-count {
     min-width: 0;
   }
-  .recall-answer-page:has(textarea:focus) .recall-floating-actions,
-  .recall-answer-page:focus-within:has(textarea:focus) .recall-view-switch {
+  .recall-answer-page:has(.answer-context[data-editing])
+    .recall-floating-actions,
+  .recall-answer-page:has(.answer-context[data-editing]) .recall-view-switch {
     position: static;
   }
 }

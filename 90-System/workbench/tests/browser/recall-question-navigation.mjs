@@ -148,7 +148,10 @@ const browser = await chromium.launch({
 });
 const pages = [];
 async function open(width, scenario = "normal", feedback = false) {
-  const page = await browser.newPage({ viewport: { width, height: 844 } });
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    hasTouch: width < 768,
+  });
   pages.push(page);
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
@@ -331,6 +334,55 @@ try {
       );
     }
     await practice.close();
+  }
+  for (const width of [320, 390, 1280]) {
+    const scenario = "keyboard-" + width;
+    const sample = makeSession(scenario);
+    sample.source.questions = questions.map((q, i) =>
+      i === 1 ? { ...q, prompt: "Long stem $x^2$ ".repeat(100) } : q,
+    );
+    sessions.set(scenario, sample);
+    const page = await open(width, scenario);
+    const sheet = page.locator(".recall-question").nth(1);
+    const input = sheet.getByRole("textbox");
+    await input.focus();
+    await page.setViewportSize({ width, height: 420 });
+    const stem = sheet.locator(".answer-context-stem");
+    await stem.waitFor();
+    await page.waitForFunction(() => {
+      const stem = document.querySelector(".answer-context-stem");
+      if (!stem) return false;
+      const s = stem.getBoundingClientRect(),
+        t = document.activeElement.getBoundingClientRect();
+      return (
+        s.top >= 0 &&
+        s.height >= 60 &&
+        s.bottom <= t.top &&
+        t.height >= 100 &&
+        t.bottom <= innerHeight
+      );
+    });
+    assert.equal(await stem.locator("[tabindex]").count(), 0);
+    assert.ok(await stem.evaluate((e) => e.scrollHeight > e.clientHeight));
+    const preview = sheet.locator("details").first();
+    const activate = async (button) =>
+      width < 768 ? button.tap() : button.click();
+    await activate(preview.locator("summary"));
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelectorAll(".recall-question")[1]
+          .querySelector("details").open,
+    );
+    await input.focus();
+    await stem.waitFor();
+    await activate(
+      sheet.getByRole("button", { name: "第 2 题选择不会", exact: true }),
+    );
+    await sheet
+      .getByRole("button", { name: "第 2 题改为作答", exact: true })
+      .waitFor();
+    await page.close();
   }
   for (const type of ["confirmed", "some-issues", "all-issues", "uncertain"]) {
     const scenario = `feedback-${type}`;

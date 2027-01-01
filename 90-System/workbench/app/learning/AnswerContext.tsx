@@ -75,10 +75,42 @@ export function AnswerContext({
       clearTimeout(settled);
       settled = window.setTimeout(fit, 320);
     }
+    // Blur fires between pointerdown and click. Keep the target in place
+    // until the gesture completes, even when a long prompt is being shown.
+    let pressed = false;
+    let releaseTimer = 0;
+    function release() {
+      clearTimeout(releaseTimer);
+      if (pressed) return;
+      releaseTimer = window.setTimeout(() => {
+        if (document.activeElement !== field) {
+          setEditing(false);
+          setRepeat(false);
+        }
+      }, 0);
+    }
+    function down() {
+      pressed = true;
+    }
+    function up() {
+      pressed = false;
+      release();
+    }
+    field.addEventListener("blur", release);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    window.addEventListener("blur", up);
     resize();
     viewport?.addEventListener("resize", resize);
     window.addEventListener("resize", resize);
     return () => {
+      clearTimeout(releaseTimer);
+      field.removeEventListener("blur", release);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      window.removeEventListener("blur", up);
       cancelAnimationFrame(frame);
       clearTimeout(settled);
       viewport?.removeEventListener("resize", resize);
@@ -100,14 +132,10 @@ export function AnswerContext({
             !!prompt,
         )
       }
-      onBlur={() => {
-        setEditing(false);
-        setRepeat(false);
-      }}
     >
       {editing && repeat && (
         <span className="answer-context-stem" aria-hidden="true">
-          <StudyText>{prompt}</StudyText>
+          <StudyText focusableMath={false}>{prompt}</StudyText>
         </span>
       )}
       {children}

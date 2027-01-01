@@ -15,14 +15,22 @@
   font: 500 1rem/1.5 var(--font-study-serif, serif);
   color: var(--academic-ink);
 }
-.answer-context[data-editing] > textarea:focus {
+.answer-context[data-editing] > textarea,
+.private-learning-panel
+  .learning-current
+  .answer-context[data-editing]
+  > textarea.learning-answer {
   box-sizing: border-box;
-  min-height: min(180px, var(--answer-limit, 65dvh));
+  min-height: min(220px, var(--answer-limit, 65dvh));
   max-height: min(65dvh, var(--answer-limit, 65dvh));
   overflow-y: auto;
 }
 @media (max-width: 768px), (max-height: 520px) {
-  .answer-context[data-editing] > textarea:focus {
+  .answer-context[data-editing] > textarea,
+  .private-learning-panel
+    .learning-current
+    .answer-context[data-editing]
+    > textarea.learning-answer {
     min-height: min(160px, var(--answer-limit, 65dvh));
     padding-block: 8px;
     font-size: max(16px, 1rem);

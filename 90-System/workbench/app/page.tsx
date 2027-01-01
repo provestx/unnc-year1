@@ -3398,10 +3398,10 @@ function WorkbenchContent() {
                         {" "}
                         {view === "practice" && (
                           <Button
-                            variant="outline"
+                            variant="link"
+                            className="study-text-action"
                             onClick={() => openHistory()}
                           >
-                            <ControlIcon icon={History} />
                             练习记录
                           </Button>
                         )}
@@ -3492,8 +3492,12 @@ function WorkbenchContent() {
                       <StudyPanel
                         title="自习书签"
                         actions={
-                          <Button variant="ghost" onClick={() => openHistory()}>
-                            回看练习记录 <History size={17} />
+                          <Button
+                            variant="link"
+                            className="study-text-action"
+                            onClick={() => openHistory()}
+                          >
+                            回看练习记录
                           </Button>
                         }
                       >
