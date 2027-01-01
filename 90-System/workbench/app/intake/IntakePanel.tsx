@@ -343,7 +343,9 @@ function OwnedIntakePanel({
   const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
   const [showDeadlineValidation, setShowDeadlineValidation] = useState(false);
-  const [pollFailure, setPollFailure] = useState<{
+  const [failedPoll, setPollFailure] = useState<{
+    intakeId: string;
+    revision: string;
     code: string;
     stopped: boolean;
   } | null>(null);
@@ -389,6 +391,20 @@ function OwnedIntakePanel({
   const [pdfOriginalOnlyNotice, setPdfOriginalOnlyNotice] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
+  // A later status can arrive through the queue or foreground chain, outside
+  // the polling callback. A read failure only applies to the pending revision.
+  const polling = Boolean(
+    status &&
+    (["staged", "validating", "parsing"].includes(status.state) ||
+      ["queued", "running"].includes(status.modelJob?.state ?? "")),
+  );
+  const pollFailure =
+    polling &&
+    failedPoll &&
+    failedPoll.intakeId === status?.intakeId &&
+    failedPoll.revision === status.revision
+      ? failedPoll
+      : null;
   const statusDocument = status?.document;
   const mergedParse =
     status?.parseProgress || storedSummary?.parseProgress
@@ -505,6 +521,7 @@ function OwnedIntakePanel({
   const recognitionNeedsReview = Boolean(
     status?.state === "awaiting_confirmation" &&
     !confirmedExpired &&
+    !status.failure &&
     status.modelJob?.state === "complete" &&
     status.draft,
   );
@@ -658,13 +675,7 @@ function OwnedIntakePanel({
     if (recordState) onRecordState?.(recordState);
   }, [recordState, onRecordState]);
   useEffect(() => {
-    if (
-      !status ||
-      actionBusy ||
-      (!["staged", "validating", "parsing"].includes(status.state) &&
-        !["queued", "running"].includes(status.modelJob?.state ?? ""))
-    )
-      return;
+    if (!status || actionBusy || !polling) return;
     let active = true;
     let failures = 0;
     let timer: number;
@@ -685,7 +696,12 @@ function OwnedIntakePanel({
           foregroundChain.current?.stop();
           setError(safeError(failure));
         }
-        setPollFailure({ code, stopped });
+        setPollFailure({
+          code,
+          stopped,
+          intakeId: status.intakeId,
+          revision: status.revision,
+        });
         // Retry only the read. Never repeat upload, model dispatch or settlement.
         if (!stopped)
           timer = window.setTimeout(
@@ -699,7 +715,7 @@ function OwnedIntakePanel({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [status, actionBusy, session]);
+  }, [status, actionBusy, session, polling]);
 
   const alignSelectedCourse = useCallback(() => {
     if (
@@ -1144,6 +1160,31 @@ function OwnedIntakePanel({
     !status.failure &&
     !status.modelJob &&
     ["staged", "validating", "parsing"].includes(status.state);
+  const readyReview = Boolean(
+    compactReview &&
+    draft &&
+    status?.draft &&
+    status.state === "awaiting_confirmation" &&
+    !polling &&
+    !status.failure &&
+    status.modelJob?.state !== "unknown" &&
+    !knownExpired &&
+    !session.hasConflict &&
+    !pending &&
+    !backgroundConfirmation,
+  );
+  const reviewReasons =
+    recognitionNeedsReview && status?.draft
+      ? intakeReviewReasons(
+          status.draft.value,
+          exactCourses.find((course) => course.courseId === reviewCourseId) ??
+            selectedCourse,
+        )
+      : [];
+  const academicConflict = reviewReasons.some(
+    (reason) => reason === "YEAR_CONFLICT" || reason === "TERM_CONFLICT",
+  );
+  const questions = status?.draft?.value.recallQuestions ?? [];
   const savedStatusDetails = status ? (
     <>
       <p>
@@ -1176,7 +1217,7 @@ function OwnedIntakePanel({
           </>
         )}
       </p>
-      {recognitionNeedsReview && (
+      {recognitionNeedsReview && !readyReview && (
         <div className="intake-notice" role="status">
           <p>解析完成！请核对课件信息后保存到课程。</p>
           {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
@@ -1185,14 +1226,7 @@ function OwnedIntakePanel({
               道练习题，保存到课程时一并添加。
             </p>
           )}
-          <ReviewReasons
-            reasons={intakeReviewReasons(
-              status.draft!.value,
-              exactCourses.find(
-                (course) => course.courseId === reviewCourseId,
-              ) ?? selectedCourse,
-            )}
-          />
+          <ReviewReasons reasons={reviewReasons} />
         </div>
       )}
       {compactReview &&
@@ -1437,17 +1471,19 @@ function OwnedIntakePanel({
                 disabled={busy || !canUpload || Boolean(pending)}
                 onClick={() => {
                   if (
-                    recoveryOnly &&
+                    (status.draft || recoveryOnly) &&
                     !window.confirm(
-                      "取消这次处理吗？原文件会保留到原定日期。系统不会自动重试，稍后收到的结果也不会自动保存。",
+                      status.draft
+                        ? "删除这份草稿和未保存的练习题吗？原文件会保留到原定日期。"
+                        : "取消这次处理吗？原文件会保留到原定日期。系统不会自动重试，稍后收到的结果也不会自动保存。",
                     )
                   )
                     return;
                   void performOperation("cancel");
                 }}
               >
-                <ControlIcon icon={X} />
-                {recoveryOnly ? "取消处理，保留原件" : "取消处理"}
+                <ControlIcon icon={status.draft ? Trash2 : X} />
+                {status.draft ? "删除草稿" : recoveryOnly ? "取消处理，保留原件" : "取消处理"}
               </button>
             )}
           {compactReview && onRemove && !pending && (
@@ -1650,6 +1686,7 @@ function OwnedIntakePanel({
   return (
     <section
       className={`intake-panel${compactReview ? " intake-compact-review" : ""}${queueUploads && !status && !intakeId && !recoveryOnly && canUpload ? " intake-upload-ready" : ""}`}
+      data-review-ready={readyReview || undefined}
       aria-labelledby={compactReview ? undefined : "intake-title"}
     >
       {backgroundNotice && (
@@ -1675,7 +1712,7 @@ function OwnedIntakePanel({
           )}
         </div>
       )}
-      <header className="intake-header">
+      <header className="intake-header" hidden={readyReview}>
         {!compactReview && (
           <div>
             <h2 id="intake-title">
@@ -1698,23 +1735,24 @@ function OwnedIntakePanel({
           <span className="intake-state" role="status">
             {session.receipt
               ? stateLabels.committed
-              : status.state === "failed" && status.failure?.code === "UNSAFE_OUTPUT"
+              : status.state === "failed" &&
+                  status.failure?.code === "UNSAFE_OUTPUT"
                 ? status.document?.sourceUnit === "image"
                   ? "图片已上传，AI 整理失败"
                   : "文件已上传，AI 整理失败"
-              : collectionHeadline
-                ? collectionHeadline
-                : status.modelJob?.state === "queued"
-                  ? "正在排队整理资料"
-                  : status.modelJob?.state === "running"
-                    ? "正在整理资料"
-                    : status.modelJob?.state === "unknown"
-                      ? "暂时查不到识别结果"
-                      : status.modelJob?.state === "failed" &&
-                          status.state === "awaiting_confirmation" &&
-                          !status.draft
-                        ? "识别失败，可手动保存原件"
-                        : stateLabels[status.state]}
+                : collectionHeadline
+                  ? collectionHeadline
+                  : status.modelJob?.state === "queued"
+                    ? "正在排队整理资料"
+                    : status.modelJob?.state === "running"
+                      ? "正在整理资料"
+                      : status.modelJob?.state === "unknown"
+                        ? "暂时查不到识别结果"
+                        : status.modelJob?.state === "failed" &&
+                            status.state === "awaiting_confirmation" &&
+                            !status.draft
+                          ? "识别失败，可手动保存原件"
+                          : stateLabels[status.state]}
           </span>
         )}
       </header>
@@ -2339,8 +2377,7 @@ function OwnedIntakePanel({
             )}
             {status.failure &&
               !confirmedExpired &&
-              status.modelJob?.state !== "unknown" &&
-              !recognitionNeedsReview && (
+              status.modelJob?.state !== "unknown" && (
                 <div>
                   {status.failureDiagnostic &&
                   ["awaiting_confirmation", "failed"].includes(status.state)
@@ -2399,7 +2436,7 @@ function OwnedIntakePanel({
             {readingFile && (
               <div className="intake-review-info">{savedStatusDetails}</div>
             )}
-            {compactReview && !readingFile && (
+            {compactReview && !readingFile && !readyReview && (
               <details className="intake-review-info" open>
                 <DisclosureSummary>文件保留时间和保存说明</DisclosureSummary>
                 {savedStatusDetails}
@@ -2430,31 +2467,47 @@ function OwnedIntakePanel({
 
           {draft && status.state === "awaiting_confirmation" && (
             <div className="intake-draft">
-              <h3>
-                {compactReview
-                  ? "核对内容"
-                  : status.draft
-                    ? "3 · 核对整理草稿"
-                    : "3 · 人工确认资料分类"}
-              </h3>
-              <p className="intake-help">
-                {status.draft
-                  ? compactReview
-                    ? "只保存勾选的待办。"
-                    : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
-                  : storedSummary?.generateExercises === false
-                    ? "请填写标题并保存到课程。这一步不会使用 AI。"
-                    : status.document?.sourceUnit === "slide" &&
-                        !status.modelJob &&
-                        !status.failure &&
-                        knownSummary?.generateExercises
-                      ? "没有可用于生成练习的内容，请核对标题和课程后保存原件。"
-                      : "请填写标题，在原文件过期前保存到课程。这次不会生成练习题或待办。"}
-                {!status.draft &&
-                  status.document?.sourceUnit === "slide" &&
-                  " 课件中的图片可能尚未识别，请对照原件。"}
-              </p>
-              <fieldset disabled={!editable}>
+              {!readyReview && (
+                <h3>
+                  {compactReview
+                    ? "核对内容"
+                    : status.draft
+                      ? "3 · 核对整理草稿"
+                      : "3 · 人工确认资料分类"}
+                </h3>
+              )}
+              {!readyReview && (
+                <p className="intake-help">
+                  {status.draft
+                    ? compactReview
+                      ? "只保存勾选的待办。"
+                      : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
+                    : storedSummary?.generateExercises === false
+                      ? "请填写标题并保存到课程。这一步不会使用 AI。"
+                      : status.document?.sourceUnit === "slide" &&
+                          !status.modelJob &&
+                          !status.failure &&
+                          knownSummary?.generateExercises
+                        ? "没有可用于生成练习的内容，请核对标题和课程后保存原件。"
+                        : "请填写标题，在原文件过期前保存到课程。这次不会生成练习题或待办。"}
+                  {!status.draft &&
+                    status.document?.sourceUnit === "slide" &&
+                    " 课件中的图片可能尚未识别，请对照原件。"}
+                </p>
+              )}
+              {readyReview && (
+                <ReviewReasons
+                  reasons={reviewReasons.filter(
+                    (reason) =>
+                      ![
+                        "MODEL_NOTES",
+                        "TASK_SELECTION",
+                        "CONFIDENCE_MEDIUM",
+                      ].includes(reason),
+                  )}
+                />
+              )}
+              <fieldset className="intake-classification" disabled={!editable}>
                 <legend>资料分类</legend>
                 <div className="intake-fields">
                   <label className="intake-wide">
@@ -2504,7 +2557,7 @@ function OwnedIntakePanel({
                   {compactReview ? (
                     <details
                       className="intake-review-info intake-wide intake-academic-details"
-                      open
+                      open={!readyReview || academicConflict}
                     >
                       <DisclosureSummary>学年、学期与教学周</DisclosureSummary>
                       <div className="intake-fields">{academicFields}</div>
@@ -2518,6 +2571,9 @@ function OwnedIntakePanel({
                 <p className="intake-help">
                   选择已有课程或创建新课程后，才能确认保存。
                 </p>
+              )}
+              {readyReview && questions.length > 0 && (
+                <QuestionPreview questions={questions} />
               )}
               {draft.classification.evidence.length > 0 && (
                 <Evidence evidence={draft.classification.evidence} />
@@ -2542,15 +2598,20 @@ function OwnedIntakePanel({
                   </ul>
                 ))}
 
-              <h3>
-                资料中的待办建议 · 已选 {selectedCount} / {draft.tasks.length}
-              </h3>
-              <p className="intake-help" role="status">
-                {selectedCount
-                  ? `保存时将向任务中心添加 ${selectedCount} 项待办，请核对日期。`
-                  : "本次只保存资料，不新增待办。"}
-                {draft.tasks.length > 0 && "勾选后可修改标题和日期。"}
-              </p>
+              {(!readyReview || draft.tasks.length > 0) && (
+                <>
+                  <h3>
+                    资料中的待办建议 · 已选 {selectedCount} /{" "}
+                    {draft.tasks.length}
+                  </h3>
+                  <p className="intake-help" role="status">
+                    {selectedCount
+                      ? `保存时将向任务中心添加 ${selectedCount} 项待办，请核对日期。`
+                      : "本次只保存资料，不新增待办。"}
+                    {draft.tasks.length > 0 && "勾选后可修改标题和日期。"}
+                  </p>
+                </>
+              )}
               {selectedCount > 0 && (
                 <button
                   type="button"
@@ -2655,6 +2716,23 @@ function OwnedIntakePanel({
                   <Evidence evidence={task.evidence} />
                 </fieldset>
               ))}
+              {readyReview && (
+                <details className="intake-review-info intake-file-details">
+                  <DisclosureSummary>原文件与保存期限</DisclosureSummary>
+                  {knownSummary && <p>{knownSummary.filename}</p>}
+                  {savedStatusDetails}
+                  {!recoveryOnly && (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void refresh()}
+                    >
+                      <ControlIcon icon={RefreshCw} />
+                      刷新进度
+                    </button>
+                  )}
+                </details>
+              )}
             </div>
           )}
 
@@ -2757,21 +2835,58 @@ function OwnedIntakePanel({
   );
 }
 
+function sourceLabel(source: Classification["evidence"][number]) {
+  return source.unit === "slide"
+    ? `第 ${source.page} 张幻灯片`
+    : source.unit === "document"
+      ? `文档 ${source.page}`
+      : source.unit === "image"
+        ? `图像 ${source.page}`
+        : `第 ${source.page} 页`;
+}
+
+function QuestionPreview({
+  questions,
+}: {
+  questions: NonNullable<AiDraft["recallQuestions"]>;
+}) {
+  const rows = questions.map((question, index) => (
+    <li key={index}>
+      <details>
+        <DisclosureSummary>
+          <span>{question.prompt}</span>
+        </DisclosureSummary>
+        {question.sources.map((source, position) => (
+          <blockquote key={position}>
+            <strong>{sourceLabel(source)}</strong> {source.excerpt}
+          </blockquote>
+        ))}
+      </details>
+    </li>
+  ));
+  return (
+    <section className="intake-question-preview" aria-label="练习题预览">
+      <h3>
+        练习题 <span>{questions.length} 道</span>
+      </h3>
+      <ol>{rows.slice(0, 3)}</ol>
+      {rows.length > 3 && (
+        <details className="intake-review-info">
+          <DisclosureSummary>查看其余 {rows.length - 3} 道题</DisclosureSummary>
+          <ol start={4}>{rows.slice(3)}</ol>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function Evidence({ evidence }: { evidence: Classification["evidence"] }) {
   return (
     <details className="intake-evidence">
       <DisclosureSummary>查看材料依据</DisclosureSummary>
       {evidence.map((source, index) => (
         <blockquote key={index}>
-          <span>
-            {source.unit === "slide"
-              ? `第 ${source.page} 张幻灯片`
-              : source.unit === "document"
-                ? `文档 ${source.page}`
-                : source.unit === "image"
-                  ? `图像 ${source.page}`
-                  : `第 ${source.page} 页`}
-          </span>
+          <span>{sourceLabel(source)}</span>
           <p>{source.excerpt}</p>
         </blockquote>
       ))}

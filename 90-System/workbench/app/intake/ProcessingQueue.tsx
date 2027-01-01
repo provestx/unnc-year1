@@ -107,6 +107,11 @@ import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
 
+const completedDraft = (status: IntakeStatus) =>
+  status.state === "awaiting_confirmation" &&
+  Boolean(status.draft) &&
+  status.modelJob?.state === "complete";
+
 const cancelMessage = (remove: boolean, stoppedRetention: boolean) =>
   remove
     ? stoppedRetention
@@ -189,8 +194,8 @@ function visibleReasons(item: UploadQueueItem) {
 }
 function reviewSummary(item: UploadQueueItem) {
   const descriptions = {
-    CONFIDENCE_MEDIUM: "分类把握中等",
-    CONFIDENCE_LOW: "分类把握较低",
+    CONFIDENCE_MEDIUM: "请核对资料类型",
+    CONFIDENCE_LOW: "资料类型可能有误",
     SOURCE_EVIDENCE: "分类依据不足",
     COURSE_CONFLICT: "课程与所选课程不同",
     COURSE_DETAILS_CHANGED: "上传后课程设置已更改",
@@ -1356,7 +1361,9 @@ export function ProcessingQueue({
           if (
             !attempt.input &&
             !window.confirm(
-              cancelMessage(Boolean(attempt.remove), stoppedRetention),
+              current.draft
+                ? "删除这份草稿和未保存的练习题吗？原文件会保留到原定日期。"
+                : cancelMessage(Boolean(attempt.remove), stoppedRetention),
             )
           ) {
             changeAttempt(intakeId, null);
@@ -1384,18 +1391,25 @@ export function ProcessingQueue({
             }));
             return;
           }
-          if (
-            !attempt.input &&
-            ((["staged", "validating", "parsing"].includes(latest.state) &&
-              ["failed", "awaiting_confirmation"].includes(current.state)) ||
-              (latest.state === "awaiting_confirmation" &&
-                latest.draft &&
-                latest.modelJob?.state === "complete"))
-          ) {
+          // Confirm only the draft the user saw. A completed draft alone is
+          // not a conflict. The POST also checks the revision atomically.
+          const changedDraft =
+            (completedDraft(current) || completedDraft(latest)) &&
+            (completedDraft(current) !== completedDraft(latest) ||
+              latest.revision !== current.revision ||
+              latest.draft?.revision !== current.draft?.revision ||
+              latest.attempt !== current.attempt ||
+              latest.modelJob?.operationId !== current.modelJob?.operationId);
+          const restarted =
+            ["staged", "validating", "parsing"].includes(latest.state) &&
+            ["failed", "awaiting_confirmation"].includes(current.state);
+          if (!attempt.input && (restarted || changedDraft)) {
             changeAttempt(intakeId, null);
             setCancelErrors((previous) => ({
               ...previous,
-              [intakeId]: "记录已变化，请查看最新状态并重新确认移除。",
+              [intakeId]: completedDraft(latest)
+                ? "草稿已更新，本次未删除。请核对新内容后再删除。"
+                : "文件处理进度已更新，本次未移除。请查看最新进度。",
             }));
             void refresh();
             return;
@@ -1570,7 +1584,7 @@ export function ProcessingQueue({
           posting &&
           failure instanceof IntakeClientError &&
           failure.code === "REVISION_CONFLICT"
-            ? "记录已变化，请查看最新状态并重新确认移除。"
+            ? "记录已变化，本次未移除。请核对最新内容。"
             : attempt.confirmed
               ? "移除已确认，最新状态读取失败，请核对状态。"
               : hadPendingAttempt &&
@@ -1875,7 +1889,7 @@ export function ProcessingQueue({
     {
       id: "attention",
       title: "需要你处理",
-      description: "查看进度不会重新识别。",
+      description: "",
       items: remaining.filter((item) => attention(item)),
     },
     {
@@ -2416,7 +2430,7 @@ export function ProcessingQueue({
                     {group.title} <span>{group.items.length || 1}</span>
                   </h2>
                 </DisclosureSummary>
-                <p className="processing-group-copy">{group.description}</p>
+                {group.description && <p className="processing-group-copy">{group.description}</p>}
                 <StudioLedger dense divided={false} className="processing-list">
                   {group.id === "current" && pendingCard && (
                     <QueueCardShell
@@ -2520,6 +2534,10 @@ export function ProcessingQueue({
                       batchBusy,
                     );
                     const archived = item.state === "archived";
+                    const draftToDelete =
+                      item.state === "needs_review" &&
+                      (item.reviewWarningCount !== undefined ||
+                        (item.generateExercises && Boolean(item.reviewReasons?.length)));
                     const imageFailed = failedImageResult(item);
                     const quickMenuItems = [
                       ...((archived && !isCompactArchived) ||
@@ -2681,7 +2699,7 @@ export function ProcessingQueue({
                                       ? "可保存到课程"
                                       : item.state === "needs_review" &&
                                           item.reviewReasons?.length
-                                        ? "识别完成"
+                                        ? "待核对"
                                         : labels[item.state]}
                               </StatusPill>
                               {quickMenuItems.length > 0 && (
@@ -3131,6 +3149,7 @@ export function ProcessingQueue({
                                   </Button>
                                 )}
                               {!item.materialVersionId &&
+                                canCancel &&
                                 ([
                                   "queued",
                                   "processing",
@@ -3164,7 +3183,7 @@ export function ProcessingQueue({
                                       icon={
                                         cancelAttempts[item.intakeId]
                                           ? RefreshCw
-                                          : X
+                                          : draftToDelete ? Trash2 : X
                                       }
                                     />
                                     <ActionPendingLabel
@@ -3175,7 +3194,7 @@ export function ProcessingQueue({
                                     >
                                       {cancelAttempts[item.intakeId]
                                         ? "核对或重试移除"
-                                        : "取消处理"}
+                                        : draftToDelete ? "删除草稿" : "取消处理"}
                                     </ActionPendingLabel>
                                   </Button>
                                 )}

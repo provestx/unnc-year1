@@ -54,6 +54,36 @@ function status(id, s) {
         ? null
         : { code: "UNAVAILABLE", retryable: true },
     retentionUntil: "2099-10-28T00:00:00Z",
+    ...(s.review && !s.cancelled.has(id)
+      ? {
+          state: "awaiting_confirmation",
+          failure: null,
+          modelJob: {
+            operationId: ids[1],
+            state: "complete",
+            revision: s.revision,
+            attempt: 1,
+          },
+          draft: {
+            revision: "draft-1",
+            value: {
+              schemaVersion: version,
+              classification: {
+                courseId: course,
+                academicYear: "2026-2027",
+                term: "semester_1",
+                officialWeek: 3,
+                materialType: "lecture",
+                title: "Synthetic review",
+                confidence: "medium",
+                evidence: [{ page: 1, excerpt: "Synthetic" }],
+              },
+              tasks: [],
+              warnings: ["Synthetic"],
+            },
+          },
+        }
+      : {}),
     ...(s.statusOverride ?? {}),
   };
 }
@@ -167,6 +197,15 @@ window.showQueue();`,
             errorCode: null,
             materialVersionId: null,
             reviewRequired: false,
+            ...(s.review
+              ? {
+                  state: "needs_review",
+                  generateExercises: true,
+                  reviewRequired: true,
+                  reviewReasons: ["CONFIDENCE_MEDIUM", "MODEL_NOTES"],
+                  reviewWarningCount: 1,
+                }
+              : {}),
           }))
         ).map((item) =>
           s.cancelled.has(item.intakeId)
@@ -1449,6 +1488,93 @@ test("image recognition retries once on request and requires review before savin
       generateExercises: true,
       reviewBeforeArchive: true,
     });
+  } finally {
+    await v.context.close();
+  }
+});
+
+for (const changed of [false, true]) {
+  test(`completed draft deletion checks the confirmed revision (changed=${changed})`, async () => {
+    const v = await fixture({ review: true, bumpRevisionOnConfirm: changed });
+    try {
+      const row = v.row(0);
+      const remove = row.getByRole("button", { name: "删除草稿", exact: true });
+      await remove.click();
+      if (changed) {
+        await row.getByText(/草稿已更新，本次未删除/).waitFor();
+        assert.equal(v.state.posts.length, 0);
+        await remove.click();
+      }
+      await v.page.waitForFunction(
+        (id) =>
+          document.querySelector(`[data-guide-intake="${id}"]`)?.dataset
+            .state === "cancelled",
+        ids[0],
+      );
+      assert.equal(v.prompts.length, changed ? 2 : 1);
+      assert.match(v.prompts[0], /原文件/);
+      assert.equal(v.state.posts.length, 1);
+      assert.equal(v.state.posts[0].expectedRevision, v.state.revision);
+      await finish(v);
+    } finally {
+      await v.context.close();
+    }
+  });
+}
+
+test("deleting a completed review clears its D1 draft and preserves original bytes and usage", async (t) => {
+  const { recoveryFixture } =
+    await import("../fixtures/legacy-recovery-fixture.mjs");
+  const f = await recoveryFixture(t, { origin });
+  const id = f.automaticDraft.intakeId;
+  const record = await f.read(id);
+  record.autoProcess.state = "needs_review";
+  record.autoProcess.errorCode = null;
+  await f.save(record);
+  const originals = structuredClone(f.objects);
+  const fees = await f.fees();
+  const counts = { ...f.counters };
+  const v = await fixture();
+  try {
+    const writes = [];
+    await v.page.route("**/api/local/v2/intake/**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const options = { method: request.method() };
+      if (options.method !== "GET") {
+        writes.push(url.pathname);
+        if (!url.pathname.endsWith("/cancel")) return route.abort();
+        options.input = request.postDataJSON();
+      }
+      const local = await f.request(
+        account,
+        url.pathname + url.search,
+        options,
+      );
+      for (const [key, value] of Object.entries(request.headers()))
+        if (key.startsWith("x-workbench-") && key !== "x-workbench-csrf")
+          local.headers.set(key, value);
+      const response = await f.api.cloudRequest(local, f.env);
+      await route.fulfill({
+        status: response.status,
+        json: await response.json(),
+      });
+    });
+    await v.page.setViewportSize({ width: 390, height: 740 });
+    await v.page.reload();
+    const row = v.page.locator(`[data-guide-intake="${id}"]`);
+    await row.getByRole("button", { name: "删除草稿", exact: true }).click();
+    await row.getByText("已取消处理", { exact: true }).waitFor();
+    const removed = await f.status(id);
+    assert.equal(removed.state, "cancelled");
+    assert.equal(removed.draft, null);
+    assert.equal((await f.read(id)).draft, null);
+    assert.deepEqual(writes, ["/api/local/v2/intake/cancel"]);
+    assert.deepEqual(f.objects, originals);
+    assert.deepEqual(await f.fees(), fees);
+    assert.equal(f.counters.models, counts.models);
+    assert.equal(f.counters.parsers, counts.parsers);
+    await finish(v);
   } finally {
     await v.context.close();
   }

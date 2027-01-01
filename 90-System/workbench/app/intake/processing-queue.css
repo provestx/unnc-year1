@@ -1813,3 +1813,167 @@
   color: var(--muted-foreground);
   margin-top: 12px;
 }
+
+/* Keep the editor and the question preview visible above the fixed actions. */
+.processing-review-dialog:has([data-review-ready]) .processing-review-dialog-heading {
+  align-items: center;
+  margin: 0;
+  padding-block: 10px;
+}
+.processing-review-dialog:has([data-review-ready]) .processing-review-dialog-heading > div {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+.processing-review-dialog:has([data-review-ready]) .processing-review-dialog-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.processing-review-dialog:has([data-review-ready]) .processing-review-dialog-heading p {
+  margin: 2px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.processing-review-body:has([data-review-ready]) {
+  padding-block: 6px 14px;
+}
+.processing-review-dialog [data-review-ready] .intake-header[hidden],
+.processing-review-dialog [data-review-ready] .intake-status-detail:empty {
+  display: none;
+}
+.processing-review-dialog [data-review-ready] .intake-course-step:has(.intake-course-current),
+.processing-review-dialog [data-review-ready] .intake-draft .intake-classification {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.processing-review-dialog [data-review-ready] .intake-course-step:has(.intake-course-current) legend,
+.processing-review-dialog [data-review-ready] .intake-classification legend {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.processing-review-dialog [data-review-ready] .intake-course-current {
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.processing-review-dialog [data-review-ready] .intake-course-current strong {
+  font-weight: 600;
+  color: var(--primary);
+}
+.processing-review-dialog [data-review-ready] .intake-course-current button {
+  flex: none;
+  min-height: 44px;
+  font-size: 13px;
+  padding: 4px 0 4px 8px;
+  border: 0;
+  box-shadow: none;
+}
+.processing-review-dialog [data-review-ready] .intake-classification > .intake-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(108px, 34%);
+  gap: 2px 10px;
+}
+.processing-review-dialog [data-review-ready] .intake-classification > .intake-fields > label {
+  grid-column: auto;
+  font-size: 13px;
+  gap: 4px;
+}
+.processing-review-dialog [data-review-ready] .intake-classification > .intake-fields > label:nth-of-type(2) {
+  grid-column: 2;
+  grid-row: 1;
+}
+.processing-review-dialog [data-review-ready] .intake-classification :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}
+.processing-review-dialog [data-review-ready] .intake-file-details p {
+  overflow-wrap: anywhere;
+}
+.intake-question-preview {
+  padding: 12px 0 4px;
+  border-block: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.intake-question-preview h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.intake-question-preview h3 span {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.intake-question-preview ol {
+  margin: 0;
+  padding-inline-start: 24px;
+  list-style: decimal;
+}
+.intake-question-preview li::marker {
+  color: var(--primary);
+  font-weight: 600;
+}
+.processing-review-dialog .intake-question-preview li summary {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 6px 0;
+  cursor: pointer;
+  list-style: none;
+  color: var(--foreground);
+}
+.intake-question-preview li summary .control-icon {
+  order: 1;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.intake-question-preview blockquote {
+  margin: 0 0 8px;
+  padding: 4px 10px;
+  border-inline-start: 2px solid var(--primary);
+  font-size: 14px;
+  white-space: pre-wrap;
+  color: var(--muted-foreground);
+}
+@media (max-width: 359px) {
+  .processing-review-dialog [data-review-ready] .intake-classification > .intake-fields > label:nth-of-type(n) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+.processing-review-dialog [data-review-ready] summary.disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+}
+.processing-review-dialog [data-review-ready] .intake-academic-details {
+  grid-column: 1 / -1;
+}
+.intake-question-preview li details:not([open]) summary > span:not(.control-icon) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .processing-review-dialog:has([data-review-ready]) .processing-review-footer .intake-actions > .intake-primary {
+    flex: 1 1 130px;
+    min-width: 130px;
+  }
+}
