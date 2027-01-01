@@ -202,11 +202,12 @@ test("expired review keeps history and a reupload explanation without an archive
     assert.equal(await row.locator(".spin").count(), 0);
     await row
       .getByText(
-        "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。",
+        "文件已过保留期，系统已停止处理，原件可能已删除。如需继续，请重新选择文件上传。",
         { exact: true },
       )
       .waitFor();
-    await row.locator("summary").click();
+    await row.getByText("处理详情", { exact: true }).click();
+    await row.getByText("查看技术详情", { exact: true }).click();
     await row.getByText("状态代码：RECLAIMED", { exact: true }).waitFor();
     const times = await row
       .locator("time")
@@ -224,7 +225,7 @@ test("an unexpired review still opens its existing draft and enables explicit co
     const row = v.page.locator(`[data-guide-intake="${id.fresh}"]`);
     await row.getByRole("button", { name: "查看原件", exact: true }).click();
     const dialog = v.page.getByRole("dialog", {
-      name: "核对待保存到课程",
+      name: "核对资料",
       exact: true,
     });
     await dialog
@@ -295,6 +296,39 @@ test("batch archive only checks the filtered rows and reports unconfirmed items"
         .map((item) => item.intakeId)
         .sort(),
     );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("mobile reading status separates upload from course save and refreshes without writing", async () => {
+  const v = await fixture();
+  try {
+    await v.page.setViewportSize({ width: 390, height: 727 });
+    await v.page.route("**/intake/status?*", (route) => {
+      assert.equal(route.request().method(), "GET");
+      return route.fulfill({
+        json: { ...status, state: "parsing", draft: null, modelJob: undefined },
+      });
+    });
+    const row = v.page.locator(`[data-guide-intake="${id.fresh}"]`);
+    await row.getByRole("button", { name: "查看原件" }).click();
+    const dialog = v.page.getByRole("dialog");
+    await dialog.getByText("正在读取文件", { exact: true }).waitFor();
+    await dialog.getByRole("heading", { name: "处理进度" }).waitFor();
+    assert.match(await dialog.innerText(), /文件已上传，还没保存到课程/);
+    assert.doesNotMatch(
+      await dialog.innerText(),
+      /已读取已有状态|支持 PDF|所选待办|核对待保存/,
+    );
+    assert.equal(
+      await dialog.locator("time").getAttribute("datetime"),
+      status.retentionUntil,
+    );
+    await dialog.getByRole("button", { name: "刷新进度" }).click();
+    await dialog.getByRole("button", { name: "关闭核对" }).click();
+    await dialog.waitFor({ state: "hidden" });
     assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();

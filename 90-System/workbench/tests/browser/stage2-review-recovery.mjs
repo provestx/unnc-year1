@@ -63,7 +63,7 @@ test("P1/P2 browser: lost upload response retains source; authenticated API resu
     .fill("Old user edit retained separately");
   await page.getByRole("button", { name: "取消处理", exact: true }).click();
   await page
-    .getByRole("button", { name: "交给云端继续处理", exact: true })
+    .getByRole("button", { name: "在后台继续处理", exact: true })
     .waitFor();
   const cancelled = JSON.parse(
     (

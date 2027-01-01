@@ -834,7 +834,7 @@ export function ProcessingQueue({
             return;
           }
           setError(
-            "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
+            "暂时无法更新进度，列表仍显示上次的结果。请稍后刷新，不会重复识别。",
           );
           if (!silent) {
             setRefreshResult(
@@ -2708,13 +2708,13 @@ export function ProcessingQueue({
                                           : item.state === "queued"
                                             ? "等待服务器处理，无需保持页面打开。"
                                             : item.state === "unknown"
-                                              ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
+                                              ? "还没查到处理结果。请稍后刷新进度，无需重复上传。"
                                               : item.state === "paused"
-                                                ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                                ? "处理已暂停，文件仍在。请稍后刷新进度。"
                                                 : item.state === "failed"
                                                   ? item.errorCode ===
                                                     "RECLAIMED"
-                                                    ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                                    ? "文件已过保留期，系统已停止处理，原件可能已删除。如需继续，请重新选择文件上传。"
                                                     : item.failureDiagnostic
                                                       ? describeIntakeFailure(
                                                           item.failureDiagnostic,
@@ -2727,14 +2727,14 @@ export function ProcessingQueue({
                                                         : item.errorCode ===
                                                             "UNSAFE_OUTPUT"
                                                           ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
-                                                          : "处理未完成。可以更新状态，或移除此条待处理记录。"
-                                                  : "处理结果待查看。"))}
+                                                          : "没能完成处理。请点击“查看处理状态”，检查已保留的内容。"
+                                                  : "请查看处理结果。"))}
                               </p>
                             )}
                           {item.state === "needs_review" &&
                             !item.generateExercises && (
                               <p className="processing-item-note">
-                                原件已保存，请核对课程后保存到课程。
+                                文件已上传。请确认课程，再点击“保存到课程”。
                               </p>
                             )}
                           {item.state === "needs_review" &&
@@ -3468,7 +3468,13 @@ export function ProcessingQueue({
                   ? "保存结果待确认"
                   : reviewState === "committed"
                     ? "已保存的资料"
-                    : "核对待保存到课程"}
+                    : ["staged", "validating", "parsing"].includes(
+                          reviewState ?? "",
+                        ) ||
+                        (reviewRecovery.only &&
+                          reviewState !== "awaiting_confirmation")
+                      ? "处理进度"
+                      : "核对资料"}
               </h2>
               <p id={reviewDescriptionId}>
                 {items.find((item) => item.intakeId === review)?.filename ??

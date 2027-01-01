@@ -488,7 +488,7 @@ test("definite expiry survives old-format background status without another save
         window.background.getConfirmation(id)?.status,
       ids.intake,
     );
-    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
+    await page.getByText("文件已过保留期，请重新选择文件上传。", { exact: true }).waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "确认归档", exact: true })
@@ -521,7 +521,7 @@ test("definite expiry survives old-format background status without another save
     assert.equal(s.posts.length, 1);
     assert.equal(s.commits, 0);
     await page.reload();
-    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
+    await page.getByText("文件已过保留期，请重新选择文件上传。", { exact: true }).waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "确认归档", exact: true })

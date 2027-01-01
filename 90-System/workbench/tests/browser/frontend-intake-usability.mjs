@@ -626,7 +626,7 @@ for (const scenario of ["foreground-unknown", "foreground-mismatch"]) {
         await page.getByRole("alert").waitFor();
         await page.clock.runFor(2100);
       } else
-        await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+        await page.getByText("暂时查不到识别结果", { exact: true }).waitFor();
       await page.clock.runFor(60000);
       assert.equal(posts(scenario, "draft").length, 2);
       assert.equal(posts(scenario, "confirm").length, 0);
@@ -737,7 +737,7 @@ test("cancel/resume keeps the prior edit readable at 360px and builds a fresh ed
     await page.locator(".intake-task textarea").fill(longEdit);
     await page.getByRole("button", { name: "取消处理", exact: true }).click();
     await page
-      .getByRole("button", { name: "重新验证并恢复", exact: true })
+      .getByRole("button", { name: "重新检查并继续处理", exact: true })
       .waitFor();
     await page.getByText("上一轮编辑副本（只读）", { exact: true }).click();
     await record(page, "retained-edit");
@@ -749,7 +749,7 @@ test("cancel/resume keeps the prior edit readable at 360px and builds a fresh ed
       /SYNTHETIC_PRIVATE_LONG_EDIT/,
     );
     await page
-      .getByRole("button", { name: "重新验证并恢复", exact: true })
+      .getByRole("button", { name: "重新检查并继续处理", exact: true })
       .click();
     await page.locator(".intake-task textarea").waitFor();
     assert.equal(
@@ -800,7 +800,7 @@ for (const action of ["cancel", "resume"]) {
     const opened = await open("lost-" + action);
     const { page, context } = opened;
     try {
-      const firstLabel = action === "cancel" ? "取消处理" : "重新验证并恢复";
+      const firstLabel = action === "cancel" ? "取消处理" : "重新检查并继续处理";
       await page.getByRole("button", { name: firstLabel, exact: true }).click();
       await page.getByRole("alert").waitFor();
       await page
@@ -876,7 +876,7 @@ test("unknown results retain course controls without enabling confirmation or mo
   const { page, context } = opened;
   try {
     await page.clock.runFor(2000);
-    await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+    await page.getByText("暂时查不到识别结果", { exact: true }).waitFor();
     const courses = page.getByLabel("课程", { exact: true });
     assert.equal(await courses.isEnabled(), true);
     await courses.selectOption("__new__");
