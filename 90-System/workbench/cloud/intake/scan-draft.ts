@@ -65,8 +65,7 @@ async function validateWithClassification(raw: unknown, input: DraftInput) {
     return await validateVisualDraft(raw, input);
   } catch (error) {
     const diagnostic = modelOutputDiagnostic(error);
-    if (!diagnostic)
-      throw error;
+    if (!diagnostic) throw error;
     const { reason, schemaPath } = diagnostic;
     const mismatch =
       reason === "evidence_excerpt" &&
@@ -128,15 +127,23 @@ async function validateWithClassification(raw: unknown, input: DraftInput) {
 // Optional suggestions can fail together. Once the original visual and safety
 // checks have passed, keep only the original pages and validate them again.
 export async function validateScanDraft(raw: unknown, input: DraftInput) {
+  const image =
+    input.document?.sourceUnit === "image" &&
+    input.document.unitCount === 1 &&
+    !input.visualBatch &&
+    !input.generationIntent;
+  const scan =
+    input.visualBatch && input.document?.mediaType === "application/pdf";
   if (
-    !input.visualBatch ||
+    (!image && !scan) ||
     input.archivedOcrRevisionId ||
-    input.document?.mediaType !== "application/pdf" ||
     input.extractedPages.some((p) => p.text.trim())
   )
     return validateVisualDraft(raw, input);
   try {
-    return await validateWithClassification(raw, input);
+    return image
+      ? await validateVisualDraft(raw, input)
+      : await validateWithClassification(raw, input);
   } catch (error) {
     const diagnostic = modelOutputDiagnostic(error);
     if (
@@ -157,11 +164,21 @@ export async function validateScanDraft(raw: unknown, input: DraftInput) {
     )
       throw error;
     const draft = emptyVisualDraft();
-    const original = raw as { visualPages: unknown; draft?: { schemaVersion?: unknown } };
+    const original = raw as {
+      visualPages: unknown;
+      draft?: { schemaVersion?: unknown };
+    };
     if (original.draft?.schemaVersion !== draft.schemaVersion) throw error;
-    draft.classification.title = "扫描资料";
-    draft.warnings = ["部分页面的整理建议无法核实，已保留页面文字，请核对分类。"];
-    return validateVisualDraft({ visualPages: original.visualPages, draft }, input);
+    draft.classification.title = image ? "图片资料" : "扫描资料";
+    draft.warnings = [
+      image
+        ? "已识别图片文字。请确认标题和课程后再保存。"
+        : "部分页面的整理建议无法核实，已保留页面文字，请核对分类。",
+    ];
+    return validateVisualDraft(
+      { visualPages: original.visualPages, draft },
+      input,
+    );
   }
 }
 

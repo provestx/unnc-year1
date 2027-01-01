@@ -38,7 +38,7 @@ await build({
         }));
         builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
           contents:
-            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){if(globalThis.pdfGate)await globalThis.pdfGate;if(globalThis.pdfFailure)throw globalThis.pdfFailure;globalThis.pdfPrepareModes?.push(originalOnly);if(globalThis.pdfContinuation)return {images:Array.from({length:8},(_,i)=>new File(['x'],`page-${i+1}.png`,{type:'image/png'})),originalOnly:false,continuationPages:9};return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}} export async function preparePdfUploadBatch(_file,first){return [new File(['x'],`page-${first}.png`,{type:'image/png'})]}",
+            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){if(globalThis.pdfGate && _file.name.endsWith('.pdf'))await globalThis.pdfGate;if(globalThis.pdfFailure)throw globalThis.pdfFailure;globalThis.pdfPrepareModes?.push(originalOnly);if(globalThis.pdfContinuation)return {images:Array.from({length:8},(_,i)=>new File(['x'],`page-${i+1}.png`,{type:'image/png'})),originalOnly:false,continuationPages:9};return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}} export async function preparePdfUploadBatch(_file,first){return [new File(['x'],`page-${first}.png`,{type:'image/png'})]}",
           loader: "js",
         }));
       },
@@ -338,15 +338,11 @@ test("uploads outlive the form, dedupe double click, and old A settlement cannot
     false,
   );
   assert.equal(store.getSnapshot().entries.length, 2);
-  await until(
-    () => sends.length === 1 && store.get(idB).message.includes("排队"),
-  );
-  assert.equal(sends[0].name, "a.docx");
-  held.get("a.docx")(response(intakeA));
   await until(() => sends.length === 2);
-  assert.equal(sends[1].name, "b.docx");
+  assert.deepEqual(sends.map((item) => item.name).sort(), ["a.docx", "b.docx"]);
   held.get("b.docx")(response(intakeB));
   await until(() => store.get(idB).phase === "accepted");
+  held.get("a.docx")(response(intakeA));
   await until(() => store.get(idA).phase === "accepted");
   assert.equal(
     publications.filter(([, kind]) => kind === "uploadTransfer").at(-1)[2]
@@ -2130,4 +2126,41 @@ test("retain counts do not leak across accounts and nested holds stay alive unti
   assert.equal(first.get(id).phase, "interrupted");
   assert.equal(first.get(id).outcomeUnconfirmed, false);
   second.deactivate();
+});
+
+test("a busy PDF keeps the second PDF queued while small files proceed independently", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = false;
+  const sent = [];
+  let release;
+  globalThis.pdfGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async (_, init) => {
+    const name = init.body.get("filename");
+    sent.push(name);
+    return name === "bad.png" ? rejection(415) : response(crypto.randomUUID());
+  };
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  const add = (name) =>
+    store.start({
+      file: file(name),
+      courseId: course,
+      generateExercises: true,
+    });
+  const a = add("a.pdf"),
+    b = add("b.pdf"),
+    c = add("bad.png"),
+    d = add("d.docx");
+  const removed = add("removed.png");
+  store.remove(removed);
+  await until(() => store.get(d).phase === "accepted");
+  assert.equal(store.get(c).phase, "failed");
+  assert.match(store.get(b).message, /排队/);
+  assert.deepEqual(sent, ["bad.png", "d.docx"]);
+  release();
+  await until(() => [a, b].every((id) => store.get(id).phase === "accepted"));
+  assert.deepEqual(sent, ["bad.png", "d.docx", "a.pdf", "b.pdf"]);
+  store.deactivate();
 });

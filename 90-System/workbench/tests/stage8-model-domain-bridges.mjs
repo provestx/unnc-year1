@@ -3511,6 +3511,8 @@ test("provider-facing prefixes put course and question evidence before volatile 
         Object.keys(intake).indexOf("intakeId"),
     );
     assert.equal(Object.keys(intake).at(-1), "actorHash");
+    assert.match(intake.replyChecklist, /Match page numbers and units/);
+    assert.match(learn.replyChecklist, /Copy each answerId and its questionId/);
     assert.equal(Object.keys(learn.source)[0], "questions");
     assert.equal(learn.actorHash, await api.requestHash(f.actor));
     assert.equal(learn.answers[0].answerId, f.learning.answers[0].answerId);

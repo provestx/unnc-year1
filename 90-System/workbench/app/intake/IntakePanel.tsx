@@ -152,7 +152,7 @@ const errors: Record<string, string> = {
   IDEMPOTENCY_CONFLICT:
     "本次操作与已有记录不一致。你的编辑仍在，请读取最新状态后重新核对。",
   UNSAFE_OUTPUT:
-    "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。",
+    "AI 没能生成可用的整理结果。无需重新上传文件。",
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT: "AI 暂时无法处理。原件和草稿已保留，请稍后查看进度。",
   RECLAIMED: "文件已过保留期，请重新选择文件上传。",
@@ -1698,6 +1698,10 @@ function OwnedIntakePanel({
           <span className="intake-state" role="status">
             {session.receipt
               ? stateLabels.committed
+              : status.state === "failed" && status.failure?.code === "UNSAFE_OUTPUT"
+                ? status.document?.sourceUnit === "image"
+                  ? "图片已上传，AI 整理失败"
+                  : "文件已上传，AI 整理失败"
               : collectionHeadline
                 ? collectionHeadline
                 : status.modelJob?.state === "queued"

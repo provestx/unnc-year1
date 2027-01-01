@@ -359,7 +359,7 @@ test("only a validated queue GET can recover a lost upload receipt, never a reta
   });
   await page.goto(origin + "/?queue=1");
   await page
-    .getByText(/队列读取失败/)
+    .getByText(/暂时无法更新进度，列表仍显示上次的结果/)
     .first()
     .waitFor();
   await page.locator("[data-guide-intake]").waitFor();

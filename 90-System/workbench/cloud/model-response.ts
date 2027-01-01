@@ -42,6 +42,7 @@ function scanJson(
   gradingDiagnostics: boolean,
   maxDepth: number,
   conflicts?: Set<string>,
+  imageUpload = false,
 ): Record<string, unknown> {
   // The flag keeps the specific syntax class. Intake and grading both need it:
   // collapsing every class to json_structure hides an unexpected end, trailing
@@ -172,6 +173,19 @@ function scanJson(
   };
   value(0);
   ws();
+  // A complete single-image result may be followed by a short human note.
+  // Never search for a partial object or choose between structured results.
+  // Discard the note only after scanning the full root including escaped keys.
+  if (imageUpload && i < raw.length) {
+    const tail = raw.slice(i);
+    if (
+      tail === "```" ||
+      (tail.length <= 256 &&
+        /^[\p{L}\p{M} \t\n\r，。！？、；,.!;？?（）()]+$/u.test(tail) &&
+        !/^(?:true|false|null)$/u.test(tail))
+    )
+      raw = raw.slice(0, i);
+  }
   insist(i === raw.length, jsonReason("json_trailing_text"));
   let parsed: unknown;
   try {
@@ -298,6 +312,17 @@ export function parseIntakeModelJson(
   return parseStrictModelJson(
     intakeContent(raw, normalize),
     INTAKE_MODEL_JSON_MAX_BYTES,
+    true,
+  );
+}
+
+export function parseUploadedImageJson(raw: string): Record<string, unknown> {
+  return scanJson(
+    intakeContent(raw),
+    INTAKE_MODEL_JSON_MAX_BYTES,
+    true,
+    8,
+    undefined,
     true,
   );
 }

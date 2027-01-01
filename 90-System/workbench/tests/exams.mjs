@@ -24,6 +24,7 @@ const {
   createConfiguredModelEvidenceRoot,
   createReviewedModelProofAuthority,
   previewTextModelBody,
+  guidedSource, replyGuide,
   templates,
   project,
 } = await stage2Api(
@@ -31,6 +32,7 @@ const {
   {
     additionalExports: `
     export * from "./lib/exams/contract.ts";
+    export {guidedSource, replyGuide} from "./cloud/model-reply-guide.ts";
     export { examLanguage } from "./lib/exams/language.ts";
     export { translationTask } from "./cloud/exams/language.ts";
     export { modelOutputDiagnostic } from "./lib/model-output-diagnostics.ts";
@@ -565,7 +567,7 @@ test("offline DeepSeek envelope preserves the full material and plan prefix betw
         templateId: work.templateId,
         purpose: "intake_draft",
         maxOutputTokens: 8192,
-        text: work.source,
+        text: guidedSource(work.source, replyGuide(work.templateId)),
         originalSha256: "2".repeat(64),
       }),
     );
@@ -581,7 +583,9 @@ test("offline DeepSeek envelope preserves the full material and plan prefix betw
       "plan",
       "unit",
       "previous",
+      "replyChecklist",
     ]);
+    assert.match(JSON.parse(source).replyChecklist, /unit.size/);
     assert.deepEqual(
       JSON.parse(source).pages.map(({ lines, ...meta }) => ({
         ...meta,

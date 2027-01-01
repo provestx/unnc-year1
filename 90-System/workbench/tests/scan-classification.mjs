@@ -159,3 +159,50 @@ test("plain OCR keeps literal punctuation and empty pages but rejects ambiguous 
     "[PAGE 9]\n[PAGE 10]\n[PAGE 11]", "[PAGE 9]\n<script>x</script>\n[PAGE 10]",
   ]) await assert.rejects(decode(raw), (e) => e.code === "UNSAFE_OUTPUT");
 });
+
+test("a single image retains verified text without importing unsupported suggestions", async (t) => {
+  const { validateScanDraft: validate } = await stage2Api(t, {
+    additionalExports:
+      'export {validateScanDraft} from "./cloud/intake/scan-draft.ts";',
+  });
+  const input = {
+    intakeId: crypto.randomUUID(),
+    courses: [],
+    document: { mediaType: "image/png", sourceUnit: "image", unitCount: 1 },
+    extractedPages: [{ page: 1, unit: "image", text: "" }],
+  };
+  const raw = {
+    visualPages: [{ page: 1, unit: "image", text: "Synthetic textbook" }],
+    draft: {
+      schemaVersion: "unnc-stage2-v1",
+      classification: null,
+      tasks: null,
+    },
+  };
+  const kept = await validate(raw, input);
+  assert.deepEqual(kept.visualPages, raw.visualPages);
+  assert.equal(kept.draft.classification.confidence, "low");
+  assert.equal(kept.draft.classification.courseId, null);
+  assert.deepEqual(kept.draft.tasks, []);
+  assert.deepEqual(await validate(kept, input), kept);
+  for (const patch of [
+    { page: 2 },
+    { unit: "page" },
+    { text: "<script>unsafe</script>" },
+  ]) {
+    await assert.rejects(
+      validate(
+        {
+          ...raw,
+          visualPages: [{ ...raw.visualPages[0], ...patch }],
+        },
+        input,
+      ),
+      { code: "UNSAFE_OUTPUT" },
+    );
+  }
+  await assert.rejects(
+    validate(raw, { ...input, archivedOcrRevisionId: crypto.randomUUID() }),
+    { code: "UNSAFE_OUTPUT" },
+  );
+});
