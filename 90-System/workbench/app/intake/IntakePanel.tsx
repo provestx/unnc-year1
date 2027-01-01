@@ -2118,6 +2118,9 @@ function OwnedIntakePanel({
           >
             文件限制与隐私
           </DisclosureSummary>
+          {file && (
+            <p className="intake-full-filename">已选文件 · {file.name}</p>
+          )}
           <ul>
             <li>
               {queueUploads || background.available
@@ -2133,24 +2136,26 @@ function OwnedIntakePanel({
           </ul>
         </details>
       )}
-      {!status &&
-        !intakeId &&
-        canUpload &&
-        queueUploads &&
-        uploadKind !== "schedule" &&
-        selectedCourse &&
-        !newCourse &&
-        !pendingUpload && (
-          <p className="intake-help intake-destination">
-            保存到{" "}
-            <strong>
-              {selectedCourse.code && selectedCourse.code + " · "}
-              {selectedCourse.name}
-            </strong>
-          </p>
-        )}
       {!status && !intakeId && canUpload && (
-        <div className="intake-actions">
+        <div
+          className="intake-actions"
+          data-upload-footer={
+            queueUploads && !backgroundInFlight ? "" : undefined
+          }
+        >
+          {queueUploads &&
+            selectedCourse &&
+            !newCourse &&
+            !selectionIssue &&
+            file && (
+              <p className="intake-help intake-destination" role="status">
+                保存到{" "}
+                <strong>
+                  {selectedCourse.code && selectedCourse.code + " · "}
+                  {selectedCourse.name}
+                </strong>
+              </p>
+            )}
           <button
             type="submit"
             ref={submitUpload}
