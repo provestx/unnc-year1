@@ -806,3 +806,8 @@
 - [53156677004](https://github.com/provestx/unnc-year1/actions/runs/53156677004) 的候选和实际 checkout 均为 `6e436593826a92b373507d87b7c529eb218b848c`。主域首页预检收到 302，构建、上传、切流均未执行。
 - 只读核对确认 Cloudflare 已配置主域页面跳转至 https://sal.salistudy.com/，主域版本接口仍直连。规则启用时间未核实。四个版本接口当时均为上一版本。
 - 保持匿名手动检查，只识别主域首页的精确 302 目标，独立检查目标首页和版本，并保留主域版本及两个旧入口检查。用 tests/deploy-quick.mjs 覆盖错误目标、状态、二次跳转和版本不一致，再以 scripts/verify-study-origins.mjs 核对公开入口。
+
+### 切换后旧入口版本校验短暂不一致
+
+- [53162480686](https://github.com/provestx/unnc-year1/actions/runs/53162480686) 两次运行的候选与实际 checkout 均为 `3eaad67a456ace7ab483a832d4f30a98aefecc13`。首次已切换版本，随后 an.unncstudy.online 的公开版本校验失败。日志无法区分首页响应头、版本接口响应头和正文中的哪项不一致。
+- 用 verifySiteOrigins 指定发布提交，确认主域、跳转目标和两个旧入口均已一致。核对 main 与当前发布记录后，仅重跑同一工作流的失败任务。第二次返回相同版本 ID 和首页 HTTP 200，未再次上传。后续遇到此错误时先核对线上版本，避免重复切换。
