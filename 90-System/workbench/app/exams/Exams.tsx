@@ -298,6 +298,7 @@ function PreviewSheet({
 }
 
 type Props = {
+  onPlanRetained: () => void;
   owner: string;
   grantRevision: string;
   csrf: string;
@@ -307,6 +308,7 @@ type Props = {
   onCourseChange: (course: string) => void;
 };
 export default function Exams({
+  onPlanRetained,
   owner,
   grantRevision,
   csrf,
@@ -374,6 +376,7 @@ export default function Exams({
   );
   const rememberPlan = useCallback(
     (draft: EditedPlan) => {
+      onPlanRetained();
       saveEdits((current) =>
         [
           draft,
@@ -383,7 +386,7 @@ export default function Exams({
         ].slice(0, 24),
       );
     },
-    [saveEdits],
+    [saveEdits, onPlanRetained],
   );
   const last = edits.find((e) => e.key === selectionKey(input));
   const customRanges = useRef(
@@ -436,7 +439,7 @@ export default function Exams({
   const [latestId, setLatestId] = useState("");
   const historyContentOrder = useMemo(
     () =>
-      history?.toSorted((a, b) => {
+      history?.slice().sort((a, b) => {
         const rank = (h: BatchSummary) =>
           h.id === latestId
             ? 0

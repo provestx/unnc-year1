@@ -108,13 +108,27 @@ export function CourseCreator({
   useLayoutEffect(() => {
     markPending(Boolean(pending));
   }, [pending, storageKey, markPending]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDraftChange?.(
-      name || code || pending
+      name ||
+        code ||
+        pending ||
+        academicYear !== (suggestion?.academicYear ?? `${year}-${year + 1}`) ||
+        term !== (suggestion?.term ?? "other")
         ? JSON.stringify({ name, code, academicYear, term, pending })
         : "",
     );
-  }, [name, code, academicYear, term, pending, onDraftChange]);
+  }, [
+    name,
+    code,
+    academicYear,
+    term,
+    pending,
+    onDraftChange,
+    suggestion?.academicYear,
+    suggestion?.term,
+    year,
+  ]);
   useEffect(() => () => onDraftChange?.(""), [onDraftChange]);
   function resetPending() {
     if (

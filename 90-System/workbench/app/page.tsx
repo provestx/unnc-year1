@@ -9,6 +9,7 @@ import {
 import { SessionModelProvider } from "../components/model-provider-name";
 import { CourseRecovery } from "./course-recovery";
 import { lazyView } from "../components/lazy-view";
+import { WorkbenchUploads } from "../components/route-recovery";
 
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import { WorkbenchBrand } from "../components/workbench-brand";
@@ -94,7 +95,6 @@ import {
   useShortFormNavigation,
 } from "../hooks/use-short-form-navigation";
 import { FirstPracticeProvider } from "./account/first-practice-state";
-import { BackgroundIntakeUploadProvider } from "../hooks/use-background-intake-uploads";
 import { UploadProgressNotice } from "./intake/UploadProgressNotice";
 import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
@@ -169,7 +169,7 @@ const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
 >(() => import("./courses-view").then((m) => ({ default: m.CoursesView })), {
-  retryImport: true,
+  recoverPath: "/courses",
   fallback: CourseRecovery,
 });
 const CourseMonitor = lazyView<
@@ -226,7 +226,7 @@ const Stage2Workspace = lazyView<
 >(
   () =>
     import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
-  { retryImport: true },
+  { recoverPath: "/courses" },
 );
 const ProcessingQueue = lazyView<
   Parameters<typeof import("./intake/ProcessingQueue").ProcessingQueue>[0]
@@ -245,6 +245,7 @@ const TaskDetailView = lazyView<
 );
 const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
   () => import("./exams/Exams"),
+  { recoverPath: "/exams" },
 );
 const nav = [
   ...primarySections,
@@ -1191,6 +1192,11 @@ function WorkbenchContent() {
     (needsLearningWorkspace || learningWorkspaceScope === uploadScopeKey);
   if (needsLearningWorkspace && learningWorkspaceScope !== uploadScopeKey)
     setLearningWorkspaceScope(uploadScopeKey);
+  // Plan edits survive internal navigation in memory only.
+  const retainedPlanScope = useRef<string | null>(null);
+  const retainPlan = useCallback(() => {
+    retainedPlanScope.current = uploadScopeKey;
+  }, [uploadScopeKey]);
   const [courseMaterialSlot, setCourseMaterialSlot] =
     useState<HTMLDivElement | null>(null);
   const [sidebarRootRevision, setSidebarRootRevision] = useState(0);
@@ -2746,9 +2752,28 @@ function WorkbenchContent() {
           ) : undefined}
         </WorkbenchLoadingScreen>
       )}
-      <BackgroundIntakeUploadProvider
+      <WorkbenchUploads
         accountId={account?.id ?? ""}
         csrfToken={accountSession?.csrfToken ?? ""}
+        safe={() => {
+          const session = confirmedAccountSession.current;
+          return (
+            !!session &&
+            confirmedSession.current &&
+            !sessionEnded.current &&
+            !sessionWrites.pending &&
+            !loggingOut &&
+            !sessionUnconfirmed &&
+            !maintenanceBlocked &&
+            !protection.current &&
+            retainedPlanScope.current !== uploadScopeKey &&
+            !shortFormNavigation.blocked() &&
+            !uploadOpen &&
+            !writeCoordinator.hasActive(
+              JSON.stringify([session.account.id, session.csrfToken]),
+            )
+          );
+        }}
       >
         <SidebarProvider
           className="paper-workbench academic-folio"
@@ -3574,6 +3599,7 @@ function WorkbenchContent() {
                   {view === "exams" &&
                     (stage2 && accountSession?.csrfToken && learningOpen ? (
                       <Exams
+                        onPlanRetained={retainPlan}
                         key={stage2ScopeKey}
                         owner={stage2.owner}
                         grantRevision={stage2.principal.grantRevision!}
@@ -4480,7 +4506,7 @@ function WorkbenchContent() {
             </main>
           </div>
         </SidebarProvider>
-      </BackgroundIntakeUploadProvider>
+      </WorkbenchUploads>
     </SessionModelProvider.Provider>
   );
 }
