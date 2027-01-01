@@ -127,11 +127,33 @@ try {
           "[data-group=ready] .processing-compact-quick-actions button:first-child",
         )
         .nth(2);
+      await settled(entry);
       const entryY = await center(entry);
+      const entryScroll = await page.evaluate(() => scrollY);
+      // Click at the position the reader sees. Locator.click() can scroll a
+      // mobile viewport between the position check and pointerdown.
+      const point = await entry.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const x = rect.left + rect.width / 2,
+          y = rect.top + rect.height / 2;
+        if (!node.contains(document.elementFromPoint(x, y)))
+          throw new Error("queue action obscured");
+        node.addEventListener(
+          "pointerdown",
+          () => sessionStorage.setItem("queueClickY", String(scrollY)),
+          { once: true },
+        );
+        return { x, y };
+      });
       const id = await entry.evaluate(
         (el) => el.closest("[data-guide-intake]").dataset.guideIntake,
       );
-      await entry.click();
+      if (width === 390) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem("queueClickY")),
+        String(entryScroll),
+      );
       const card = page.locator(".material-actions-card");
       await card.getByText(/原文件加载失败/).waitFor();
       await page.keyboard.press("Escape");
