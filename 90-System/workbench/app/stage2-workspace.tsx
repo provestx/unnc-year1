@@ -821,6 +821,7 @@ function WorkspaceSession({
             locked: batchLocked || trashLocked,
           }
         : undefined,
+    coursesReady: coursesReady && !coursesError && !coursesBusy,
     ready: libraryLoaded && coursesReady,
     error: Boolean(libraryError || coursesError),
     courses,

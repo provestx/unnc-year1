@@ -34,6 +34,7 @@ export type FirstPracticeEvidence = {
   };
   upload: { intakeId: string; courseId: string };
   library: {
+    coursesReady?: boolean;
     ready: boolean;
     error: boolean;
     busy?: boolean;
