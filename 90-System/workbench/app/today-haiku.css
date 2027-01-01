@@ -117,12 +117,28 @@
 }
 @container (max-width:390px) {
   .haiku-hills {
-    width: 180px;
-    height: 60px;
-    right: -54px;
+    width: 160px;
+    overflow: visible;
+    height: 68px;
+    right: -14px;
+  }
+  .haiku-hills circle,
+  .haiku-hills > path:first-child {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: translateY(-12px) scaleY(0.59);
   }
   .haiku-time {
     margin: 0 10px 0 6px;
+  }
+}
+@container (max-width:300px) {
+  .haiku-hills g {
+    display: none;
+  }
+  .haiku-hills circle,
+  .haiku-hills > path:first-child {
+    transform: translate(12px, -30px) scaleY(0.59);
   }
 }
 @keyframes haiku-appear {
