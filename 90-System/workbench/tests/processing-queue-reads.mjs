@@ -80,6 +80,7 @@ function fixture(states = []) {
     pendingVisibleRefresh: { current: false },
     moreRequested: { current: false },
     moreState: "idle",
+    verifiedUploads: [],
     refreshRequested: { current: false },
     active: queueItemIsBackgroundWork,
     revision: { current: 0 },
@@ -124,7 +125,14 @@ function fixture(states = []) {
       },
     },
   };
-  for (const name of ["Page", "Busy", "Error", "RefreshResult", "MoreState"]) {
+  for (const name of [
+    "Page",
+    "Busy",
+    "Error",
+    "RefreshResult",
+    "MoreState",
+    "VerifiedUploads",
+  ]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context[`set${name}`] = (value) => {
       context[key] = typeof value === "function" ? value(context[key]) : value;
@@ -259,10 +267,10 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   await pending;
   assert.equal(f.context.page, saved);
   assert.equal(f.context.busy, false);
-  assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
+  assert.match(f.context.error, /请稍后刷新，不会重复识别/);
   assert.match(
     fs.readFileSync(path.join(app, "app/intake/IntakePanel.tsx"), "utf8"),
-    /所选待办仅在保存到课程后保存/,
+    /保存到课程时才会添加勾选的待办/,
   );
   assert.match(source, /查看结果/);
   assert.match(source, /保存到课程/);
@@ -416,7 +424,7 @@ test("failed older-page refresh preserves the whole confirmed window and never s
   await read;
   assert.equal(f.context.page, saved);
   assert.equal(factory(f.context).hasRunningItems, true);
-  assert.match(f.context.error, /已读取的状态仍保留/);
+  assert.match(f.context.error, /列表仍显示上次的结果/);
 });
 
 test("new head rows can shift the oldest visible item to a third page without dropping it", async () => {

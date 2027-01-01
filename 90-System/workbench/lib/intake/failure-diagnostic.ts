@@ -7,7 +7,8 @@ export const intakeFailureDiagnosticMessages: Record<
   z.infer<typeof intakeFailureDiagnosticSchema>,
   string
 > = {
-  recall_empty_settled: "上次没有生成题目。原件已保存，重新生成会再次提交给 AI。",
+  recall_empty_settled:
+    "上次没有生成题目。原件已保存，重新生成会再次提交给 AI。",
   source_characters:
     "提取的文字超过自动整理上限。请查看处理状态，或拆分文件后重新上传。",
   request_bytes:
@@ -19,16 +20,18 @@ export const intakeFailureDiagnosticMessages: Record<
     "读取超时，尚未读入任何页。可点「重新处理」再次读取已上传的原件，无需重新上传。",
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
-  parser_engine: "页面渲染服务暂时不可用，可稍后点「继续读取」。",
-  model_slots_busy: "识别任务已满，本次请求未发送给模型。",
-  model_window_closed: "后台任务剩余时间不足，本次请求未发送给模型。",
-  model_not_sent: "已确认本次请求未发送给模型。",
+  parser_engine: "暂时无法生成页面图片，可稍后点「继续读取」。",
+  model_slots_busy:
+    "AI 正忙，这次识别没有开始，也不会自动重试。请查看处理状态，核对已有内容。",
+  model_window_closed:
+    "处理超时，这次识别还没发给 AI。请查看处理状态，核对已有内容。",
+  model_not_sent: "这次识别没有发给 AI。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",
   persist_payload:
-    "保存处理结果时超过单次写入上限。已读页会保留在检查点，请点「继续读取」分段继续保存，不要整份重读。",
+    "一次要保存的内容太多。已读页面会保留，点「继续读取」即可接着保存。",
   derived_image_budget:
-    "账号的页面图像保存空间不足。账号内仍在保留期的检查点占用了额度。请取消不再需要的处理记录，或等过期检查点自动释放后再点「继续读取」。不必缩小或拆分这份文件后重新上传。",
+    "账号的页面图像保存空间不足。请取消不再需要的处理记录，或等临时文件过期后再点「继续读取」。不必缩小或拆分这份文件后重新上传。",
 };
 
 export function describeIntakeFailure(
@@ -37,13 +40,13 @@ export function describeIntakeFailure(
   visual?: { preparedPages: number; totalPages: number } | null,
 ): string {
   if (reason === "parser_engine" && visual) {
-    return `保存页面图像时渲染服务不可用（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取从已保存的图像继续，不会从头读文字。`;
+    return `暂时无法生成页面图片（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。点「继续读取」即可接着处理，不会重读文字。`;
   }
   if (reason === "parser_render" && visual) {
-    return `保存页面图像时未能生成第 ${visual.preparedPages + 1} 页（已保存 ${visual.preparedPages}/${visual.totalPages} 页）。可点继续读取从检查点继续。`;
+    return `保存页面图像时未能生成第 ${visual.preparedPages + 1} 页（已保存 ${visual.preparedPages}/${visual.totalPages} 页）。可点继续读取从上次保存的位置继续。`;
   }
   if (reason === "derived_image_budget" && visual) {
-    return `账号的页面图像保存空间不足（这份资料已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。账号内仍在保留期的检查点占用了额度。请取消不再需要的处理记录，或等过期检查点自动释放后再点「继续读取」。不必缩小或拆分这份文件。`;
+    return `账号的页面图像保存空间不足（这份资料已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。请取消不再需要的处理记录，或等临时文件过期后再点「继续读取」。不必缩小或拆分这份文件。`;
   }
   if (reason === "persist_payload" && visual) {
     return `保存页面图像时超过单次写入上限（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取分段继续保存。`;
@@ -59,8 +62,8 @@ export function describeIntakeFailure(
   ) {
     if (progress.parsedPages >= progress.totalPages)
       return visual
-        ? `保存页面图像多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），图像已保存 ${visual.preparedPages}/${visual.totalPages} 页。可点继续读取继续收集，或拆分文件后重新上传。`
-        : `读取文件多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），页面图像仍未收齐，进度没有前进。可点继续读取继续收集，或拆分文件后重新上传。`;
+        ? `保存页面图像多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），图像已保存 ${visual.preparedPages}/${visual.totalPages} 页。可点「继续读取」补齐页面图像，或拆分文件后重新上传。`
+        : `读取文件多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），页面图像仍未收齐，进度没有前进。可点「继续读取」补齐页面图像，或拆分文件后重新上传。`;
     return `读取文件多次超过处理时间，已读 ${progress.parsedPages}/${progress.totalPages} 页，进度没有前进。可点继续读取从已读页继续，或拆分文件后重新上传。`;
   }
   return intakeFailureDiagnosticMessages.parser_timeout;

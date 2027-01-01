@@ -1087,7 +1087,7 @@ for (const width of [375, 390, 1280])
         .waitFor();
       await v.page
         .locator(`[data-guide-intake="${oldId}"]`)
-        .getByText("处理未完成。可以更新状态，或移除此条待处理记录。", {
+        .getByText("没能完成处理。请点击“查看处理状态”，检查已保留的内容。", {
           exact: true,
         })
         .waitFor();
@@ -1103,7 +1103,7 @@ for (const width of [375, 390, 1280])
       const expired = v.page.locator(`[data-guide-intake="${expiredId}"]`);
       await expired
         .getByText(
-          "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。",
+          "文件已过保留期，系统已停止处理，原件可能已删除。如需继续，请重新选择文件上传。",
           { exact: true },
         )
         .waitFor();
@@ -1191,7 +1191,7 @@ test("failed queue item opens manual recovery when its old course is unavailable
       .row(0)
       .getByRole("button", { name: "查看处理状态", exact: true })
       .click();
-    const dialog = v.page.getByRole("dialog", { name: "核对待保存到课程" });
+    const dialog = v.page.getByRole("dialog", { name: "核对资料" });
     await dialog.getByLabel("课程", { exact: true }).waitFor();
     await dialog.getByLabel("课程", { exact: true }).selectOption("__new__");
     await dialog.getByLabel("课程名称", { exact: true }).waitFor();
@@ -1231,7 +1231,7 @@ test("a retention-ended reclaimed card can be removed from the attention queue",
     const row = v.row(0);
     await row
       .getByText(
-        "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。",
+        "文件已过保留期，系统已停止处理，原件可能已删除。如需继续，请重新选择文件上传。",
         { exact: true },
       )
       .waitFor();

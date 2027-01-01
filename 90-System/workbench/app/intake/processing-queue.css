@@ -862,7 +862,7 @@
   color: var(--muted-foreground);
   font-size: 14px;
 }
-.processing-review-dialog[open]:has(.intake-stored-loading) {
+.processing-review-dialog[open]:has([data-reading="true"]) {
   inset: auto;
   top: 50%;
   left: 50%;
@@ -1803,4 +1803,13 @@
     button {
     min-height: 44px !important;
   }
+}
+
+.processing-review-dialog[open]:has([data-reading="true"])
+  .processing-review-body {
+  flex: 0 1 auto;
+}
+.processing-review-dialog [data-reading="true"] .intake-review-info {
+  color: var(--muted-foreground);
+  margin-top: 12px;
 }
