@@ -557,3 +557,98 @@ test("review entry makes no mutations, external calls or browser errors", () => 
     }),
   );
 });
+
+test("phone review puts editable material and actual questions above the fold", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 704 } });
+  const filename = "IWA Draft_" + "abc123".repeat(9) + ".docx";
+  const prompts = [
+    "机会成本和会计成本有什么区别？",
+    "为什么决策时不应考虑沉没成本？",
+    "如何判断下一单位产品是否值得生产？",
+    "假设其他条件保持不变，".repeat(12) + "边际成本如何影响最优产量？",
+    "哪些因素会使供给曲线移动？",
+    "价格弹性如何影响总收入？",
+    "固定成本变化如何影响短期供给？",
+  ];
+  try {
+    page.setDefaultTimeout(10000);
+    await page.route("**/intake/queue?*", (route) =>
+      route.fulfill({
+        json: {
+          contractVersion: VERSION,
+          items: [{ ...queue[0], generateExercises: true, filename }],
+          nextCursor: null,
+        },
+      }),
+    );
+    await page.route("**/intake/status?*", (route) => {
+      const data = status(queue[0].intakeId);
+      data.retentionUntil = "2099-10-19T04:00:00.000Z";
+      data.modelJob = {
+        operationId: intakeId(90),
+        state: "complete",
+        revision: data.revision,
+        attempt: data.attempt,
+      };
+      const draft = data.draft.value;
+      draft.classification.title = "微观经济学笔记";
+      draft.tasks = [];
+      draft.warnings = ["请核对图表中的数字。"];
+      draft.recallQuestions = prompts.map((prompt) => ({
+        prompt,
+        sources: [
+          {
+            page: 3,
+            unit: "slide",
+            excerpt: "机会成本是放弃的最佳替代方案的价值。",
+          },
+        ],
+      }));
+      return route.fulfill({ json: data });
+    });
+    await page.goto(origin);
+    const dialog = await open(
+      page,
+      page.getByRole("button", { name: "查看结果", exact: true }).first(),
+    );
+    await dialog.getByText(prompts[0], { exact: true }).waitFor();
+    for (const width of [390, 320, 768]) {
+      await page.setViewportSize({ width, height: 704 });
+      await page.screenshot({
+        path: path.join(evidence, "questions-" + width + ".png"),
+      });
+      const footer = await dialog
+        .locator(".processing-review-footer")
+        .boundingBox();
+      const q = await dialog
+        .getByText(prompts[0], { exact: true })
+        .boundingBox();
+      assert.ok(
+        q.y + q.height <= footer.y,
+        "first question above save controls",
+      );
+      assert.equal(
+        await dialog
+          .locator(".processing-review-body")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        true,
+      );
+    }
+    await dialog.getByText(prompts[0], { exact: true }).click();
+    await dialog
+      .getByText("机会成本是放弃的最佳替代方案的价值。")
+      .first()
+      .waitFor();
+    await dialog.getByText("第 3 张幻灯片").first().waitFor();
+    await dialog.getByText("查看其余 4 道题").click();
+    const longPrompt = dialog.getByText(prompts[3], { exact: true });
+    const collapsed = await longPrompt.boundingBox();
+    await longPrompt.click();
+    assert.ok((await longPrompt.boundingBox()).height > collapsed.height);
+    await dialog.getByText(prompts[6], { exact: true }).waitFor();
+    await dialog.getByText("原文件与保存期限").click();
+    await dialog.locator(".intake-file-details").getByText(filename).waitFor();
+  } finally {
+    await page.close();
+  }
+});
