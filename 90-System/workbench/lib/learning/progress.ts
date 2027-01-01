@@ -41,9 +41,8 @@ export function learningProgress(
         }
       : {
           phase: "uncertain",
-          title: "批改请求结果待确认",
-          detail:
-            "尚未读到本次请求的确认状态。可查询本次批改，不会自动创建新一轮。",
+          title: "正在查询批改进度",
+          detail: "系统还没查到这次提交的记录，不会重复发起批改。",
         };
   if (
     requestPending &&
@@ -119,14 +118,10 @@ export function learningProgress(
   )
     return {
       phase: "uncertain",
-      title: job.failureCode ? "本次批改未获得结果" : "批改结果待确认",
+      title: job.failureCode ? "本次批改未获得结果" : "暂未收到反馈",
       detail:
-        job.state === "unknown" || job.failureCode === "GRADE_UNCERTAIN"
-          ? (job.failureCode ? "检查已中断。" : "") +
-            "发送结果无法确认。原答已保存，可稍后从练习记录回来。是否占用额度待核对，查询不重发、不占新额度。"
-          : job.failureCode
-            ? "本次处理已中断，作答已保留。请打开批改状态，凭练习编号核对原调用；继续等待不会重新批改。"
-            : "请查看上次批改状态。发送结果尚未确认时，不会自动重新发送。",
+        (job.failureCode ? "本次批改已中断。" : "") +
+        "答案已保存。系统暂未查到反馈，无法确定本次是否占用额度。查询不会重复提交或额外扣题。",
     };
   if (job.state === "queued")
     return {
@@ -172,8 +167,8 @@ export function learningProgress(
   if (job.delivery === "possibly_sent" || !job.delivery)
     return {
       phase: "uncertain",
-      title: "批改结果待确认",
-      detail: "当前还不能确认发送结果。请查看上次批改状态，不会自动重新发送。",
+      title: "暂未收到反馈",
+      detail: "系统暂未查到反馈，答案已保存。不会重复提交。",
     };
   return {
     phase: "rejected",

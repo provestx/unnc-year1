@@ -253,3 +253,24 @@ test("a confirmed course change invalidates the shared catalog", async () => {
   );
   assert.equal(calls, 2);
 });
+
+test("exam visits share the catalog with other readers for a bounded time and respect manual refresh", async (t) => {
+  clear();
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  let calls = 0;
+  globalThis.fetch = async () => data("A", "g1", String(++calls));
+  const get = (options) => read(scope, new AbortController().signal, options);
+  await get();
+  await get({ retainForNavigation: true });
+  t.mock.timers.tick(14999);
+  assert.deepEqual(await get(), payload("1"));
+  t.mock.timers.tick(1);
+  assert.deepEqual(await get({ retainForNavigation: true }), payload("2"));
+  window.dispatchEvent(
+    new CustomEvent("workbench-private-write", {
+      detail: { accountId: "A", prefixes: ["courses:catalog:exams"] },
+    }),
+  );
+  assert.deepEqual(await get(), payload("3"));
+  clear();
+});

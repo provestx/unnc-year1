@@ -587,7 +587,10 @@ export function GradingReportPage({
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Cover the bounded 75s authorization + 90s provider windows and readback.
-    const deadline = Date.now() + 180000;
+    let deadline = Date.now() + 180000;
+    let awaitingResult = false,
+      reading = false;
+    let uncertainDelay = 3000;
     const key = `learning:reports:session:${sessionId}`;
     const unsubscribe = registerResultQuery(
       accountId,
@@ -612,6 +615,8 @@ export function GradingReportPage({
       },
     );
     const read = () => {
+      if (controller.signal.aborted || reading) return;
+      reading = true;
       void refreshResultQuery<NonNullable<typeof cached>>(accountId, key)
         .then((value) => {
           if (controller.signal.aborted) return;
@@ -621,7 +626,19 @@ export function GradingReportPage({
           }
           setState("ready");
           setError("");
-          if (reportProgress(value, operationId, true).active) schedule();
+          const next = reportProgress(value, operationId, true);
+          awaitingResult =
+            next.active ||
+            (next.phase === "uncertain" && value.jobState === "unknown");
+          if (next.active) schedule();
+          else if (
+            next.phase === "uncertain" &&
+            value.jobState === "unknown" &&
+            Date.now() < deadline
+          ) {
+            schedule(uncertainDelay);
+            uncertainDelay = Math.min(30000, uncertainDelay * 2);
+          }
         })
         .catch((failure) => {
           if (controller.signal.aborted) return;
@@ -635,6 +652,7 @@ export function GradingReportPage({
                 "SOURCE_UNAVAILABLE",
               ].includes(failure.code))
           ) {
+            awaitingResult = false;
             removeResourceResults(accountId, sessionId);
             if (archives.items.get(sessionId)?.phase === "complete")
               archives.forget(sessionId);
@@ -647,22 +665,37 @@ export function GradingReportPage({
             setError("这份报告暂不可访问，请核对登录账号和练习状态。");
           } else setError("报告读取失败，请重试。已缓存内容可能不是最新版本。");
           setState("failed");
+        })
+        .finally(() => {
+          reading = false;
         });
     };
-    const schedule = () => {
+    const schedule = (delay = 3000) => {
       if (controller.signal.aborted) return;
       if (Date.now() >= deadline) {
-        setError("批改仍未确认完成，已暂停自动核对。请重新读取批改状态。");
+        setError("系统暂未取得反馈，答案已保存。下次打开记录时会自动更新。");
         setState("failed");
         return;
       }
       timer = setTimeout(() => {
         if (document.visibilityState === "visible") read();
-        else schedule();
-      }, 3000);
+        else if (Date.now() < deadline) schedule(delay);
+      }, delay);
     };
+    const resume = () => {
+      if (!awaitingResult || reading || document.hidden || !navigator.onLine)
+        return;
+      clearTimeout(timer);
+      deadline = Date.now() + 180000;
+      uncertainDelay = 3000;
+      read();
+    };
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
     read();
     return () => {
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
       controller.abort();
       clearTimeout(timer);
       unsubscribe();
@@ -1193,9 +1226,10 @@ export function GradingReportPage({
                     progress.phase,
                   ) && (
                     <div>
-                      <p className="report-session-reference">
-                        练习编号：<code>{sessionId}</code>
-                      </p>
+                      <details className="report-session-reference">
+                        <summary>练习编号</summary>
+                        <code>{sessionId}</code>
+                      </details>
                       <div className="report-summary-actions">
                         {onResume &&
                           report.mode === "recall" &&
@@ -1349,7 +1383,8 @@ export function GradingReportPage({
                       !choiceOnly &&
                       !recorded &&
                       state !== "failed" &&
-                      progress.phase !== "complete" && (
+                      progress.phase !== "complete" &&
+                      progress.phase !== "uncertain" && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1436,7 +1471,7 @@ export function GradingReportPage({
                     tone="teal"
                   />
                   <StudioMetricCell
-                    label="待核对"
+                    label="暂无反馈"
                     value={responseCounts.failed + responseCounts.pending}
                     unit="题"
                     tone={
@@ -1632,7 +1667,7 @@ export function GradingReportPage({
                           type="button"
                           key={question.questionId}
                           data-reviewed={confirmedCorrect}
-                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : failedFor(answer) ? "待核对" : hasConfirmedGrade(answer) ? "已批改" : answer?.text.trim() ? "未批改" : "未作答"}`}
+                          aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.kind === "dont_know" ? "已标记不会" : failedFor(answer) ? "暂无反馈" : hasConfirmedGrade(answer) ? "已批改" : answer?.text.trim() ? "未批改" : "未作答"}`}
                           onClick={() => {
                             goToQuestion(
                               visibleQuestions.findIndex(
@@ -1712,7 +1747,7 @@ export function GradingReportPage({
                                 : answer?.kind === "dont_know"
                                   ? "已标记不会"
                                   : failedFor(answer)
-                                    ? "待核对"
+                                    ? "暂无反馈"
                                     : answer?.grade
                                       ? "已批改"
                                       : answer
@@ -1849,7 +1884,7 @@ export function GradingReportPage({
                           >
                             <DisclosureSummary>
                               {failedFor(answer)
-                                ? "结果待确认 · 查看原答与详情"
+                                ? "暂无反馈 · 查看原答与详情"
                                 : confirmedCorrect &&
                                     answer?.grade?.report?.missingPoints
                                       ?.length === 0

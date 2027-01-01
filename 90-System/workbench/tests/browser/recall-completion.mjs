@@ -675,7 +675,7 @@ try {
   session.revision = randomUUID();
   await page.reload();
   await page
-    .getByRole("heading", { name: "批改结果待确认", exact: true })
+    .getByRole("heading", { name: "暂未收到反馈", exact: true })
     .waitFor();
   assert.equal(
     await page

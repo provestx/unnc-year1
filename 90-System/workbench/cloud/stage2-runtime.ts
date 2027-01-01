@@ -1,3 +1,4 @@
+import { withCancellationCleanup } from "./intake/cancel-cleanup";
 import { coursePeriod } from "../lib/materials/course-display";
 import type { MaterialNamePort } from "../lib/materials/names";
 import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
@@ -362,9 +363,14 @@ export function createStage2Runtime(
         new URL(request.url).origin !== env.ACCOUNT_PREVIEW_HTTP_ORIGIN
       )
         return accessErrorResponse(new AccessError("FORBIDDEN", 403));
-      const response = await withMaintenanceEpoch(env.DB, () =>
-        access.request(request),
-      );
+      const dispatch = () =>
+        withMaintenanceEpoch(env.DB, () => access.request(request));
+      const response =
+        waitUntil &&
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/api/local/v2/intake/cancel"
+          ? await withCancellationCleanup(waitUntil, dispatch)
+          : await dispatch();
       if (!response) return null;
       if (
         modules.learningBackground &&

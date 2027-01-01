@@ -49,6 +49,7 @@ import {
   SquareStop,
   Undo2,
   Wallet,
+  Trash2,
   X,
   Zap,
 } from "lucide-react";
@@ -79,6 +80,7 @@ import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-qu
 import {
   canUsePrivateLearning,
   LearningClientError,
+  LearningIdentityMismatchError,
   ConfirmedUnsentGrade,
   createLearningClient,
   LearningMutationQueue,
@@ -582,6 +584,18 @@ function BoundPrivateLearningPanel({
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
   const resumeReadNeeded = useRef(false);
+  const resumeInFlight = useRef(false);
+  const [blockedGrade, setBlockedGrade] = useState("");
+  const denied = (failure: unknown) =>
+    failure instanceof LearningIdentityMismatchError ||
+    (failure instanceof LearningClientError &&
+      [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "SOURCE_UNAVAILABLE",
+      ].includes(failure.code)) ||
+    (failure instanceof Error && failure.name === "PrivateReadScopeError");
   const [resumeReading, setResumeReading] = useState(false);
   const [resumeReadFailed, setResumeReadFailed] = useState("");
   const [resumeRetry, setResumeRetry] = useState(0);
@@ -862,6 +876,7 @@ function BoundPrivateLearningPanel({
     )
       return;
     resumeReadNeeded.current = false;
+    resumeInFlight.current = true;
     const controller = new AbortController();
     let current = true;
     const timeout = setTimeout(() => {
@@ -895,6 +910,10 @@ function BoundPrivateLearningPanel({
             );
           })
         ) {
+          if (pendingGrade)
+            setBlockedGrade(
+              "作答版本或原资料已变化，系统已停止自动续接，当前输入仍保留。",
+            );
           setResumeReadFailed(session.sessionId);
           return;
         }
@@ -905,7 +924,7 @@ function BoundPrivateLearningPanel({
             value.job?.operationId !== scope.queue.pendingOperationId ||
             !scope.queue.releasePending()
           ) {
-            setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+            setNotice("系统正在查找原批改记录，不会重复提交。");
             return;
           }
           setPending(false);
@@ -917,15 +936,21 @@ function BoundPrivateLearningPanel({
         setSessionRead({ sessionId: value.sessionId, state: "ready" });
         if (value.revision !== session.revision) setSession(value);
       })
-      .catch(() => {
+      .catch((failure) => {
         if (current && !controller.signal.aborted) {
+          if (pendingGrade && denied(failure))
+            setBlockedGrade("本次练习已无法访问，系统已停止查询。");
           setResumeReading(false);
           setResumeReadFailed(session.sessionId);
         }
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (current) resumeInFlight.current = false;
+      });
     return () => {
       current = false;
+      resumeInFlight.current = false;
       clearTimeout(timeout);
       controller.abort();
       setResumeReading(false);
@@ -940,6 +965,77 @@ function BoundPrivateLearningPanel({
     practiceSessionId,
     resumeRetry,
   ]);
+  useEffect(() => {
+    setBlockedGrade("");
+  }, [accountId, csrfToken, session?.sessionId, gradeOperationId]);
+  // A lost grade response may have committed. Reuse the existing guarded
+  // session GET; only a matching operation may release the pending editor.
+  useEffect(() => {
+    if (
+      !pending ||
+      operationRoute !== "grade" ||
+      blockedGrade ||
+      conflict ||
+      suspended ||
+      !session ||
+      busy
+    )
+      return;
+    const scope = scopeRef.current;
+    if (!scope || scope.queue.pendingSessionId !== session.sessionId) return;
+    const expected = scope.queue.pendingOperationId;
+    const until = Date.now() + 180000;
+    let delay = 1200;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      clearTimeout(timer);
+      if (
+        scope.queue.pendingOperationId !== expected ||
+        scopeRef.current !== scope ||
+        scope.controller.signal.aborted
+      )
+        return;
+      if (Date.now() >= until) {
+        setBlockedGrade(
+          "系统暂未找到这次提交的记录，已暂停自动查询，未重复提交。",
+        );
+        return;
+      }
+      if (
+        !resumeInFlight.current &&
+        !resumeReadNeeded.current &&
+        !privatePracticeBlocked() &&
+        !scope.controller.signal.aborted &&
+        scopeRef.current === scope &&
+        !document.hidden &&
+        navigator.onLine &&
+        !statusRead.current &&
+        !inProgress.current
+      ) {
+        resumeReadNeeded.current = true;
+        setResumeRetry((n) => n + 1);
+      }
+      delay = Math.min(30000, delay * 2);
+      timer = setTimeout(check, delay);
+    };
+    timer = setTimeout(check, delay);
+    window.addEventListener("online", check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", check);
+    };
+  }, [
+    pending,
+    operationRoute,
+    conflict,
+    suspended,
+    session,
+    busy,
+    blockedGrade,
+    gradeOperationId,
+    accountId,
+    csrfToken,
+  ]);
   // Completion makes the report entry visible without replacing the editor or
   // submitting another grade. Reads are serialized, bounded and paused offscreen.
   useEffect(() => {
@@ -951,20 +1047,24 @@ function BoundPrivateLearningPanel({
       resumeReading ||
       busy ||
       pending ||
-      !["queued", "running", "validated"].includes(session.job.state)
+      !["queued", "running", "validated", "unknown"].includes(session.job.state)
     )
       return;
     let active = true,
       failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const deadline = Date.now() + 180000;
+    let delay = 3000;
     const schedule = () => {
-      if (active) timer = setTimeout(read, 3000);
+      if (active) timer = setTimeout(read, delay);
+      if (session.job?.state === "unknown") delay = Math.min(30000, delay * 2);
     };
     const read = async () => {
       if (!active || scope.controller.signal.aborted) return;
       if (Date.now() >= deadline) {
-        setNotice("批改仍未确认完成，可点击“查看上次批改状态”继续核对。");
+        setNotice(
+          "系统暂时没有查到反馈。答案已保存，稍后进入练习记录时会自动更新。",
+        );
         return;
       }
       if (
@@ -1004,17 +1104,23 @@ function BoundPrivateLearningPanel({
         if (value.revision !== session.revision) setSession(value);
         failures = 0;
         if (
-          !["queued", "running", "validated"].includes(value.job?.state ?? "")
+          !["queued", "running", "validated", "unknown"].includes(
+            value.job?.state ?? "",
+          )
         ) {
           if (value.job?.state === "complete")
             setNotice("批改已完成，可以查看批改报告。");
           return;
         }
         schedule();
-      } catch {
+      } catch (failure) {
         if (!active || scope.controller.signal.aborted) return;
+        if (denied(failure)) {
+          setNotice("当前账号无法访问本次练习，已停止自动更新。");
+          return;
+        }
         if (++failures < 3) schedule();
-        else setNotice("批改状态暂未读取，请点击“查看上次批改状态”重试核对。");
+        else setNotice("连接中断，暂时无法获取批改进度。");
       } finally {
         statusRead.current = null;
       }
@@ -1073,7 +1179,7 @@ function BoundPrivateLearningPanel({
         if (!current) {
           // A different job (including an earlier successful one) is not a
           // receipt. Keep the exact request and its uncertain status visible.
-          setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+          setNotice("系统正在查找原批改记录，不会重复提交。");
           return;
         }
         setPending(scope.queue.hasPending);
@@ -1573,6 +1679,91 @@ function BoundPrivateLearningPanel({
             ((!drillHistory || entry.mode === "drill") &&
               (showDeleted || entry.state !== "archived")),
         );
+  // One read refreshes every unsettled card. Never dispatch a grading
+  // mutation from history or steal the foreground reader's pagination.
+  const unsettled =
+    historyOnly &&
+    !suspended &&
+    historyState === "ready" &&
+    !pending &&
+    !busy &&
+    history.some(
+      (entry) =>
+        entry.state === "active" &&
+        entry.summary?.sourceAvailable !== false &&
+        ["queued", "grading", "unknown"].includes(entry.summary?.status ?? ""),
+    );
+  const syncRecords = useEffectEvent(async () => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      !unsettled ||
+      inProgress.current ||
+      privatePracticeBlocked() ||
+      restoring ||
+      olderLoading
+    )
+      return;
+    const version = scope.historyRead;
+    const epoch = deviceReadEpoch(accountId);
+    const current = () =>
+      scopeRef.current === scope &&
+      !scope.controller.signal.aborted &&
+      version === scope.historyRead &&
+      epoch === deviceReadEpoch(accountId);
+    try {
+      const rows = await scope.client.history(
+        false,
+        undefined,
+        scope.controller.signal,
+        true,
+      );
+      if (!current()) return;
+      // Leave cursor/older pages and newer local edits alone. A manual
+      // refresh still discovers new records from another device.
+      const updates = new Map(rows.map((row) => [row.sessionId, row]));
+      setHistory((previous) =>
+        previous.map((entry) => {
+          const next = updates.get(entry.sessionId);
+          return next && next.updatedAt >= entry.updatedAt ? next : entry;
+        }),
+      );
+    } catch (failure) {
+      if (current() && denied(failure)) {
+        setHistory([]);
+        setRetainedOlder(null);
+        setHistoryCard(null);
+        setHistoryState("failed");
+        setHistoryError("当前账号无法读取这些练习，已停止自动更新。");
+      }
+      /* Keep the last verified list only for transient failures. */
+    }
+  });
+  useEffect(() => {
+    if (!unsettled) return;
+    let stopped = false,
+      reading = false,
+      delay = 2500;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      clearTimeout(timer);
+      if (stopped || reading || document.hidden || !navigator.onLine) return;
+      reading = true;
+      await syncRecords();
+      reading = false;
+      delay = Math.min(60000, delay * 2);
+      if (!stopped) timer = setTimeout(check, delay);
+    };
+    timer = setTimeout(check, delay);
+    window.addEventListener("online", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [unsettled, accountId, csrfToken]);
   const followupCount = (entry: LearningHistory[number]) =>
     checkedFollowups.get(entry) ?? entry.summary?.availableFollowups;
   const startHistoryFollowup = async (entry: LearningHistory[number]) => {
@@ -1718,6 +1909,7 @@ function BoundPrivateLearningPanel({
           (operationRoute === "grade" || operationRoute === "answer")
             ? {
                 kind: operationRoute,
+                blocked: operationRoute === "grade" ? blockedGrade : undefined,
                 busy: busy || resumeReading,
                 notice,
                 confirm: () => void mutate(),
@@ -1833,7 +2025,7 @@ function BoundPrivateLearningPanel({
             )}
             {session.job?.state !== "unknown" &&
               session.job?.delivery === "possibly_sent" && (
-                <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+                <p role="status">系统还没收到反馈，已暂停重复提交。</p>
               )}
           </>
         }
@@ -1962,6 +2154,87 @@ function BoundPrivateLearningPanel({
       </p>
     );
   }
+  const recordInfo = (
+    <details className="learning-secondary-details">
+      <DisclosureSummary>
+        {historyOnly ? "记录说明" : "保存、批改与额度"}
+        {!historyOnly &&
+          !temporaryQuota &&
+          remaining &&
+          ` · 剩余 ${remaining.questions} 题`}
+      </DisclosureSummary>
+      {!historyOnly && !openingReview && (
+        <div className="learning-quota" role="status">
+          {temporaryQuota ? (
+            <p>{temporaryQuota}</p>
+          ) : remaining && remainingReadAt ? (
+            <p>
+              截至{" "}
+              {new Date(remainingReadAt).toLocaleString("zh-CN", {
+                timeZone: "Asia/Shanghai",
+              })}
+              ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
+              {historyState === "failed" ? "最新读取失败，显示上次结果。" : ""}
+            </p>
+          ) : (
+            <p>额度暂未读取，请刷新练习记录后核对。</p>
+          )}
+          {!temporaryQuota && (
+            <p>每日最多批改 100 题，按北京时间重置。额度用尽仍可保存作答。</p>
+          )}
+          <button
+            type="button"
+            title={
+              historyState === "loading"
+                ? "练习记录仍在读取，额度会一并更新"
+                : remaining
+                  ? undefined
+                  : "读取今日批改额度"
+            }
+            {...actionPendingProps(historyState === "loading")}
+            onClick={() => {
+              const scope = scopeRef.current;
+              if (scope) void refreshHistory(scope);
+            }}
+          >
+            <ControlIcon icon={Wallet} />
+            <ActionPendingLabel
+              pending={historyState === "loading"}
+              pendingLabel="正在读取额度…"
+            >
+              刷新额度
+            </ActionPendingLabel>
+          </button>
+        </div>
+      )}
+      {!historyOnly && <p>{theme.description}</p>}
+      <p>
+        {historyOnly
+          ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
+          : "作答和批改结果保存到本人网站账号。"}
+      </p>
+      <p>
+        上传内容、题目和作答会按操作交给 <ModelProviderName />{" "}
+        识别、出题或批改。内容仅本人可见，管理员查看会留记录。
+      </p>
+      {!historyOnly && (
+        <>
+          <p>
+            开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
+          </p>
+          {mode === "synthetic" ? (
+            <p role="note">
+              模拟评分预览：结果仅用于开发验证，没有调用真实 AI。
+            </p>
+          ) : mode === "approved_live" ? (
+            <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
+          ) : (
+            <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
+          )}
+        </>
+      )}
+    </details>
+  );
   return (
     <section
       id="personal-practice"
@@ -1969,7 +2242,9 @@ function BoundPrivateLearningPanel({
       className={`private-learning-panel${historyOnly ? " learning-records" : ""}`}
     >
       {historyOnly ? (
-        <h3>{historyMaterialVersionId ? "相关练习记录" : "最近练习记录"}</h3>
+        <h3 className={historyMaterialVersionId ? undefined : "sr-only"}>
+          {historyMaterialVersionId ? "相关练习记录" : "最近练习记录"}
+        </h3>
       ) : !initial && !openingReview ? (
         <h3>{theme.title}</h3>
       ) : null}
@@ -1980,87 +2255,7 @@ function BoundPrivateLearningPanel({
             题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
           </p>
         )}
-      <details className="learning-secondary-details">
-        <DisclosureSummary>
-          {historyOnly ? "记录说明" : "保存、批改与额度"}
-          {!historyOnly &&
-            !temporaryQuota &&
-            remaining &&
-            ` · 剩余 ${remaining.questions} 题`}
-        </DisclosureSummary>
-        {!historyOnly && !openingReview && (
-          <div className="learning-quota" role="status">
-            {temporaryQuota ? (
-              <p>{temporaryQuota}</p>
-            ) : remaining && remainingReadAt ? (
-              <p>
-                截至{" "}
-                {new Date(remainingReadAt).toLocaleString("zh-CN", {
-                  timeZone: "Asia/Shanghai",
-                })}
-                ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
-                {historyState === "failed"
-                  ? "最新读取失败，显示上次结果。"
-                  : ""}
-              </p>
-            ) : (
-              <p>额度暂未读取，请刷新练习记录后核对。</p>
-            )}
-            {!temporaryQuota && (
-              <p>每日最多批改 100 题，按北京时间重置。额度用尽仍可保存作答。</p>
-            )}
-            <button
-              type="button"
-              title={
-                historyState === "loading"
-                  ? "练习记录仍在读取，额度会一并更新"
-                  : remaining
-                    ? undefined
-                    : "读取今日批改额度"
-              }
-              {...actionPendingProps(historyState === "loading")}
-              onClick={() => {
-                const scope = scopeRef.current;
-                if (scope) void refreshHistory(scope);
-              }}
-            >
-              <ControlIcon icon={Wallet} />
-              <ActionPendingLabel
-                pending={historyState === "loading"}
-                pendingLabel="正在读取额度…"
-              >
-                刷新额度
-              </ActionPendingLabel>
-            </button>
-          </div>
-        )}
-        {!historyOnly && <p>{theme.description}</p>}
-        <p>
-          {historyOnly
-            ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
-            : "作答和批改结果保存到本人网站账号。"}
-        </p>
-        <p>
-          上传内容、题目和作答会按操作交给 <ModelProviderName />{" "}
-          识别、出题或批改。内容仅本人可见，管理员查看会留记录。
-        </p>
-        {!historyOnly && (
-          <>
-            <p>
-              开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
-            </p>
-            {mode === "synthetic" ? (
-              <p role="note">
-                模拟评分预览：结果仅用于开发验证，没有调用真实 AI。
-              </p>
-            ) : mode === "approved_live" ? (
-              <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
-            ) : (
-              <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
-            )}
-          </>
-        )}
-      </details>
+      {!historyOnly && recordInfo}
       {openingReview && (
         <ContentLoading
           label={
@@ -2502,8 +2697,20 @@ function BoundPrivateLearningPanel({
             )}
           </div>
         )}
+        {historyOnly && historyError && <p role="alert">{historyError}</p>}
         <div className="learning-history-toolbar">
-          <div>
+          {historyOnly && visibleHistory.length > 0 && (
+            <input
+              type="search"
+              className="folio-search"
+              ref={journalInput}
+              placeholder="搜索课件或状态"
+              aria-label="在已加载的记录中查找课件"
+              value={journalSearch}
+              onChange={(e) => setJournalSearch(e.target.value)}
+            />
+          )}
+          <div className="record-sort-note">
             {visibleHistory.length > 0 && (
               <p className="learning-history-note" role="status">
                 按最近更新排序
@@ -2514,11 +2721,11 @@ function BoundPrivateLearningPanel({
             )}
           </div>
           <div className="learning-history-controls">
-            {historyOnly && historyError && <p role="alert">{historyError}</p>}
             {presentation !== "practice" && (
-              <label>
+              <label className="record-trash" title="显示回收站记录">
                 <input
                   type="checkbox"
+                  aria-label="显示回收站记录"
                   checked={showDeleted}
                   onChange={(event) => {
                     setShowDeleted(event.target.checked);
@@ -2528,13 +2735,23 @@ function BoundPrivateLearningPanel({
                     }
                   }}
                 />{" "}
-                显示回收站记录
+                {historyOnly ? (
+                  <>
+                    <Trash2 size={18} aria-hidden="true" />
+                    <span>回收站</span>
+                  </>
+                ) : (
+                  "显示回收站记录"
+                )}
               </label>
             )}
             <button
               type="button"
               disabled={locked}
               {...actionPendingProps(historyState === "loading")}
+              aria-label={
+                historyState === "loading" ? "正在刷新…" : "刷新练习列表"
+              }
               onClick={() => void reloadHistory()}
             >
               <ControlIcon icon={RefreshCw} />
@@ -2542,7 +2759,7 @@ function BoundPrivateLearningPanel({
                 pending={historyState === "loading"}
                 pendingLabel="正在刷新…"
               >
-                刷新练习列表
+                {historyOnly ? "刷新" : "刷新练习列表"}
               </ActionPendingLabel>
             </button>
           </div>
@@ -2598,23 +2815,12 @@ function BoundPrivateLearningPanel({
                   },
                   {
                     value: "check",
-                    label: "需核对",
+                    label: "异常",
                     count: searchedHistory.filter(
                       (e) => recordGroup(e) === "check",
                     ).length,
                   },
                 ]}
-              />
-            }
-            search={
-              <input
-                type="search"
-                className="folio-search"
-                ref={journalInput}
-                placeholder="搜索课件、练习模式或状态"
-                aria-label="在已加载的记录中查找课件"
-                value={journalSearch}
-                onChange={(e) => setJournalSearch(e.target.value)}
               />
             }
           />
@@ -2737,13 +2943,21 @@ function BoundPrivateLearningPanel({
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
                   <p>对应资料已更新或暂不可用，这份记录仅供查看。</p>
                 )}
-                {entry.summary && entry.summary.totalQuestions > 0 && (
-                  <progress
-                    className="studio-flow-progress"
-                    aria-label="已作答题数"
-                    value={entry.summary.answeredQuestions}
-                    max={entry.summary.totalQuestions}
-                  />
+                {entry.summary?.status === "unknown" &&
+                entry.state === "active" ? (
+                  <div className="record-response-note">
+                    <span>答案已保存。系统自动查询，不重复扣题。</span>
+                  </div>
+                ) : (
+                  entry.summary &&
+                  entry.summary.totalQuestions > 0 && (
+                    <progress
+                      className="studio-flow-progress"
+                      aria-label="已作答题数"
+                      value={entry.summary.answeredQuestions}
+                      max={entry.summary.totalQuestions}
+                    />
+                  )
                 )}
                 <div className="history-row-actions">
                   {historyOnly &&
@@ -2960,6 +3174,7 @@ function BoundPrivateLearningPanel({
           )}
         {olderError && <p role="alert">{olderError}</p>}
       </HistoryContainer>
+      {historyOnly && recordInfo}
       {session && !historyCard && presentation === "inline" && (
         <div
           hidden={Boolean(
@@ -3243,11 +3458,11 @@ function BoundPrivateLearningPanel({
               </div>
               {session.job?.state === "unknown" ? (
                 <p role="status" className="learning-job-state">
-                  发送和额度待核对。结束等待不会重发，提交新版本会占用新的批改额度。
+                  系统暂未查到反馈，答案已保存。结束等待不会重复提交。
                 </p>
               ) : session.job?.delivery === "possibly_sent" ? (
                 <p role="status" className="learning-job-state">
-                  此前批改发送状态待核对，暂不能重新批改。
+                  系统还没收到反馈，已暂停重复提交。
                 </p>
               ) : session.job?.state === "failed" &&
                 session.job.delivery === "not_sent" &&
@@ -3257,7 +3472,7 @@ function BoundPrivateLearningPanel({
                   session.answers,
                 ) ? (
                 <p role="status" className="learning-job-state">
-                  上次检查结果与额度待核对。提交新版本会占用新的批改额度。
+                  上次检查暂未返回结果，提交新版本会占用新的批改额度。
                 </p>
               ) : session.job?.state === "failed" &&
                 session.job.delivery === "not_sent" ? (

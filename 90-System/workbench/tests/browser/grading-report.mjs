@@ -586,7 +586,7 @@ try {
   for (const [next, message] of [
     ["running", "后台正在检查你的回答，完成后会直接显示在此页。"],
     ["job-failed", "本次批改未完成"],
-    ["unknown", "批改结果待确认"],
+    ["unknown", "暂未收到反馈"],
     ["explicit-empty", "本次批改明确记录：未发现遗漏要点。"],
   ]) {
     behavior = next;
@@ -804,7 +804,7 @@ try {
   );
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.match(
-    await page.locator(".report-status").innerText(),
+    await page.locator(".report-session-reference code").textContent(),
     new RegExp(sessionId),
   );
   for (const width of [375, 390, 1280]) {

@@ -1502,7 +1502,7 @@ test("an active followup conflict opens the pending record with GET-only status"
     await page
       .getByRole("heading", { name: "当前小问题", exact: true })
       .waitFor();
-    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    await page.getByText("暂未收到反馈", { exact: true }).waitFor();
     assert.equal(posts(scenario, "open").length, 1);
     assert.equal(posts(scenario, "grade").length, 0);
     assert.ok(
@@ -1607,7 +1607,7 @@ test("cross-page state: a failed return read preserves the original state and re
     await nav.getByRole("button", { name: "home", exact: true }).click();
     await page
       .locator(".today-learning-status")
-      .filter({ hasText: /^批改结果待确认$/u })
+      .filter({ hasText: /^暂未收到反馈$/u })
       .waitFor();
     states.get(scenario).failRead = true;
     await nav.getByRole("button", { name: "editor", exact: true }).click();
@@ -2752,7 +2752,7 @@ test("active dirty/pending/UNKNOWN followup preserves its answer when another fe
     await page
       .getByRole("button", { name: "查看上次批改状态", exact: true })
       .click();
-    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    await page.getByText("暂未收到反馈", { exact: true }).waitFor();
     assert.equal(posts("protected", "grade").length, 1);
     assert.equal(posts("protected", "open").length, 1);
     assert.equal(await start(page).count(), 0);
@@ -2800,7 +2800,7 @@ test("an uncertain followup can release full-screen navigation while retaining i
     await page.evaluate(() => window.__showFollowup());
     await reconcile.waitFor();
     await reconcile.click();
-    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    await page.getByText("暂未收到反馈", { exact: true }).waitFor();
     await page
       .getByText("SYNTHETIC_UNCERTAIN_SAVED_ANSWER", { exact: true })
       .waitFor();

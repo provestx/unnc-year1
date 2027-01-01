@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { z } from "zod";
+import type { TodayProgressState } from "./TodayProgress";
 import { createScopedMemoryReadCache } from "@/lib/scoped-memory-read-cache";
 import { useRetainedOperation } from "@/hooks/use-retained-state";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
@@ -120,6 +121,8 @@ export function LearningCalendar(
 }
 function OwnedLearningCalendar({
   active = true,
+  progress,
+  tasksConfirmed,
   today,
   tasks,
   accountId,
@@ -138,6 +141,8 @@ function OwnedLearningCalendar({
   onCheckingChange,
 }: {
   active?: boolean;
+  progress?: TodayProgressState;
+  tasksConfirmed?: boolean;
   today: string;
   tasks: Task[];
   accountId: string;
@@ -865,6 +870,19 @@ function OwnedLearningCalendar({
   return (
     <div className="learning-calendar-container">
       <TodayCalendar
+        savedProgress={
+          active && !error && !writeBlocked ? progress?.saved : undefined
+        }
+        onProgress={
+          active &&
+          tasksConfirmed &&
+          verified.calendar &&
+          !writeBlocked &&
+          !error &&
+          !sourceError
+            ? progress?.save
+            : undefined
+        }
         taskActions={(task) => {
           const link = task.reviewLink;
           if (!link) return taskActions?.(task);

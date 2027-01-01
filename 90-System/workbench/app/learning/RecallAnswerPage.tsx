@@ -97,6 +97,7 @@ type Props = {
   gradeRequestPending?: boolean;
   gradeOperationId?: string | null;
   recovery?: {
+    blocked?: string;
     kind: "answer" | "grade";
     busy: boolean;
     notice: string;
@@ -1424,7 +1425,11 @@ export function RecallAnswerPage(props: Props) {
               </svg>
             )}
         </span>
-        {props.recovery ? (
+        {props.recovery?.kind === "grade" ? (
+          <span role="status">
+            {props.recovery.blocked || "系统正在查询本次批改…"}
+          </span>
+        ) : props.recovery ? (
           <button
             type="button"
             className="recall-grade-button"
@@ -1435,13 +1440,9 @@ export function RecallAnswerPage(props: Props) {
             <ControlIcon icon={ScanSearch} />
             <ActionPendingLabel
               pending={props.recovery.busy}
-              pendingLabel={
-                props.recovery.kind === "grade" ? "正在查询…" : "正在核对…"
-              }
+              pendingLabel="正在核对…"
             >
-              {props.recovery.kind === "grade"
-                ? "查询本次批改"
-                : "核对本次保存"}
+              核对本次保存
             </ActionPendingLabel>
           </button>
         ) : canRetrySave ? (
@@ -1498,11 +1499,13 @@ export function RecallAnswerPage(props: Props) {
           (!dirty.length && !saving && blocked)) && (
           <span className="recall-action-notice" role="status">
             {props.recovery?.kind === "grade"
-              ? props.recovery.notice || "批改结果待确认，查询不会重新提交。"
+              ? props.recovery.blocked
+                ? "未重复提交批改。"
+                : props.recovery.notice || "系统会自动查询，不会重复提交。"
               : props.conflict
                 ? "保存失败，输入仍保留，请先核对练习记录。"
                 : props.pending
-                  ? "上次保存结果待确认，请确认后再批改。"
+                  ? "上次作答尚未保存成功，已暂停批改。"
                   : saveFailed && dirty.length > 0
                     ? "保存失败，输入仍保留，请重试保存。"
                     : !props.aiEnabled
@@ -1520,7 +1523,7 @@ export function RecallAnswerPage(props: Props) {
             {props.conflict && dirty.length
               ? "作答保存失败，请先核对最新练习记录。"
               : props.pending && dirty.length
-                ? "保存结果尚未确认，确认后才可批改。"
+                ? "作答尚未保存成功，已暂停批改。"
                 : saveFailed && dirty.length
                   ? "自动保存失败，输入仍保留在本页。请重试保存，确认后再离开。"
                   : dirty.length

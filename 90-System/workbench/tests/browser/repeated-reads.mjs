@@ -42,6 +42,7 @@ export function createLearningClient({accountId,signal}) {
 const compiled = await build({
   stdin: { contents: entry, resolveDir: app, loader: "tsx" },
   bundle: true,
+  outfile: "app.js",
   write: false,
   platform: "browser",
   format: "iife",
@@ -51,6 +52,12 @@ const compiled = await build({
     {
       name: "fake-learning",
       setup(build) {
+        // The shared history reader imports the same client by relative path.
+        build.onResolve({ filter: /^\.\/client$/ }, ({ importer }) =>
+          importer.endsWith("/learning/shared-history.ts")
+            ? { path: "learning-client", namespace: "fixture" }
+            : undefined,
+        );
         build.onResolve({ filter: /^@\/lib\/learning\/client$/ }, () => ({
           path: "learning-client",
           namespace: "fixture",
@@ -66,7 +73,10 @@ const compiled = await build({
 const server = http.createServer((req, res) => {
   if (req.url === "/app.js") {
     res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(compiled.outputFiles[0].contents);
+    res.end(
+      compiled.outputFiles.find((file) => file.path.endsWith("app.js"))
+        .contents,
+    );
     return;
   }
   res.writeHead(200, { "content-type": "text/html" });

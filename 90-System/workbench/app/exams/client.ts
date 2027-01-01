@@ -1,7 +1,5 @@
-import {
-  CONTRACT_VERSION,
-  type CourseIdentity,
-} from "../../lib/stage2-contracts";
+import { CONTRACT_VERSION } from "../../lib/stage2-contracts";
+import { readSharedCourseCatalog } from "../../lib/materials/course-catalog-read";
 import { writeExam } from "../../lib/exams/contract";
 import type {
   Inputs,
@@ -67,7 +65,7 @@ export class ExamError extends Error {
     super(errors[code] ?? "暂时无法确认状态，请重新读取。");
   }
 }
-export function examClient(owner: string, csrf: string) {
+export function examClient(owner: string, csrf: string, grantRevision: string) {
   async function send(path: string, body?: object, signal?: AbortSignal) {
     const r = await fetch("/api/local/v2/" + path, {
       signal,
@@ -88,7 +86,6 @@ export function examClient(owner: string, csrf: string) {
     const data = (await r.json()) as Result & {
       contractVersion: string;
       owner: string;
-      courses: CourseIdentity[];
       materials: OwnedMaterial[];
       error?: { code: string; reason?: string };
     };
@@ -133,15 +130,19 @@ export function examClient(owner: string, csrf: string) {
         sessionStorage.removeItem(draftKey);
       } catch {}
     },
-    async catalog(signal?: AbortSignal) {
-      // Only subsequent pages depend on a cursor. Start both initial reads together.
-      const [{ courses }, first] = await Promise.all([
-        send("courses", undefined, signal),
-        send("materials/mine", undefined, signal),
-      ]);
+    async courses(signal: AbortSignal) {
+      return (
+        await readSharedCourseCatalog(
+          { accountId: owner, grantRevision, csrfToken: csrf },
+          signal,
+          { retainForNavigation: true },
+        )
+      ).courses;
+    },
+    async materials(signal: AbortSignal) {
       const materials: OwnedMaterial[] = [];
       let before = "";
-      let data = first;
+      let data = await send("materials/mine", undefined, signal);
       for (;;) {
         materials.push(...data.materials);
         if (data.materials.length < 1000) break;
@@ -150,7 +151,7 @@ export function examClient(owner: string, csrf: string) {
         before = last;
         data = await send("materials/mine?before=" + before, undefined, signal);
       }
-      return { courses, materials };
+      return materials;
     },
     async get(
       params: Record<string, string | number>,

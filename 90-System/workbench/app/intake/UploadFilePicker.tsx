@@ -86,6 +86,7 @@ export function UploadFilePicker({
     <div
       className={"upload-file-picker" + (dragging ? " is-dragover" : "")}
       data-file-drop-zone=""
+      data-empty={!file && !issue ? "" : undefined}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -130,7 +131,7 @@ export function UploadFilePicker({
             <>
               <p className="upload-file-name">
                 <FileText size={16} aria-hidden="true" />
-                <span>{file.name}</span>
+                <span title={file.name}>{file.name}</span>
               </p>
               <small className="upload-file-meta">
                 {file.name.split(".").pop()?.toUpperCase()} ·{" "}

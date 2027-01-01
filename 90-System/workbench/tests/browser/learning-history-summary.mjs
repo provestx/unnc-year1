@@ -304,7 +304,7 @@ try {
       ["queued", "排队批改中"],
       ["grading", "批改中"],
       ["failed", "批改失败"],
-      ["unknown", "批改结果待确认"],
+      ["unknown", "暂未收到反馈"],
       ["cancelled", "批改已取消"],
       ["partial", "部分已批改"],
       ["needs_correction", "已批改 · 待补答"],

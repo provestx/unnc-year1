@@ -10,6 +10,7 @@ import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
   QUEUE_BATCH_HEADER,
+  QUEUE_CANCEL_HEADER,
   QUEUE_RECEIPTS_HEADER,
   QUEUE_SUMMARY_HEADER,
   QUEUE_SUMMARY_FORMAT,
@@ -1490,6 +1491,7 @@ async function dispatch(
         query(url, queryQueue),
         request.headers.get(QUEUE_SUMMARY_HEADER) === TEXT_PROGRESS_FORMAT,
         request.headers.get(QUEUE_RECEIPTS_HEADER) === "1",
+        request.headers.get(QUEUE_CANCEL_HEADER) === "1",
       );
       const format = request.headers.get(QUEUE_SUMMARY_HEADER);
       const body =

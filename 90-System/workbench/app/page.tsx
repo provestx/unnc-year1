@@ -85,6 +85,7 @@ import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
+import { useTodayProgress, ProgressPreview } from "./account/TodayProgress";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
 import type { CalendarView } from "./account/TodayCalendar";
@@ -122,6 +123,7 @@ import {
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
 import type { Data, Task, RecallMode } from "@/lib/workbench-types";
+import { activateSessionIndex, clearSessionIndex } from "@/lib/session-index";
 import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
 import {
   clearResultQueries,
@@ -312,6 +314,11 @@ function WorkbenchContent() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
+  // Only freshly acknowledged task rows can seed the progress index. A
+  // calendar refresh can finish before the task write has been reconciled.
+  const [progressRows, confirmProgressRows] = useState<Data["tasks"] | null>(
+    null,
+  );
   const [taskShellOnly, setTaskShellOnly] = useState(false);
   const [workspaceReadFailed, setWorkspaceReadFailed] = useState(false);
   const initialWorkspaceStarted = useRef(false);
@@ -503,32 +510,38 @@ function WorkbenchContent() {
           method === "POST" &&
           url.pathname === "/api/local/v2/intake/large-part"
         );
+      // Exam writes change the library and generation progress, not the
+      // material catalog. Do not evict every private read for each step.
       const prefixes =
-        url.pathname === "/api/local/v2/courses"
-          ? ["courses:", "materials:", "tasks:", "learning:"]
-          : url.pathname.includes("/tasks/")
-            ? ["tasks:", "courses:", "reports:", "learning:dashboard:"]
-            : url.pathname.includes("/intake/")
-              ? [
-                  "queue:",
-                  "materials:",
-                  "courses:",
-                  "tasks:",
-                  "reports:",
-                  "learning:reports:",
-                ]
-              : url.pathname.includes("/materials/")
+        url.pathname === "/api/local/v2/exams"
+          ? ["exams:"]
+          : url.pathname === "/api/local/v2/courses"
+            ? ["courses:", "materials:", "tasks:", "learning:"]
+            : url.pathname.includes("/tasks/")
+              ? ["tasks:", "courses:", "reports:", "learning:dashboard:"]
+              : url.pathname.includes("/intake/")
                 ? [
-                    "materials:",
                     "queue:",
+                    "materials:",
+                    "exams:",
                     "courses:",
-                    "learning:",
-                    "followup:",
+                    "tasks:",
                     "reports:",
+                    "learning:reports:",
                   ]
-                : url.pathname.includes("/learning/")
-                  ? ["learning:", "followup:", "reports:"]
-                  : [];
+                : url.pathname.includes("/materials/")
+                  ? [
+                      "materials:",
+                      "exams:",
+                      "queue:",
+                      "courses:",
+                      "learning:",
+                      "followup:",
+                      "reports:",
+                    ]
+                  : url.pathname.includes("/learning/")
+                    ? ["learning:", "followup:", "reports:"]
+                    : [];
       // Capture the dispatch identity: a later account switch must never aim
       // settlement invalidation at the new account. This path never retries a write.
       const writeSession = confirmedAccountSession.current;
@@ -1038,6 +1051,14 @@ function WorkbenchContent() {
             ? "今日安排"
             : ""
       : data?.week || "";
+  function refreshExamReads() {
+    if (view === "exams" && accountSession?.account.id)
+      invalidatePrivateReads(accountSession.account.id, [
+        "courses:catalog:exams",
+        "materials:library:exams",
+        "exams:",
+      ]);
+  }
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -1254,6 +1275,7 @@ function WorkbenchContent() {
     canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
     clearFocusClock();
+    const cleared = clearSessionIndex();
     clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
@@ -1276,6 +1298,7 @@ function WorkbenchContent() {
     readSequence.current++;
     // Clear the private tree before document navigation can stall rendering.
     flushSync(() => {
+      confirmProgressRows(null);
       setData(null);
       workspaceHasVisibleData.current = false;
       setTaskShellOnly(false);
@@ -1286,7 +1309,16 @@ function WorkbenchContent() {
       setSessionUnconfirmed(false);
       setSessionValidationPending(true);
     });
-    window.location.assign(new URL("/auth/login", window.location.origin).href);
+    // The private tree is already hidden. Give storage a bounded chance
+    // to finish before navigation, even in browsers with blocked IndexedDB.
+    void Promise.race([
+      cleared,
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ]).then(() => {
+      window.location.assign(
+        new URL("/auth/login", window.location.origin).href,
+      );
+    });
   }, []);
   const concealSession = useCallback(() => {
     cancelFocusRestore.current?.();
@@ -1524,6 +1556,7 @@ function WorkbenchContent() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           workspaceHasVisibleData.current = true;
+          confirmProgressRows(d.tasks);
           setData(d);
           setTaskShellOnly(false);
           workspaceRecoveryCount.current = 0;
@@ -1651,6 +1684,7 @@ function WorkbenchContent() {
           taskVersion.current = { ...version, snapshot };
           setData((current) => (current ? { ...current, readAt } : current));
         }
+        confirmProgressRows(version.snapshot.tasks);
         setTaskReadError("");
         return true;
       }
@@ -1693,6 +1727,7 @@ function WorkbenchContent() {
               }
             : current,
         );
+        confirmProgressRows(d.tasks);
         const snapshot = confirmedWorkspace.current;
         if (snapshot?.account?.id === owner) {
           const next = {
@@ -1987,6 +2022,20 @@ function WorkbenchContent() {
     };
   }, [login]);
   useEffect(() => {
+    const invalidateProgress = (event: Event) => {
+      const { accountId, prefixes } = (event as CustomEvent).detail ?? {};
+      if (accountId && accountId !== sessionIdentity.current) return;
+      if (
+        !prefixes?.length ||
+        prefixes.some((p: string) => p.startsWith("tasks:"))
+      )
+        confirmProgressRows(null);
+    };
+    window.addEventListener(
+      "workbench-private-write-start",
+      invalidateProgress,
+    );
+    window.addEventListener("workbench-private-write", invalidateProgress);
     const clear = (event: Event) => {
       const owner = (event as CustomEvent<{ accountId?: string }>).detail
         ?.accountId;
@@ -1997,6 +2046,11 @@ function WorkbenchContent() {
     window.addEventListener("workbench-device-cache-cleared", clear);
     window.addEventListener("workbench-result-removed", clear);
     return () => {
+      window.removeEventListener(
+        "workbench-private-write-start",
+        invalidateProgress,
+      );
+      window.removeEventListener("workbench-private-write", invalidateProgress);
       window.removeEventListener("workbench-device-cache-cleared", clear);
       window.removeEventListener("workbench-result-removed", clear);
     };
@@ -2197,11 +2251,11 @@ function WorkbenchContent() {
                   grantRevision: access.principal.grantRevision,
                 }
               : null;
-          if (
+          const scopeChanged =
             confirmedReadScope.current?.ownerId !== nextReadScope?.ownerId ||
             confirmedReadScope.current?.grantRevision !==
-              nextReadScope?.grantRevision
-          ) {
+              nextReadScope?.grantRevision;
+          if (scopeChanged) {
             if (nextReadScope)
               activateDeviceReadScope(
                 nextReadScope.ownerId,
@@ -2215,6 +2269,19 @@ function WorkbenchContent() {
               void refresh(false);
             }
             confirmedReadScope.current = nextReadScope;
+          }
+          if (
+            !previousSession ||
+            previousSession.csrfToken !== session.csrfToken ||
+            scopeChanged
+          ) {
+            if (nextReadScope && session.csrfToken)
+              activateSessionIndex(
+                nextReadScope.ownerId,
+                nextReadScope.grantRevision,
+                session.csrfToken,
+              );
+            else clearSessionIndex();
           }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
           if (cachedWorkspace) {
@@ -2277,6 +2344,7 @@ function WorkbenchContent() {
                   typeof value.readAt !== "string"
                 )
                   return;
+                confirmProgressRows(value.tasks);
                 setTaskShellOnly(true);
                 setData(
                   (current) =>
@@ -2628,6 +2696,11 @@ function WorkbenchContent() {
     setSidebarRootRevision((value) => value + 1);
     return true;
   };
+  const progress = useTodayProgress(
+    learningOpen && todaySnapshot.visited ? (stage2?.owner ?? "") : "",
+    stage2?.principal.grantRevision ?? "",
+    accountSession?.csrfToken ?? "",
+  );
   const initialLoading = !data && !error;
   // Match the anonymous first paint to the pending validation screen.
   // Confirmed sessions can keep using the workspace's own loading state.
@@ -2787,6 +2860,7 @@ function WorkbenchContent() {
                 disabled={busy || manualRefresh || loggingOut}
                 {...actionPendingProps(manualRefresh)}
                 onClick={() => {
+                  refreshExamReads();
                   const token = ++manualRefreshGeneration.current;
                   beginPending(() => {
                     setManualRefresh(true);
@@ -2979,7 +3053,10 @@ function WorkbenchContent() {
                     type="button"
                     className="studio-icon-btn"
                     disabled={manualRefresh || loggingOut}
-                    onClick={() => void refresh()}
+                    onClick={() => {
+                      refreshExamReads();
+                      void refresh();
+                    }}
                     aria-label={manualRefresh ? "正在刷新资料" : "刷新资料"}
                     aria-busy={manualRefresh}
                     title="刷新资料"
@@ -3207,11 +3284,17 @@ function WorkbenchContent() {
                 </p>
               )}
               {initialLoading ? (
-                <ContentLoading
-                  label="正在读取学习内容…"
-                  rows={4}
-                  onRetry={() => void refresh()}
-                />
+                view === "today" && progress.saved ? (
+                  <section className="today-calendar today-surface">
+                    <ProgressPreview saved={progress.saved} />
+                  </section>
+                ) : (
+                  <ContentLoading
+                    label="正在读取学习内容…"
+                    rows={4}
+                    onRetry={() => void refresh()}
+                  />
+                )
               ) : !data ? null : (
                 <WorkbenchPageTransition
                   location={location}
@@ -3440,7 +3523,9 @@ function WorkbenchContent() {
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
                     learningOpen &&
-                    !["admin", "monitor", "sync", "exams"].includes(view) && (
+                    !["admin", "monitor", "sync", "exams", "history"].includes(
+                      view,
+                    ) && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
@@ -3491,6 +3576,7 @@ function WorkbenchContent() {
                       <Exams
                         key={stage2ScopeKey}
                         owner={stage2.owner}
+                        grantRevision={stage2.principal.grantRevision!}
                         csrf={accountSession.csrfToken}
                         provider={String(
                           accountSession.modelProvider ?? "站内 AI",
@@ -3579,6 +3665,15 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            progress={progress}
+                            tasksConfirmed={
+                              progressRows === data.tasks &&
+                              !taskReadError &&
+                              !workspaceReadFailed &&
+                              !data.readWarnings?.some(
+                                (item) => item.area === "device-cache",
+                              )
+                            }
                             onCreateTask={
                               beginTask ? (date) => beginTask(date) : undefined
                             }

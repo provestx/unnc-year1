@@ -1614,3 +1614,16 @@
 #workbench-main .day-agenda .short-review-card .review-meta {
   padding-block: 6px;
 }
+
+#workbench-main .progress-preview {
+  overflow: hidden;
+  min-height: 146px;
+  background: var(--academic-parchment);
+  border-radius: var(--radius-lg);
+}
+#workbench-main .progress-preview .revision-ledger {
+  padding: 12px var(--studio-panel-pad, 16px);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}

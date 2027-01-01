@@ -388,3 +388,276 @@ dialog.practice-upload-card:has(> .upload-kind) {
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
+
+/* Keep the modal and its controls anchored as the chosen file, recognition
+   option and validation messages change. Long forms scroll inside the card. */
+dialog.practice-upload-card[open]:has(
+    .intake-upload-ready,
+    .intake-upload-started
+  ) {
+  --upload-inset: 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100% - 24px));
+  height: min(654px, calc(100svh - 32px));
+  max-height: calc(100dvh - 24px);
+  padding: 0 var(--upload-inset) var(--upload-inset);
+  scroll-padding-block: 76px var(--upload-inset);
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.practice-upload-card:has(.intake-upload-ready, .intake-upload-started) > * {
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.practice-upload-card:has(.intake-upload-ready, .intake-upload-started)
+  .practice-upload-card-heading {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: inherit;
+  margin: 0;
+  padding-block: 12px;
+  align-items: center;
+}
+.practice-upload-card:has(.intake-upload-started)
+  .practice-upload-card-heading
+  p {
+  display: none;
+}
+.practice-upload-card .intake-upload-ready {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
+}
+.practice-upload-card .intake-upload-ready > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.practice-upload-card .intake-upload-ready > .intake-actions {
+  margin-top: auto;
+  min-height: 60px;
+}
+.practice-upload-card .intake-upload-ready .intake-destination {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+.practice-upload-card .intake-upload-ready .intake-primary {
+  min-width: min(100%, 11rem);
+}
+.practice-upload-card .intake-upload-ready .upload-file-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.practice-upload-card .upload-file-name > span {
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.practice-upload-card .upload-file-status-group {
+  min-height: 44px;
+  justify-content: center;
+}
+.practice-upload-card .intake-upload-ready .intake-course-current button {
+  min-height: 44px;
+  transition:
+    color 150ms,
+    border-color 150ms,
+    background-color 150ms;
+}
+.practice-upload-card .intake-upload-ready .intake-generation-text small {
+  min-block-size: 3em;
+}
+.practice-upload-card .intake-upload-ready .intake-course-filter input {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding-inline-end: 68px;
+}
+.practice-upload-card .intake-upload-ready .intake-course-filter button {
+  grid-column: 2;
+  grid-row: 1;
+}
+@media (max-width: 560px) {
+  dialog.practice-upload-card[open]:has(
+      .intake-upload-ready,
+      .intake-upload-started
+    ) {
+    --upload-inset: 16px;
+  }
+  .practice-upload-card .intake-upload-ready .upload-file-picker {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .practice-upload-card .upload-file-button {
+    justify-self: start;
+  }
+  .practice-upload-card .upload-file-description {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .practice-upload-card .upload-remove {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .practice-upload-card .intake-upload-ready .intake-generation-text small {
+    min-block-size: 6em;
+  }
+  .practice-upload-card .intake-upload-ready > .intake-actions {
+    align-content: start;
+    min-height: 88px;
+    gap: 8px;
+  }
+  .practice-upload-card .intake-upload-ready > .intake-actions > button {
+    width: 100%;
+  }
+}
+@media (max-width: 360px) {
+  dialog.practice-upload-card[open]:has(
+      .intake-upload-ready,
+      .intake-upload-started
+    ) {
+    --upload-inset: 12px;
+  }
+  .practice-upload-card .intake-upload-ready .upload-remove,
+  .practice-upload-card .upload-file-button > span {
+    padding-inline: 8px;
+  }
+  .practice-upload-card .intake-upload-ready .intake-generation-text small {
+    min-block-size: 7.5em;
+  }
+}
+
+.practice-upload-card .upload-file-picker[data-empty] {
+  position: relative;
+  cursor: pointer;
+}
+.practice-upload-card .upload-file-picker[data-empty] .upload-file-button {
+  position: static;
+}
+.practice-upload-card
+  .upload-file-picker[data-empty]
+  .upload-file-button
+  input {
+  z-index: 1;
+}
+.practice-upload-card .upload-file-picker[data-empty] .upload-file-description {
+  pointer-events: none;
+}
+.practice-upload-card .intake-full-filename {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  dialog.practice-upload-card[open]:has(
+      .intake-upload-ready,
+      .intake-upload-started
+    ) {
+    margin: auto auto 0;
+    width: 100%;
+    height: min(704px, calc(100svh - max(8px, env(safe-area-inset-top))));
+    max-height: calc(100dvh - max(8px, env(safe-area-inset-top)));
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    scrollbar-gutter: auto;
+    scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+    padding-bottom: 0;
+    background: var(--card, #fdfdfb);
+  }
+  .practice-upload-card .practice-upload-card-heading > div {
+    min-width: 0;
+  }
+  .practice-upload-card .upload-kind {
+    margin-block: 0 14px;
+  }
+  .practice-upload-card .upload-kind button {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .practice-upload-card .upload-file-picker[data-empty] .upload-file-button {
+    grid-column: 1/-1;
+    justify-self: stretch;
+    justify-content: center;
+  }
+  .practice-upload-card
+    .upload-file-picker[data-empty]
+    .upload-file-status-group {
+    align-items: center;
+    text-align: center;
+  }
+  .practice-upload-card .intake-upload-ready > .intake-course-step {
+    margin-block: 12px;
+  }
+  .practice-upload-card .intake-upload-ready > .intake-generation-option {
+    margin: 0 0 8px;
+  }
+  .practice-upload-card .intake-upload-ready > .intake-generation-option small {
+    font-size: 13px;
+  }
+  .practice-upload-card
+    .intake-upload-ready
+    > .intake-actions[data-upload-footer] {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin-inline: calc(-1 * var(--upload-inset));
+    padding: 10px var(--upload-inset) max(14px, env(safe-area-inset-bottom));
+    background: var(--card, #fdfdfb);
+  }
+  .practice-upload-card .intake-actions[data-upload-footer] > p {
+    order: -1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 20px;
+  }
+  .practice-upload-card .intake-actions[data-upload-footer] > .intake-primary {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .practice-upload-card
+    .intake-upload-ready
+    :is(select, input:not([type="checkbox"])) {
+    max-width: 100%;
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .practice-upload-card
+    .intake-upload-ready
+    > .intake-generation-option
+    input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+  .practice-upload-card .intake-upload-ready .intake-course-current {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .practice-upload-card .intake-upload-ready .intake-course-current button {
+    padding-inline: 8px;
+  }
+  .practice-upload-card .intake-upload-ready .intake-course-current strong {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-height: 430px) {
+  .practice-upload-card:has(.intake-upload-ready) .practice-upload-card-heading,
+  .practice-upload-card
+    .intake-upload-ready
+    > .intake-actions[data-upload-footer] {
+    position: static;
+  }
+  dialog.practice-upload-card[open]:has(.intake-upload-ready) {
+    scroll-padding-block: 12px;
+  }
+}

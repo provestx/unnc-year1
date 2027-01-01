@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   QUEUE_BATCH_HEADER,
+  QUEUE_CANCEL_HEADER,
   QUEUE_RECEIPTS_HEADER,
   QUEUE_SUMMARY_HEADER,
   QUEUE_FACTS_FORMAT,
@@ -433,6 +434,8 @@ export function createIntakeClient(
       headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
     if (path.startsWith("queue?")) {
       headers.set(QUEUE_BATCH_HEADER, "1");
+      if (options.accountId && options.includeUploadReceipts)
+        headers.set(QUEUE_CANCEL_HEADER, "1");
       if (options.accountId && options.includeUploadReceipts)
         headers.set(QUEUE_RECEIPTS_HEADER, "1");
     }

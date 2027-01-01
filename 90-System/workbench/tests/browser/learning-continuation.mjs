@@ -171,7 +171,7 @@ try {
         label: {
           queued: "排队批改中",
           grading: "批改中",
-          unknown: "批改结果待确认",
+          unknown: "暂未收到反馈",
         }[status],
         position: null,
         action: "report",
