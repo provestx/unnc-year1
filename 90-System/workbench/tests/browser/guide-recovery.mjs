@@ -129,8 +129,14 @@ const tests = {
       await route.fulfill({ response, headers });
     });
     await page.route("**/api/local/v2/model-status", async (route) => {
+      // Explicit mode transition gives the test a visible completion signal.
+      // Keep the authenticated worker's owner and grant revision intact.
       await model.promise;
-      await route.continue();
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "x-stage2-model-mode": "synthetic" },
+      });
     });
     await page.route("**/api/local/v2/courses", async (route) => {
       await gate.promise;
