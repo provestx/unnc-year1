@@ -648,7 +648,7 @@ export function FirstUseGuide({
       detail = "可以先打开课程。资料更新后，引导会自动继续。";
       selector =
         location.view === "courses" && location.course === courseId
-          ? '[data-first-practice="upload"]'
+          ? '[data-first-practice="course-materials"]'
           : ".first-practice-no-target";
       action = "打开这门课程";
       destination = () => onCourses(courseId);
@@ -1528,13 +1528,15 @@ export function FirstUseGuide({
     location.view === "today"
   )
     return (
-      <section className="first-use-guide first-practice-guide-idle">
-        <span role="status">正在核对练习进度，可以先去选课。</span>
-        <button type="button" onClick={() => onCourses()}>
-          <ControlIcon icon={ArrowRight} />
-          前往课程
-        </button>
-      </section>
+      <div className="guide-space" data-intro data-slow>
+        <section className="first-use-guide first-practice-guide-idle">
+          <span role="status">正在核对练习进度，可以先去选课。</span>
+          <button type="button" onClick={() => onCourses()}>
+            <ControlIcon icon={ArrowRight} />
+            前往课程
+          </button>
+        </section>
+      </div>
     );
   if (historyState === "loading")
     return finished ? null : (
@@ -1729,7 +1731,8 @@ export function FirstUseGuide({
           type="button"
           disabled={
             waitingForCurrentPage ||
-            (location.view === "practice" &&
+            (step !== 1 &&
+              location.view === "practice" &&
               !sessionId &&
               !followingTransfer &&
               Boolean(routeMaterial) &&
