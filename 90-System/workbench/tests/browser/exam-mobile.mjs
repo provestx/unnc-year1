@@ -77,6 +77,16 @@ let failed = true;
 try {
   await f.login(page);
   const seed = await f.seedLearning(page.context());
+  // Hold courses until the independent material request is in flight.
+  const materials = page.waitForRequest(f.url + "/api/local/v2/materials/mine");
+  await page.route(
+    f.url + "/api/local/v2/courses",
+    async (route) => {
+      await materials;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   const source = page.getByRole("checkbox", {
     name: new RegExp(seed.filename),
   });

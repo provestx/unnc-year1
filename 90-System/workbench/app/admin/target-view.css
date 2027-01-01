@@ -70,3 +70,59 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.admin-target-view .account-close-start,
+.account-close button,
+.account-close input {
+  min-height: 44px;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--input, #aeb9c8);
+  font: inherit;
+}
+.admin-target-view .account-close-start {
+  justify-self: start;
+  background: transparent;
+  color: var(--destructive, #ac3027);
+  border-color: currentColor;
+}
+.account-close {
+  display: grid;
+  gap: 1rem;
+  max-width: 42rem;
+  padding: 1rem;
+  border: 1px solid
+    color-mix(in srgb, var(--destructive, #ac3027) 40%, transparent);
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.account-close :is(h4, p) {
+  margin: 0;
+  line-height: 1.6;
+}
+.account-close label {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.account-close input {
+  width: 100%;
+  min-width: 0;
+  background: var(--background);
+  color: inherit;
+}
+.account-close > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+.account-close button[type="submit"] {
+  background: #a32a23;
+  color: white;
+  border-color: transparent;
+}
+.account-close :disabled {
+  opacity: 0.55;
+  cursor: default;
+}

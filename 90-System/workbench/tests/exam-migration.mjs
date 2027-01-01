@@ -69,7 +69,7 @@ function check(db) {
 
 test("native account setup includes the release SQL once, preserves historical profiles and enforces exam ownership", () => {
   const plan = createTestSchema({ profile: "native" });
-  assert.equal(plan.version, "0027");
+  assert.equal(plan.version, "0028");
   assert.equal(createTestSchema().version, "0015");
   assert.deepEqual(
     plan.files
@@ -264,9 +264,10 @@ test("publish migrates an existing local account database before upload and skip
     assert.deepEqual(catalog(db), []);
     return rows(db, existing);
   });
+  const commit = "a".repeat(40);
   let published = false;
   await deployQuick({
-    sha: "a".repeat(40),
+    sha: commit,
     assertReleaseReady: async () => {},
     lock: async () => ({ held: true }),
     migrate: async (args) => {
@@ -300,7 +301,8 @@ test("publish migrates an existing local account database before upload and skip
       return "local-only";
     },
     select: async () => {},
-    request: async () => ({ status: 200 }),
+    request: async () =>
+      Response.json({ commit }, { headers: { "x-workbench-commit": commit } }),
   });
   assert.ok(published);
   const readback = (db) => {
@@ -310,7 +312,7 @@ test("publish migrates an existing local account database before upload and skip
         .prepare("SELECT name FROM d1_migrations ORDER BY id")
         .all()
         .map((row) => row.name),
-      [migration, ocrMigration],
+      [migration, ocrMigration, "0028-account-erasure.sql"],
     );
     return rows(db, [...existing, ...added, "exam_ocr_pages", "d1_migrations"]);
   };

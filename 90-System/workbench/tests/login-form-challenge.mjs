@@ -73,3 +73,26 @@ test("cross-origin, malformed forms and wrong credentials never claim a renewabl
     );
   }
 });
+
+test("native login charges only consumed challenges and consumes even on rate limit", async (t) => {
+  const f = await currentEmailFixture(t);
+  await f.setMaintenance(false);
+  const loginEmail = "alice_demo@example.invalid";
+  const key = await f.api.tokenHash("login:" + loginEmail);
+  const attempts = () =>
+    f.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE id=?")
+      .bind(key)
+      .first("attempts");
+  const issue = () =>
+    f.form("/auth/login", { loginEmail, password: "synthetic-wrong-only" });
+  const form = await issue();
+  assert.equal((await f.call("/auth/login", form)).status, 401);
+  assert.equal(await attempts(), 1);
+  assert.equal((await f.call("/auth/login", form)).status, 403);
+  assert.equal(await attempts(), 1);
+  await f.run("UPDATE auth_rate_limits SET attempts=50 WHERE id=?", key);
+  const limited = await issue();
+  assert.equal((await f.call("/auth/login", limited)).status, 429);
+  assert.equal((await f.call("/auth/login", limited)).status, 403);
+  assert.equal(await attempts(), 50);
+});

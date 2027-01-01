@@ -62,6 +62,7 @@ import {
   isLegacyOwnerPrincipal,
   STAGE2_ROUTES,
   adminAssignmentSchema,
+  deactivateAccountSchema,
   adminTargetQuerySchema,
   adminTargetResponseSchema,
   adminBodySchema,
@@ -146,6 +147,10 @@ export type Stage2Adapters = {
     principal: TrustedPrincipal,
     input: unknown,
   ) => Promise<{ contractVersion: string; course: CourseIdentity }>;
+  deactivateAccount?: (
+    principal: TrustedPrincipal,
+    input: z.infer<typeof deactivateAccountSchema>,
+  ) => Promise<unknown>;
   assignAdmin?: (
     principal: TrustedPrincipal,
     input: z.infer<typeof adminAssignmentSchema>,
@@ -512,6 +517,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.listBodyResources);
   else if (route.path.endsWith("/admins/target"))
     requireAdapter(adapters.lookupAdminTarget);
+  else if (route.path.endsWith("/admins/deactivate"))
+    requireAdapter(adapters.deactivateAccount);
   else if (route.path.endsWith("/admins/assign"))
     requireAdapter(adapters.assignAdmin);
   else if (route.path.endsWith("/admin/body")) {
@@ -1235,6 +1242,12 @@ async function dispatch(
         requireAdapter(adapters.courses)(principal),
       ),
     });
+  }
+  if (path === "/api/local/v2/admins/deactivate") {
+    const input = parsed(deactivateAccountSchema, await readJson(request));
+    return json(
+      await requireAdapter(adapters.deactivateAccount)(principal, input),
+    );
   }
   if (path === "/api/local/v2/admins/assign") {
     const input = parsed(adminAssignmentSchema, await readJson(request));

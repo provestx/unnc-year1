@@ -2,6 +2,8 @@
 import { useState, useLayoutEffect, useRef, useCallback, useId } from "react";
 import {
   adminTargetResponseSchema,
+  CONTRACT_VERSION,
+  deactivationReceiptSchema,
   isLegacyOwnerPrincipal,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
@@ -62,6 +64,7 @@ function TargetPanel({
   const [target, setTarget] = useState<AdminAssignmentTarget | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
   const generation = useRef(0);
   const id = useId();
   useLayoutEffect(
@@ -120,7 +123,7 @@ function TargetPanel({
     <section className="admin-target-view" aria-label="管理员账号查询">
       <h3>平台管理员账号查询</h3>
       <p id={id + "-help"} className="admin-target-help">
-        输入完整用户名查询，核对账号和任免动作后再确认。 用户名支持 1–32
+        输入完整用户名，核对账号后可管理权限或注销普通账号。 用户名支持 1–32
         位英文字母、数字和下划线。
       </p>
       <form
@@ -137,7 +140,7 @@ function TargetPanel({
             value={username}
             aria-describedby={id + "-help"}
             maxLength={32}
-            disabled={busy}
+            disabled={busy || closing}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -152,7 +155,7 @@ function TargetPanel({
         </label>
         <button
           type="submit"
-          disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
+          disabled={busy || closing || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
           {...actionPendingProps(busy)}
         >
           <ControlIcon icon={Search} />
@@ -174,12 +177,148 @@ function TargetPanel({
           操作已确认。当前权限以服务器重新读取为准。
         </p>
       )}
-      <AdminAssignmentView
-        principal={principal}
-        selectedTarget={target}
-        assign={assign}
-        onAssigned={assigned}
-      />
+      {!closing && !target?.grantRevision.startsWith("erasing:") && (
+        <AdminAssignmentView
+          principal={principal}
+          selectedTarget={target}
+          assign={assign}
+          onAssigned={assigned}
+        />
+      )}
+      {principal.kind === "account" &&
+        target?.role === "user" &&
+        (closing ? (
+          <CloseAccount
+            key={target.accountId}
+            target={target}
+            csrf={csrfToken}
+            cancel={() => setClosing(false)}
+            done={() => {
+              setClosing(false);
+              setLastReceipt(null);
+              setTarget(null);
+              onVerified?.("");
+              setMessage(
+                target.username + " 已注销。原邮箱可重新验证并注册新账号。",
+              );
+            }}
+          />
+        ) : (
+          <button
+            className="account-close-start"
+            type="button"
+            onClick={() => setClosing(true)}
+          >
+            {target.grantRevision.startsWith("erasing:")
+              ? "继续清理文件"
+              : "注销账号"}
+          </button>
+        ))}
     </section>
+  );
+}
+
+function CloseAccount({
+  target,
+  csrf,
+  cancel,
+  done,
+}: {
+  target: AdminAssignmentTarget;
+  csrf: string;
+  cancel: () => void;
+  done: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const operation = useRef(
+    target.grantRevision.startsWith("erasing:")
+      ? target.grantRevision.slice(8)
+      : "",
+  );
+  const sending = useRef(false);
+  const title = useId();
+  async function submit() {
+    if (sending.current || typed !== target.username) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      operation.current ||= crypto.randomUUID();
+      const reply = await fetch("/api/local/v2/admins/deactivate", {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrf,
+        },
+        body: JSON.stringify({
+          contractVersion: CONTRACT_VERSION,
+          operationId: operation.current,
+          targetAccountId: target.accountId,
+          expectedRevision: target.grantRevision,
+          confirmUsername: typed,
+        }),
+      });
+      if ([401, 403, 409, 422].includes(reply.status)) {
+        setError("账号状态或权限已变化，请取消并重新查询。");
+        return;
+      }
+      if (!reply.ok) throw Error();
+      const result = deactivationReceiptSchema.parse(await reply.json());
+      if (
+        result.operationId !== operation.current ||
+        result.targetAccountId !== target.accountId
+      )
+        throw Error();
+      done();
+    } catch {
+      setError(
+        "清理结果未确认，请重试同一次操作。若已离开此页，请重新查询用户名以继续清理。",
+      );
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+  return (
+    <form
+      className="account-close"
+      aria-labelledby={title}
+      aria-busy={pending}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <h4 id={title}>注销 {target.username}</h4>
+      <p>
+        所有设备将退出登录。课程资料、上传文件、练习作答和备考记录将永久删除，无法恢复。仅保留必要的账号停用、审计与费用记录。原邮箱可重新验证并注册，原用户名保留。
+      </p>
+      <label>
+        输入完整用户名 {target.username} 确认
+        <input
+          required
+          autoFocus
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          disabled={pending}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div>
+        <button type="button" disabled={pending} onClick={cancel}>
+          取消
+        </button>
+        <button type="submit" disabled={pending || typed !== target.username}>
+          {pending ? "正在注销…" : "确认注销"}
+        </button>
+      </div>
+    </form>
   );
 }

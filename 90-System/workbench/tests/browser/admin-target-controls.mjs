@@ -155,6 +155,18 @@ async function open(t, width = 1100) {
         }),
       });
     }
+    if (url.pathname === "/api/local/v2/admins/deactivate") {
+      const input = request.postDataJSON();
+      return route.fulfill({
+        json: {
+          contractVersion: version,
+          operationId: input.operationId,
+          targetAccountId: targetId,
+          state: "deactivated",
+          revision: "11111111-1111-4111-8111-111111111111",
+        },
+      });
+    }
     assert.equal(url.pathname, "/api/local/v2/admins/assign");
     const input = request.postDataJSON();
     const canonical = JSON.stringify(
@@ -444,4 +456,24 @@ test("synthetic assignment retry preserves operation, revision and CSRF then ref
   assert.equal(assignments[0].body.expectedRevision, target.grantRevision);
   assert.equal(assignments[0].body.targetAccountId, targetId);
   assert.equal(calls.filter((call) => call.method === "GET").length, 2);
+});
+
+test("owner must type exact name before permanent deletion on a phone", async (t) => {
+  const { page, calls } = await open(t, 320);
+  await lookup(page);
+  const start = page.getByRole("button", { name: "注销账号", exact: true });
+  await start.click();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(calls.length, 1);
+  await start.click();
+  const confirm = page.getByRole("button", { name: "确认注销", exact: true });
+  const field = page.locator(".account-close input");
+  await field.fill("another");
+  assert.ok(await confirm.isDisabled());
+  await field.fill(target.username);
+  await confirm.click();
+  await page.getByText(/已注销。原邮箱/).waitFor();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.targetAccountId, targetId);
+  assert.equal(calls[1].headers["x-workbench-csrf"], csrf);
 });

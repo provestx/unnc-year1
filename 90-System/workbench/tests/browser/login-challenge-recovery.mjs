@@ -172,7 +172,13 @@ for (const cause of [
 test("successful scripted login loads its destination once", async (t) => {
   const x = await open(t);
   await x.enter();
+  const refresh = x.page.waitForResponse(
+    (r) => r.request().headers()["x-workbench-login-challenge"] === "1",
+  );
   await x.click();
+  const challenge = await refresh;
+  assert.match(challenge.headers()["cache-control"], /no-store/);
+  assert.match(await challenge.text(), /^[0-9a-f]{64}$/);
   await x.page
     .getByRole("heading", { name: "Synthetic login destination" })
     .waitFor();
