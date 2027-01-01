@@ -4,7 +4,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import test from "node:test";
 const built = await build({
-  entryPoints: ["lib/exams/device-cache.ts"],
+  entryPoints: ["lib/session-index.ts"],
   bundle: true,
   write: false,
   format: "iife",
@@ -31,8 +31,8 @@ test("exam index rejects late decrypts and stale writers, scoped by grant and se
   const activate = (page, grant = "first", session = "session") =>
     page.evaluate(
       async ([grant, session]) => {
-        indexCache.activateExamCache("owner", grant, session);
-        window.view = indexCache.examCache("owner", grant, session);
+        indexCache.activateSessionIndex("owner", grant, session);
+        window.view = indexCache.sessionIndex("owner", grant, session);
         return view.read();
       },
       [grant, session],

@@ -51,6 +51,7 @@ function reviewCards(rows: Entry[], attempts: ReadonlySet<string>) {
 const periods = ["待补", "今天", "以后", "未定日", "已完成"] as const;
 
 export function TodayAgenda({
+  answered,
   rows,
   attempts = new Set<string>(),
   today,
@@ -62,6 +63,7 @@ export function TodayAgenda({
   taskActions,
   onEdit,
 }: {
+  answered?: number;
   rows: Entry[];
   attempts?: ReadonlySet<string>;
   today: string;
@@ -188,7 +190,9 @@ export function TodayAgenda({
       </div>
       {reading ? (
         <p role="status" className="day-reading">
-          正在读取最近保存的练习…
+          {answered === undefined
+            ? "正在读取最近保存的练习…"
+            : `今日已练 ${answered} 题 · 正在更新书签…`}
         </p>
       ) : (
         !reviewFirst && (

@@ -83,6 +83,7 @@ import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
+import { useTodayProgress, ProgressPreview } from "./account/TodayProgress";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
 import type { CalendarView } from "./account/TodayCalendar";
@@ -120,7 +121,7 @@ import {
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
 import type { Data, Task, RecallMode } from "@/lib/workbench-types";
-import { activateExamCache, clearExamCache } from "@/lib/exams/device-cache";
+import { activateSessionIndex, clearSessionIndex } from "@/lib/session-index";
 import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
 import {
   clearResultQueries,
@@ -1262,7 +1263,7 @@ function WorkbenchContent() {
     canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
     clearFocusClock();
-    const cleared = clearExamCache();
+    const cleared = clearSessionIndex();
     clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
@@ -2239,12 +2240,12 @@ function WorkbenchContent() {
             scopeChanged
           ) {
             if (nextReadScope && session.csrfToken)
-              activateExamCache(
+              activateSessionIndex(
                 nextReadScope.ownerId,
                 nextReadScope.grantRevision,
                 session.csrfToken,
               );
-            else clearExamCache();
+            else clearSessionIndex();
           }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
           if (cachedWorkspace) {
@@ -2654,6 +2655,11 @@ function WorkbenchContent() {
     setSidebarRootRevision((value) => value + 1);
     return true;
   };
+  const progress = useTodayProgress(
+    learningOpen && todaySnapshot.visited ? (stage2?.owner ?? "") : "",
+    stage2?.principal.grantRevision ?? "",
+    accountSession?.csrfToken ?? "",
+  );
   const initialLoading = !data && !error;
   // Match the anonymous first paint to the pending validation screen.
   // Confirmed sessions can keep using the workspace's own loading state.
@@ -3237,11 +3243,17 @@ function WorkbenchContent() {
                 </p>
               )}
               {initialLoading ? (
-                <ContentLoading
-                  label="正在读取学习内容…"
-                  rows={4}
-                  onRetry={() => void refresh()}
-                />
+                view === "today" && progress.saved ? (
+                  <section className="today-calendar today-surface">
+                    <ProgressPreview saved={progress.saved} />
+                  </section>
+                ) : (
+                  <ContentLoading
+                    label="正在读取学习内容…"
+                    rows={4}
+                    onRetry={() => void refresh()}
+                  />
+                )
               ) : !data ? null : (
                 <WorkbenchPageTransition
                   location={location}
@@ -3610,6 +3622,12 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            progress={progress}
+                            tasksConfirmed={
+                              !data.readWarnings?.some(
+                                (item) => item.area === "device-cache",
+                              )
+                            }
                             onCreateTask={
                               beginTask ? (date) => beginTask(date) : undefined
                             }

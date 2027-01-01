@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
-import { examCache } from "../../lib/exams/device-cache";
+import { sessionIndex } from "../../lib/session-index";
 import { uuid } from "../../lib/stage2-contracts";
 import { catalogSchema } from "../../lib/materials/course-catalog-read";
 import { ownedMaterialSchema } from "../../lib/materials/display";
@@ -53,7 +53,7 @@ type Catalog = {
 
 export function useExamIndex(owner: string, grant: string, csrf: string) {
   const cache = useMemo(
-    () => examCache(owner, grant, csrf),
+    () => sessionIndex(owner, grant, csrf),
     [owner, grant, csrf],
   );
   const [cached, show] = useState<Index>();

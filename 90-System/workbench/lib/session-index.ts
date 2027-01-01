@@ -1,4 +1,4 @@
-// One encrypted, bounded snapshot for the last verified browser session.
+// Two bounded encrypted projections for the last verified browser session.
 // This module never supplies credentials, authorizes a read or retries a write.
 const store = "snapshots";
 const maxBytes = 2 * 1024 * 1024;
@@ -28,7 +28,8 @@ function database() {
   return connection;
 }
 
-type Marker = { tag: string; generation: string };
+type Slot = "latest" | "today";
+type Marker = { tag: string; latest: string; today: string };
 type Session = {
   owner: string;
   grant: string;
@@ -63,7 +64,11 @@ async function transaction<T>(
   });
 }
 
-export function activateExamCache(owner: string, grant: string, token: string) {
+export function activateSessionIndex(
+  owner: string,
+  grant: string,
+  token: string,
+) {
   const ticket = ++activation;
   epoch++;
   active = (async () => {
@@ -90,9 +95,17 @@ export function activateExamCache(owner: string, grant: string, token: string) {
     );
     const marker = await transaction((table, prior) => {
       if (ticket !== activation) return;
-      if (prior?.tag === tag && typeof prior.generation === "string")
+      if (
+        prior?.tag === tag &&
+        typeof prior.latest === "string" &&
+        typeof prior.today === "string"
+      )
         return prior;
-      const next = { tag, generation: crypto.randomUUID() };
+      const next = {
+        tag,
+        latest: crypto.randomUUID(),
+        today: crypto.randomUUID(),
+      };
       table.clear();
       table.put(next, "scope");
       return next;
@@ -101,14 +114,13 @@ export function activateExamCache(owner: string, grant: string, token: string) {
   })().catch(() => undefined);
 }
 
-function current(session: Session, marker?: Marker) {
+function current(session: Session, slot: Slot, marker?: Marker) {
   return (
-    marker?.tag === session.marker.tag &&
-    marker.generation === session.marker.generation
+    marker?.tag === session.marker.tag && marker[slot] === session.marker[slot]
   );
 }
 
-export function clearExamCache() {
+export function clearSessionIndex() {
   epoch++;
   activation++;
   active = undefined;
@@ -119,15 +131,18 @@ export function clearExamCache() {
 
 function invalidate(event: Event) {
   const { prefixes, accountId } = (event as CustomEvent).detail ?? {};
-  if (
-    prefixes?.length &&
-    !prefixes.some((p: string) =>
-      ["courses:catalog:exams", "materials:library:exams", "exams:"].some(
-        (key) => key.startsWith(p),
-      ),
-    )
-  )
-    return;
+  const affects = (keys: string[]) =>
+    !prefixes?.length ||
+    prefixes.some((p: string) =>
+      keys.some((key) => key.startsWith(p) || p.startsWith(key)),
+    );
+  const exams = affects([
+    "courses:catalog:exams",
+    "materials:library:exams",
+    "exams:",
+  ]);
+  const progress = affects(["tasks:", "learning:", "courses:", "materials:"]);
+  if (!exams && !progress) return;
   const before = active;
   if (!before) return;
   epoch++;
@@ -139,15 +154,28 @@ function invalidate(event: Event) {
         // A sibling tab may already have advanced the generation. It must
         // still be possible to invalidate that session's newest snapshot.
         if (prior?.tag !== session.marker.tag) return;
-        const next = {
-          tag: session.marker.tag,
-          generation: crypto.randomUUID(),
-        };
-        table.delete("latest");
+        const next = { ...prior };
+        if (exams) {
+          next.latest = crypto.randomUUID();
+          table.delete("latest");
+        }
+        if (progress) {
+          next.today = crypto.randomUUID();
+          table.delete("today");
+        }
         table.put(next, "scope");
         return next;
       });
-      return marker ? { ...session, marker } : undefined;
+      return marker
+        ? {
+            ...session,
+            marker: {
+              tag: marker.tag,
+              latest: exams ? marker.latest : session.marker.latest,
+              today: progress ? marker.today : session.marker.today,
+            },
+          }
+        : undefined;
     })
     .catch(() => undefined);
 }
@@ -162,7 +190,12 @@ if (typeof window !== "undefined") {
     window.addEventListener(name, invalidate);
 }
 
-export function examCache(owner: string, grant: string, token: string) {
+export function sessionIndex(
+  owner: string,
+  grant: string,
+  token: string,
+  slot: Slot = "latest",
+) {
   const matches = (s?: Session): s is Session =>
     !!s && s.owner === owner && s.grant === grant && s.token === token;
   let sequence = 0;
@@ -173,7 +206,7 @@ export function examCache(owner: string, grant: string, token: string) {
         const session = await active;
         if (!matches(session) || epoch !== version) return;
         const request = await transaction((table, marker) =>
-          current(session, marker) ? table.get("latest") : undefined,
+          current(session, slot, marker) ? table.get(slot) : undefined,
         );
         const record = request?.result;
         if (
@@ -187,7 +220,7 @@ export function examCache(owner: string, grant: string, token: string) {
           {
             name: "AES-GCM",
             iv: record.iv,
-            additionalData: utf8.encode(session.marker.generation),
+            additionalData: utf8.encode(slot + ":" + session.marker[slot]),
           },
           session.key,
           record.data,
@@ -201,7 +234,9 @@ export function examCache(owner: string, grant: string, token: string) {
           Number.isSafeInteger(savedAt) &&
           age >= 0 &&
           age < lifetime &&
-          (await transaction((_table, marker) => current(session, marker))) &&
+          (await transaction((_table, marker) =>
+            current(session, slot, marker),
+          )) &&
           epoch === version
         )
           return value as unknown;
@@ -224,7 +259,7 @@ export function examCache(owner: string, grant: string, token: string) {
           {
             name: "AES-GCM",
             iv,
-            additionalData: utf8.encode(session.marker.generation),
+            additionalData: utf8.encode(slot + ":" + session.marker[slot]),
           },
           session.key,
           bytes,
@@ -233,9 +268,9 @@ export function examCache(owner: string, grant: string, token: string) {
           if (
             order === sequence &&
             version === epoch &&
-            current(session, marker)
+            current(session, slot, marker)
           )
-            table.put({ iv, data }, "latest");
+            table.put({ iv, data }, slot);
         });
       } catch {
         /* Quota and private browsing failures must not prevent study. */

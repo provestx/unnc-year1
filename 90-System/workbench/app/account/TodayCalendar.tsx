@@ -32,6 +32,7 @@ import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps, reviewActionKey } from "@/lib/action-feedback";
 import "./today-calendar.css";
 import { ReviewDeck } from "./ReviewDeck";
+import { ProgressPreview, type TodayProgressState } from "./TodayProgress";
 import { TodayAgenda, reviewKind } from "./TodayAgenda";
 
 type DayActivity = CalendarActivityDay;
@@ -176,6 +177,8 @@ function daysOfMonth(month: string) {
 }
 
 export function TodayCalendar({
+  savedProgress,
+  onProgress,
   today,
   tasks,
   calendar,
@@ -205,6 +208,8 @@ export function TodayCalendar({
   pendingReviewNotice,
 }: {
   today: string;
+  savedProgress?: TodayProgressState["saved"];
+  onProgress?: TodayProgressState["save"];
   tasks: Task[];
   calendar: CalendarData | null;
   onTask: (task: Task) => void;
@@ -457,6 +462,37 @@ export function TodayCalendar({
         ),
     [tasks, provenance, sourceIndex],
   );
+  const dayActivity = activityByDay[today];
+  const answered = dayActivity
+    ? dayActivity.answered + dayActivity.guidedAnswered
+    : 0;
+  useEffect(() => {
+    if (
+      !onProgress ||
+      !provenance ||
+      calendar?.coverage !== "complete" ||
+      !calendar.range ||
+      today < calendar.range.from ||
+      today > calendar.range.to
+    )
+      return;
+    let planned = 0,
+      done = 0;
+    for (const { task, due } of visibleItems) {
+      if (due?.date !== today) continue;
+      planned++;
+      if (task.completed) done++;
+    }
+    onProgress({ day: today, planned, done, answered });
+  }, [
+    onProgress,
+    provenance,
+    calendar?.coverage,
+    calendar?.range,
+    today,
+    visibleItems,
+    answered,
+  ]);
   const pendingItems = useMemo(
     () => visibleItems.filter(({ task }) => !task.completed),
     [visibleItems],
@@ -788,15 +824,19 @@ export function TodayCalendar({
       )}
       {selected === today &&
         !calendar?.provenance &&
-        (!calendar || calendar.coverage === "loading") && (
+        (!calendar || calendar.coverage === "loading") &&
+        (savedProgress?.day === today ? (
+          <ProgressPreview saved={savedProgress} />
+        ) : (
           <div className="day-agenda agenda-loading" aria-hidden="true">
             <span />
             <span />
             <span />
           </div>
-        )}
+        ))}
       {selected === today && calendar?.provenance && (
         <TodayAgenda
+          answered={calendar.coverage === "complete" ? answered : undefined}
           rows={visibleItems}
           attempts={
             new Set(
