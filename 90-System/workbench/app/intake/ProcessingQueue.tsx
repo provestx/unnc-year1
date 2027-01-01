@@ -1263,12 +1263,8 @@ export function ProcessingQueue({
           : undefined;
       let clearingStoppedRecord = false;
       if (revisionAtClick && row) {
-        if (
-          !window.confirm(cancelMessage(remove, row.errorCode === "RECLAIMED"))
-        ) {
-          changeAttempt(intakeId, null);
-          return;
-        }
+        // The row action is the intent. Send exactly the displayed revision;
+        // a newer running attempt must never be cancelled on its behalf.
         clearingStoppedRecord = row.errorCode === "RECLAIMED";
         attempt = {
           intakeId,
@@ -1415,7 +1411,34 @@ export function ProcessingQueue({
       }
 
       posting = true;
-      const result = await client.cancel(attempt.input!);
+      const original = attempt.input!;
+      const result = await client.cancel(original).catch(async (failure) => {
+        if (
+          !revisionAtClick ||
+          !(failure instanceof IntakeClientError) ||
+          !["NETWORK_ERROR", "UNAVAILABLE", "INVALID_RESPONSE"].includes(
+            failure.code,
+          ) ||
+          !mounted.current ||
+          accountRef.current !== journalAccount
+        )
+          throw failure;
+        // Resolve a lost reply before retrying. Even if the first POST is
+        // still committing, the same operation ID cannot cancel a later run.
+        const saved = await client.status(intakeId).catch(() => null);
+        if (!saved || !mounted.current || accountRef.current !== journalAccount)
+          throw failure;
+        if (saved.state === "cancelled" && !saved.draft) return saved;
+        if (
+          saved.revision !== original.expectedRevision ||
+          saved.receipt?.materialVersionId ||
+          saved.state === "committed" ||
+          attemptsRef.current[intakeId]?.input?.operationId !==
+            original.operationId
+        )
+          throw failure;
+        return client.cancel(original);
+      });
       posting = false;
       if (!mounted.current || accountRef.current !== journalAccount) return;
       const clearedStoppedRecord =
@@ -1462,7 +1485,9 @@ export function ProcessingQueue({
             ? "已从待处理列表移出。不会重新识别或扣额。"
             : "已移出待处理列表。原件按原暂存期限保留。",
         );
-        void refresh(undefined, true);
+        // A manual refresh superseded above must have its busy state
+        // cleared by this replacement request.
+        void refresh(undefined, !refreshRequested.current && !busy);
         return;
       }
       attempt = { ...attempt, confirmed: true };

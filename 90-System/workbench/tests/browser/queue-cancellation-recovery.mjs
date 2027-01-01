@@ -1279,7 +1279,7 @@ test("a fresh queue revision allows a single confirmed removal without status ro
       .getByRole("button", { name: "移除上传记录", exact: true })
       .click();
     await v.state.slowStartedPromise;
-    assert.equal(v.prompts.length, 1);
+    assert.equal(v.prompts.length, 0);
     assert.equal(v.state.posts.length, 1);
     assert.equal(v.state.posts[0].expectedRevision, v.state.revision);
     assert.equal(v.state.statusReads ?? 0, 0);
@@ -1298,3 +1298,76 @@ test("a fresh queue revision allows a single confirmed removal without status ro
     await v.context.close();
   }
 });
+
+test("fast cancellation takes over a manual refresh without locking the queue", async () => {
+  const v = await fixture({ fast: true });
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  try {
+    let first = true;
+    await v.page.route("**/intake/queue?**", async (r) => {
+      if (first) {
+        first = false;
+        await hold;
+      }
+      await r.continue();
+    });
+    const started = v.page.waitForRequest((r) =>
+      r.url().includes("/intake/queue?"),
+    );
+    await v.page.getByRole("button", { name: "刷新进度", exact: true }).click();
+    await started;
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector('[data-guide-intake="' + id + '"]')?.dataset
+          .state === "cancelled",
+      ids[0],
+    );
+    await settled(v.page);
+    assert.ok(
+      await v.page
+        .getByRole("button", { name: "刷新进度", exact: true })
+        .isEnabled(),
+    );
+    assert.equal(v.state.posts.length, 1);
+    await finish(v);
+  } finally {
+    release();
+    await v.context.close();
+  }
+});
+
+for (const applied of [false, true])
+  test(
+    "direct removal resumes a lost reply without another prompt, applied=" +
+      applied,
+    async () => {
+      const v = await fixture({
+        fast: true,
+        dropFirst: true,
+        acceptFirst: applied,
+      });
+      try {
+        await v
+          .row(0)
+          .getByRole("button", { name: "移除上传记录", exact: true })
+          .click();
+        await v.page.waitForFunction(
+          (id) =>
+            document.querySelector('[data-guide-intake="' + id + '"]')?.dataset
+              .state === "cancelled",
+          ids[0],
+        );
+        assert.equal(v.prompts.length, 0);
+        assert.equal(v.state.posts.length, applied ? 1 : 2);
+        if (!applied) assert.deepEqual(v.state.posts[0], v.state.posts[1]);
+        await finish(v);
+      } finally {
+        await v.context.close();
+      }
+    },
+  );
