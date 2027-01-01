@@ -436,7 +436,7 @@ export default function Exams({
   const [latestId, setLatestId] = useState("");
   const historyContentOrder = useMemo(
     () =>
-      history?.toSorted((a, b) => {
+      history?.slice().sort((a, b) => {
         const rank = (h: BatchSummary) =>
           h.id === latestId
             ? 0
