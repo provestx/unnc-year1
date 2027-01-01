@@ -1,3 +1,4 @@
+import { appendVisualGuide, guidedSource, replyGuide } from "./model-reply-guide";
 import { RECALL_OUTPUT_LIMIT } from "./model-thinking";
 import { validateTranscription, validateScanDraft } from "./intake/scan-draft";
 import { z } from "zod";
@@ -108,7 +109,7 @@ export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
   execution: Omit<
     ModelExecutionOptions,
-    "validateOutput" | "revalidate" | "isScanBatch" | "cachePurpose"
+    "validateOutput" | "revalidate" | "isScanBatch" | "isImageUpload" | "cachePurpose"
   >;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
@@ -302,6 +303,11 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (!parsed.success) throw new IntakeError("INVALID_INPUT");
   return parsed.data;
 }
+function intakeGuide(input: Pick<DraftInput, "generationIntent" | "generateExercises">) {
+  return input.generationIntent === "recall_questions" ? "questions" :
+    input.generateExercises === false ? "materialOnly" : "material";
+}
+
 // Serialize only schema-parsed records. Array order is semantic (pages,
 // question IDs and answers), so do not recursively sort or deduplicate data.
 // Keep volatile identities at the tail, also in the batch byte estimator.
@@ -442,6 +448,17 @@ function bridge(
       return context.resolved.image || context.resolved.images
         ? "intake_visual"
         : "intake_text";
+    },
+    isImageUpload(prepared) {
+      const context = contextFor(prepared);
+      return (
+        context.kind === "intake" &&
+        !!(context.resolved.image || context.resolved.derivedStill) &&
+        context.input.document?.sourceUnit === "image" &&
+        !context.input.archivedOcrRevisionId &&
+        !context.input.generationIntent &&
+        !context.input.visualBatch
+      );
     },
     isScanBatch(prepared) {
       const context = contextFor(prepared);
@@ -871,7 +888,19 @@ function bridge(
           const plain = candidateTemplate === plainTemplate && plainSource;
           const source =
             plain || (transcription ? scanSource! : requestInput.source);
-          const sources = [source];
+          const guide = replyGuide(
+            plain ? "plain" : transcription ? "scan" :
+            resolved.image || resolved.derivedStill ? "image" :
+            resolved.images ? "pages" : intakeGuide(input),
+          );
+          const original = source.text!;
+          const guided = imageRequest && !transcription
+            ? appendVisualGuide(original, guide)
+            : guidedSource(original, guide, options.maxDomainBytes);
+          const sources = [{ ...source, text: guided }];
+          // Preparation can exceed the wire limit after JSON escaping. Try
+          // the existing source locally before any reservation or transport.
+          if (guided !== original) sources.push({ ...source, text: original });
           if (previousText !== null) {
             const text = transcription
               ? bounded({
@@ -1213,12 +1242,17 @@ function bridge(
           !input.understanding;
         // Serialize legacy bodies lazily. They can exceed the byte cap even
         // when the current body fits and matches a completed receipt.
-        const currentText = () => prompt;
+        const currentText = () => guidedSource(
+          prompt,
+          replyGuide(understanding ? (understanding.checkPrompt ? "check" : "explain") :
+            guided ? "guided" : "grade"),
+          options.maxDomainBytes,
+        );
         const texts =
           previous === null
-            ? [options.syntheticLegacyLearning ? legacyText : currentText]
-            : [currentText, sourceFirstText, legacyText];
-        // Never change the body of an ordinary grade. A stored tutoring job
+            ? options.syntheticLegacyLearning ? [legacyText] : [currentText, () => prompt]
+            : [currentText, () => prompt, sourceFirstText, legacyText];
+        // Select a historical body only by hash. A stored tutoring job
         // may predate the dedicated system prompt: recover by its exact hash.
         const tutoring = input.understanding && options.templates.understanding;
         const templates =
@@ -1465,7 +1499,7 @@ export async function planIntakeTextBatches(
           templateId,
           purpose: "intake_draft",
           maxOutputTokens,
-          text: sourceText,
+          text: guidedSource(sourceText, replyGuide(intakeGuide(candidate)), registered.config.maxDomainBytes),
           originalSha256,
         },
         now,

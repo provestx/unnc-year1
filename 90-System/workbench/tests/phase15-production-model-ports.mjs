@@ -1818,6 +1818,7 @@ async function verifyDerivedImage(
       fetch: async (_url, init) => {
         sends++;
         const wire = JSON.parse(init.body);
+        assert.match(wire.messages[1].content[0].text, /Stop immediately after the final closing brace/);
         assert.equal(
           wire.messages[1].content[1].image_url.url,
           `data:${mediaType};base64,` + expectedStill,
@@ -1829,7 +1830,8 @@ async function verifyDerivedImage(
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: JSON.stringify({ visualPages, draft: value }),
+                content: JSON.stringify({ visualPages, draft: value }) +
+                  (mediaType === "image/png" ? "\n以上是图片识别结果。" : ""),
               },
             },
           ],
@@ -3535,6 +3537,7 @@ test("D1: large scanned PDF model request binds generated page hash and replays 
       fetch: async (_url, init) => {
         sends++;
         const wire = JSON.parse(init.body);
+        assert.match(wire.messages[1].content[0].text, /Stop immediately after the final closing brace/);
         assert.equal(
           wire.messages[1].content[1].image_url.url,
           `data:image/jpeg;base64,${preview.toString("base64")}`,

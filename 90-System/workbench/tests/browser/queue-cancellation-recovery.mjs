@@ -1371,3 +1371,85 @@ for (const applied of [false, true])
       }
     },
   );
+
+const failedImageRows = () =>
+  Array.from({ length: 9 }, (_, index) => ({
+    intakeId: index === 3 ? ids[0] : crypto.randomUUID(),
+    filename: "课程截图-" + index + ".png",
+    courseId: course,
+    courseName: "Synthetic course",
+    uploadedAt: "2026-10-28T00:00:00Z",
+    updatedAt: "2026-10-28T00:00:01Z",
+    generateExercises: true,
+    state: "failed",
+    stage: "recognize",
+    parseProgress: { parsedPages: 1, totalPages: 1 },
+    errorCode: "UNSAFE_OUTPUT",
+    materialVersionId: null,
+    reviewRequired: true,
+  }));
+
+test("phone image failure distinguishes upload from AI and removal stays in the current list", async () => {
+  const items = failedImageRows();
+  const v = await fixture({ items });
+  try {
+    await v.page.setViewportSize({ width: 390, height: 720 });
+    const card = v.row(0);
+    await card.getByText("图片已上传，AI 整理失败", { exact: true }).waitFor();
+    assert.doesNotMatch(await card.innerText(), /可能未识别到文字|继续读取/);
+    await card.getByRole("button", { name: "重新识别图片" }).waitFor();
+    const remove = card.getByRole("button", { name: "移除上传记录" });
+    await remove.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    const top = await v.page.evaluate(() => scrollY);
+    assert.ok(top > 500);
+    await remove.click();
+    await remove.waitFor({ state: "hidden" });
+    await v.page.waitForFunction(
+      () => !document.querySelector('[data-state="failed"] button:disabled'),
+    );
+    await v.page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => resolve(true)),
+          ),
+        ),
+    );
+    assert.ok(Math.abs((await v.page.evaluate(() => scrollY)) - top) < 120);
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(
+      v.state.requests.some((req) =>
+        req.path.endsWith("/failed-text-batch-retry"),
+      ),
+      false,
+    );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("image recognition retries once on request and requires review before saving", async () => {
+  const v = await fixture({ items: failedImageRows() });
+  try {
+    const requests = [];
+    await v.page.route("**/intake/enqueue", (route) => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: status(ids[0], { ...v.state, processing: true }),
+      });
+    });
+    assert.equal(requests.length, 0);
+    await v.row(0).getByRole("button", { name: "重新识别图片" }).click();
+    await v.page.getByText(/图片已加入识别队列/).waitFor();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].intakeId, ids[0]);
+    assert.deepEqual(requests[0].autoProcess, {
+      courseId: course,
+      generateExercises: true,
+      reviewBeforeArchive: true,
+    });
+  } finally {
+    await v.context.close();
+  }
+});

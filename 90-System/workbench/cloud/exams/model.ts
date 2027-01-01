@@ -1,3 +1,4 @@
+import { guidedSource, replyGuide } from "../model-reply-guide";
 import {
   createModelExecutor,
   consumeSettledIntakeFailure,
@@ -80,23 +81,56 @@ export async function executeExam(
     ),
   );
   const luna = provider === "openai" ? reviewedLunaPricing(authority) : null;
-  const request = await prepareModelRequest(authority, {
-    actor,
-    purpose: "intake_draft",
-    templateId: work.templateId,
-    operationId: attempt.operation,
-    attemptId: attempt.id,
-    resource: { kind: "intake", id: batch.id },
-    source: {
-      kind: "text",
-      text: work.source,
-      originalSha256: await requestHash(batch.sources.map((s) => s.digest)),
-    },
-    maxOutputTokens: translating
-      ? Math.min(8192, Math.max(512, work.source.length * 2))
-      : 8192,
-  });
   const store = new D1BudgetStateStore(db);
+  const prior = await store.read(
+    "execution." + owner + "." + attempt.operation,
+  );
+  const originalSha256 = await requestHash(batch.sources.map((s) => s.digest));
+  const prepare = (text: string) =>
+    prepareModelRequest(authority, {
+      actor,
+      purpose: "intake_draft",
+      templateId: work.templateId,
+      operationId: attempt.operation,
+      attemptId: attempt.id,
+      resource: { kind: "intake", id: batch.id },
+      source: {
+        kind: "text",
+        text,
+        originalSha256,
+      },
+      maxOutputTokens: translating
+        ? Math.min(8192, Math.max(512, work.source.length * 2))
+        : 8192,
+    });
+  const task = work.templateId;
+  if (
+    task !== "exam-language-v1" &&
+    task !== "exam-plan-v1" &&
+    task !== "exam-unit-v1" &&
+    task !== "exam-notes-v2"
+  )
+    return deny();
+  const guided = guidedSource(work.source, replyGuide(task));
+  // Only fall back before dispatch, when JSON encoding pushes the full
+  // envelope over the provider limit. A previous operation still needs its hash.
+  let request = await prepare(guided).catch((error) => {
+    if (
+      guided !== work.source &&
+      error instanceof IntakeError &&
+      error.failureReason === "request_bytes"
+    )
+      return prepare(work.source);
+    throw error;
+  });
+  if (prior !== null) {
+    const recorded = parseStrictModelJson(prior, 600000, false, 12);
+    if (recorded.requestHash !== request.requestHash) {
+      request = await prepare(work.source);
+      if (recorded.requestHash !== request.requestHash)
+        throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+    }
+  }
   const guard = new RuntimePlatformBudgetGuard({
     store,
     externalAccounting: true,

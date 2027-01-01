@@ -18,6 +18,7 @@ import { unparsedGradeOutput } from "../lib/learning/raw-model-format";
 import {
   parseStrictModelJson,
   parseIntakeModelJson,
+  parseUploadedImageJson,
   parseScanBatchJson,
   parsePlainScan,
   parseGradeModelJson,
@@ -197,6 +198,7 @@ export type ModelExecutionOptions = {
     actor: RequestState["actor"],
     signal?: AbortSignal,
   ): Promise<void>;
+  isImageUpload?(request: PreparedModelRequest): boolean;
   isScanBatch?(request: PreparedModelRequest): boolean;
   // Optional domain-specific cleanup before strict decoding. The capture,
   // its hash and the provider usage always refer to the original response.
@@ -839,6 +841,8 @@ function executor(
       const parseContent = (content: string) => {
         if (state.purpose === "intake_draft" && state.plainScan)
           return parsePlainScan(content);
+        if (state.purpose === "intake_draft" && options.isImageUpload?.(request))
+          return parseUploadedImageJson(content);
         if (state.purpose === "intake_draft")
           return options.isScanBatch?.(request)
             ? parseScanBatchJson(content)

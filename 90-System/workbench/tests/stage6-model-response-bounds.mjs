@@ -31,6 +31,7 @@ await build({
 const {
   parseStrictModelJson,
   parseIntakeModelJson,
+  parseUploadedImageJson,
   parseScanBatchJson,
   INTAKE_MODEL_JSON_MAX_BYTES,
   parseGradeModelJson,
@@ -771,4 +772,29 @@ test("JSON-control collisions are repaired only for known commands inside delimi
   assert.throws(() => parseIntakeModelJson(String.raw`{"v":"$\guess{x}$"}`), {
     code: "UNSAFE_OUTPUT",
   });
+});
+
+test("image uploads ignore only short, unstructured suffixes after one complete object", () => {
+  const result = {
+    visualPages: [{ text: 'quote " and } stay in OCR' }],
+    draft: {},
+  };
+  const raw = JSON.stringify(result);
+  for (const note of ["以上是图片内容。", "Done!", "```"]) {
+    assert.deepEqual(parseUploadedImageJson(raw + "\n" + note), result);
+    assert.throws(() => parseIntakeModelJson(raw + "\n" + note), unsafe);
+  }
+  for (const value of [
+    raw + raw,
+    raw + "[]",
+    raw + "null",
+    raw + "1",
+    raw + "<script>",
+    raw + "x".repeat(257),
+    raw.slice(0, -1),
+    "prefix" + raw,
+    '{"draft":1,"draft":2} Done',
+    raw + ' "another value"',
+  ])
+    assert.throws(() => parseUploadedImageJson(value), unsafe);
 });

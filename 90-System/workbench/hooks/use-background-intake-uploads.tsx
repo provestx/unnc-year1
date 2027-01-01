@@ -231,7 +231,7 @@ function stored(accountId: string): Snapshot {
                   : e.intakeId
                     ? e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
-                      : "上传已接收，可在处理队列查看当前结果。"
+                      : "上传成功，可在处理队列查看进度。"
                     : e.phase === "preparing" ||
                         (e.phase === "interrupted" &&
                           e.outcomeUnconfirmed === false)
@@ -325,7 +325,7 @@ class BackgroundIntakeStore {
   private running = new Set<string>();
   private waiting = new Set<string>();
   private resumeFlags = new Map<string, boolean>();
-  private lane: string | null = null;
+
   private confirmationReads = new Map<string, () => Promise<IntakeStatus>>();
   private checkingConfirmations = new Map<string, symbol>();
   private confirmationAttempts = new Map<string, ConfirmationInput>();
@@ -437,7 +437,7 @@ class BackgroundIntakeStore {
     this.running.clear();
     this.waiting.clear();
     this.resumeFlags.clear();
-    this.lane = null;
+
     this.checkingConfirmations.clear();
     this.confirmationReads.clear();
     this.confirmationAttempts.clear();
@@ -549,17 +549,29 @@ class BackgroundIntakeStore {
     void this.send(localId);
     return localId;
   };
+  // Let a small file pass a slow transfer, but never run two PDF renderers
+  // or multipart uploads together on a phone.
+  private canStart(file: File) {
+    if (this.running.size >= 2) return false;
+    const heavy = (value: File) =>
+      requiresLargeUpload(value) || /\.pdf$/i.test(value.name);
+    if (!heavy(file)) return true;
+    for (const id of this.running) {
+      const active = this.files.get(id);
+      if (active && heavy(active)) return false;
+    }
+    return true;
+  }
   private pump() {
-    if (this.lane || !this.scope) return;
-    const next = this.snapshot.entries.find(
-      (entry) =>
-        this.waiting.has(entry.localId) && this.files.has(entry.localId),
-    );
-    if (!next) return;
-    this.waiting.delete(next.localId);
-    const resume = this.resumeFlags.get(next.localId) === true;
-    this.resumeFlags.delete(next.localId);
-    void this.send(next.localId, resume);
+    if (!this.scope) return;
+    for (const entry of this.snapshot.entries) {
+      if (this.running.size >= 2) break;
+      const id = entry.localId;
+      if (!this.waiting.has(id)) continue;
+      const file = this.files.get(id);
+      if (file && this.canStart(file))
+        void this.send(id, this.resumeFlags.get(id) === true);
+    }
   }
   private async send(localId: string, restartRestored = false) {
     if (this.running.has(localId) || !this.scope) return;
@@ -567,24 +579,18 @@ class BackgroundIntakeStore {
       entry = this.get(localId);
     if (!file || !entry || (entry.intakeId && !entry.continuationPending))
       return;
-    if (this.lane && this.lane !== localId) {
+    if (!this.canStart(file)) {
       this.waiting.add(localId);
       this.resumeFlags.set(localId, restartRestored);
-      const ahead = this.snapshot.entries.filter(
-        (item) =>
-          item.localId !== localId &&
-          (item.localId === this.lane || this.waiting.has(item.localId)),
-      ).length;
       this.update(localId, {
         phase: "preparing",
         hasFile: true,
-        message: `排队等待上传，前面还有 ${Math.max(ahead, 1)} 个文件。`,
+        message: "正在排队，稍后会自动上传。",
       });
       return;
     }
     this.waiting.delete(localId);
     this.resumeFlags.delete(localId);
-    this.lane = localId;
     this.running.add(localId);
     const epoch = this.generation,
       signal = this.scope.signal;
@@ -707,7 +713,7 @@ class BackgroundIntakeStore {
             intakeId,
             outcomeUnconfirmed: false,
             phase: "accepted",
-            message: "上传已接收，可在处理队列查看当前结果。",
+            message: "上传成功，可在处理队列查看进度。",
           });
         } else {
           const prepared =
@@ -774,7 +780,7 @@ class BackgroundIntakeStore {
             phase: continuationPending ? "uploading" : "accepted",
             message: continuationPending
               ? "原件已接收，正在继续处理扫描页…"
-              : "上传已接收，可在处理队列查看当前结果。",
+              : "上传成功，可在处理队列查看进度。",
           });
         }
       }
@@ -805,7 +811,7 @@ class BackgroundIntakeStore {
               : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
             : originalOnly && /\.(?:png|jpe?g)$/i.test(file.name)
               ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
-              : "上传已接收，可在处理队列查看当前结果。",
+              : "上传成功，可在处理队列查看进度。",
       });
       this.publishUploadReceived(entry, status.intakeId);
     } catch (failure) {
@@ -851,9 +857,10 @@ class BackgroundIntakeStore {
           state: fileRejected ? "rejected" : "failed",
         });
     } finally {
-      this.running.delete(localId);
-      if (this.lane === localId) this.lane = null;
-      if (this.current(epoch)) this.pump();
+      if (this.current(epoch)) {
+        this.running.delete(localId);
+        this.pump();
+      }
     }
   }
   private async continueVisualPages(
@@ -1266,7 +1273,7 @@ class BackgroundIntakeStore {
         phase: "accepted" as const,
         outcomeUnconfirmed: false,
         acknowledged: true,
-        message: "上传已接收，可在处理队列查看当前结果。",
+        message: "上传成功，可在处理队列查看进度。",
       };
     });
     if (entries.every((entry, i) => entry === this.snapshot.entries[i])) return;
@@ -1278,6 +1285,8 @@ class BackgroundIntakeStore {
   };
   remove = (localId: string) => {
     if (this.running.has(localId)) return;
+    this.waiting.delete(localId);
+    this.resumeFlags.delete(localId);
     this.files.delete(localId);
     this.prepared.delete(localId);
     if (this.trackedLocalId === localId) {

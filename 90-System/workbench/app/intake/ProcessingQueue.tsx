@@ -138,8 +138,20 @@ const visualRecognitionStopped = (item: UploadQueueItem) =>
   (item.failureDiagnostic === "model_not_sent" ||
     item.errorCode === "UNSAFE_OUTPUT") &&
   item.recognitionProgress?.kind === "visual";
+const failedImageResult = (item: UploadQueueItem) =>
+  item.state === "failed" &&
+  item.stage === "recognize" &&
+  item.errorCode === "UNSAFE_OUTPUT" &&
+  !item.recognitionProgress &&
+  /\.(?:png|jpe?g)$/i.test(item.filename);
+
 function continueParseError(item: UploadQueueItem, failure: unknown) {
   const code = failure instanceof IntakeClientError ? failure.code : null;
+  if (failedImageResult(item)) {
+    if (code === "RECLAIMED") return "原图已过期，请重新上传。";
+    if (code === "REVISION_CONFLICT") return "图片状态已变化，请刷新进度。";
+    return "暂时无法确认是否已开始识别，请先刷新进度。";
+  }
   const resume = Boolean(item.parseProgress);
   if (code === "RECLAIMED")
     return resume
@@ -1208,10 +1220,13 @@ export function ProcessingQueue({
         autoProcess: {
           courseId: item.courseId,
           generateExercises: item.generateExercises,
+          ...(failedImageResult(item) ? { reviewBeforeArchive: true as const } : {}),
         },
       });
       setNotice(
-        item.parseProgress
+        failedImageResult(item)
+          ? `图片已加入识别队列：${item.filename}`
+          : item.parseProgress
           ? `已继续读取：${item.filename}`
           : `已重新处理：${item.filename}`,
       );
@@ -1697,12 +1712,14 @@ export function ProcessingQueue({
   // A row changes groups after confirmation. Restore keyboard focus only
   // when its control disappeared, never after the user moved elsewhere.
   const lastRow = useRef<string | null>(null);
+  const lastGroup = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const root = queueRoot.current;
     if (!root) return;
     const track = (event: FocusEvent) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      lastGroup.current = target.closest<HTMLElement>("[data-group]");
       lastRow.current =
         target.closest<HTMLElement>("[data-guide-intake]")?.dataset
           .guideIntake ??
@@ -1728,7 +1745,27 @@ export function ProcessingQueue({
       queueRoot.current?.querySelectorAll<HTMLElement>("[data-guide-intake]") ??
         [],
     ).find((node) => node.dataset.guideIntake === lastRow.current);
+    // A cancelled card moves to history. Keep the reader in the current
+    // viewport, even when the server refresh finishes after they scroll.
+    const cancelled = items.some(
+      (item) => item.intakeId === lastRow.current && item.state === "cancelled",
+    );
     lastRow.current = null;
+    if (cancelled || (!row && lastGroup.current)) {
+      const group = lastGroup.current;
+      const visible = (node: HTMLElement) => {
+        const rect = node.getBoundingClientRect();
+        return rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight;
+      };
+      const nearby = Array.from(
+        (group?.isConnected ? group : queueRoot.current)
+          ?.querySelectorAll<HTMLElement>('[data-guide-intake]:not([data-state="cancelled"])') ?? [],
+      ).find(visible);
+      const summary = group?.querySelector<HTMLElement>("summary");
+      const next = nearby ?? (summary && visible(summary) ? summary : null);
+      next?.focus({ preventScroll: true });
+      return;
+    }
     const target = row?.getClientRects().length
       ? row
       : queueRoot.current?.querySelector<HTMLElement>(
@@ -2483,6 +2520,7 @@ export function ProcessingQueue({
                       batchBusy,
                     );
                     const archived = item.state === "archived";
+                    const imageFailed = failedImageResult(item);
                     const quickMenuItems = [
                       ...((archived && !isCompactArchived) ||
                       item.state === "needs_review"
@@ -2554,18 +2592,19 @@ export function ProcessingQueue({
                               ? "正在处理这条资料，请稍候"
                               : undefined
                           }
+                          variant={imageFailed ? "outline" : "default"}
                           onClick={() => void continueParse(item)}
                         >
                           <ControlIcon icon={RefreshCw} />
                           <ActionPendingLabel
                             pending={rowBusy[item.intakeId] === "resume"}
                             pendingLabel={
-                              item.parseProgress
+                              imageFailed ? "正在提交识别请求…" : item.parseProgress
                                 ? "正在继续读取…"
                                 : "正在重新处理…"
                             }
                           >
-                            {item.parseProgress ? "继续读取" : "重新处理"}
+                            {imageFailed ? "重新识别图片" : item.parseProgress ? "继续读取" : "重新处理"}
                           </ActionPendingLabel>
                         </Button>
                       );
@@ -2630,7 +2669,7 @@ export function ProcessingQueue({
                                     aria-hidden="true"
                                   />
                                 )}
-                                {item.state === "failed" &&
+                                {imageFailed ? "图片已上传，AI 整理失败" : item.state === "failed" &&
                                 item.errorCode === "RECLAIMED"
                                   ? "暂存已结束"
                                   : item.state === "archived"
@@ -2699,7 +2738,7 @@ export function ProcessingQueue({
                               <p className="processing-item-note">
                                 已完成 {item.recognitionProgress.completed}/
                                 {item.recognitionProgress.total}{" "}
-                                部分，已保留识别结果。
+                                部分。{item.recognitionProgress.completed > 0 && "已保留识别结果。"}
                                 {item.errorCode === "UNSAFE_OUTPUT" &&
                                   item.recognitionProgress.kind === "visual" &&
                                   "模型返回的内容未通过检查，重新读取原件无法修复此问题。"}
@@ -2740,6 +2779,8 @@ export function ProcessingQueue({
                                                   ? item.errorCode ===
                                                     "RECLAIMED"
                                                     ? "文件已过保留期，系统已停止处理，原件可能已删除。如需继续，请重新选择文件上传。"
+                                                    : imageFailed
+                                                      ? "原图还在，无需重新上传。再次识别会调用 AI，结果由你确认后再保存。"
                                                     : item.failureDiagnostic
                                                       ? describeIntakeFailure(
                                                           item.failureDiagnostic,
@@ -2751,7 +2792,7 @@ export function ProcessingQueue({
                                                         ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
                                                         : item.errorCode ===
                                                             "UNSAFE_OUTPUT"
-                                                          ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
+                                                          ? "文件已上传，但 AI 没能生成可用的整理结果。"
                                                           : "没能完成处理。请点击“查看处理状态”，检查已保留的内容。"
                                                   : "请查看处理结果。"))}
                               </p>
@@ -2847,7 +2888,7 @@ export function ProcessingQueue({
                                     </ActionPendingLabel>
                                   </Button>
                                 )}
-                              {item.recognitionProgress?.kind !== "visual" &&
+                              {!imageFailed && item.recognitionProgress?.kind !== "visual" &&
                               (!item.parseProgress ||
                                 item.recognitionProgress?.kind === "text" ||
                                 item.stage === "recognize") &&
@@ -2903,7 +2944,7 @@ export function ProcessingQueue({
                                       ? item.generateExercises
                                         ? "查看结果"
                                         : "查看原件"
-                                      : "查看处理状态"}
+                                      : imageFailed ? "查看详情" : "查看处理状态"}
                                   </Button>
                                 )}
                               {!background.entries.some(
