@@ -804,7 +804,7 @@ try {
   );
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.match(
-    await page.locator(".report-status").innerText(),
+    await page.locator(".report-session-reference code").textContent(),
     new RegExp(sessionId),
   );
   for (const width of [375, 390, 1280]) {

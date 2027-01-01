@@ -97,6 +97,7 @@ type Props = {
   gradeRequestPending?: boolean;
   gradeOperationId?: string | null;
   recovery?: {
+    blocked?: string;
     kind: "answer" | "grade";
     busy: boolean;
     notice: string;
@@ -1425,7 +1426,9 @@ export function RecallAnswerPage(props: Props) {
             )}
         </span>
         {props.recovery?.kind === "grade" ? (
-          <span role="status">系统正在查询本次批改…</span>
+          <span role="status">
+            {props.recovery.blocked || "系统正在查询本次批改…"}
+          </span>
         ) : props.recovery ? (
           <button
             type="button"
@@ -1496,7 +1499,9 @@ export function RecallAnswerPage(props: Props) {
           (!dirty.length && !saving && blocked)) && (
           <span className="recall-action-notice" role="status">
             {props.recovery?.kind === "grade"
-              ? props.recovery.notice || "系统会自动查询，不会重复提交。"
+              ? props.recovery.blocked
+                ? "未重复提交批改。"
+                : props.recovery.notice || "系统会自动查询，不会重复提交。"
               : props.conflict
                 ? "保存失败，输入仍保留，请先核对练习记录。"
                 : props.pending

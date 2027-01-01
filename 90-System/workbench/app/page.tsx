@@ -3523,7 +3523,9 @@ function WorkbenchContent() {
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
                     learningOpen &&
-                    !["admin", "monitor", "sync", "exams"].includes(view) && (
+                    !["admin", "monitor", "sync", "exams", "history"].includes(
+                      view,
+                    ) && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}

@@ -79,6 +79,7 @@ import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-qu
 import {
   canUsePrivateLearning,
   LearningClientError,
+  LearningIdentityMismatchError,
   ConfirmedUnsentGrade,
   createLearningClient,
   LearningMutationQueue,
@@ -582,6 +583,18 @@ function BoundPrivateLearningPanel({
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
   const resumeReadNeeded = useRef(false);
+  const resumeInFlight = useRef(false);
+  const [blockedGrade, setBlockedGrade] = useState("");
+  const denied = (failure: unknown) =>
+    failure instanceof LearningIdentityMismatchError ||
+    (failure instanceof LearningClientError &&
+      [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "SOURCE_UNAVAILABLE",
+      ].includes(failure.code)) ||
+    (failure instanceof Error && failure.name === "PrivateReadScopeError");
   const [resumeReading, setResumeReading] = useState(false);
   const [resumeReadFailed, setResumeReadFailed] = useState("");
   const [resumeRetry, setResumeRetry] = useState(0);
@@ -862,6 +875,7 @@ function BoundPrivateLearningPanel({
     )
       return;
     resumeReadNeeded.current = false;
+    resumeInFlight.current = true;
     const controller = new AbortController();
     let current = true;
     const timeout = setTimeout(() => {
@@ -895,6 +909,10 @@ function BoundPrivateLearningPanel({
             );
           })
         ) {
+          if (pendingGrade)
+            setBlockedGrade(
+              "作答版本或原资料已变化，系统已停止自动续接，当前输入仍保留。",
+            );
           setResumeReadFailed(session.sessionId);
           return;
         }
@@ -905,7 +923,7 @@ function BoundPrivateLearningPanel({
             value.job?.operationId !== scope.queue.pendingOperationId ||
             !scope.queue.releasePending()
           ) {
-            setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+            setNotice("系统正在查找原批改记录，不会重复提交。");
             return;
           }
           setPending(false);
@@ -917,15 +935,21 @@ function BoundPrivateLearningPanel({
         setSessionRead({ sessionId: value.sessionId, state: "ready" });
         if (value.revision !== session.revision) setSession(value);
       })
-      .catch(() => {
+      .catch((failure) => {
         if (current && !controller.signal.aborted) {
+          if (pendingGrade && denied(failure))
+            setBlockedGrade("本次练习已无法访问，系统已停止查询。");
           setResumeReading(false);
           setResumeReadFailed(session.sessionId);
         }
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (current) resumeInFlight.current = false;
+      });
     return () => {
       current = false;
+      resumeInFlight.current = false;
       clearTimeout(timeout);
       controller.abort();
       setResumeReading(false);
@@ -940,12 +964,16 @@ function BoundPrivateLearningPanel({
     practiceSessionId,
     resumeRetry,
   ]);
+  useEffect(() => {
+    setBlockedGrade("");
+  }, [accountId, csrfToken, session?.sessionId, gradeOperationId]);
   // A lost grade response may have committed. Reuse the existing guarded
   // session GET; only a matching operation may release the pending editor.
   useEffect(() => {
     if (
       !pending ||
       operationRoute !== "grade" ||
+      blockedGrade ||
       conflict ||
       suspended ||
       !session ||
@@ -954,11 +982,28 @@ function BoundPrivateLearningPanel({
       return;
     const scope = scopeRef.current;
     if (!scope || scope.queue.pendingSessionId !== session.sessionId) return;
+    const expected = scope.queue.pendingOperationId;
+    const until = Date.now() + 180000;
     let delay = 1200;
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       clearTimeout(timer);
       if (
+        scope.queue.pendingOperationId !== expected ||
+        scopeRef.current !== scope ||
+        scope.controller.signal.aborted
+      )
+        return;
+      if (Date.now() >= until) {
+        setBlockedGrade(
+          "系统暂未找到这次提交的记录。为避免重复扣题，已停止重发。",
+        );
+        return;
+      }
+      if (
+        !resumeInFlight.current &&
+        !resumeReadNeeded.current &&
+        !privatePracticeBlocked() &&
         !scope.controller.signal.aborted &&
         scopeRef.current === scope &&
         !document.hidden &&
@@ -978,7 +1023,18 @@ function BoundPrivateLearningPanel({
       clearTimeout(timer);
       window.removeEventListener("online", check);
     };
-  }, [pending, operationRoute, conflict, suspended, session, busy]);
+  }, [
+    pending,
+    operationRoute,
+    conflict,
+    suspended,
+    session,
+    busy,
+    blockedGrade,
+    gradeOperationId,
+    accountId,
+    csrfToken,
+  ]);
   // Completion makes the report entry visible without replacing the editor or
   // submitting another grade. Reads are serialized, bounded and paused offscreen.
   useEffect(() => {
@@ -1056,10 +1112,14 @@ function BoundPrivateLearningPanel({
           return;
         }
         schedule();
-      } catch {
+      } catch (failure) {
         if (!active || scope.controller.signal.aborted) return;
+        if (denied(failure)) {
+          setNotice("当前账号无法访问本次练习，已停止自动更新。");
+          return;
+        }
         if (++failures < 3) schedule();
-        else setNotice("批改状态暂未读取，请点击“查看上次批改状态”重试核对。");
+        else setNotice("连接中断，暂时无法获取批改进度。");
       } finally {
         statusRead.current = null;
       }
@@ -1118,7 +1178,7 @@ function BoundPrivateLearningPanel({
         if (!current) {
           // A different job (including an earlier successful one) is not a
           // receipt. Keep the exact request and its uncertain status visible.
-          setNotice("已查询，暂未找到本次批改记录。没有重新发送批改。");
+          setNotice("系统正在查找原批改记录，不会重复提交。");
           return;
         }
         setPending(scope.queue.hasPending);
@@ -1629,6 +1689,7 @@ function BoundPrivateLearningPanel({
     history.some(
       (entry) =>
         entry.state === "active" &&
+        entry.summary?.sourceAvailable !== false &&
         ["queued", "grading", "unknown"].includes(entry.summary?.status ?? ""),
     );
   const syncRecords = useEffectEvent(async () => {
@@ -1663,15 +1724,18 @@ function BoundPrivateLearningPanel({
       setHistory((previous) =>
         previous.map((entry) => {
           const next = updates.get(entry.sessionId);
-          return next &&
-            next.state === entry.state &&
-            next.updatedAt >= entry.updatedAt
-            ? next
-            : entry;
+          return next && next.updatedAt >= entry.updatedAt ? next : entry;
         }),
       );
-    } catch {
-      /* Keep the last verified list. Reconnect and foreground resume also retry. */
+    } catch (failure) {
+      if (current() && denied(failure)) {
+        setHistory([]);
+        setRetainedOlder(null);
+        setHistoryCard(null);
+        setHistoryState("failed");
+        setHistoryError("当前账号无法读取这些练习，已停止自动更新。");
+      }
+      /* Keep the last verified list only for transient failures. */
     }
   });
   useEffect(() => {
@@ -1844,6 +1908,7 @@ function BoundPrivateLearningPanel({
           (operationRoute === "grade" || operationRoute === "answer")
             ? {
                 kind: operationRoute,
+                blocked: operationRoute === "grade" ? blockedGrade : undefined,
                 busy: busy || resumeReading,
                 notice,
                 confirm: () => void mutate(),

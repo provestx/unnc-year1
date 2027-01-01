@@ -171,10 +171,7 @@ test("failed parse notes name read pages instead of a generic unavailable code",
     /重新处理/,
   );
   assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
-  assert.match(
-    describeIntakeFailure("parser_engine"),
-    /页面渲染服务暂时不可用/,
-  );
+  assert.match(describeIntakeFailure("parser_engine"), /暂时无法生成页面图片/);
   assert.match(describeIntakeFailure("parser_engine"), /继续读取/);
   assert.match(
     describeIntakeFailure(
@@ -184,7 +181,10 @@ test("failed parse notes name read pages instead of a generic unavailable code",
     ),
     /已保存 21\/108 页图像/,
   );
-  assert.match(describeIntakeFailure("persist_payload"), /单次写入上限/);
+  assert.match(
+    describeIntakeFailure("persist_payload"),
+    /一次要保存的内容太多/,
+  );
 });
 
 test("failed queue notes name saved parse pages instead of hiding them", () => {
