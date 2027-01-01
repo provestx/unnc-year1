@@ -1,3 +1,4 @@
+import { runCancellationCleanup } from "./cancel-cleanup";
 import { OcrStepError } from "./ocr-diagnostics";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { measureIntake, queueResponseTiming } from "./timing";
@@ -2464,6 +2465,7 @@ export class IntakeService implements IntakePort {
     query: { cursor?: string; limit?: number } = {},
     includeTextProgress = false,
     includeUploadReceipts = false,
+    includeCancelRevision = false,
   ): Promise<UploadQueuePage> {
     const owner = account(principal);
     const input = uploadQueueQuerySchema.safeParse(query);
@@ -2561,6 +2563,23 @@ export class IntakeService implements IntakePort {
     );
     // The upload and its automatic intent were committed atomically. A later
     // /enqueue replaces this ID with its own, which is never an upload receipt.
+    // Inline only the revision of a currently cancellable owned row.
+    // Completed drafts still require the detailed status/review path.
+    if (includeCancelRevision)
+      items.forEach((item, i) => {
+        const { status } = pageRows[i];
+        if (
+          !item.materialVersionId &&
+          status.state !== "committed" &&
+          status.state !== "cancelled" &&
+          !(
+            status.state === "awaiting_confirmation" &&
+            status.draft &&
+            status.modelJob?.state === "complete"
+          )
+        )
+          item.cancelRevision = status.revision;
+      });
     if (includeUploadReceipts)
       items.forEach((item, i) => {
         const intent = pageRows[i].autoProcess;
@@ -7631,20 +7650,18 @@ export class IntakeService implements IntakePort {
     next.workDeadline = null;
     return next;
   }
-  private async settleCancelled(intakeId: string): Promise<void> {
+  private async settleCancelled(ownerId: string, intakeId: string): Promise<void> {
     this.controllers.get(intakeId)?.abort();
     await clearAutomaticTaskStall(this.options.repository.db, intakeId);
-    const record = await this.options.repository.load(intakeId);
-    if (!record) return;
-    try {
+    // The cancellation and receipt are durable. Reclaim only eligible
+    // temporary objects, without keeping the user waiting for R2.
+    await runCancellationCleanup(async () => {
       await this.reclaim(false, {
-        ownerId: record.ownerId,
-        intakeId: record.status.intakeId,
+        ownerId,
+        intakeId,
         objectLimit: RECLAIM_ON_DEMAND_OBJECT_LIMIT,
       });
-    } catch {
-      /* Indexed visual rows stay retryable via scheduled and on-demand reclaim. */
-    }
+    });
   }
   private async completeCancel(
     principal: TrustedPrincipal,
@@ -7657,7 +7674,7 @@ export class IntakeService implements IntakePort {
     for (let attempt = 0; attempt < 4; attempt++) {
       if (attempt > 0) previous = await this.own(principal, input.intakeId);
       if (previous.status.state === "cancelled") {
-        await this.settleCancelled(input.intakeId);
+        await this.settleCancelled(owner, input.intakeId);
         return clone(this.statusSnapshot(previous));
       }
       if (["reclaim_pending", "reclaimed"].includes(previous.status.state)) {
@@ -7711,13 +7728,13 @@ export class IntakeService implements IntakePort {
           this.op(owner, routes.cancel, input.operationId, hash, next.status),
         )
       ) {
-        await this.settleCancelled(input.intakeId);
+        await this.settleCancelled(owner, input.intakeId);
         return clone(next.status);
       }
     }
     previous = await this.own(principal, input.intakeId);
     if (previous.status.state === "cancelled") {
-      await this.settleCancelled(input.intakeId);
+      await this.settleCancelled(owner, input.intakeId);
       return clone(this.statusSnapshot(previous));
     }
     if (

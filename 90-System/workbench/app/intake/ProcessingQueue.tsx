@@ -107,6 +107,12 @@ import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
 
+const cancelMessage = (remove: boolean, stoppedRetention: boolean) =>
+  remove
+    ? stoppedRetention
+      ? "移出这条已停止的记录。不会重新识别或扣额；超过暂存期的文件可能已经回收。确认移除？"
+      : "移除将停止这条待处理记录，并清除未保存的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
+    : "取消将清除这份资料未保存的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？";
 const labels: Record<UploadQueueItem["state"], string> = {
   queued: "排队中",
   processing: "处理中",
@@ -445,6 +451,9 @@ export function ProcessingQueue({
     : undefined;
   // Only this mounted queue's validated GET can link a lost response to a
   // local operation. Device and retained rows are for presentation only.
+  // Only attach revision evidence to the exact row object accepted during
+  // this mount. Retained/device rows and older Workers use the status path.
+  const cancelRevisions = useRef(new WeakMap<UploadQueueItem, string>());
   const [verifiedUploads, setVerifiedUploads] = useState<UploadQueueItem[]>([]);
   // A validated GET can beat the POST response. Link presentation only:
   // the uploader still owns acknowledgment, retries and continuation work.
@@ -740,10 +749,13 @@ export function ProcessingQueue({
           next = {
             ...next,
             items: next.items.map((item) => {
-              if (!item.uploadReceipt) return item;
-              verified.push(item);
+              if (!item.uploadReceipt && !item.cancelRevision) return item;
+              if (item.uploadReceipt) verified.push(item);
               const row = { ...item };
               delete row.uploadReceipt;
+              delete row.cancelRevision;
+              if (item.cancelRevision)
+                cancelRevisions.current.set(row, item.cancelRevision);
               return row;
             }),
           };
@@ -1217,6 +1229,7 @@ export function ProcessingQueue({
     intakeId: string,
     remove = false,
     verifyOnly = false,
+    row?: UploadQueueItem,
   ) => {
     const operationKey = `${journalAccount}:${intakeId}`;
     if (
@@ -1240,161 +1253,239 @@ export function ProcessingQueue({
     changeAttempt(intakeId, attempt);
     let posting = false;
     try {
-      const current = await client.status(intakeId);
-      if (!mounted.current || accountRef.current !== journalAccount) return;
-      if (current.state === "committed" || current.receipt?.materialVersionId) {
-        changeAttempt(intakeId, null);
-        setCancelErrors((previous) => ({
-          ...previous,
-          [intakeId]: "资料已保存到课程，请在资料管理中处理。",
-        }));
-      } else if (current.state === "cancelled") {
-        if (current.draft) throw new IntakeClientError("INVALID_RESPONSE");
-        changeAttempt(intakeId, null);
-        setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
-        if (review === intakeId) {
-          protectReview(false);
-          setReviewOpen(false);
-          setReview(null);
+      const revisionAtClick =
+        row &&
+        !verifyOnly &&
+        !hadPendingAttempt &&
+        !row.materialVersionId &&
+        row.intakeId === intakeId
+          ? cancelRevisions.current.get(row)
+          : undefined;
+      let clearingStoppedRecord = false;
+      if (revisionAtClick && row) {
+        if (
+          !window.confirm(cancelMessage(remove, row.errorCode === "RECLAIMED"))
+        ) {
+          changeAttempt(intakeId, null);
+          return;
         }
-        invalidateReads();
-        void refresh();
-      } else if (attempt.confirmed) {
-        changeAttempt(intakeId, null);
-        setCancelErrors((previous) => ({
-          ...previous,
-          [intakeId]: "原移除已确认，但记录随后发生变化，请查看最新状态。",
-        }));
-        void refresh();
-      } else if (verifyOnly) {
-        setCancelErrors((previous) => ({
-          ...previous,
-          [intakeId]: "移除结果尚未确认，可重试同一次操作。",
-        }));
+        clearingStoppedRecord = row.errorCode === "RECLAIMED";
+        attempt = {
+          intakeId,
+          remove,
+          input: {
+            contractVersion: "unnc-stage2-v1",
+            intakeId,
+            operationId: crypto.randomUUID(),
+            expectedRevision: revisionAtClick,
+          },
+        };
       } else {
-        const stoppedRetention = ["reclaim_pending", "reclaimed"].includes(
-          current.state,
-        );
-        if (
-          !attempt.input &&
-          ![
-            "staged",
-            "validating",
-            "parsing",
-            "awaiting_confirmation",
-            "failed",
-            "reclaim_pending",
-            "reclaimed",
-          ].includes(current.state)
-        ) {
-          changeAttempt(intakeId, null);
-          setCancelErrors((previous) => ({
-            ...previous,
-            [intakeId]: "当前状态不支持移除，请查看处理状态。",
-          }));
-          return;
-        }
-        if (
-          !attempt.input &&
-          !window.confirm(
-            attempt.remove
-              ? stoppedRetention
-                ? "移出这条已停止的记录。不会重新识别或扣额；超过暂存期的文件可能已经回收。确认移除？"
-                : "移除将停止这条待处理记录，并清除未保存的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
-              : "取消将清除这份资料未保存的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
-          )
-        ) {
-          changeAttempt(intakeId, null);
-          return;
-        }
-        const latest = attempt.input ? current : await client.status(intakeId);
+        const current = await client.status(intakeId);
         if (!mounted.current || accountRef.current !== journalAccount) return;
-        if (latest.state === "cancelled" && !latest.draft) {
-          changeAttempt(intakeId, null);
-          setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
-          invalidateReads();
-          void refresh();
-          return;
-        }
-        if (latest.state === "committed" || latest.receipt?.materialVersionId) {
+        if (
+          current.state === "committed" ||
+          current.receipt?.materialVersionId
+        ) {
           changeAttempt(intakeId, null);
           setCancelErrors((previous) => ({
             ...previous,
             [intakeId]: "资料已保存到课程，请在资料管理中处理。",
           }));
           return;
-        }
-        if (
-          !attempt.input &&
-          ((["staged", "validating", "parsing"].includes(latest.state) &&
-            ["failed", "awaiting_confirmation"].includes(current.state)) ||
-            (latest.state === "awaiting_confirmation" &&
-              latest.draft &&
-              latest.modelJob?.state === "complete"))
-        ) {
+        } else if (current.state === "cancelled") {
+          if (current.draft) throw new IntakeClientError("INVALID_RESPONSE");
+          changeAttempt(intakeId, null);
+          setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+          if (review === intakeId) {
+            protectReview(false);
+            setReviewOpen(false);
+            setReview(null);
+          }
+          invalidateReads();
+          void refresh();
+          return;
+        } else if (attempt.confirmed) {
           changeAttempt(intakeId, null);
           setCancelErrors((previous) => ({
             ...previous,
-            [intakeId]: "记录已变化，请查看最新状态并重新确认移除。",
+            [intakeId]: "原移除已确认，但记录随后发生变化，请查看最新状态。",
           }));
           void refresh();
           return;
-        }
-        attempt = {
-          intakeId,
-          remove: attempt.remove,
-          input: attempt.input ?? {
-            contractVersion: latest.contractVersion,
-            intakeId,
-            operationId: crypto.randomUUID(),
-            expectedRevision: latest.revision,
-          },
-        };
-        if (!changeAttempt(intakeId, attempt)) {
-          if (!hadPendingAttempt) changeAttempt(intakeId, null);
+        } else if (verifyOnly) {
           setCancelErrors((previous) => ({
             ...previous,
-            [intakeId]: "无法保存本次操作的恢复信息，请检查浏览器存储后重试。",
+            [intakeId]: "移除结果尚未确认，可重试同一次操作。",
           }));
           return;
+        } else {
+          const stoppedRetention = ["reclaim_pending", "reclaimed"].includes(
+            current.state,
+          );
+          if (
+            !attempt.input &&
+            ![
+              "staged",
+              "validating",
+              "parsing",
+              "awaiting_confirmation",
+              "failed",
+              "reclaim_pending",
+              "reclaimed",
+            ].includes(current.state)
+          ) {
+            changeAttempt(intakeId, null);
+            setCancelErrors((previous) => ({
+              ...previous,
+              [intakeId]: "当前状态不支持移除，请查看处理状态。",
+            }));
+            return;
+          }
+          if (
+            !attempt.input &&
+            !window.confirm(
+              cancelMessage(Boolean(attempt.remove), stoppedRetention),
+            )
+          ) {
+            changeAttempt(intakeId, null);
+            return;
+          }
+          const latest = attempt.input
+            ? current
+            : await client.status(intakeId);
+          if (!mounted.current || accountRef.current !== journalAccount) return;
+          if (latest.state === "cancelled" && !latest.draft) {
+            changeAttempt(intakeId, null);
+            setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+            invalidateReads();
+            void refresh();
+            return;
+          }
+          if (
+            latest.state === "committed" ||
+            latest.receipt?.materialVersionId
+          ) {
+            changeAttempt(intakeId, null);
+            setCancelErrors((previous) => ({
+              ...previous,
+              [intakeId]: "资料已保存到课程，请在资料管理中处理。",
+            }));
+            return;
+          }
+          if (
+            !attempt.input &&
+            ((["staged", "validating", "parsing"].includes(latest.state) &&
+              ["failed", "awaiting_confirmation"].includes(current.state)) ||
+              (latest.state === "awaiting_confirmation" &&
+                latest.draft &&
+                latest.modelJob?.state === "complete"))
+          ) {
+            changeAttempt(intakeId, null);
+            setCancelErrors((previous) => ({
+              ...previous,
+              [intakeId]: "记录已变化，请查看最新状态并重新确认移除。",
+            }));
+            void refresh();
+            return;
+          }
+          attempt = {
+            intakeId,
+            remove: attempt.remove,
+            input: attempt.input ?? {
+              contractVersion: latest.contractVersion,
+              intakeId,
+              operationId: crypto.randomUUID(),
+              expectedRevision: latest.revision,
+            },
+          };
+          clearingStoppedRecord = ["reclaim_pending", "reclaimed"].includes(
+            latest.state,
+          );
         }
-        const clearingStoppedRecord = ["reclaim_pending", "reclaimed"].includes(
-          latest.state,
-        );
-        posting = true;
-        const result = await client.cancel(attempt.input!);
-        posting = false;
-        if (!mounted.current || accountRef.current !== journalAccount) return;
-        const clearedStoppedRecord =
-          clearingStoppedRecord &&
-          ["reclaim_pending", "reclaimed", "cancelled"].includes(
-            result.state,
-          ) &&
-          !result.draft;
-        if (result.state !== "cancelled" && !clearedStoppedRecord)
-          throw new IntakeClientError("INVALID_RESPONSE");
-        attempt = { ...attempt, confirmed: true };
-        changeAttempt(intakeId, attempt);
-        const confirmed = await client.status(intakeId);
-        if (!mounted.current || accountRef.current !== journalAccount) return;
-        if (confirmed.state === "cancelled" && confirmed.draft)
-          throw new IntakeClientError("INVALID_RESPONSE");
+        if (!attempt.input) return;
+      }
+      if (!changeAttempt(intakeId, attempt)) {
+        if (!hadPendingAttempt) changeAttempt(intakeId, null);
+        setCancelErrors((previous) => ({
+          ...previous,
+          [intakeId]: "无法保存本次操作的恢复信息，请检查浏览器存储后重试。",
+        }));
+        return;
+      }
+
+      posting = true;
+      const result = await client.cancel(attempt.input!);
+      posting = false;
+      if (!mounted.current || accountRef.current !== journalAccount) return;
+      const clearedStoppedRecord =
+        clearingStoppedRecord &&
+        ["reclaim_pending", "reclaimed", "cancelled"].includes(result.state) &&
+        !result.draft;
+      if (result.state !== "cancelled" && !clearedStoppedRecord)
+        throw new IntakeClientError("INVALID_RESPONSE");
+      if (
+        revisionAtClick &&
+        !result.draft &&
+        !result.receipt?.materialVersionId
+      ) {
+        // The original POST returned a validated cancellation receipt.
+        // Do not wait on another status GET or a full list before updating.
+        invalidateReads();
         changeAttempt(intakeId, null);
-        if (review === intakeId && confirmed.state === "cancelled") {
+        setPage((previous) =>
+          previous
+            ? {
+                ...previous,
+                items: previous.items.map((entry) =>
+                  entry.intakeId === intakeId && !entry.materialVersionId
+                    ? {
+                        ...entry,
+                        state: "cancelled" as const,
+                        stage: null,
+                        errorCode: "CANCELLED",
+                        reviewRequired: false,
+                        reviewReasons: [],
+                      }
+                    : entry,
+                ),
+              }
+            : previous,
+        );
+        if (review === intakeId) {
           protectReview(false);
           setReviewOpen(false);
           setReview(null);
         }
         setNotice(
-          confirmed.state === "cancelled" || clearedStoppedRecord
-            ? clearedStoppedRecord
-              ? "已从待处理列表移出。不会重新识别或扣额。"
-              : "已移出待处理列表。原件按原暂存期限保留。"
-            : "原移除已确认，但记录随后发生变化，请查看最新状态。",
+          clearedStoppedRecord
+            ? "已从待处理列表移出。不会重新识别或扣额。"
+            : "已移出待处理列表。原件按原暂存期限保留。",
         );
-        invalidateReads();
-        void refresh();
+        void refresh(undefined, true);
+        return;
       }
+      attempt = { ...attempt, confirmed: true };
+      changeAttempt(intakeId, attempt);
+      const confirmed = await client.status(intakeId);
+      if (!mounted.current || accountRef.current !== journalAccount) return;
+      if (confirmed.state === "cancelled" && confirmed.draft)
+        throw new IntakeClientError("INVALID_RESPONSE");
+      changeAttempt(intakeId, null);
+      if (review === intakeId && confirmed.state === "cancelled") {
+        protectReview(false);
+        setReviewOpen(false);
+        setReview(null);
+      }
+      setNotice(
+        confirmed.state === "cancelled" || clearedStoppedRecord
+          ? clearedStoppedRecord
+            ? "已从待处理列表移出。不会重新识别或扣额。"
+            : "已移出待处理列表。原件按原暂存期限保留。"
+          : "原移除已确认，但记录随后发生变化，请查看最新状态。",
+      );
+      invalidateReads();
+      void refresh();
     } catch (failure) {
       if (!mounted.current || accountRef.current !== journalAccount) return;
       const definitelyRejected =
@@ -1406,6 +1497,12 @@ export function ProcessingQueue({
           failure.code,
         );
       if (!attempt.input || definitelyRejected) changeAttempt(intakeId, null);
+      if (
+        definitelyRejected &&
+        failure instanceof IntakeClientError &&
+        failure.code === "REVISION_CONFLICT"
+      )
+        void refresh(undefined, true);
       if (
         posting &&
         attempt.input &&
@@ -2948,7 +3045,12 @@ export function ProcessingQueue({
                                         : undefined
                                     }
                                     onClick={() =>
-                                      void cancel(item.intakeId, true)
+                                      void cancel(
+                                        item.intakeId,
+                                        true,
+                                        false,
+                                        item,
+                                      )
                                     }
                                   >
                                     <ControlIcon icon={Trash2} />
@@ -2983,7 +3085,14 @@ export function ProcessingQueue({
                                         ? "正在取消，请稍候"
                                         : undefined
                                     }
-                                    onClick={() => void cancel(item.intakeId)}
+                                    onClick={() =>
+                                      void cancel(
+                                        item.intakeId,
+                                        false,
+                                        false,
+                                        item,
+                                      )
+                                    }
                                   >
                                     <ControlIcon
                                       icon={

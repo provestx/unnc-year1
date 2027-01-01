@@ -153,6 +153,10 @@ window.showQueue();`,
           ids.map((id, index) => ({
             intakeId: id,
             filename: `Synthetic ${index + 1}.pdf`,
+            ...(s.fast &&
+            req.headers["x-workbench-queue-cancel-revision"] === "1"
+              ? { cancelRevision: s.revision }
+              : {}),
             courseId: course,
             courseName: "Synthetic course",
             uploadedAt: "2026-10-28T00:00:00Z",
@@ -1263,6 +1267,34 @@ test("a retention-ended reclaimed card can be removed from the attention queue",
     );
     await finish(v);
   } finally {
+    await v.context.close();
+  }
+});
+
+test("a fresh queue revision allows a single confirmed removal without status round trips", async () => {
+  const v = await fixture({ fast: true, slowId: ids[0] });
+  try {
+    const row = v.row(0);
+    await row
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.state.slowStartedPromise;
+    assert.equal(v.prompts.length, 1);
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(v.state.posts[0].expectedRevision, v.state.revision);
+    assert.equal(v.state.statusReads ?? 0, 0);
+    assert.notEqual(await row.getAttribute("data-state"), "cancelled");
+    v.state.releaseSlow();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector('[data-guide-intake="' + id + '"]')?.dataset
+          .state === "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.statusReads ?? 0, 0);
+    await finish(v);
+  } finally {
+    v.state.releaseSlow?.();
     await v.context.close();
   }
 });
