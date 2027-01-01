@@ -1715,12 +1715,15 @@ function OwnedIntakePanel({
           当前账号不能上传或确认新资料。请使用已获得上传权限的正式账号。
         </p>
       )}
-      {canUpload && courseCatalogState === "loading" && (
-        <p className="intake-notice" role="status">
-          正在读取课程目录…
-        </p>
-      )}
       {canUpload &&
+        !(queueUploads && !status) &&
+        courseCatalogState === "loading" && (
+          <p className="intake-notice" role="status">
+            正在读取课程目录…
+          </p>
+        )}
+      {canUpload &&
+        !(queueUploads && !status) &&
         courseCatalogState === "ready" &&
         exactCourses.length === 0 && (
           <p className="intake-notice">
@@ -1906,11 +1909,19 @@ function OwnedIntakePanel({
             }
           >
             <legend>
-              {compactReview
-                ? "目标课程"
-                : queueUploads && !status
-                  ? "所属课程"
-                  : "2 · 选择或新建课程"}
+              {compactReview ? (
+                "目标课程"
+              ) : queueUploads && !status ? (
+                <span role="status">
+                  {courseCatalogState === "loading"
+                    ? "所属课程 · 正在读取课程目录…"
+                    : courseCatalogState === "ready" && !exactCourses.length
+                      ? "还没有课程，请先新建课程"
+                      : "所属课程"}
+                </span>
+              ) : (
+                "2 · 选择或新建课程"
+              )}
             </legend>
             {selectedCourse && !courseChooserOpen && !newCourse ? (
               <div className="intake-course-current">
@@ -2011,7 +2022,8 @@ function OwnedIntakePanel({
                 </label>
               </>
             )}
-            {(newCourse || !exactCourses.length) && (
+            {(newCourse ||
+              (!exactCourses.length && courseCatalogState === "ready")) && (
               <CourseCreator
                 key={`${accountId ?? "no-account"}:${status?.intakeId ?? "new"}`}
                 accountId={accountId ?? ""}

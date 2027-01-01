@@ -76,6 +76,13 @@ export function CourseRecovery({
         <button type="button" onClick={() => open(selected.courseId)}>
           打开课程资料
         </button>
+      ) : location.course ? (
+        <div>
+          <p role="status">暂未找到所选课程，请核对课程列表。</p>
+          <button type="button" onClick={() => open("")}>
+            返回课程列表
+          </button>
+        </div>
       ) : writable ? (
         <CourseCreator
           key={principal.accountId}

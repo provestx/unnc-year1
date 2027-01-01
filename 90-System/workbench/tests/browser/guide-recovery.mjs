@@ -17,6 +17,7 @@ const users = [
   "guide_notice",
   "guide_slow",
   "guide_catalog",
+  "guide_home",
 ];
 const f = await startNativeFixture({
   usernames: users,
@@ -116,8 +117,97 @@ const checkHit = async () => {
   return point;
 };
 const tests = {
+  async homeUpload() {
+    await start(7);
+    await course();
+    const gate = Promise.withResolvers();
+    const model = Promise.withResolvers();
+    await page.route("**/api/local/v2/me", async (route) => {
+      const response = await route.fetch();
+      const headers = response.headers();
+      delete headers["x-stage2-model-mode"];
+      await route.fulfill({ response, headers });
+    });
+    await page.route("**/api/local/v2/model-status", async (route) => {
+      await model.promise;
+      await route.continue();
+    });
+    await page.route("**/api/local/v2/courses", async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.goto(f.url + "/today");
+    await page.locator(".home-upload-button").click();
+    const dialog = page.locator("dialog.practice-upload-card[open]");
+    await dialog.waitFor();
+    const measure = () =>
+      dialog.evaluate((el) => {
+        const top = (selector) =>
+          el.querySelector(selector)?.getBoundingClientRect().top;
+        return {
+          top: el.getBoundingClientRect().top,
+          picker: top(".upload-file-picker"),
+          kind: top(".upload-kind"),
+          course: top(".intake-course-step"),
+          submit: top("[data-guide-upload-submit]"),
+          scroll: el.scrollTop,
+          background: window.scrollY,
+        };
+      });
+    await dialog.getByText(/正在读取课程目录/).waitFor();
+    assert.equal(await dialog.getByText(/AI 草稿服务尚未启用/).count(), 0);
+    const before = await measure();
+    await snap("home-loading");
+    gate.resolve();
+    await dialog.locator(".intake-course-step:enabled").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await snap("home-ready");
+    const after = await measure();
+    console.log({ before, after });
+    assert.ok(Math.abs(after.top - before.top) <= 1);
+    assert.ok(Math.abs(after.picker - before.picker) <= 1);
+    assert.ok(Math.abs(after.kind - before.kind) <= 1);
+    assert.equal(after.scroll, before.scroll);
+    await dialog.getByRole("button", { name: "上传日程" }).click();
+    assert.ok(Math.abs((await measure()).top - before.top) <= 1);
+    await dialog.getByRole("button", { name: "上传资料", exact: true }).click();
+    await dialog.locator("input[type=file]").setInputFiles({
+      name: "Seminar 4 · 课堂笔记.docx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer: Buffer.from(officeSample("docx")),
+    });
+    assert.ok(Math.abs((await measure()).picker - before.picker) <= 1);
+    const input = await dialog.locator("input[type=file]").elementHandle();
+    const selected = await measure();
+    model.resolve();
+    await dialog.getByText("当前为演示数据").waitFor();
+    assert.ok(
+      await input.evaluate((el) => el.isConnected && el.files.length === 1),
+    );
+    const resolved = await measure();
+    assert.equal(resolved.scroll, selected.scroll);
+    assert.equal(resolved.background, selected.background);
+    assert.ok(Math.abs(resolved.picker - selected.picker) <= 1);
+    await snap("home-selected");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.locator(".home-upload-button").click();
+    await dialog.waitFor();
+    assert.equal(
+      await dialog
+        .locator("input[type=file]")
+        .evaluate((el) => el.files.length),
+      1,
+    );
+  },
   async catalog() {
     await start(6);
+    await page.addInitScript(() => {
+      delete Crypto.prototype.randomUUID;
+      delete AbortSignal.any;
+      delete AbortSignal.timeout;
+    });
     const chunk = /\/courses-view-[^/]+\.js(?:\?.*)?$/;
     let requests = 0;
     let offline = false;
