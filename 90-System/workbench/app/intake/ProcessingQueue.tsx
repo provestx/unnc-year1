@@ -440,8 +440,30 @@ export function ProcessingQueue({
   const localTarget = targetIntakeId?.startsWith("local:")
     ? background.get(targetIntakeId)
     : undefined;
+  const [verifiedUploads, setVerifiedUploads] = useState<UploadQueueItem[]>([]);
+  // A validated GET can beat the POST response. Link presentation only:
+  // the uploader still owns acknowledgment, retries and continuation work.
+  const linkedUploads = new Map<string, string>();
+  if (principal.kind === "account") {
+    for (const entry of background.entries) {
+      if (
+        entry.intakeId ||
+        entry.phase !== "uploading" ||
+        entry.continuationPending
+      )
+        continue;
+      const match = verifiedUploads.find(
+        (item) =>
+          item.uploadReceipt?.accountId === principal.accountId &&
+          item.uploadReceipt.operationId === entry.operationId &&
+          item.courseId === entry.courseId &&
+          item.generateExercises === entry.generateExercises,
+      );
+      if (match) linkedUploads.set(entry.localId, match.intakeId);
+    }
+  }
   const currentIntakeId = targetIntakeId?.startsWith("local:")
-    ? localTarget?.intakeId
+    ? (localTarget?.intakeId ?? linkedUploads.get(targetIntakeId))
     : targetIntakeId;
   const currentInBackground = Boolean(
     currentIntakeId &&
@@ -465,7 +487,7 @@ export function ProcessingQueue({
     useRetainedState<UploadQueuePage | null>("queue:page", null);
   // Only this mounted queue's validated GET can link a lost response to a
   // local operation. Device and retained rows are for presentation only.
-  const [verifiedUploads, setVerifiedUploads] = useState<UploadQueueItem[]>([]);
+
   const [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [refreshResult, setRefreshResult] = useState<ActionResult | null>(null);
@@ -531,6 +553,48 @@ export function ProcessingQueue({
   );
   const confirming = useRef(new Set<string>());
   const queueRoot = useRef<HTMLElement>(null);
+  // Preserve only the scroll range that the browser would otherwise clamp
+  // on collapse. Release it as the reader scrolls up or content grows.
+  const tail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = tail.current;
+    const root = queueRoot.current;
+    if (!node || !root) return;
+    const trim = () => {
+      if (!node.style.height) return;
+      const excess =
+        document.documentElement.scrollHeight - innerHeight - scrollY;
+      if (excess < 1) return;
+      const remaining = Math.max(0, node.offsetHeight - Math.floor(excess));
+      node.style.height = remaining ? remaining + "px" : "";
+    };
+    const observer = new ResizeObserver(trim);
+    observer.observe(root);
+    window.addEventListener("scroll", trim, { passive: true });
+    window.addEventListener("resize", trim);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", trim);
+      window.removeEventListener("resize", trim);
+    };
+  }, []);
+  const reserveCollapse = (summary: HTMLElement) => {
+    const group = summary.parentElement;
+    const node = tail.current;
+    if (
+      !node ||
+      !(group instanceof HTMLDetailsElement) ||
+      !group.open ||
+      !scrollY
+    )
+      return;
+    const lost = group.offsetHeight - summary.offsetHeight;
+    const available =
+      document.documentElement.scrollHeight - innerHeight - scrollY;
+    if (lost > available)
+      node.style.height =
+        node.offsetHeight + Math.ceil(lost - available) + "px";
+  };
   const [batchPreview, setBatchPreview] = useState<UploadQueueItem[] | null>(
     null,
   );
@@ -577,8 +641,10 @@ export function ProcessingQueue({
     revision.current++;
     reading.current = null;
   }, []);
-  const detailsOpen = useRef(new Set<string>());
-  const detailsClosed = useRef(new Set<string>());
+  const [detailsOpen, setDetailsOpen] = useRetainedState<string[]>(
+    "ui:queue:details",
+    [],
+  );
   const pendingVisibleRefresh = useRef(false);
   // Keep one request for the next page across a background read. Its cursor
   // belongs to the last accepted window and can change while the poll runs.
@@ -1610,6 +1676,26 @@ export function ProcessingQueue({
     }
     return copy;
   }, [filtered, sortMode]);
+  const pendingTarget =
+    localTarget ??
+    background.entries.find(
+      (entry) => currentIntakeId && entry.intakeId === currentIntakeId,
+    );
+  const pendingCard =
+    pendingTarget &&
+    !pendingTarget.acknowledged &&
+    !pendingTarget.continuationPending &&
+    !hasActiveFilters &&
+    !error &&
+    ["preparing", "uploading", "accepted"].includes(pendingTarget.phase) &&
+    !items.some(isCurrent)
+      ? pendingTarget
+      : undefined;
+  const linkedLocalIds = new Set(
+    Array.from(linkedUploads)
+      .filter(([, id]) => visible.some((item) => item.intakeId === id))
+      .map(([local]) => local),
+  );
   const remaining = visible.filter((item) => !isCurrent(item));
   const groups = [
     {
@@ -1658,7 +1744,10 @@ export function ProcessingQueue({
     pages: Record<string, number>;
   }>("ui:queue:pages", { scope: pageScope, pages: {} });
   const visibleGroups = groups
-    .filter((group) => group.items.length > 0)
+    .filter(
+      (group) =>
+        group.items.length > 0 || (group.id === "current" && pendingCard),
+    )
     .map((group) => {
       const page = Math.min(
         Math.ceil(group.items.length / queuePageSize),
@@ -1683,6 +1772,8 @@ export function ProcessingQueue({
   const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(
     activeCount,
     true,
+    groupOpenOverrides.active,
+    !!page,
   );
   const allGroupsExpanded = visibleGroups.every((group) =>
     group.id === "active"
@@ -1694,7 +1785,7 @@ export function ProcessingQueue({
     setActiveGroupOpen(nextOpen);
     const nextOverrides: Record<string, boolean> = {};
     for (const group of visibleGroups) {
-      if (group.id !== "active") nextOverrides[group.id] = nextOpen;
+      nextOverrides[group.id] = nextOpen;
     }
     setGroupOpenOverrides(nextOverrides);
   };
@@ -1739,6 +1830,22 @@ export function ProcessingQueue({
           item.updatedAt === entry.updatedAt,
       ),
   );
+  const openBackground = (id: string, clickedEntry?: HTMLButtonElement) => {
+    const item = page?.items.find((value) => value.intakeId === id);
+    const entry =
+      clickedEntry ??
+      (document.activeElement instanceof HTMLButtonElement
+        ? document.activeElement
+        : reviewEntry.current);
+    if (!entry) return;
+    if (item?.state === "archived") {
+      if (item.courseId && item.materialVersionId) {
+        onCourses(item.courseId, item.materialVersionId);
+      }
+      return;
+    }
+    openReview(id, entry, item?.state !== "needs_review", false, null);
+  };
   return (
     <section
       ref={queueRoot}
@@ -1793,7 +1900,7 @@ export function ProcessingQueue({
               队列读取失败，暂时无法判断是否有资料。请重试。
             </p>
           )}
-          {page && !unavailable && (
+          {(page || pendingCard) && !unavailable && (
             <QueueSummaryTabs
               className="processing-summary studio-flow-counts"
               label="已读取的资料状态"
@@ -1942,25 +2049,15 @@ export function ProcessingQueue({
           </div>
         )}
       <BackgroundUploadList
+        excludeLocalIds={
+          pendingCard
+            ? new Set([...linkedLocalIds, pendingCard.localId])
+            : linkedLocalIds
+        }
+        onOpen={openBackground}
         onReplace={(courseId) => onCourses(courseId)}
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         verifiedUploads={verifiedUploads}
-        onOpen={(id, clickedEntry) => {
-          const item = page?.items.find((value) => value.intakeId === id);
-          const entry =
-            clickedEntry ??
-            (document.activeElement instanceof HTMLButtonElement
-              ? document.activeElement
-              : reviewEntry.current);
-          if (!entry) return;
-          if (item?.state === "archived") {
-            if (item.courseId && item.materialVersionId) {
-              onCourses(item.courseId, item.materialVersionId);
-            }
-            return;
-          }
-          openReview(id, entry, item?.state !== "needs_review", false, null);
-        }}
       />
 
       <>
@@ -2025,7 +2122,7 @@ export function ProcessingQueue({
             </button>
           </div>
         )}
-        {unavailable ? null : !page ? (
+        {unavailable ? null : !page && !pendingCard ? (
           busy ? (
             <ContentLoading
               label="正在读取你的处理队列"
@@ -2038,25 +2135,26 @@ export function ProcessingQueue({
               暂未读取到队列。请刷新进度重试。
             </p>
           )
-        ) : !visible.length &&
+        ) : !pendingCard &&
+          !visible.length &&
           !hasActiveFilters &&
           (background.entries.some(
             (entry) =>
               !entry.acknowledged &&
               (entry.continuationPending ||
                 !entry.intakeId ||
-                !page.items.some((item) => item.intakeId === entry.intakeId)),
+                !items.some((item) => item.intakeId === entry.intakeId)),
           ) ||
             background.confirmations.some(
               (entry) => entry.phase !== "confirmed",
-            )) ? null : !visible.length ? (
+            )) ? null : !pendingCard && !visible.length ? (
           <StudioEmptyState
             className="processing-empty"
             icon={<Clock3 size={24} />}
             kind={hasActiveFilters ? "no-match" : "first-time"}
             title={
               items.length || hasActiveFilters
-                ? page.nextCursor
+                ? page?.nextCursor
                   ? `已读取的 ${items.length} 份资料中没有匹配项`
                   : "当前筛选条件下暂时没有资料"
                 : background.entries.length
@@ -2065,7 +2163,7 @@ export function ProcessingQueue({
             }
             description={
               items.length || hasActiveFilters
-                ? page.nextCursor
+                ? page?.nextCursor
                   ? "可继续读取较早的资料，或调整筛选条件。"
                   : "可以重置筛选或清空搜索关键词，查看全部资料的进度。"
                 : "在课程页选择课程并上传，资料会自动进入处理队列。"
@@ -2127,23 +2225,30 @@ export function ProcessingQueue({
                 }
                 onToggle={(event) => {
                   const nextOpen = event.currentTarget.open;
-                  if (group.id === "active") {
-                    setActiveGroupOpen(nextOpen);
-                  } else {
+                  if (group.id === "active") setActiveGroupOpen(nextOpen);
+                  if (groupOpenOverrides[group.id] !== nextOpen)
                     setGroupOpenOverrides((prev) => ({
                       ...prev,
                       [group.id]: nextOpen,
                     }));
-                  }
                 }}
               >
-                <DisclosureSummary className="processing-group-heading">
+                <DisclosureSummary
+                  className="processing-group-heading"
+                  onClick={(e) => reserveCollapse(e.currentTarget)}
+                >
                   <h2>
-                    {group.title} <span>{group.items.length}</span>
+                    {group.title} <span>{group.items.length || 1}</span>
                   </h2>
                 </DisclosureSummary>
                 <p className="processing-group-copy">{group.description}</p>
                 <StudioLedger dense divided={false} className="processing-list">
+                  {group.id === "current" && pendingCard && (
+                    <BackgroundUploadList
+                      onlyLocalId={pendingCard.localId}
+                      onOpen={openBackground}
+                    />
+                  )}
                   {group.rows.map((item) => {
                     const isCompactArchived =
                       item.state === "archived" &&
@@ -2831,15 +2936,15 @@ export function ProcessingQueue({
                               </p>
                             )}
                           <QueueItemDetails
-                            initialOpen={detailsOpen.current.has(item.intakeId)}
+                            initialOpen={detailsOpen.includes(item.intakeId)}
                             onToggle={(open) => {
-                              if (open) {
-                                detailsOpen.current.add(item.intakeId);
-                                detailsClosed.current.delete(item.intakeId);
-                              } else {
-                                detailsOpen.current.delete(item.intakeId);
-                                detailsClosed.current.add(item.intakeId);
-                              }
+                              if (detailsOpen.includes(item.intakeId) === open)
+                                return;
+                              setDetailsOpen((ids) =>
+                                open
+                                  ? [...ids, item.intakeId]
+                                  : ids.filter((id) => id !== item.intakeId),
+                              );
                             }}
                           >
                             <DisclosureSummary>
@@ -3256,6 +3361,7 @@ export function ProcessingQueue({
           </footer>
         </dialog>
       )}
+      <div ref={tail} aria-hidden="true" className="processing-tail" />
     </section>
   );
 }

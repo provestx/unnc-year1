@@ -1661,3 +1661,20 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* The current upload keeps its place as the transfer becomes a queue row. */
+.processing-group[data-group="current"] .background-upload-list {
+  margin: 0;
+}
+.processing-group[data-group="current"] .studio-queue-card {
+  min-block-size: 296px;
+  align-content: start;
+}
+@container queue (max-width: 600px) {
+  .processing-group[data-group="current"] .studio-queue-card {
+    min-block-size: 336px;
+  }
+}
+.processing-tail:not([style*="height"]) {
+  display: none;
+}
