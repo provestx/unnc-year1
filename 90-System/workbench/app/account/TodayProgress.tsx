@@ -6,7 +6,13 @@ import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
 
 const count = z.number().int().nonnegative().safe();
 const summary = z
-  .object({ day: z.string(), planned: count, done: count, answered: count })
+  .object({
+    day: z.string(),
+    planned: count,
+    done: count,
+    answered: count,
+    partial: z.boolean(),
+  })
   .strict()
   .refine((x) => x.done <= x.planned);
 type Summary = z.infer<typeof summary>;
@@ -94,7 +100,9 @@ export function ProgressPreview({ saved }: { saved: Summary }) {
             : "今日暂无到期待办"}
         </strong>
       </div>
-      <div className="revision-ledger">今日已练 {saved.answered} 题</div>
+      <div className="revision-ledger">
+        {saved.partial ? "今日已记录" : "今日已练"} {saved.answered} 题
+      </div>
     </div>
   );
 }

@@ -192,7 +192,7 @@ export function TodayAgenda({
         <p role="status" className="day-reading">
           {answered === undefined
             ? "正在读取最近保存的练习…"
-            : `今日已练 ${answered} 题 · 正在更新书签…`}
+            : `今日已记录 ${answered} 题 · 正在更新书签…`}
         </p>
       ) : (
         !reviewFirst && (

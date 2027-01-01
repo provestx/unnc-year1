@@ -470,7 +470,7 @@ export function TodayCalendar({
     if (
       !onProgress ||
       !provenance ||
-      calendar?.coverage !== "complete" ||
+      (calendar?.coverage !== "complete" && calendar?.coverage !== "partial") ||
       !calendar.range ||
       today < calendar.range.from ||
       today > calendar.range.to
@@ -483,7 +483,13 @@ export function TodayCalendar({
       planned++;
       if (task.completed) done++;
     }
-    onProgress({ day: today, planned, done, answered });
+    onProgress({
+      day: today,
+      planned,
+      done,
+      answered,
+      partial: calendar.coverage === "partial",
+    });
   }, [
     onProgress,
     provenance,
@@ -836,7 +842,11 @@ export function TodayCalendar({
         ))}
       {selected === today && calendar?.provenance && (
         <TodayAgenda
-          answered={calendar.coverage === "complete" ? answered : undefined}
+          answered={
+            calendar.coverage === "complete" || calendar.coverage === "partial"
+              ? answered
+              : undefined
+          }
           rows={visibleItems}
           attempts={
             new Set(

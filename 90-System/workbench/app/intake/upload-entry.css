@@ -490,7 +490,6 @@ dialog.practice-upload-card[open]:has(
       .intake-upload-started
     ) {
     --upload-inset: 16px;
-    height: min(722px, calc(100svh - 24px));
   }
   .practice-upload-card .intake-upload-ready .upload-file-picker {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -561,7 +560,7 @@ dialog.practice-upload-card[open]:has(
     ) {
     margin: auto auto 0;
     width: 100%;
-    height: min(752px, calc(100svh - max(8px, env(safe-area-inset-top))));
+    height: min(704px, calc(100svh - max(8px, env(safe-area-inset-top))));
     max-height: calc(100dvh - max(8px, env(safe-area-inset-top)));
     border-radius: 20px 20px 0 0;
     border-bottom: 0;
@@ -648,9 +647,6 @@ dialog.practice-upload-card[open]:has(
   }
   .practice-upload-card .intake-upload-ready .intake-course-current strong {
     overflow-wrap: anywhere;
-  }
-  .practice-upload-card .intake-upload-ready .intake-generation-text small {
-    min-block-size: 6em;
   }
 }
 @media (max-height: 430px) {

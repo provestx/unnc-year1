@@ -314,6 +314,11 @@ function WorkbenchContent() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
+  // Only freshly acknowledged task rows can seed the progress index. A
+  // calendar refresh can finish before the task write has been reconciled.
+  const [progressRows, confirmProgressRows] = useState<Data["tasks"] | null>(
+    null,
+  );
   const [taskShellOnly, setTaskShellOnly] = useState(false);
   const [workspaceReadFailed, setWorkspaceReadFailed] = useState(false);
   const initialWorkspaceStarted = useRef(false);
@@ -1293,6 +1298,7 @@ function WorkbenchContent() {
     readSequence.current++;
     // Clear the private tree before document navigation can stall rendering.
     flushSync(() => {
+      confirmProgressRows(null);
       setData(null);
       workspaceHasVisibleData.current = false;
       setTaskShellOnly(false);
@@ -1550,6 +1556,7 @@ function WorkbenchContent() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           workspaceHasVisibleData.current = true;
+          confirmProgressRows(d.tasks);
           setData(d);
           setTaskShellOnly(false);
           workspaceRecoveryCount.current = 0;
@@ -1677,6 +1684,7 @@ function WorkbenchContent() {
           taskVersion.current = { ...version, snapshot };
           setData((current) => (current ? { ...current, readAt } : current));
         }
+        confirmProgressRows(version.snapshot.tasks);
         setTaskReadError("");
         return true;
       }
@@ -1719,6 +1727,7 @@ function WorkbenchContent() {
               }
             : current,
         );
+        confirmProgressRows(d.tasks);
         const snapshot = confirmedWorkspace.current;
         if (snapshot?.account?.id === owner) {
           const next = {
@@ -2013,6 +2022,20 @@ function WorkbenchContent() {
     };
   }, [login]);
   useEffect(() => {
+    const invalidateProgress = (event: Event) => {
+      const { accountId, prefixes } = (event as CustomEvent).detail ?? {};
+      if (accountId && accountId !== sessionIdentity.current) return;
+      if (
+        !prefixes?.length ||
+        prefixes.some((p: string) => p.startsWith("tasks:"))
+      )
+        confirmProgressRows(null);
+    };
+    window.addEventListener(
+      "workbench-private-write-start",
+      invalidateProgress,
+    );
+    window.addEventListener("workbench-private-write", invalidateProgress);
     const clear = (event: Event) => {
       const owner = (event as CustomEvent<{ accountId?: string }>).detail
         ?.accountId;
@@ -2023,6 +2046,11 @@ function WorkbenchContent() {
     window.addEventListener("workbench-device-cache-cleared", clear);
     window.addEventListener("workbench-result-removed", clear);
     return () => {
+      window.removeEventListener(
+        "workbench-private-write-start",
+        invalidateProgress,
+      );
+      window.removeEventListener("workbench-private-write", invalidateProgress);
       window.removeEventListener("workbench-device-cache-cleared", clear);
       window.removeEventListener("workbench-result-removed", clear);
     };
@@ -2316,6 +2344,7 @@ function WorkbenchContent() {
                   typeof value.readAt !== "string"
                 )
                   return;
+                confirmProgressRows(value.tasks);
                 setTaskShellOnly(true);
                 setData(
                   (current) =>
@@ -3636,6 +3665,9 @@ function WorkbenchContent() {
                           <LearningCalendar
                             progress={progress}
                             tasksConfirmed={
+                              progressRows === data.tasks &&
+                              !taskReadError &&
+                              !workspaceReadFailed &&
                               !data.readWarnings?.some(
                                 (item) => item.area === "device-cache",
                               )
