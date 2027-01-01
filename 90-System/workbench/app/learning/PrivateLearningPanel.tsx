@@ -1,4 +1,5 @@
 "use client";
+import { AnswerContext } from "./AnswerContext";
 import {
   StudioLedger,
   StatusPill,
@@ -3339,15 +3340,19 @@ function BoundPrivateLearningPanel({
             <>
               <label>
                 我的新作答{" "}
-                <textarea
-                  className="learning-answer"
-                  value={answer}
-                  maxLength={8000}
-                  disabled={
-                    locked || session.state !== "active" || session.readOnly
-                  }
-                  onChange={(event) => setAnswer(event.target.value)}
-                />
+                <AnswerContext
+                  prompt={session.guided?.prompt || question?.prompt || ""}
+                >
+                  <textarea
+                    className="learning-answer"
+                    value={answer}
+                    maxLength={8000}
+                    disabled={
+                      locked || session.state !== "active" || session.readOnly
+                    }
+                    onChange={(event) => setAnswer(event.target.value)}
+                  />
+                </AnswerContext>
               </label>
               <div className="private-learning-actions">
                 <button

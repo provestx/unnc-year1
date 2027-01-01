@@ -1,11 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  BookOpenCheck,
-  FolderClock,
-  ScrollText,
-  ArrowLeft,
-} from "lucide-react";
+import { BookOpenCheck, ScrollText, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   SegmentedControl,
@@ -1046,12 +1041,12 @@ export default function Exams({
         title="备考 · 讲义与模拟卷"
         actions={
           <Button
-            variant="outline"
+            variant="link"
+            className="study-text-action"
             type="button"
             disabled={!course || scanning || busy}
             onClick={() => showLibrary(true)}
           >
-            <FolderClock />
             考试库
           </Button>
         }

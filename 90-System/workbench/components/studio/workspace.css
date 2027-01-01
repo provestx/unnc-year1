@@ -2938,3 +2938,65 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+
+/* Keep the first controls near the title without shrinking tap targets. */
+@media (max-width: 768px) {
+  #workbench-main
+    .studio-page.workbench-page:is(
+      [data-page^="practice:"],
+      [data-page^="tasks:"],
+      [data-page^="study:"],
+      [data-page^="sync:"],
+      [data-page^="monitor:"],
+      [data-page^="today:"]
+    ),
+  #workbench-main .studio-page.exam-space {
+    row-gap: 10px;
+  }
+  #workbench-main
+    .workbench-page:is(
+      [data-page^="practice:"],
+      [data-page^="tasks:"],
+      [data-page^="study:"],
+      [data-page^="sync:"],
+      [data-page^="monitor:"],
+      [data-page^="today:"]
+    )
+    > .studio-flow-header,
+  #workbench-main .exam-space > .studio-masthead {
+    min-height: 0;
+    padding-block: 4px 8px;
+  }
+  #workbench-main .exam-space > .exam-steps {
+    margin-block: 0;
+  }
+}
+
+#workbench-main button.study-text-action {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--academic-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+  transition-duration: 100ms;
+}
+#workbench-main button.study-text-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  #workbench-main button.study-text-action:enabled:hover {
+    background: rgb(100 105 110 / 8%);
+  }
+}
+#workbench-main button.study-text-action:enabled:active {
+  background: rgb(100 105 110 / 19%);
+  text-decoration: none;
+  transition-duration: 0s;
+}

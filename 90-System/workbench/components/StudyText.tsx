@@ -4,8 +4,10 @@ import "./study-text.css";
 
 export const StudyText = memo(function StudyText({
   children,
+  focusableMath = true,
 }: {
   children?: string | null;
+  focusableMath?: boolean;
 }) {
   const parts = useMemo(
     () =>
@@ -26,7 +28,7 @@ export const StudyText = memo(function StudyText({
             key={index}
             className={`study-math${part.display ? " study-math-block" : ""}`}
             data-math-source={part.raw}
-            tabIndex={0}
+            tabIndex={focusableMath ? 0 : undefined}
             role="group"
             aria-label="数学公式"
             // Only bounded, untrusted-mode KaTeX output reaches this sink.
