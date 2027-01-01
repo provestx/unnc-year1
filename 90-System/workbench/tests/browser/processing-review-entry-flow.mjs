@@ -634,6 +634,13 @@ test("phone review puts editable material and actual questions above the fold", 
         true,
       );
     }
+    let confirmation;
+    page.once("dialog", async (prompt) => {
+      confirmation = prompt.message();
+      await prompt.dismiss();
+    });
+    await dialog.getByRole("button", { name: "删除草稿" }).click();
+    assert.match(confirmation, /原文件/);
     await dialog.getByText(prompts[0], { exact: true }).click();
     await dialog
       .getByText("机会成本是放弃的最佳替代方案的价值。")

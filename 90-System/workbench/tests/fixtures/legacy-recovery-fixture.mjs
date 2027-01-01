@@ -61,7 +61,7 @@ export async function recoveryFixture(t, options = {}) {
       for (const [key, value] of Object.entries({
         processingMode: "automatic",
         courseId: f.course.courseId,
-        generateExercises: "false",
+        generateExercises: "true",
       }))
         form.set(key, value);
     const s = await success(

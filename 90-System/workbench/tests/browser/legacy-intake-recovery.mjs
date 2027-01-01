@@ -309,9 +309,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const automatic = page
     .locator(".processing-item")
     .filter({ hasText: "automatic-archive-failed.pdf" });
-  await automatic.getByText("识别完成", { exact: true }).waitFor();
+  await automatic.getByText("待核对", { exact: true }).waitFor();
   await automatic
-    .getByText("分类把握中等；2 条识别提示。", { exact: true })
+    .getByText("请核对资料类型；2 条识别提示。", { exact: true })
     .waitFor();
   assert.equal(
     await automatic

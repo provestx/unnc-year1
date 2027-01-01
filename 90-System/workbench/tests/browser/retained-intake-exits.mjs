@@ -356,7 +356,7 @@ test("failed retained uploads have reachable exits, recover failed removal and f
   await complete
     .getByRole("button", { name: "查看结果", exact: true })
     .waitFor();
-  await complete.getByText("识别完成", { exact: true }).waitFor();
+  await complete.getByText("待核对", { exact: true }).waitFor();
   await complete.getByText(/2 条识别提示/).waitFor();
   assert.equal(
     await complete

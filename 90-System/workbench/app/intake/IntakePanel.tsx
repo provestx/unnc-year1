@@ -1471,17 +1471,19 @@ function OwnedIntakePanel({
                 disabled={busy || !canUpload || Boolean(pending)}
                 onClick={() => {
                   if (
-                    recoveryOnly &&
+                    (status.draft || recoveryOnly) &&
                     !window.confirm(
-                      "取消这次处理吗？原文件会保留到原定日期。系统不会自动重试，稍后收到的结果也不会自动保存。",
+                      status.draft
+                        ? "删除这份草稿和未保存的练习题吗？原文件会保留到原定日期。"
+                        : "取消这次处理吗？原文件会保留到原定日期。系统不会自动重试，稍后收到的结果也不会自动保存。",
                     )
                   )
                     return;
                   void performOperation("cancel");
                 }}
               >
-                <ControlIcon icon={X} />
-                {recoveryOnly ? "取消处理，保留原件" : "取消处理"}
+                <ControlIcon icon={status.draft ? Trash2 : X} />
+                {status.draft ? "删除草稿" : recoveryOnly ? "取消处理，保留原件" : "取消处理"}
               </button>
             )}
           {compactReview && onRemove && !pending && (
