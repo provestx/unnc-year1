@@ -23,6 +23,7 @@ export type Stage2Access = {
   owner: string;
   principal: TrustedPrincipal;
   mode: "disabled" | "synthetic" | "approved_live";
+  modelCheck?: "pending" | "unavailable";
 };
 export class Stage2IdentityError extends Error {}
 
@@ -30,9 +31,17 @@ export async function readStage2ModelMode(
   response: Response,
   access: Stage2Access,
 ): Promise<Stage2Access["mode"]> {
+  return (await readStage2ModelStatus(response, access)) ?? "disabled";
+}
+
+// Preserve an unknown result for UI copy. Feature gates still fail closed.
+export async function readStage2ModelStatus(
+  response: Response,
+  access: Stage2Access,
+): Promise<Stage2Access["mode"] | null> {
   if (response.status === 401 || response.status === 403)
     throw new Stage2IdentityError("当前资料权限已失效");
-  if (!response.ok) return "disabled";
+  if (!response.ok) return null;
   const body = z
     .object({
       contractVersion: z.literal(CONTRACT_VERSION),
@@ -45,16 +54,16 @@ export async function readStage2ModelMode(
     })
     .strict()
     .safeParse(await response.json().catch(() => null));
-  if (!body.success) return "disabled";
+  if (!body.success) return null;
   if (
     body.data.accountId !== access.owner ||
     body.data.grantRevision !== access.principal.grantRevision
   )
     throw new Stage2IdentityError("当前资料身份已变化");
-  return z
+  const result = z
     .enum(["disabled", "synthetic", "approved_live"])
-    .catch("disabled")
-    .parse(response.headers.get("X-Stage2-Model-Mode"));
+    .safeParse(response.headers.get("X-Stage2-Model-Mode"));
+  return result.success ? result.data : null;
 }
 
 // Called inside the same account-validation epoch. An unavailable check may

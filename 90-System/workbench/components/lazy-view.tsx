@@ -8,8 +8,23 @@ import { ContentLoading } from "./content-loading";
 // stays rejected, so an explicit retry must create a fresh type.
 export function lazyView<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
+  options?: {
+    retryImport?: boolean;
+    fallback?: ComponentType<P & { retry: () => void }>;
+  },
 ) {
-  let sharedView = lazy(load);
+  // Only retry code loading. Never replay renders, effects or user actions.
+  const loadView = options?.retryImport
+    ? async () => {
+        try {
+          return await load();
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          return load();
+        }
+      }
+    : load;
+  let sharedView = lazy(loadView);
   return class LazyView extends Component<P> {
     state = { failed: false, View: sharedView };
 
@@ -18,11 +33,14 @@ export function lazyView<P extends object>(
     }
 
     retry = () => {
-      sharedView = lazy(load);
+      sharedView = lazy(loadView);
       this.setState({ failed: false, View: sharedView });
     };
 
     render() {
+      const Fallback = options?.fallback;
+      if (this.state.failed && Fallback)
+        return <Fallback {...this.props} retry={this.retry} />;
       if (this.state.failed)
         return (
           <div role="alert" className="error-box">

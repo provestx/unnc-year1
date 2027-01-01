@@ -144,6 +144,7 @@ type WorkspaceProps = {
   principal: TrustedPrincipal;
   csrfToken: string;
   mode: "disabled" | "synthetic" | "approved_live";
+  modelCheck?: "pending" | "unavailable";
   learningEnabled?: boolean;
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
@@ -212,9 +213,11 @@ export function Stage2Workspace(props: WorkspaceProps) {
         />
       </section>
     );
+  // Model availability can resolve after a file is selected. Only identity
+  // or session changes should replace the editor.
   return (
     <WorkspaceSession
-      key={`${actor.kind}:${actor.accountId}:${actor.grantRevision}:${props.csrfToken}:${props.mode}`}
+      key={`${actor.kind}:${actor.accountId}:${actor.grantRevision}:${props.csrfToken}`}
       {...props}
     />
   );
@@ -238,6 +241,7 @@ function WorkspaceSession({
   principal,
   csrfToken,
   mode,
+  modelCheck,
   onChanged,
   onReviewTaskChanged,
   onProtectionChange,
@@ -2183,6 +2187,15 @@ function WorkspaceSession({
       <PracticeUploadCard
         description="关闭卡片后，当前文件与上传草稿仍会保留。"
         title={uploadKind === "schedule" ? "上传日程" : "上传资料"}
+        serviceNotice={
+          modelCheck === "unavailable"
+            ? "AI 服务状态暂未确认"
+            : mode === "synthetic"
+              ? "当前为演示数据"
+              : mode === "disabled" && !modelCheck
+                ? "AI 草稿服务尚未启用。"
+                : undefined
+        }
         floating={presentation !== "inline"}
         showTrigger={false}
         open={uploadOpen}
@@ -2214,13 +2227,15 @@ function WorkspaceSession({
             PDF、文档或截图。系统识别其中的安排；无法确认的日期需在处理队列核对，不会凭空补全。
           </p>
         )}
-        {mode === "synthetic" ? (
-          <p className="stage2-preview-notice">当前为演示数据</p>
-        ) : mode !== "approved_live" ? (
-          <p className="stage2-preview-notice">
-            AI 草稿服务尚未启用。上传资料与原件仅供本人使用。
-          </p>
-        ) : null}
+        {presentation === "inline" &&
+          mode !== "approved_live" &&
+          !modelCheck && (
+            <p className="stage2-preview-notice">
+              {mode === "synthetic"
+                ? "当前为演示数据"
+                : "AI 草稿服务尚未启用。上传资料与原件仅供本人使用。"}
+            </p>
+          )}
         {coursesError && (
           <div>
             <p role="alert">{coursesError}</p>

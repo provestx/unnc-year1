@@ -1323,6 +1323,21 @@ export function FirstUseGuide({
   const { locate: locateControl, cancel: cancelLocate } = useGuideLocator(
     `${accountId}:${guideActive}:${attentionKey}:${selector}:${location.view}:${location.course}:${location.mid}:${location.psid}`,
   );
+  // On the catalog itself, reveal the loading/recovery controls instead of
+  // replaying a navigation to the same URL before the target is mounted.
+  if (
+    step === 1 &&
+    location.view === "courses" &&
+    !location.course &&
+    !targetFound &&
+    action === "前往课程"
+  ) {
+    action = "查看课程目录";
+    destination = () =>
+      document
+        .getElementById("course-library")
+        ?.scrollIntoView({ block: "nearest" });
+  }
   const inPlace = targetFound;
   // Resolve a real control; passive discovery never scrolls, focuses or adds layout.
   useEffect(() => {
