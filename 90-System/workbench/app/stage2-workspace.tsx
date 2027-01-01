@@ -606,10 +606,42 @@ function WorkspaceSession({
     ? materialSearch.trim().toLocaleLowerCase()
     : "";
   const libraryPageScope = JSON.stringify([libraryCourseScope, materialQuery]);
+  // Keep the current directory's reading order across background refreshes.
+  // Only IDs are pinned. Names, permissions and removals always use live data.
+  const orderScope =
+    presentation === "courses"
+      ? JSON.stringify([courseScope, libraryCourseScope, showAllCourses])
+      : null;
+  const [order, setOrder] = useState<{
+    scope: string | null;
+    ids: Map<string, number>;
+  }>({ scope: null, ids: new Map() });
+  if (
+    order.scope !== orderScope ||
+    (orderScope &&
+      storedLibrary.some((item) => !order.ids.has(item.materialVersionId)))
+  ) {
+    const ids =
+      order.scope === orderScope
+        ? new Map(order.ids)
+        : new Map<string, number>();
+    if (orderScope)
+      for (const item of storedLibrary) {
+        if (!ids.has(item.materialVersionId))
+          ids.set(item.materialVersionId, ids.size);
+      }
+    setOrder({ scope: orderScope, ids });
+  }
   const scopedLibrary =
     directoryPresentation && !showAllCourses
       ? materialsForCourse(presentLibrary, selectedCourseId)
       : presentLibrary;
+  if (orderScope)
+    scopedLibrary.sort(
+      (a, b) =>
+        (order.ids.get(a.materialVersionId) ?? Infinity) -
+        (order.ids.get(b.materialVersionId) ?? Infinity),
+    );
   const materialTerms = searchWords(materialQuery);
   const visibleLibrary = materialTerms.length
     ? scopedLibrary.filter((item) =>
@@ -1630,6 +1662,27 @@ function WorkspaceSession({
       />
     </label>
   );
+  const originalFailure = originalError &&
+    originalError.materialVersionId === previewVersion && (
+      <div>
+        <p role="alert">{originalError.message}</p>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={originalBusy}
+          aria-busy={originalBusy}
+          onClick={() => {
+            if (readLocks.current.original) return;
+            readLocks.current.original = true;
+            setOriginalBusy(true);
+            setOriginalRetry((value) => value + 1);
+          }}
+        >
+          <ControlIcon icon={RefreshCw} />
+          {originalBusy ? "正在重新加载原文件…" : "重新加载原文件"}
+        </Button>
+      </div>
+    );
   return (
     <section
       className="stage2-workspace"
@@ -2125,26 +2178,7 @@ function WorkspaceSession({
           </Button>
         </div>
       )}
-      {originalError && originalError.materialVersionId === previewVersion && (
-        <div>
-          <p role="alert">{originalError.message}</p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={originalBusy}
-            aria-busy={originalBusy}
-            onClick={() => {
-              if (readLocks.current.original) return;
-              readLocks.current.original = true;
-              setOriginalBusy(true);
-              setOriginalRetry((value) => value + 1);
-            }}
-          >
-            <ControlIcon icon={RefreshCw} />
-            {originalBusy ? "正在重新加载原文件…" : "重新加载原文件"}
-          </Button>
-        </div>
-      )}
+      {presentation !== "courses" && originalFailure}
       <PracticeUploadCard
         description="关闭卡片后，当前文件与上传草稿仍会保留。"
         title={uploadKind === "schedule" ? "上传日程" : "上传资料"}
@@ -2961,6 +2995,7 @@ function WorkspaceSession({
           actionMaterial.courseId === selectedCourseId ||
           actionMaterial.materialVersionId === practiceMaterialVersionId) && (
           <MaterialActionsCard
+            originalFailure={originalFailure}
             key={actionMaterial.materialVersionId}
             questionCount={questionCounts[actionMaterial.materialVersionId]}
             onQuestionsReady={rememberQuestions}

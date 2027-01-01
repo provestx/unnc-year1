@@ -3,16 +3,29 @@ import { useLayoutEffect, useState } from "react";
 import type { UploadQueueItem } from "../../lib/stage2-contracts";
 import { FileText, FileUp, RefreshCw, Trash2, ArrowRight } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
+import {
+  type BackgroundUploadEntry,
+  useBackgroundIntakeUploads,
+} from "../../hooks/use-background-intake-uploads";
 import "./background-upload-list.css";
 import { StudioLedger, QueueCardShell } from "@/components/ui/studio";
 
+export function backgroundUploadMessage(entry: BackgroundUploadEntry) {
+  return entry.phase === "accepted" &&
+    entry.originalOnly &&
+    /\.pdf$/i.test(entry.filename)
+    ? "原件已上传，扫描页可能无法识别。请在处理队列核对。"
+    : entry.message;
+}
+
 export function BackgroundUploadList({
+  excludeLocalIds,
   verifiedUploads,
   serverIntakeIds = [],
   onOpen,
   onReplace,
 }: {
+  excludeLocalIds?: ReadonlySet<string>;
   verifiedUploads?: readonly UploadQueueItem[];
   serverIntakeIds?: readonly string[];
   onReplace?: (courseId: string) => void;
@@ -26,6 +39,7 @@ export function BackgroundUploadList({
   }, [acknowledge, serverIntakeIds, verifiedUploads, background.entries]);
   const entries = background.entries.filter(
     (entry) =>
+      !excludeLocalIds?.has(entry.localId) &&
       !entry.acknowledged &&
       (entry.continuationPending ||
         !entry.intakeId ||
@@ -51,13 +65,7 @@ export function BackgroundUploadList({
               </span>
               <div>
                 <strong>{entry.filename}</strong>
-                <p role="status">
-                  {entry.phase === "accepted"
-                    ? entry.originalOnly && /\.pdf$/i.test(entry.filename)
-                      ? "原件已上传，扫描页可能无法识别。请在处理队列核对。"
-                      : entry.message
-                    : entry.message}
-                </p>
+                <p role="status">{backgroundUploadMessage(entry)}</p>
               </div>
             </div>
             <div className="background-upload-actions">

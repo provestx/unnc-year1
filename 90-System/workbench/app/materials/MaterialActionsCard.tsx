@@ -45,6 +45,7 @@ import { QuestionRegeneration } from "./QuestionRegeneration";
 
 export function MaterialActionsCard({
   material,
+  originalFailure,
   courseName,
   principal,
   csrfToken,
@@ -66,6 +67,7 @@ export function MaterialActionsCard({
   onWithdraw,
 }: {
   material: OwnedMaterial;
+  originalFailure?: React.ReactNode;
   courseName?: string;
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -393,6 +395,7 @@ export function MaterialActionsCard({
             关闭
           </Button>
         </header>
+        {originalFailure}
         <MaterialNameEditor
           initialMaterial={material}
           materialVersionId={material.materialVersionId}

@@ -495,7 +495,8 @@ test(
     if (!(await primary.isVisible())) {
       await page
         .locator(`[data-guide-intake="${intakeId}"]`)
-        .getByText("保存详情与管理", { exact: true })
+        .locator("summary")
+        .filter({ hasText: "保存详情与管理" })
         .click();
     }
     await guide

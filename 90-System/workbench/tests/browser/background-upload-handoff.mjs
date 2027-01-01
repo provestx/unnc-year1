@@ -207,6 +207,11 @@ test("original-only PDF warning remains visible after reload while handoff is un
     await page.getByText(/扫描页可能无法识别/).waitFor();
     await page.reload();
     await page.getByText(/扫描页可能无法识别/).waitFor();
+    await page.goto(origin + "/?queue=1");
+    await page
+      .locator("[data-group=current]")
+      .getByText(/扫描页可能无法识别/)
+      .waitFor();
   } finally {
     await context.close();
   }
@@ -424,4 +429,85 @@ test("out-of-window local target remains reachable after server detail acknowled
   } finally {
     await context.close();
   }
+});
+
+test("a validated queue receipt arriving before POST replaces only the matching transfer", async (t) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const release = Promise.withResolvers();
+  t.after(async () => {
+    release.resolve();
+    await context.close();
+  });
+  let operationId;
+  await page.route("**/intake/upload", async (route) => {
+    await release.promise;
+    await route.abort();
+  });
+  await page.route("**/intake/queue?*", (route) =>
+    route.fulfill({
+      json: {
+        contractVersion: "unnc-stage2-v1",
+        nextCursor: null,
+        items: operationId
+          ? [
+              {
+                intakeId: ids.other,
+                filename: "Same.docx",
+                courseId: ids.course,
+                courseName: "Synthetic course",
+                generateExercises: false,
+                uploadedAt: "2026-10-28T00:00:00Z",
+                updatedAt: "2026-10-28T00:00:01Z",
+                state: "queued",
+                stage: null,
+                errorCode: null,
+                materialVersionId: null,
+                reviewRequired: false,
+                uploadReceipt: { accountId: ids.account, operationId },
+              },
+            ]
+          : [],
+      },
+    }),
+  );
+  await page.goto(origin + "/?queue=1");
+  const refresh = page.getByRole("button", { name: "刷新进度", exact: true });
+  await refresh.waitFor();
+  const started = page.waitForRequest("**/intake/upload");
+  const local = await page.evaluate(
+    (courseId) =>
+      window.background.start({
+        courseId,
+        generateExercises: false,
+        file: new File(["fixture"], "Same.docx", {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+      }),
+    ids.course,
+  );
+  await started;
+  const name = page.getByText("Same.docx", { exact: true });
+  operationId = ids.original;
+  await refresh.click();
+  await page.locator("[data-guide-intake]").waitFor();
+  assert.equal(
+    await name.count(),
+    2,
+    "different operations with identical names remain distinct",
+  );
+  operationId = await page.evaluate(
+    (id) => window.background.get(id).operationId,
+    local,
+  );
+  await refresh.click();
+  await page
+    .locator('[data-background-upload="' + local + '"]')
+    .waitFor({ state: "detached" });
+  assert.equal(await name.count(), 1);
+  assert.equal(
+    await page.evaluate((id) => window.background.get(id).phase, local),
+    "uploading",
+    "visual handoff does not settle the pending POST",
+  );
 });
