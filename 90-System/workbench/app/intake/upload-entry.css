@@ -387,6 +387,7 @@ dialog.practice-upload-card:has(> .upload-kind) {
   max-height: calc(100svh - var(--upload-top) - 12px);
   overflow-anchor: none;
   scrollbar-gutter: stable;
+}
 
 /* Keep the modal and its controls anchored as the chosen file, recognition
    option and validation messages change. Long forms scroll inside the card. */
@@ -659,3 +660,4 @@ dialog.practice-upload-card[open]:has(
   dialog.practice-upload-card[open]:has(.intake-upload-ready) {
     scroll-padding-block: 12px;
   }
+}
