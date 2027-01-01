@@ -59,6 +59,8 @@ export const learningHistoryStatuses = [
 export type LearningHistoryStatus = (typeof learningHistoryStatuses)[number];
 
 export function pendingGradeLabel(status?: LearningHistoryStatus) {
+  if (status === "unknown") return "暂无反馈";
+  if (status === "failed" || status === "cancelled") return "未批改";
   return ["awaiting_grade", "awaiting_answers", "queued", "grading"].includes(
     status ?? "",
   )
@@ -75,7 +77,7 @@ export const learningHistoryStatusLabels: Record<
   queued: "排队批改中",
   grading: "批改中",
   failed: "批改失败",
-  unknown: "批改结果待确认",
+  unknown: "暂未收到反馈",
   cancelled: "批改已取消",
   partial: "部分已批改",
   graded: "已批改完成",

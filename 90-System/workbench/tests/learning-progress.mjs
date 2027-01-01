@@ -160,7 +160,7 @@ test("legacy end-wait flags do not imply that an uncertain request was unsent or
     session("failed", "not_sent", { failureCode: "GRADE_UNCERTAIN" }),
   );
   assert.equal(progress.phase, "uncertain");
-  assert.match(progress.detail, /额度待核对/);
+  assert.match(progress.detail, /无法确定本次是否占用额度/);
   assert.doesNotMatch(progress.title + progress.detail, /未发送|额度不退|已扣/);
 });
 

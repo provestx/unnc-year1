@@ -358,7 +358,7 @@ try {
         /本轮批改已完成|本轮反馈已保存|已确认保存，可从练习记录回看/,
       );
       if (type === "uncertain") {
-        assert.match(message, /批改结果待确认/);
+        assert.match(message, /暂未收到反馈/);
         assert.equal(
           await footer.getByRole("link", { name: "查看待核对题目" }).count(),
           0,

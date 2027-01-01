@@ -586,7 +586,7 @@ try {
   for (const [next, message] of [
     ["running", "后台正在检查你的回答，完成后会直接显示在此页。"],
     ["job-failed", "本次批改未完成"],
-    ["unknown", "批改结果待确认"],
+    ["unknown", "暂未收到反馈"],
     ["explicit-empty", "本次批改明确记录：未发现遗漏要点。"],
   ]) {
     behavior = next;

@@ -2,7 +2,7 @@ import type { GradingReport } from "./report";
 const failures: Record<string, string> = {
   USAGE_LIMIT: "批改额度不足，本次未发送。",
   DAY_CHANGED: "批改日期已变化，本次未发送。",
-  ATTEMPT_REPLAY: "此前调用状态待核对，不能自动重发。",
+  ATTEMPT_REPLAY: "系统已拦截重复提交。",
   SOURCE_UNAVAILABLE: "原资料或题目资格已变化，无法继续本次批改。",
   UNSAFE_OUTPUT:
     "模型返回的反馈格式无法读取或未通过校验，你的答案已保存；本次没有有效批改结果。",
@@ -10,7 +10,7 @@ const failures: Record<string, string> = {
   INVALID_INPUT: "保存的回答未通过批改检查，请返回核对。",
   FORBIDDEN: "本次批改的账号权限已变化。",
   UNAVAILABLE: "本次批改未能完成。",
-  GRADE_UNCERTAIN: "模型调用结果尚未确认。",
+  GRADE_UNCERTAIN: "系统还未收到本次反馈。",
 };
 export function reportProgress(
   report: GradingReport | null,
@@ -103,16 +103,16 @@ export function reportProgress(
     return report.mode === "drill"
       ? status(
           "uncertain",
-          "检查结果待确认",
-          "原答已保存，可以稍后回来。发送与额度待核对，查询不重发、不占新额度。",
+          "暂未收到反馈",
+          "答案已保存。系统暂未查到反馈，查询不占用新的批改额度。",
         )
       : status(
           "uncertain",
-          report.failureCode ? "本次批改未获得结果" : "批改结果待确认",
+          report.failureCode ? "本次批改未获得结果" : "暂未收到反馈",
           report.failureCode
             ? (failures[report.failureCode] ?? "本次处理已中断。") +
-                " 暂无可用报告，作答已保留。发送状态和今日剩余批改题数尚未确认。如需帮助，可凭下方练习编号联系管理员。"
-            : "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
+                " 暂无可用报告。答案已保存，无需重新提交。系统无法确定本次是否占用额度，查询不会额外扣题。"
+            : "答案已保存。系统暂未查到这次批改的反馈，无需重新提交。查询不会额外扣题。",
         );
   if (
     state === "failed" &&
@@ -121,8 +121,8 @@ export function reportProgress(
   )
     return status(
       "uncertain",
-      "请核对这次检查",
-      "已保留原答，请在错题追问中查询原请求和用量。",
+      "暂未收到反馈",
+      "答案已保存，系统会在错题追问中自动查询原请求。",
     );
   if (state === "failed")
     return status(

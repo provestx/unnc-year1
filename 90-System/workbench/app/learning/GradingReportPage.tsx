@@ -588,6 +588,7 @@ export function GradingReportPage({
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Cover the bounded 75s authorization + 90s provider windows and readback.
     const deadline = Date.now() + 180000;
+    let uncertainDelay = 3000;
     const key = `learning:reports:session:${sessionId}`;
     const unsubscribe = registerResultQuery(
       accountId,
@@ -621,7 +622,16 @@ export function GradingReportPage({
           }
           setState("ready");
           setError("");
-          if (reportProgress(value, operationId, true).active) schedule();
+          const next = reportProgress(value, operationId, true);
+          if (next.active) schedule();
+          else if (
+            next.phase === "uncertain" &&
+            value.jobState === "unknown" &&
+            Date.now() < deadline
+          ) {
+            schedule(uncertainDelay);
+            uncertainDelay = Math.min(30000, uncertainDelay * 2);
+          }
         })
         .catch((failure) => {
           if (controller.signal.aborted) return;
@@ -649,17 +659,17 @@ export function GradingReportPage({
           setState("failed");
         });
     };
-    const schedule = () => {
+    const schedule = (delay = 3000) => {
       if (controller.signal.aborted) return;
       if (Date.now() >= deadline) {
-        setError("批改仍未确认完成，已暂停自动核对。请重新读取批改状态。");
+        setError("系统暂未取得反馈，答案已保存。下次打开记录时会自动更新。");
         setState("failed");
         return;
       }
       timer = setTimeout(() => {
         if (document.visibilityState === "visible") read();
-        else schedule();
-      }, 3000);
+        else if (Date.now() < deadline) schedule(delay);
+      }, delay);
     };
     read();
     return () => {
@@ -1193,9 +1203,10 @@ export function GradingReportPage({
                     progress.phase,
                   ) && (
                     <div>
-                      <p className="report-session-reference">
-                        练习编号：<code>{sessionId}</code>
-                      </p>
+                      <details className="report-session-reference">
+                        <summary>练习编号</summary>
+                        <code>{sessionId}</code>
+                      </details>
                       <div className="report-summary-actions">
                         {onResume &&
                           report.mode === "recall" &&
@@ -1349,7 +1360,8 @@ export function GradingReportPage({
                       !choiceOnly &&
                       !recorded &&
                       state !== "failed" &&
-                      progress.phase !== "complete" && (
+                      progress.phase !== "complete" &&
+                      progress.phase !== "uncertain" && (
                         <button
                           type="button"
                           onClick={() => {

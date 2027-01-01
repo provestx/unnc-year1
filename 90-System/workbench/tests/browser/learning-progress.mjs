@@ -91,7 +91,7 @@ test("progress uses confirmed phases, preserves unknown and draft warnings, and 
   await show("validated", "returned", { validatedGrade: { items: [] } });
   await status.getByText("正在保存批改反馈", { exact: true }).waitFor();
   await show("unknown", "possibly_sent");
-  await status.getByText("批改结果待确认", { exact: true }).waitFor();
+  await status.getByText("暂未收到反馈", { exact: true }).waitFor();
   assert.equal(await status.getByText(/已保存的作答可以稍后回看/).count(), 0);
   await show("complete", "returned", {}, { unconfirmedInput: true });
   await status.getByText("还有作答待确认保存。", { exact: true }).waitFor();

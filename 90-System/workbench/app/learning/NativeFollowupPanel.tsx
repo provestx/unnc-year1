@@ -28,6 +28,7 @@ import { ActionPendingLabel } from "../../components/action-control";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -1579,7 +1580,7 @@ function BoundFollowupPanel({
             (a) => a.answerId === proof.answerId && a.text === proof.text,
           )
         ) {
-          setNotice("未查到匹配本版的记录。原答已保留，发送和额度仍待核对。");
+          setNotice("未查到匹配本版的记录。答案已保存，本次用量暂时未知。");
           return;
         }
         setChecks((prev) => ({ ...prev, [answer.answerId]: proof }));
@@ -1908,6 +1909,44 @@ function BoundFollowupPanel({
   const activeCheck = session && submittedAnswer(session);
   const unresolved =
     !!session && !!activeCheck && !activeCheck.grade && !grading(session);
+  const checkedAutomatically = useRef("");
+  const autoCheck = useEffectEvent(checkResult);
+  useEffect(() => {
+    if (
+      !active ||
+      !session ||
+      !activeCheck ||
+      !unresolved ||
+      busy ||
+      pending ||
+      cachedRead ||
+      !uncertain(session)
+    )
+      return;
+    const key = [
+      session.sessionId,
+      session.job?.operationId,
+      activeCheck.answerId,
+    ].join(":");
+    if (checkedAutomatically.current === key) return;
+    const check = () => {
+      if (
+        document.hidden ||
+        working.current ||
+        checkedAutomatically.current === key ||
+        sessionRef.current !== session
+      )
+        return;
+      checkedAutomatically.current = key;
+      autoCheck(session, activeCheck);
+    };
+    const timer = setTimeout(check, 500);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [active, session, activeCheck, unresolved, busy, pending, cachedRead]);
   const sameVersion =
     !!session &&
     matchesFailedVersion(session, draft.trim() || latest?.text || "");
@@ -2010,14 +2049,14 @@ function BoundFollowupPanel({
             ? "本次未成功发送，未计入今日批改题数。"
             : usage.delivery === "answered"
               ? "模型已返回。"
-              : "发送结果仍待确认。"}
+              : "系统暂未查到发送结果。"}
           {usage.delivery !== "not_sent" &&
             (usage.delivery === "answered" &&
             usage.questions === 1 &&
             (usage.accounting === "historical" ||
               usage.accounting === "external")
               ? "本次检查计 1 题。"
-              : "是否占用额度待核对。")}
+              : "本次是否占用额度暂时未知。")}
         </p>
         <details>
           <summary>原请求与作答</summary>
@@ -2729,13 +2768,13 @@ function BoundFollowupPanel({
               <strong>
                 第 {session.answers.indexOf(activeCheck) + 1} 版 ·{" "}
                 <span>
-                  {retryVerified(session) ? "确认未送达" : "批改结果待确认"}
+                  {retryVerified(session) ? "确认未送达" : "暂未收到反馈"}
                 </span>
               </strong>
               <p>
-                原答已保存。可关闭页面，稍后从练习记录回来。查询不重发，也不占新额度。
+                答案已保存。系统会自动查询本次结果，不会重复提交或额外扣题。
               </p>
-              {evidence(activeCheck) ?? <p>发送结果与额度待核对。</p>}
+              {evidence(activeCheck) ?? <p>系统暂未查到本次用量。</p>}
               <button
                 type="button"
                 disabled={locked}

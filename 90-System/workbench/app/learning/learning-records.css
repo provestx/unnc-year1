@@ -303,3 +303,187 @@
     justify-content: end;
   }
 }
+
+/* History is a list, so keep record controls together above the first row. */
+#workbench-main .workbench-page[data-page^="history:"] {
+  gap: 10px;
+}
+#workbench-main .workbench-page[data-page^="history:"] .studio-flow-header {
+  margin-block: 0;
+  min-height: 0;
+  padding-block: 4px 10px;
+}
+#workbench-main .learning-records.private-learning-panel,
+#workbench-main .learning-records .learning-history {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  gap: 0;
+}
+#workbench-main .learning-records .learning-history-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+#workbench-main .learning-records .learning-secondary-details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#workbench-main .learning-records .learning-secondary-details[open] {
+  flex-basis: 100%;
+}
+#workbench-main .learning-records .learning-history-controls {
+  margin-left: auto;
+  gap: 12px;
+}
+#workbench-main .learning-records .learning-history-controls button {
+  min-height: 44px;
+  border: 0;
+  padding: 6px;
+  background: transparent;
+}
+#workbench-main .learning-records .learning-history-controls label {
+  gap: 6px;
+  font-size: 14px;
+}
+#workbench-main .learning-records .learning-history-controls input {
+  width: 17px;
+  height: 17px;
+}
+#workbench-main .learning-records .studio-flow-record-tools {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+#workbench-main .learning-records .studio-filter-search {
+  min-width: 0;
+  flex: 1;
+}
+#workbench-main .learning-records .studio-filter-search input {
+  width: 100%;
+  font-size: 16px;
+}
+#workbench-main .learning-records .learning-history > ul {
+  margin: 0;
+  gap: 12px;
+  align-items: start;
+}
+#workbench-main .learning-records .studio-flow-record {
+  gap: 8px;
+  padding: 14px;
+}
+#workbench-main .learning-records .learning-history-card-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+#workbench-main .learning-records .learning-history-card-heading h5 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+#workbench-main .learning-records .learning-history-meta {
+  gap: 2px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#workbench-main .learning-records .record-response-note {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#workbench-main .learning-records .studio-flow-record .history-row-actions {
+  margin: 2px 0 0;
+  gap: 6px 12px;
+}
+@media (max-width: 700px) {
+  #workbench-main .workbench-record-modes.studio-flow-choice {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    margin: 0;
+  }
+  #workbench-main .workbench-record-modes.studio-flow-choice > button {
+    min-height: 44px;
+    font-size: 14px;
+    padding-inline: 2px;
+    gap: 4px;
+  }
+  #workbench-main .learning-records .record-sort-note {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #workbench-main .learning-records .studio-filter-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  #workbench-main .learning-records .studio-filter-controls,
+  #workbench-main .learning-records .studio-filter-search {
+    width: 100%;
+    min-width: 0;
+  }
+  #workbench-main
+    .learning-records
+    .studio-flow-record-tools
+    .studio-flow-choice {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+    padding: 0;
+    border: 0;
+    gap: 2px;
+    background: transparent;
+  }
+  #workbench-main
+    .learning-records
+    .studio-flow-record-tools
+    .studio-flow-choice
+    > button {
+    flex-direction: column-reverse;
+    gap: 2px;
+    padding: 5px 0;
+    line-height: 1.25;
+    font-size: 12px;
+    min-height: 52px;
+    color: var(--academic-ink-soft, #384457);
+  }
+  #workbench-main
+    .learning-records
+    .studio-flow-choice
+    .studio-segmented-count {
+    font:
+      600 17px/1.2 system-ui,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+  }
+  #workbench-main
+    .learning-records
+    .studio-flow-record-tools
+    .studio-flow-choice
+    > button[aria-pressed="true"] {
+    color: white;
+    border-color: var(--academic-primary);
+    background: var(--academic-primary);
+  }
+}
+@media (max-width: 365px) {
+  #workbench-main .workbench-record-modes button svg {
+    display: none;
+  }
+  #workbench-main .workbench-record-modes.studio-flow-choice > button {
+    font-size: 13px;
+  }
+  #workbench-main .learning-records .learning-history-card-heading h5 {
+    font-size: 16px;
+  }
+}

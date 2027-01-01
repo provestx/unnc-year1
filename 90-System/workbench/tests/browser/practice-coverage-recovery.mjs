@@ -148,7 +148,7 @@ try {
     .waitFor();
   await button("练习记录").click();
   await button(/^待继续\s*1$/).waitFor();
-  await button(/^需核对\s*0$/).waitFor();
+  await button(/^异常\s*0$/).waitFor();
   await button(/^已批改\s*1$/).waitFor();
   await button(/^待继续/).click();
   const card = page.locator(".learning-history-card:visible");
