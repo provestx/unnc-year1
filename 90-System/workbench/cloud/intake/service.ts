@@ -318,6 +318,42 @@ export class IntakeService implements IntakePort {
       lease: null,
     };
   }
+  // Keep the parent of a partially processed batch. A single unsent call
+  // needs a fresh operation because the queued revision changes its hash.
+  private async queueForScanCapacity(current: IntakeRecord, hash: string) {
+    const fresh = await authorizeAutomaticIntake(
+      this.options.repository,
+      current,
+      this.now(),
+    );
+    const next = this.next(current);
+    next.status.modelJob = {
+      ...current.status.modelJob!,
+      operationId: current.textBatches || current.visualBatches
+        ? current.status.modelJob!.operationId
+        : crypto.randomUUID(),
+      state: "queued",
+      revision: next.status.revision,
+    };
+    next.workDeadline = null;
+    next.status.failure = null;
+    this.parkAutomaticLease(next);
+    const { checks } = automaticAuthorityContext(
+      fresh,
+      this.options.repository,
+      current,
+    );
+    const op = this.op(
+      current.ownerId,
+      routes.draft,
+      current.status.modelJob!.operationId,
+      hash,
+      next.status,
+    );
+    if (!(await this.options.repository.change(current, next, op, checks)))
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
+  }
   private async provenEnvelopeNotSentParent(
     owner: string,
     record: IntakeRecord,
@@ -5720,6 +5756,12 @@ export class IntakeService implements IntakePort {
             !error.retryable
           )
             throw error;
+          if (
+            !capturedOnly &&
+            error instanceof ModelNotSentError &&
+            error.failureReason === "model_slots_busy"
+          )
+            return await this.queueForScanCapacity(current, operationHash);
           if (previous.batches[index].state === "pending") {
             const next = this.next(current);
             next.visualBatches = await advanceVisualBatch(
@@ -6269,6 +6311,12 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("REVISION_CONFLICT", 409);
       return clone(next.status);
     } catch (error) {
+      if (
+        automatic &&
+        error instanceof ModelNotSentError &&
+        error.failureReason === "model_slots_busy"
+      )
+        return this.queueForScanCapacity(current, operationHash);
       const next = this.next(current);
       const safe =
         error instanceof IntakeError
@@ -6836,6 +6884,12 @@ export class IntakeService implements IntakePort {
       };
       if (regenerate) delete next.questionRecovery;
     } catch (error) {
+      if (
+        automatic &&
+        error instanceof ModelNotSentError &&
+        error.failureReason === "model_slots_busy"
+      )
+        return this.queueForScanCapacity(working, hash);
       // A failed local source/context read precedes provider dispatch. It is
       // known not-sent; genuine provider uncertainty remains fenced below.
       const notSent = !providerStarted || error instanceof ModelNotSentError;

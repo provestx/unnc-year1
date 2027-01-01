@@ -1,3 +1,4 @@
+import { PER_OWNER_TASKS } from "./concurrency";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { requestHash, visualImageRef } from "../../lib/intake/primitives";
 import type {
@@ -189,7 +190,7 @@ const executionCapacitySql = `(state IN ('staged','validating','parsing','awaiti
   )`;
 // One clock parameter and owner predicate for all counters, including atomic
 // create/CAS guards. Pending includes running work, so the retained queue is
-// bounded by 20 total runnable records, with at most five executions among them.
+// bounded by 20 total runnable records. A sixth execution requires a live task lease.
 const capacityColumnsSql = `payload,
   (((${activeCapacitySql}) AND NOT (${parkedCapacitySql}))
     OR (state IN ('staged','validating','parsing','awaiting_confirmation') AND (${executionCapacitySql}))) pending,
@@ -506,6 +507,11 @@ function capacityChangeCheckpoint(
       OR (SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=0)
         <=(SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=1))
     AND (count(CASE WHEN executing THEN 1 END)<=${MAX_EXECUTING_INTAKES}
+      OR (count(CASE WHEN executing THEN 1 END)<=${PER_OWNER_TASKS}
+        AND EXISTS (SELECT 1 FROM material_intakes t JOIN workbench_snapshot l
+          ON l.id='${AUTOMATIC_TASK_LEASE_PREFIX}'||t.intake_id
+          WHERE t.intake_id=? AND json_extract(l.payload,'$.token')=json_extract(t.payload,'$.autoProcess.lease.runnerToken')
+          AND julianday(json_extract(l.payload,'$.until'))>julianday('now')))
       OR (SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=0)
         <=(SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=1))
     FROM intake_capacity)`,
@@ -517,6 +523,7 @@ function capacityChangeCheckpoint(
         previous.status.intakeId,
         previous.ownerId,
         next.touchedAt,
+        next.status.intakeId,
       ],
     );
   return checkpoint(
@@ -1011,6 +1018,8 @@ export class IntakeRepository implements MaterialReadRepository {
         .first<{ n: number }>();
       if (call) return true;
     }
+    if (await this.db.prepare("SELECT 1 FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:scan-reconcile-operation.${ownerId}.${operationId}`).first()) return true;
     const slots = await this.db
       .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
       .bind("stage2-budget:scan-batch-slots-v1")

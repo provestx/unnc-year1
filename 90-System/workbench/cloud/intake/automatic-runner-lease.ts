@@ -1,3 +1,4 @@
+import { AUTOMATIC_TASK_CONCURRENCY, PER_OWNER_TASKS } from "./concurrency";
 import { z } from "zod";
 import { uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
@@ -19,13 +20,7 @@ const KEY = "automatic-upload-runner:v1";
 const SECOND_KEY = "automatic-upload-runner:v1:slot:1";
 export const AUTOMATIC_TASK_LEASE_PREFIX = "automatic-upload-task:v1:";
 export const AUTOMATIC_TASK_BACKOFF_PREFIX = "automatic-upload-backoff:v1:";
-// Each task runs in its own Durable Object isolate. 24 concurrent tasks leave
-// headroom for Browser Rendering and the D1 write rate
-// while letting several accounts keep multiple files moving.
-export const AUTOMATIC_TASK_CONCURRENCY = 24;
-// Reserve room for other owners even when many scoped Durable Objects wake
-// together, outside the round-robin candidate query. Excess work stays queued.
-const PER_OWNER_TASKS = 6;
+export { AUTOMATIC_TASK_CONCURRENCY };
 export const AUTOMATIC_TASK_LEASE_MS = 300000;
 // A parse round that saves no new pages or visuals counts as a stall.
 // Six empty rounds with backoff still finish within about half an hour.

@@ -288,6 +288,17 @@ export class D1BudgetStateStore implements BudgetStateStore {
     return row?.payload ?? null;
   }
   prepareCompareAndSwap(id: string, previous: string | null, next: string) {
+    // A terminal upload may have been quarantined between slot claim and
+    // execution. Enforce both replay fences even on paths without a scan slot.
+    if (previous === null && id.startsWith("execution.")) {
+      const operation = id.slice("execution.".length);
+      return this.db.prepare(
+        `INSERT INTO workbench_snapshot(id,payload) SELECT ?,?
+         WHERE NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN
+          (?, 'stage2-budget:scan-reconcile-attempt.'||json_extract(?,'$.attemptId')))
+         ON CONFLICT(id) DO NOTHING`,
+      ).bind(this.key(id),next,"stage2-budget:scan-reconcile-operation."+operation,next);
+    }
     return previous === null
       ? this.db
           .prepare(

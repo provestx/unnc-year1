@@ -1,3 +1,4 @@
+import { releaseEndedScanSlots, scanCapacityAvailable } from "./durable-batch-slots";
 import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { authorizeAutomaticIntake } from "../access/automatic-intake-authority";
@@ -150,6 +151,7 @@ export async function runAutomaticUploads(
       } finally {
         try {
           await releaseAutomaticTask(repository.db, id, lease);
+          if (fenceReady) await releaseEndedScanSlots(repository.db,id);
         } catch (error) {
           logIntakeFailure("intake_dispatch", error, id);
         }
@@ -403,6 +405,11 @@ async function runOneAutomaticUpload(
         if (holdsLease(record)) await finish(record, "queued");
         break;
       }
+      if (fenceReady && stage==="recognize" && !resumableSingle && !resumableBatch &&
+          !completedTextBatchesNeedDraft(record) && !(await scanCapacityAvailable(repository.db))) {
+        if (holdsLease(record)) await finish(record,"queued");
+        return [];
+      }
       let claimed: IntakeRecord | null;
       if (holdsLease(record)) {
         claimed = structuredClone(record);
@@ -650,7 +657,7 @@ async function runOneAutomaticUpload(
         latest.status.modelJob?.state === "queued";
       // A short dispatch window parks the payload lease. Do not claim again
       // in this turn, and do not poll the same closed window.
-      if (batchQueued && !holdsLease(latest)) break;
+      if (latest.status.modelJob?.state === "queued" && !holdsLease(latest)) break;
       if (
         canContinue &&
         holdsLease(latest) &&
