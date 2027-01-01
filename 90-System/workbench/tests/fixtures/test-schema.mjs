@@ -14,6 +14,7 @@ const nativeFiles = [
   "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
   "drizzle/migrations/0026-exams.sql",
   "drizzle/migrations/0027-exam-ocr-pages.sql",
+  "drizzle/migrations/0028-account-erasure.sql",
 ];
 const baseFiles = Object.freeze([
   "schema.sql",
@@ -104,7 +105,16 @@ export function createTestSchema({ profile = "current" } = {}) {
         new URL("../../" + name, import.meta.url),
         "utf8",
       );
-      steps.push({ name, sql, statements: statements(sql) });
+      steps.push({
+        name,
+        sql,
+        statements: name.endsWith("account-erasure.sql")
+          ? sql
+              .replace(/--[^\n]*/g, "")
+              .split(/;(?=\s*(?:CREATE|DROP|$))/)
+              .filter((s) => s.trim())
+          : statements(sql),
+      });
     }
   } else if (profile !== "current") {
     throw Error("Unknown disposable test schema profile: " + profile);
@@ -114,7 +124,7 @@ export function createTestSchema({ profile = "current" } = {}) {
     profile,
     version:
       profile === "native"
-        ? "0027"
+        ? "0028"
         : profile === "before-0015"
           ? "0014"
           : TEST_SCHEMA_VERSION,

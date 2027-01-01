@@ -1,3 +1,4 @@
+import { bindAccountFileWrites } from "./access/file-writes";
 // Server-only wiring. No resources, credentials, role changes or model transport
 // are discovered or created. The real review registry is empty until supplied.
 import {
@@ -152,6 +153,7 @@ export async function ensureConfiguredProductionRuntime(
     env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
   )
     throw new Error("Production bindings unavailable");
+  bindAccountFileWrites(env.MATERIAL_ORIGINALS, env.DB);
   const largeUpload = configuredLargeUpload(env, rangeInfrastructure);
   if (
     largeUpload?.kind === "container" &&

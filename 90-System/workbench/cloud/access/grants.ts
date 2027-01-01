@@ -483,7 +483,8 @@ export function createGrantManager(
             `INSERT INTO account_access_operations(actor_id,route,operation_id,request_hash,receipt,created_at)
            SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=? AND revision=?)
            AND COALESCE((SELECT revision FROM account_grant_state WHERE user_id=?),'ungranted')=?
-           AND EXISTS(SELECT 1 FROM auth_users WHERE id=? AND role='user')
+           AND EXISTS(SELECT 1 FROM auth_users WHERE id=? AND role='user'
+             ${accountLifecycleEnabled(db) ? "AND NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=auth_users.id AND state!='active')" : ""})
            AND NOT EXISTS(SELECT 1 FROM platform_owner WHERE user_id=?)
            AND COALESCE((SELECT revision FROM account_grant_state WHERE user_id=?),'ungranted')=?
            ON CONFLICT(actor_id,route,operation_id) DO NOTHING`,

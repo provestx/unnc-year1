@@ -1,3 +1,4 @@
+import { accountFileWrite } from "../access/file-writes";
 import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { createHash } from "node:crypto";
@@ -271,9 +272,11 @@ export class R2LargeUploadStorage {
 
   // The gate must hold a native writer ticket for the entire operation, not
   // merely check a lease before dispatch. The caller owns the ticket lifetime.
-  private async write<T>(work: () => Promise<T>): Promise<T> {
+  private async write<T>(owner: string, work: () => Promise<T>): Promise<T> {
     await this.beforeWrite?.();
-    return this.writeGate ? this.writeGate.run(work) : work();
+    return accountFileWrite(this.bucket, owner, () =>
+      this.writeGate ? this.writeGate.run(work) : work(),
+    );
   }
 
   // Candidate building block for protected in-flight backup. It is not wired
@@ -293,7 +296,7 @@ export class R2LargeUploadStorage {
       bytesToHex(newSha256(bytes)) !== expectedSha256
     )
       invalid();
-    await this.write(() =>
+    await this.write(session.ownerId, () =>
       this.bucket.put(key, bytes, {
         onlyIf: { etagDoesNotMatch: "*" },
         httpMetadata: {
@@ -384,7 +387,7 @@ export class R2LargeUploadStorage {
       !sha256.safeParse(input.originalSha256).success
     )
       invalid();
-    const upload = await this.write(() =>
+    const upload = await this.write(input.ownerId, () =>
       this.bucket.createMultipartUpload(key, {
         httpMetadata: {
           contentType: "application/octet-stream",
@@ -412,7 +415,7 @@ export class R2LargeUploadStorage {
       invalid();
     const partBytes = Uint8Array.from(bytes);
     if ((await bytesHash(partBytes)) !== expectedSha256) invalid();
-    const part = await this.write(() =>
+    const part = await this.write(session.ownerId, () =>
       this.bucket
         .resumeMultipartUpload(key, session.uploadId)
         .uploadPart(partNumber, partBytes),
@@ -451,7 +454,7 @@ export class R2LargeUploadStorage {
       )
     )
       invalid();
-    await this.write(() =>
+    await this.write(session.ownerId, () =>
       this.bucket
         .resumeMultipartUpload(key, session.uploadId)
         .complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag }))),
@@ -781,7 +784,7 @@ export class R2LargeUploadStorage {
     // bounded using the runtime's fixed-length stream rather than buffering it.
     let written: R2Object | null;
     try {
-      written = await this.write(async () => {
+      written = await this.write(session.ownerId, async () => {
         const bridge = new FixedLengthStream(session.byteLength),
           abort = new AbortController();
         const piping = source.body.pipeTo(bridge.writable, {

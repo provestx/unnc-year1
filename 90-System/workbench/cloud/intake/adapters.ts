@@ -1,3 +1,4 @@
+import { accountFileWrite } from "../access/file-writes";
 import { z } from "zod";
 import { IntakeError } from "../../lib/intake/errors";
 import { uuid } from "../../lib/stage2-contracts";
@@ -21,12 +22,16 @@ export class R2PrivateStorage implements PrivateStorage {
   async put(ref: string, bytes: Uint8Array): Promise<void> {
     if (bytes.byteLength > 20 * 1024 * 1024)
       throw new IntakeError("INVALID_INPUT", 413);
-    const result = await this.bucket.put(key(ref), Uint8Array.from(bytes), {
-      httpMetadata: {
-        contentType: "application/octet-stream",
-        cacheControl: "private, no-store",
-      },
-    });
+    const refKey = key(ref);
+    const owner = refKey.split("/")[1];
+    const result = await accountFileWrite(this.bucket, owner, () =>
+      this.bucket.put(refKey, Uint8Array.from(bytes), {
+        httpMetadata: {
+          contentType: "application/octet-stream",
+          cacheControl: "private, no-store",
+        },
+      }),
+    );
     if (!result) throw new IntakeError("UNAVAILABLE", 503, true);
   }
   async get(ref: string): Promise<Uint8Array | null> {

@@ -13,6 +13,7 @@ import {
   LegacyOwnerError,
 } from "./access/legacy-owner";
 import { createGrantManager, AccessError } from "./access/grants";
+import { deactivateAccount } from "./access/deactivate-account";
 import { createAdminTargetLookup } from "./access/account-directory";
 import { createAdminBodyDirectory } from "./access/body-directory";
 import { createTaskConfirmationPort } from "./access/task-confirmation";
@@ -44,7 +45,7 @@ import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
 // Integrator-owned assembly of actual A ports. Not registered in production.
 // B ports must be injected explicitly; there is no synthetic/live fallback.
 export function createStage2AccessAssembly(
-  env: AccountEnv,
+  env: AccountEnv & import("./access/erase-learning").ErasureStorage,
   options: {
     legacyRole?: NonNullable<
       Parameters<typeof createIdentityPort>[1]
@@ -204,6 +205,8 @@ export function createStage2AccessAssembly(
     },
     mutationGuard: (request, principal) =>
       remap(() => identity.authorize(principal, stage2Route(request))),
+    deactivateAccount: (principal, input) =>
+      remap(() => deactivateAccount(env.DB, identity, principal, input, env)),
     assignAdmin: (principal, input) =>
       remap(() =>
         isLegacyOwnerPrincipal(principal)

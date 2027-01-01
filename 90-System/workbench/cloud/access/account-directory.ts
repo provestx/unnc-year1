@@ -2,6 +2,7 @@ import {
   adminTargetSchema,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
+import { accountLifecycleEnabled } from "./account-lifecycle";
 import { AccessError, readAccountAuthority } from "./grants";
 import type { AccessIdentityPort } from "./identity";
 
@@ -35,6 +36,31 @@ export function createAdminTargetLookup(
         throw new AccessError("UNAVAILABLE", 503, true);
       const id = result.results[0]?.id;
       const authority = id ? await readAccountAuthority(db, id) : null;
+      if (
+        !authority &&
+        id &&
+        actor.kind === "account" &&
+        id !== actor.accountId &&
+        accountLifecycleEnabled(db)
+      ) {
+        const pending = await db
+          .prepare(
+            `SELECT e.operation_id, u.username FROM account_erasure e JOIN auth_users u ON u.id=e.user_id JOIN account_lifecycle l ON l.user_id=e.user_id
+        WHERE e.user_id=? AND e.completed_at IS NULL AND l.state='deactivated' AND l.revision=e.revision`,
+          )
+          .bind(id)
+          .first<{ operation_id: string; username: string }>();
+        if (pending) {
+          await owner(principal);
+          return adminTargetSchema.parse({
+            kind: "account",
+            accountId: id,
+            username: pending.username,
+            role: "user",
+            grantRevision: "erasing:" + pending.operation_id,
+          });
+        }
+      }
       await owner(principal);
       if (
         !authority ||

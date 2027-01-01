@@ -550,6 +550,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   },
   {
     method: "POST",
+    path: "/api/local/v2/admins/deactivate",
+    module: "A",
+    capability: "platform:admins:assign",
+    scope: "platform",
+  },
+  {
+    method: "POST",
     path: "/api/local/v2/admins/assign",
     module: "A",
     capability: "platform:admins:assign",
@@ -982,6 +989,21 @@ export const retryFailedTextBatchSchema = intakeOperationSchema
 export const visualReclassifySchema = intakeOperationSchema
   .extend({
     originalSha256: sha256,
+  })
+  .strict();
+export const deactivateAccountSchema = operationSchema
+  .extend({
+    targetAccountId: uuid,
+    confirmUsername: z.string().regex(/^[A-Za-z0-9_]{1,32}$/),
+  })
+  .strict();
+export const deactivationReceiptSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: uuid,
+    targetAccountId: uuid,
+    state: z.literal("deactivated"),
+    revision: uuid,
   })
   .strict();
 export const adminAssignmentSchema = operationSchema
