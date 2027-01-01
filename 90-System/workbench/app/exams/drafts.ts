@@ -66,13 +66,15 @@ export function examDrafts(owner: string) {
     },
     restore(
       courseId: string,
-      materials: OwnedMaterial[],
+      materials: OwnedMaterial[] | undefined,
       mode: Inputs["mode"] = get(courseId) === "notes" ? "notes" : "mock",
     ): Draft {
       try {
         const saved = selection.parse(
           JSON.parse(get(courseId + ":" + mode) ?? "{}"),
         );
+        if (!materials)
+          return { courseId, mode, sources: saved.sources, goal: saved.goal };
         const available = new Set(
           materials
             .filter((m) => m.courseId === courseId)

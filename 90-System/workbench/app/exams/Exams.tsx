@@ -329,7 +329,9 @@ export default function Exams({
     client.materials,
     catalogOptions,
   );
-  const { cached, save } = useExamIndex(owner, grantRevision, csrf);
+  const { cached: snapshot, save } = useExamIndex(owner, grantRevision, csrf);
+  // Scan recovery must reconcile against the server before any editing.
+  const cached = snapshot && !client.pendingSelection() ? snapshot : undefined;
   const confirmedCatalog = useMemo(
     () =>
       courses.value && materials.value
@@ -345,28 +347,16 @@ export default function Exams({
   const [edited, select] = useState<Draft>();
   const input = useMemo<Draft>(() => {
     if (edited) return edited;
-    if (
-      cached &&
-      !confirmedCatalog &&
-      !catalogError &&
-      !client.pendingSelection()
-    ) {
+    if (cached && !catalogError) {
       const initial = resolveMaterialCourseId(
         entryCourse || drafts.recent() || cached.course,
         cached.courses,
       );
-      if (initial) return drafts.restore(initial, cached.materials);
+      // Never filter an in-progress draft using an old device snapshot.
+      if (initial) return drafts.restore(initial, undefined);
     }
     return { mode: "mock", courseId: "", sources: [], goal: "reference" };
-  }, [
-    cached,
-    confirmedCatalog,
-    catalogError,
-    client,
-    drafts,
-    entryCourse,
-    edited,
-  ]);
+  }, [cached, catalogError, drafts, entryCourse, edited]);
   const course = input.courseId;
   const [totals, setTotals] = useState<Record<string, number | undefined>>({});
   const [coverage, setCoverage] = useState<
@@ -508,7 +498,14 @@ export default function Exams({
     materials.refresh();
   };
   useEffect(() => {
-    if (!confirmedCatalog || initialized.current || edited) return;
+    if (!confirmedCatalog || initialized.current) return;
+    if (
+      edited &&
+      confirmedCatalog.courses.some((c) => c.courseId === edited.courseId)
+    ) {
+      initialized.current = true;
+      return;
+    }
     // Background revalidation must never replace a draft under edit.
     initialized.current = true;
     const data = confirmedCatalog;
@@ -544,16 +541,24 @@ export default function Exams({
     const initial = entryCourse
       ? (requested ?? "")
       : (requested ??
-        resolveMaterialCourseId(drafts.recent() ?? undefined, data.courses) ??
+        resolveMaterialCourseId(
+          drafts.recent() ?? cached?.course,
+          data.courses,
+        ) ??
         data.courses.find((c) =>
           data.materials.some((m) => m.courseId === c.courseId),
         )?.courseId ??
         data.courses[0]?.courseId ??
         "");
     select(drafts.restore(initial, data.materials));
-  }, [client, entryCourse, confirmedCatalog, drafts, edited]);
+  }, [client, entryCourse, confirmedCatalog, drafts, edited, cached]);
   useEffect(() => {
-    if (course && edited && confirmedCatalog) drafts.save(edited);
+    if (
+      course &&
+      edited &&
+      confirmedCatalog?.courses.some((c) => c.courseId === course)
+    )
+      drafts.save(edited);
   }, [course, edited, drafts, confirmedCatalog]);
   const rememberRecent = useCallback((id: string, detail?: Batch) => {
     setRecent((current) => {
@@ -1204,7 +1209,7 @@ export default function Exams({
           tabIndex={-1}
           inert={scanning || busy}
         >
-          <div className="exam-row exam-toolbar">
+          <div className="exam-row exam-toolbar" inert={!confirmedCatalog}>
             <SegmentedControl
               label="生成内容"
               value={input.mode}

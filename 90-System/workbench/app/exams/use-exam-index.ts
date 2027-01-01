@@ -19,6 +19,7 @@ const snapshot = z.object({
       filename: true,
       displayName: true,
     })
+    .strip()
     .array()
     .max(10000),
   course: uuid,

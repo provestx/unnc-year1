@@ -1262,7 +1262,7 @@ function WorkbenchContent() {
     canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
     clearFocusClock();
-    clearExamCache();
+    const cleared = clearExamCache();
     clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
@@ -1295,7 +1295,16 @@ function WorkbenchContent() {
       setSessionUnconfirmed(false);
       setSessionValidationPending(true);
     });
-    window.location.assign(new URL("/auth/login", window.location.origin).href);
+    // The private tree is already hidden. Give storage a bounded chance
+    // to finish before navigation, even in browsers with blocked IndexedDB.
+    void Promise.race([
+      cleared,
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ]).then(() => {
+      window.location.assign(
+        new URL("/auth/login", window.location.origin).href,
+      );
+    });
   }, []);
   const concealSession = useCallback(() => {
     cancelFocusRestore.current?.();

@@ -112,7 +112,9 @@ export function clearExamCache() {
   epoch++;
   activation++;
   active = undefined;
-  void transaction((table) => table.clear()).catch(() => {});
+  return transaction((table) => {
+    table.clear();
+  }).catch(() => {});
 }
 
 function invalidate(event: Event) {
@@ -134,7 +136,9 @@ function invalidate(event: Event) {
       if (!session || (accountId && session.owner !== accountId))
         return session;
       const marker = await transaction((table, prior) => {
-        if (!current(session, prior)) return;
+        // A sibling tab may already have advanced the generation. It must
+        // still be possible to invalidate that session's newest snapshot.
+        if (prior?.tag !== session.marker.tag) return;
         const next = {
           tag: session.marker.tag,
           generation: crypto.randomUUID(),
@@ -196,7 +200,9 @@ export function examCache(owner: string, grant: string, token: string) {
           epoch === version &&
           Number.isSafeInteger(savedAt) &&
           age >= 0 &&
-          age < lifetime
+          age < lifetime &&
+          (await transaction((_table, marker) => current(session, marker))) &&
+          epoch === version
         )
           return value as unknown;
       } catch {
