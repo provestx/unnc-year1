@@ -97,11 +97,12 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await setup(t, runtime);
     const upload = await f.optIn();
     const other = await f.optIn(BOB);
-    const read = async (owner, version) => {
+    const read = async (owner, version, cancel = false) => {
       const response = await f.call(owner, "/intake/queue?limit=20", {
         headers: {
           "X-Workbench-Queue-Summary": "facts-v2",
           "X-Workbench-Queue-Batches": "1",
+          ...(cancel ? { "X-Workbench-Queue-Cancel-Revision": "1" } : {}),
           ...(version ? { "X-Workbench-Queue-Receipts": version } : {}),
         },
       });
@@ -112,9 +113,14 @@ for (const runtime of ["SQLite", "D1"]) {
     };
     const legacy = await read(ALICE);
     assert.ok(!("uploadReceipt" in legacy));
+    assert.ok(!("cancelRevision" in legacy));
     assert.deepEqual(await read(ALICE, "other"), legacy);
     for (const [owner, record] of [[ALICE, upload], [BOB, other]]) {
       const item = await read(owner, "1");
+      assert.deepEqual(await read(owner, "1", true), {
+        ...item,
+        cancelRevision: record.status.revision,
+      });
       assert.equal(item.intakeId, record.status.intakeId);
       assert.deepEqual(item.uploadReceipt, {
         accountId: owner,
