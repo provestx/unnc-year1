@@ -49,6 +49,7 @@ import {
   SquareStop,
   Undo2,
   Wallet,
+  Trash2,
   X,
   Zap,
 } from "lucide-react";
@@ -996,7 +997,7 @@ function BoundPrivateLearningPanel({
         return;
       if (Date.now() >= until) {
         setBlockedGrade(
-          "系统暂未找到这次提交的记录。为避免重复扣题，已停止重发。",
+          "系统暂未找到这次提交的记录，已暂停自动查询，未重复提交。",
         );
         return;
       }
@@ -2696,8 +2697,19 @@ function BoundPrivateLearningPanel({
             )}
           </div>
         )}
+        {historyOnly && historyError && <p role="alert">{historyError}</p>}
         <div className="learning-history-toolbar">
-          {historyOnly && recordInfo}
+          {historyOnly && visibleHistory.length > 0 && (
+            <input
+              type="search"
+              className="folio-search"
+              ref={journalInput}
+              placeholder="搜索课件或状态"
+              aria-label="在已加载的记录中查找课件"
+              value={journalSearch}
+              onChange={(e) => setJournalSearch(e.target.value)}
+            />
+          )}
           <div className="record-sort-note">
             {visibleHistory.length > 0 && (
               <p className="learning-history-note" role="status">
@@ -2709,9 +2721,8 @@ function BoundPrivateLearningPanel({
             )}
           </div>
           <div className="learning-history-controls">
-            {historyOnly && historyError && <p role="alert">{historyError}</p>}
             {presentation !== "practice" && (
-              <label>
+              <label className="record-trash" title="显示回收站记录">
                 <input
                   type="checkbox"
                   aria-label="显示回收站记录"
@@ -2724,7 +2735,14 @@ function BoundPrivateLearningPanel({
                     }
                   }}
                 />{" "}
-                {historyOnly ? "回收站" : "显示回收站记录"}
+                {historyOnly ? (
+                  <>
+                    <Trash2 size={18} aria-hidden="true" />
+                    <span>回收站</span>
+                  </>
+                ) : (
+                  "显示回收站记录"
+                )}
               </label>
             )}
             <button
@@ -2803,17 +2821,6 @@ function BoundPrivateLearningPanel({
                     ).length,
                   },
                 ]}
-              />
-            }
-            search={
-              <input
-                type="search"
-                className="folio-search"
-                ref={journalInput}
-                placeholder="搜索课件、练习模式或状态"
-                aria-label="在已加载的记录中查找课件"
-                value={journalSearch}
-                onChange={(e) => setJournalSearch(e.target.value)}
               />
             }
           />
@@ -2939,7 +2946,7 @@ function BoundPrivateLearningPanel({
                 {entry.summary?.status === "unknown" &&
                 entry.state === "active" ? (
                   <div className="record-response-note">
-                    <span>答案已保存，系统会自动查询反馈，不会重复扣题。</span>
+                    <span>答案已保存。系统自动查询，不重复扣题。</span>
                   </div>
                 ) : (
                   entry.summary &&
@@ -3167,6 +3174,7 @@ function BoundPrivateLearningPanel({
           )}
         {olderError && <p role="alert">{olderError}</p>}
       </HistoryContainer>
+      {historyOnly && recordInfo}
       {session && !historyCard && presentation === "inline" && (
         <div
           hidden={Boolean(
