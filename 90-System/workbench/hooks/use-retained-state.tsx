@@ -325,7 +325,7 @@ export function useMemoryRead<T>(
       value !== undefined &&
       !entry.dirty &&
       Date.now() - entry.savedAt < (options.freshMs ?? MEMORY_FRESH_MS) &&
-      !generation
+      (!generation || options.freshOnVisit)
     ) {
       queueMicrotask(() => {
         if (current) setState({ key, value, loading: false });

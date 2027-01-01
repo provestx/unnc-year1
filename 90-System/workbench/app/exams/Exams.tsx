@@ -298,6 +298,7 @@ function PreviewSheet({
 
 type Props = {
   owner: string;
+  grantRevision: string;
   csrf: string;
   provider: string;
   initialCourse: string;
@@ -306,13 +307,17 @@ type Props = {
 };
 export default function Exams({
   owner,
+  grantRevision,
   csrf,
   provider,
   initialCourse,
   onCourseChange,
   onCourses,
 }: Props) {
-  const client = useMemo(() => examClient(owner, csrf), [owner, csrf]);
+  const client = useMemo(
+    () => examClient(owner, csrf, grantRevision),
+    [owner, csrf, grantRevision],
+  );
   const courses = useMemoryRead(
     "courses:catalog:exams",
     client.courses,

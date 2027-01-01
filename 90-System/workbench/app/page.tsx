@@ -3497,6 +3497,7 @@ function WorkbenchContent() {
                       <Exams
                         key={stage2ScopeKey}
                         owner={stage2.owner}
+                        grantRevision={stage2.principal.grantRevision!}
                         csrf={accountSession.csrfToken}
                         provider={String(
                           accountSession.modelProvider ?? "站内 AI",

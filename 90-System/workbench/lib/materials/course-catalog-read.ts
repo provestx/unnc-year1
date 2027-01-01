@@ -42,8 +42,10 @@ type Entry = {
   accountId: string;
   controller: AbortController;
   readers: number;
-  pending: Promise<unknown>;
+  pending: Promise<z.infer<typeof catalogSchema>>;
   done: boolean;
+  retainForNavigation?: boolean;
+  completedAt: number;
   timer?: ReturnType<typeof setTimeout>;
 };
 const entries = new Map<string, Entry>();
@@ -87,8 +89,8 @@ if (typeof window !== "undefined") {
 export async function readSharedCourseCatalog(
   scope: Scope,
   signal: AbortSignal,
-  options?: { force?: boolean },
-): Promise<unknown> {
+  options?: { force?: boolean; retainForNavigation?: boolean },
+): Promise<z.infer<typeof catalogSchema>> {
   const writeScope = JSON.stringify([scope.accountId, scope.csrfToken]);
   while (privateWriteCoordinator.blocks(writeScope, "courses:")) {
     await new Promise<void>((resolve, reject) => {
@@ -121,7 +123,21 @@ export async function readSharedCourseCatalog(
     epoch,
   ]);
   let entry = entries.get(key);
-  if (options?.force && entry?.done) {
+  const lifetime = (value: Entry) => (value.retainForNavigation ? 15_000 : 500);
+  const retain = (value: Entry) => {
+    if (value.timer) clearTimeout(value.timer);
+    const ttl = lifetime(value);
+    value.timer = setTimeout(
+      () => {
+        if (entries.get(key) === value) entries.delete(key);
+      },
+      Math.max(0, ttl - (Date.now() - value.completedAt)),
+    );
+  };
+  if (
+    entry?.done &&
+    (options?.force || Date.now() - entry.completedAt >= lifetime(entry))
+  ) {
     if (entry.timer) clearTimeout(entry.timer);
     entries.delete(key);
     entry = undefined;
@@ -133,7 +149,11 @@ export async function readSharedCourseCatalog(
       controller,
       readers: 0,
       done: false,
-      pending: Promise.resolve(),
+      completedAt: 0,
+      pending: Promise.resolve({
+        contractVersion: "unnc-stage2-v1",
+        courses: [],
+      }),
     };
     entries.set(key, created);
     created.pending = (async () => {
@@ -180,15 +200,20 @@ export async function readSharedCourseCatalog(
       )
         throw aborted();
       created.done = true;
-      created.timer = setTimeout(() => {
-        if (entries.get(key) === created) entries.delete(key);
-      }, 500);
+      created.completedAt = Date.now();
+      retain(created);
       return value;
     })().catch((error) => {
       if (entries.get(key) === created) entries.delete(key);
       throw error;
     });
     entry = created;
+  }
+  // Joining another view's read never extends its lifetime beyond the
+  // original completion time. Writes and scope changes still fence reuse.
+  if (options?.retainForNavigation && !entry.retainForNavigation) {
+    entry.retainForNavigation = true;
+    if (entry.done) retain(entry);
   }
   const selected = entry;
   selected.readers++;
