@@ -1,4 +1,5 @@
 "use client";
+import { AnswerContext } from "./AnswerContext";
 import { RuledTextarea, StudioActionBar } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
@@ -3059,17 +3060,19 @@ function BoundFollowupPanel({
           {(writable || (session.readOnly && !!draft)) && (
             <label className="followup-input-label">
               我的回答
-              <RuledTextarea
-                aria-label={inputLabel}
-                ref={answerInput}
-                value={draft}
-                maxLength={8000}
-                rows={6}
-                readOnly={
-                  locked || staleTarget || !writable || grading(session)
-                }
-                onChange={(event) => editDraft(event.target.value)}
-              />
+              <AnswerContext prompt={session.guided.prompt}>
+                <RuledTextarea
+                  aria-label={inputLabel}
+                  ref={answerInput}
+                  value={draft}
+                  maxLength={8000}
+                  rows={6}
+                  readOnly={
+                    locked || staleTarget || !writable || grading(session)
+                  }
+                  onChange={(event) => editDraft(event.target.value)}
+                />
+              </AnswerContext>
               <span className="followup-caption followup-char-count">
                 {draft.length} / 8000
               </span>

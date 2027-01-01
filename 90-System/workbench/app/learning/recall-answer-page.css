@@ -703,3 +703,38 @@
     min-height: 108px;
   }
 }
+
+/* The sheet already supplies a border and a margin rule for the prompt. */
+.recall-question .studio-question-body .recall-question-prompt {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.recall-question .studio-question-body .recall-question-prompt::before {
+  display: none;
+}
+@media (max-width: 768px) {
+  .recall-question .studio-question-prompt-card {
+    padding: 12px 14px;
+  }
+  .recall-question .studio-question-prompt-card::before {
+    top: 12px;
+  }
+  .recall-question .studio-question-meta {
+    margin-bottom: 4px;
+  }
+  .recall-question .studio-question-body + div {
+    margin-top: 4px;
+  }
+  .recall-answer-page .recall-question-text {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .recall-answer-page .recall-answer-field-heading {
+    margin-bottom: 0;
+  }
+  .recall-answer-page .recall-question {
+    gap: 10px;
+  }
+}

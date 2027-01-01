@@ -452,7 +452,7 @@
   .monitor-toolbar {
     gap: 8px;
   }
-  .monitor-breadcrumb {
+  .monitor-toolbar:has(.monitor-scope) .monitor-breadcrumb {
     flex-basis: 100%;
   }
   .monitor-scope {

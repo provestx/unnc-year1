@@ -1,4 +1,5 @@
 "use client";
+import { AnswerContext } from "./AnswerContext";
 import { QuestionSheet, RuledTextarea } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
@@ -1148,78 +1149,80 @@ export function RecallAnswerPage(props: Props) {
             <span>你的回答</span>
             <small>先用自己的话回答</small>
           </div>
-          <RuledTextarea
-            data-guide-question={index}
-            onCompositionStart={() => {
-              composingAnswer.current = question.questionId;
-            }}
-            onCompositionEnd={() => {
-              composingAnswer.current = null;
-              editedAt.current.set(question.questionId, performance.now());
-              setRetry((value) => value + 1);
-            }}
-            aria-keyshortcuts="Control+s Meta+s"
-            onKeyDown={(event) => {
-              if (
-                !(event.ctrlKey || event.metaKey) ||
-                event.altKey ||
-                event.shiftKey ||
-                event.key.toLowerCase() !== "s"
-              )
-                return;
-              event.preventDefault();
-              if (
-                event.repeat ||
-                event.nativeEvent.isComposing ||
-                composingAnswer.current ||
-                saveFailed ||
+          <AnswerContext prompt={question.prompt}>
+            <RuledTextarea
+              data-guide-question={index}
+              onCompositionStart={() => {
+                composingAnswer.current = question.questionId;
+              }}
+              onCompositionEnd={() => {
+                composingAnswer.current = null;
+                editedAt.current.set(question.questionId, performance.now());
+                setRetry((value) => value + 1);
+              }}
+              aria-keyshortcuts="Control+s Meta+s"
+              onKeyDown={(event) => {
+                if (
+                  !(event.ctrlKey || event.metaKey) ||
+                  event.altKey ||
+                  event.shiftKey ||
+                  event.key.toLowerCase() !== "s"
+                )
+                  return;
+                event.preventDefault();
+                if (
+                  event.repeat ||
+                  event.nativeEvent.isComposing ||
+                  composingAnswer.current ||
+                  saveFailed ||
+                  props.pending ||
+                  props.conflict
+                )
+                  return;
+                for (const item of dirty)
+                  editedAt.current.set(item.questionId, -Infinity);
+                setRetry((value) => value + 1);
+              }}
+              onFocus={() => setFocusedQuestion(question.questionId)}
+              id={`recall-${question.questionId}`}
+              aria-label={`第 ${index + 1} 题作答`}
+              value={
+                kinds[question.questionId] === "dont_know"
+                  ? ""
+                  : (drafts[question.questionId] ?? "")
+              }
+              maxLength={8000}
+              disabled={Boolean(
+                kinds[question.questionId] === "dont_know" ||
                 props.pending ||
-                props.conflict
-              )
-                return;
-              for (const item of dirty)
-                editedAt.current.set(item.questionId, -Infinity);
-              setRetry((value) => value + 1);
-            }}
-            onFocus={() => setFocusedQuestion(question.questionId)}
-            id={`recall-${question.questionId}`}
-            aria-label={`第 ${index + 1} 题作答`}
-            value={
-              kinds[question.questionId] === "dont_know"
-                ? ""
-                : (drafts[question.questionId] ?? "")
-            }
-            maxLength={8000}
-            disabled={Boolean(
-              kinds[question.questionId] === "dont_know" ||
-              props.pending ||
-              grading ||
-              session.readOnly ||
-              session.state !== "active" ||
-              session.job?.state === "unknown" ||
-              session.job?.delivery === "possibly_sent" ||
-              afterSave ||
-              (locked && !saving),
-            )}
-            placeholder={
-              kinds[question.questionId] === "dont_know"
-                ? "已选择不会。改为作答可恢复本页原输入。"
-                : "在这里填写你的回答"
-            }
-            onChange={(event) =>
-              editText(
-                question.questionId,
-                event.target.value,
-                performance.now(),
-              )
-            }
-            onBlur={() => {
-              composingAnswer.current = null;
-              // A blur and a submit drain the same autosave queue.
-              editedAt.current.set(question.questionId, -Infinity);
-              setRetry((value) => value + 1);
-            }}
-          />
+                grading ||
+                session.readOnly ||
+                session.state !== "active" ||
+                session.job?.state === "unknown" ||
+                session.job?.delivery === "possibly_sent" ||
+                afterSave ||
+                (locked && !saving),
+              )}
+              placeholder={
+                kinds[question.questionId] === "dont_know"
+                  ? "已选择不会。改为作答可恢复本页原输入。"
+                  : "在这里填写你的回答"
+              }
+              onChange={(event) =>
+                editText(
+                  question.questionId,
+                  event.target.value,
+                  performance.now(),
+                )
+              }
+              onBlur={() => {
+                composingAnswer.current = null;
+                // A blur and a submit drain the same autosave queue.
+                editedAt.current.set(question.questionId, -Infinity);
+                setRetry((value) => value + 1);
+              }}
+            />
+          </AnswerContext>
           {kinds[question.questionId] !== "dont_know" && (
             <details>
               <DisclosureSummary>预览文字和公式</DisclosureSummary>

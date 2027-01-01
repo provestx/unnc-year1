@@ -1,0 +1,31 @@
+.answer-context {
+  display: block;
+  min-width: 0;
+}
+.answer-context-stem {
+  display: block;
+  max-height: var(--stem-limit, 30dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding-inline: 10px;
+  margin-bottom: 10px;
+  border-inline-start: 3px solid var(--academic-primary);
+  font: 500 1rem/1.5 var(--font-study-serif, serif);
+  color: var(--academic-ink);
+}
+.answer-context[data-editing] > textarea:focus {
+  box-sizing: border-box;
+  min-height: min(180px, var(--answer-limit, 65dvh));
+  max-height: min(65dvh, var(--answer-limit, 65dvh));
+  overflow-y: auto;
+}
+@media (max-width: 768px), (max-height: 520px) {
+  .answer-context[data-editing] > textarea:focus {
+    min-height: min(160px, var(--answer-limit, 65dvh));
+    padding-block: 8px;
+    font-size: max(16px, 1rem);
+    line-height: 1.6;
+  }
+}

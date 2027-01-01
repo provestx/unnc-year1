@@ -2938,3 +2938,36 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+
+/* Keep the first controls near the title without shrinking tap targets. */
+@media (max-width: 768px) {
+  #workbench-main
+    .studio-page.workbench-page:is(
+      [data-page^="practice:"],
+      [data-page^="tasks:"],
+      [data-page^="study:"],
+      [data-page^="sync:"],
+      [data-page^="monitor:"],
+      [data-page^="today:"]
+    ),
+  #workbench-main .studio-page.exam-space {
+    row-gap: 10px;
+  }
+  #workbench-main
+    .workbench-page:is(
+      [data-page^="practice:"],
+      [data-page^="tasks:"],
+      [data-page^="study:"],
+      [data-page^="sync:"],
+      [data-page^="monitor:"],
+      [data-page^="today:"]
+    )
+    > .studio-flow-header,
+  #workbench-main .exam-space > .studio-masthead {
+    min-height: 0;
+    padding-block: 4px 8px;
+  }
+  #workbench-main .exam-space > .exam-steps {
+    margin-block: 0;
+  }
+}
