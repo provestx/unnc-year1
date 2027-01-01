@@ -2908,3 +2908,33 @@
     flex-basis: 10rem;
   }
 }
+
+.course-recovery,
+.course-recovery > label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.course-recovery-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--academic-parchment, #f5f2e8);
+  border-left: 3px solid var(--academic-primary, #183f59);
+  font-size: 14px;
+}
+.course-recovery > label select {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.course-recovery-status button {
+  min-height: 44px;
+  color: var(--academic-primary, #183f59);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

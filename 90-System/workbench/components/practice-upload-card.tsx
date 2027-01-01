@@ -25,6 +25,7 @@ const privacyBlocked = () =>
 export function PracticeUploadCard({
   title = "上传资料",
   description,
+  serviceNotice,
   floating,
   canUpload,
   showTrigger = true,
@@ -35,6 +36,7 @@ export function PracticeUploadCard({
 }: {
   title?: string;
   description?: string;
+  serviceNotice?: string;
   floating: boolean;
   canUpload: boolean;
   showTrigger?: boolean;
@@ -155,6 +157,9 @@ export function PracticeUploadCard({
             <h2 id={titleId}>{title}</h2>
             {description && <p id={descriptionId}>{description}</p>}
           </div>
+          <span className="upload-service-status" role="status">
+            {serviceNotice}
+          </span>
           <Button
             type="button"
             variant="ghost"

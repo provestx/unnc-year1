@@ -1,4 +1,5 @@
 "use client";
+import "../lib/workbench-browser-compat";
 import { AccountActionDialog } from "./account/AccountActionDialog";
 import {
   WorkspaceHeader,
@@ -6,6 +7,7 @@ import {
   StudyPanel,
 } from "../components/studio/workspace";
 import { SessionModelProvider } from "../components/model-provider-name";
+import { CourseRecovery } from "./course-recovery";
 import { lazyView } from "../components/lazy-view";
 
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
@@ -100,7 +102,7 @@ import type { MaterialChange } from "./stage2-workspace";
 import {
   useStage2Access,
   readStage2Access,
-  readStage2ModelMode,
+  readStage2ModelStatus,
   Stage2IdentityError,
   type Stage2Access,
 } from "../hooks/use-stage2-access";
@@ -164,7 +166,10 @@ const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
->(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
+>(() => import("./courses-view").then((m) => ({ default: m.CoursesView })), {
+  retryImport: true,
+  fallback: CourseRecovery,
+});
 const CourseMonitor = lazyView<
   Parameters<typeof import("./learning/CourseMonitor").CourseMonitor>[0]
 >(() =>
@@ -216,8 +221,10 @@ const UnderstandingRecords = lazyView<
 );
 const Stage2Workspace = lazyView<
   Parameters<typeof import("./stage2-workspace").Stage2Workspace>[0]
->(() =>
-  import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
+>(
+  () =>
+    import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
+  { retryImport: true },
 );
 const ProcessingQueue = lazyView<
   Parameters<typeof import("./intake/ProcessingQueue").ProcessingQueue>[0]
@@ -2178,6 +2185,7 @@ function WorkbenchContent() {
               }));
             if (pausedForMaintenance(accessResponse)) return;
             access = await readStage2Access(accessResponse, session.account.id);
+            if (access.mode === "disabled") access.modelCheck = "pending";
             if (!current() || controller.signal.aborted || sessionEnded.current)
               return;
           }
@@ -2311,7 +2319,7 @@ function WorkbenchContent() {
               signal: AbortSignal.timeout(10000),
             })
               .then((response) =>
-                readStage2ModelMode(response, confirmedAccess),
+                readStage2ModelStatus(response, confirmedAccess),
               )
               .then((mode) => {
                 if (!current() || sessionEnded.current) return;
@@ -2321,9 +2329,11 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? previous.mode === mode
-                      ? previous
-                      : { ...previous, mode }
+                    ? {
+                        ...previous,
+                        mode: mode ?? "disabled",
+                        modelCheck: mode === null ? "unavailable" : undefined,
+                      }
                     : previous,
                 );
               })
@@ -2339,9 +2349,11 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? previous.mode === "disabled"
-                      ? previous
-                      : { ...previous, mode: "disabled" }
+                    ? {
+                        ...previous,
+                        mode: "disabled",
+                        modelCheck: "unavailable",
+                      }
                     : previous,
                 );
               });
@@ -3937,6 +3949,7 @@ function WorkbenchContent() {
                         }}
                         principal={stage2.principal}
                         csrfToken={accountSession.csrfToken}
+                        modelCheck={stage2.modelCheck}
                         mode={stage2.mode}
                         learningEnabled={retainLearningWorkspace}
                         materialLifecycleEnabled={view === "courses"}

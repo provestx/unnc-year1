@@ -378,3 +378,13 @@
 .upload-file-picker > .upload-selection-issue button {
   min-height: 44px;
 }
+
+/* Home uploads keep the same top edge while catalog and provider checks
+   resolve. Use the small viewport so browser chrome does not recenter it. */
+dialog.practice-upload-card:has(> .upload-kind) {
+  --upload-top: max(12px, calc(50svh - 350px));
+  margin-block: var(--upload-top) auto;
+  max-height: calc(100svh - var(--upload-top) - 12px);
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}

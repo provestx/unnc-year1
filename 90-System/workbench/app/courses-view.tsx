@@ -6,7 +6,8 @@ import { useMemoryRead, useRetainedState } from "../hooks/use-retained-state";
 import { CourseSprig, courseTone } from "../components/course-sprig";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { CoursePicker } from "../components/course-picker";
-import { StudyMarkdown } from "../components/StudyMarkdown";
+import { lazyView } from "../components/lazy-view";
+import { StudyMarkdown } from "../components/lazy-study-markdown";
 import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
@@ -47,9 +48,7 @@ import {
   studyFileType,
   clampPage,
 } from "@/lib/workbench-state.mjs";
-import { AccountTasksView } from "./tasks-view";
 import { ListPagination } from "./list-pagination";
-import { PdfReader } from "./pdf-reader";
 import "./material-directory.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { CoursePreferencesPanel } from "./intake/CoursePreferencesPanel";
@@ -59,6 +58,16 @@ import { queueItemNeedsAttention } from "../lib/intake/queue-presentation";
 import { canUsePrivateLearning } from "../lib/learning/client";
 import type { CourseIdentity, TrustedPrincipal } from "../lib/stage2-contracts";
 
+const AccountTasksView = lazyView<
+  Parameters<typeof import("./tasks-view").AccountTasksView>[0]
+>(() => import("./tasks-view").then((m) => ({ default: m.AccountTasksView })), {
+  retryImport: true,
+});
+const PdfReader = lazyView<
+  Parameters<typeof import("./pdf-reader").PdfReader>[0]
+>(() => import("./pdf-reader").then((m) => ({ default: m.PdfReader })), {
+  retryImport: true,
+});
 const typeNames: Record<string, string> = {
   lecture: "课件",
   revision: "复习整理",
