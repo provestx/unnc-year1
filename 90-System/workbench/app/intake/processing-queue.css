@@ -1749,20 +1749,23 @@
     .processing-item-body
     > :is(.processing-item-actions, .processing-compact-quick-actions) {
     margin: 0;
-    flex: 1 1 auto;
+    min-height: 44px;
     min-width: 0;
+    padding-inline-end: 64px;
     gap: 4px;
   }
+  /* Keep the disclosure in the action row even when its contents open below. */
   [data-concise] .processing-item-body > .processing-item-details {
+    position: relative;
+    min-width: 0;
     margin: 0;
     border: 0;
-    flex: 0 0 auto;
-  }
-  [data-concise] .processing-item-body > .processing-item-details[open] {
-    flex-basis: 100%;
-    min-width: 0;
   }
   [data-concise] .processing-item-details > summary {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-end: 0;
+    width: max-content;
     display: flex;
     align-items: center;
     min-height: 44px;

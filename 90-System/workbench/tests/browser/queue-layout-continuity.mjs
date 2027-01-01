@@ -178,13 +178,30 @@ try {
         assert.ok(height < 165, "short upload card expanded to " + height);
         assert.ok(overflow <= 1, "upload card overflows by " + overflow);
       }
+      const details = current.locator(".processing-item-details > summary");
+      async function toggleInPlace() {
+        const before = await details.boundingBox();
+        assert.ok(before);
+        for (const open of [true, false]) {
+          await details.click();
+          assert.equal(
+            await details.evaluate((el) => el.parentElement.open),
+            open,
+          );
+          await stable(details, before.y, "details toggle");
+          const after = await details.boundingBox();
+          assert.ok(after && Math.abs(after.x - before.x) <= 2);
+        }
+      }
       await compactCard();
+      await toggleInPlace();
       upload.state = "archived";
       upload.materialVersionId = materials[1].materialVersionId;
       await page.getByRole("button", { name: "刷新进度", exact: true }).click();
       await current.locator(".processing-compact-quick-actions").waitFor();
       await stable(following, followingY, "first saved row after handoff");
       await compactCard();
+      await toggleInPlace();
       console.log("PASS queue and material layout", width);
     } finally {
       await context.close();

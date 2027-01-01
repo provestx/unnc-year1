@@ -3072,7 +3072,9 @@ export function ProcessingQueue({
                                 <QueueProgressStrip item={item} />
                                 <p className="processing-item-note">
                                   {queueActiveProgressNote(item) ??
-                                    "服务器正在处理，可以离开本页。"}
+                                    (item.state === "queued"
+                                      ? "等待服务器处理，无需保持页面打开。"
+                                      : "服务器正在处理，可以离开本页。")}
                                 </p>
                               </>
                             )}
