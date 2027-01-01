@@ -1427,6 +1427,14 @@ for (const runtime of ["SQLite", "D1"])
     );
     try {
       await Promise.all([firstStarted, secondStarted]);
+      const rawSlots=await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY);
+      const full=JSON.parse(rawSlots);
+      assert.equal(full.slots.length,24);
+      full.slots=full.slots.map(slot=>slot??{
+        ownerId:crypto.randomUUID(),intakeId:crypto.randomUUID(),operationId:crypto.randomUUID(),
+        attemptId:crypto.randomUUID(),token:crypto.randomUUID(),state:"held"
+      });
+      assert.ok(await f.store.compareAndSwap(api.DURABLE_SCAN_BATCH_SLOTS_KEY,rawSlots,JSON.stringify(full)));
       await assert.rejects(
         api.withDurableScanBatchSlot(f.store, ident(third), false, () =>
           execute(f.executor(), third),
@@ -1436,7 +1444,7 @@ for (const runtime of ["SQLite", "D1"])
       assert.equal(
         sends,
         2,
-        "third job never enters transport while both slots are held",
+        "next job never enters transport while all 24 slots are held",
       );
       releaseFirst();
       await a;

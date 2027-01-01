@@ -1,7 +1,12 @@
+import { AUTOMATIC_TASK_CONCURRENCY as capacity } from "./concurrency";
 import { z } from "zod";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { IntakeError, ModelNotSentError } from "../../lib/intake/errors";
-import { budgetStoreDatabase, type BudgetStateStore } from "./budget";
+import {
+  D1BudgetStateStore,
+  budgetStoreDatabase,
+  type BudgetStateStore,
+} from "./budget";
 import type { ModelExecutionReceipt } from "../model-execution";
 
 export const DURABLE_SCAN_BATCH_SLOTS_KEY = "scan-batch-slots-v1";
@@ -36,23 +41,32 @@ const slotSchema = identitySchema
 export const durableScanBatchSlotsSchema = z
   .object({
     schemaVersion: z.literal("scan-batch-slots-v1"),
-    slots: z.tuple([slotSchema.nullable(), slotSchema.nullable()]),
+    slots: z
+      .array(slotSchema.nullable())
+      .refine((slots) => slots.length === 2 || slots.length === capacity),
   })
   .strict()
   .superRefine((state, ctx) => {
-    const active = state.slots.filter(
-      (slot) => slot && (slot.state === "held" || slot.state === "unknown"),
-    );
-    if (
-      active.length === 2 &&
-      (active[0]!.attemptId === active[1]!.attemptId ||
-        (active[0]!.ownerId === active[1]!.ownerId &&
-          active[0]!.operationId === active[1]!.operationId))
-    )
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Duplicate active attempt",
-      });
+    const attempts = new Set<string>(),
+      operations = new Set<string>(),
+      tokens = new Set<string>();
+    for (const slot of state.slots) {
+      if (!slot || (slot.state !== "held" && slot.state !== "unknown"))
+        continue;
+      const operation = slot.ownerId + "." + slot.operationId;
+      if (
+        attempts.has(slot.attemptId) ||
+        operations.has(operation) ||
+        tokens.has(slot.token)
+      )
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Duplicate active attempt",
+        });
+      attempts.add(slot.attemptId);
+      operations.add(operation);
+      tokens.add(slot.token);
+    }
   });
 type Slots = z.infer<typeof durableScanBatchSlotsSchema>;
 type Slot = NonNullable<Slots["slots"][number]>;
@@ -71,11 +85,14 @@ async function read(store: BudgetStateStore) {
       raw,
       value: {
         schemaVersion: "scan-batch-slots-v1",
-        slots: [null, null],
+        slots: Array(capacity).fill(null),
       } as Slots,
     };
   try {
-    return { raw, value: durableScanBatchSlotsSchema.parse(JSON.parse(raw)) };
+    const value = durableScanBatchSlotsSchema.parse(JSON.parse(raw));
+    // Preserve both legacy identities. The first successful guarded write expands the row.
+    while (value.slots.length < capacity) value.slots.push(null);
+    return { raw, value };
   } catch {
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
@@ -121,11 +138,13 @@ async function releaseTerminalFailure(
   store: BudgetStateStore,
   raw: string,
   value: Slots,
+  target?: string,
 ) {
   const db = budgetStoreDatabase(store);
   if (!db) return false;
   for (const [index, slot] of value.slots.entries()) {
-    if (slot?.state !== "unknown") continue;
+    if (slot?.state !== "unknown" || (target && slot.intakeId !== target))
+      continue;
     const next = structuredClone(value);
     next.slots[index] = { ...slot, state: "failed" };
     const result = await db
@@ -198,12 +217,14 @@ async function isolateRejected(
   store: BudgetStateStore,
   raw: string,
   value: Slots,
+  target?: string,
 ) {
   const db = budgetStoreDatabase(store);
   if (!db) return false;
   let changed = false;
   for (const [index, slot] of value.slots.entries()) {
-    if (slot?.state !== "unknown") continue;
+    if (slot?.state !== "unknown" || (target && slot.intakeId !== target))
+      continue;
     const [attempt, operation] = holdKeys(slot);
     const next = structuredClone(value);
     next.slots[index] = null;
@@ -250,7 +271,7 @@ async function isolateRejected(
         AND json_extract(e.payload,'$.result.code')='UNAVAILABLE'
         AND json_extract(m.payload,'$.usage') IS NULL
         AND json_extract(e.payload,'$.result.usage') IS NULL
-        AND json_extract(m.payload,'$.providerHttpStatus') IN (400,401,403,404,405,413,415,422,429)
+        AND json_extract(m.payload,'$.providerHttpStatus') IN (400,401,402,403,404,405,413,415,422,429)
         AND json_extract(e.payload,'$.result.providerHttpStatus')=json_extract(m.payload,'$.providerHttpStatus')`,
         )
         .bind(
@@ -292,11 +313,130 @@ async function isolateRejected(
   return changed;
 }
 
+// A terminal upload can outlive a failed preflight with no execution record.
+// Keep both identities non-dispatchable. Never infer a refund or resend from
+// missing evidence, and never evict an active worker by elapsed time alone.
+async function isolateEndedPreflight(
+  db: D1Database,
+  raw: string,
+  value: Slots,
+  target?: string,
+) {
+  for (const [index, slot] of value.slots.entries()) {
+    if (slot?.state !== "unknown" || (target && slot.intakeId !== target))
+      continue;
+    const [attempt, operation] = holdKeys(slot);
+    const next = structuredClone(value);
+    next.slots[index] = null;
+    const results = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO workbench_snapshot(id,payload)
+        SELECT ?,json_object('state','pending_reconciliation','slot',json(?),'reason','terminal_without_execution')
+        FROM material_intakes i WHERE i.intake_id=? AND i.owner_id=?
+        AND i.state=json_extract(i.payload,'$.status.state')
+        AND (i.state IN ('cancelled','reclaimed') OR
+          (i.state IN ('failed','awaiting_confirmation')
+           AND json_extract(i.payload,'$.status.modelJob.state')='failed'
+           AND json_extract(i.payload,'$.status.modelJob.operationId')=?))
+        AND json_extract(i.payload,'$.autoProcess.lease') IS NULL
+        AND EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)
+        AND NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN (?,?,?,?,?))
+        AND NOT EXISTS (SELECT 1 FROM ai_daily_usage WHERE attempt_id=?)
+        AND NOT EXISTS (SELECT 1 FROM material_model_calls WHERE attempt_id=? OR
+          (intake_id=? AND json_extract(payload,'$.operationId')=?))`,
+        )
+        .bind(
+          attempt,
+          JSON.stringify(slot),
+          slot.intakeId,
+          slot.ownerId,
+          slot.operationId,
+          slotKey,
+          raw,
+          attempt,
+          operation,
+          "automatic-upload-task:v1:" + slot.intakeId,
+          "model-dispatch-permit:" + slot.attemptId,
+          "stage2-budget:execution." + slot.ownerId + "." + slot.operationId,
+          slot.attemptId,
+          slot.attemptId,
+          slot.intakeId,
+          slot.operationId,
+        ),
+      db
+        .prepare(
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,payload FROM workbench_snapshot WHERE id=? AND changes()=1",
+        )
+        .bind(operation, attempt),
+      db
+        .prepare(
+          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND changes()=1",
+        )
+        .bind(JSON.stringify(next), slotKey, raw),
+    ]);
+    if (
+      !results.every(
+        (r) => r.success && r.meta.changes === results[2].meta.changes,
+      )
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    if (results[2].meta.changes === 1) return true;
+  }
+  return false;
+}
+
+// Run after releasing the task lease, also on demand at capacity. A competing
+// write invalidates the snapshot, so every successful change requires a reread.
+export async function releaseEndedScanSlots(db: D1Database, intakeId: string) {
+  const store = new D1BudgetStateStore(db);
+  for (let retry = 0; retry < capacity; retry++) {
+    const { raw, value } = await read(store);
+    if (
+      !raw ||
+      !value.slots.some(
+        (s) => s?.intakeId === intakeId && s.state === "unknown",
+      )
+    )
+      return;
+    if (await releaseTerminalFailure(store, raw, value, intakeId)) continue;
+    if (await isolateRejected(store, raw, value, intakeId)) continue;
+    if (await isolateEndedPreflight(db, raw, value, intakeId)) continue;
+    if ((await store.read(DURABLE_SCAN_BATCH_SLOTS_KEY)) === raw) return;
+  }
+}
+
+// Check before creating an attempt. A full queue should sleep on its
+// existing Durable Object alarm, not record a failed model call.
+export async function scanCapacityAvailable(db: D1Database) {
+  const store = new D1BudgetStateStore(db);
+  const { raw, value } = await read(store);
+  if (!raw) return true;
+  const legacy = JSON.parse(raw).slots.length === 2;
+  if (!legacy && value.slots.some((slot) => !active(slot))) return true;
+  if (!value.slots.some((slot) => slot?.state === "unknown")) return legacy;
+  if (legacy) {
+    for (const slot of value.slots) {
+      if (slot?.state === "unknown")
+        await releaseEndedScanSlots(db, slot.intakeId);
+    }
+  } else {
+    if (
+      !(await releaseTerminalFailure(store, raw, value)) &&
+      !(await isolateRejected(store, raw, value))
+    )
+      await isolateEndedPreflight(db, raw, value);
+  }
+  return (await read(store)).value.slots.some((slot) => !active(slot));
+}
+
 async function claimSlot(
   store: BudgetStateStore,
   id: DurableScanBatchIdentity,
   raw: string | null,
   after: string,
+  index: number,
+  slot: Slot,
 ) {
   const db = budgetStoreDatabase(store);
   if (!db)
@@ -304,19 +444,50 @@ async function claimSlot(
   const keys = holdKeys(id);
   const guard =
     "NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN (?,?))";
-  const result = await (
-    raw === null
-      ? db
-          .prepare(
-            `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,
-          )
-          .bind(slotKey, after, ...keys)
-      : db
-          .prepare(
-            `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND ${guard}`,
-          )
-          .bind(after, slotKey, raw, ...keys)
-  ).run();
+  // New and legacy rows use full CAS. Once expanded, update only one free
+  // position and check both identity keys in the same D1 statement.
+  let statement: D1PreparedStatement;
+  if (raw && JSON.parse(raw).slots.length === capacity) {
+    const path = `$.slots[${index}]`;
+    statement = db
+      .prepare(
+        `UPDATE workbench_snapshot
+      SET payload=json_set(payload,?,json(?)) WHERE id=? AND ${guard}
+      AND json_extract(payload,'$.schemaVersion')='scan-batch-slots-v1'
+      AND json_array_length(payload,'$.slots')=?
+      AND (json_type(payload,?)='null' OR json_extract(payload,?) IN ('complete','failed','not_sent'))
+      AND NOT EXISTS (SELECT 1 FROM json_each(workbench_snapshot.payload,'$.slots') x
+        WHERE json_extract(x.value,'$.state') IN ('held','unknown') AND
+          (json_extract(x.value,'$.attemptId')=? OR
+           (json_extract(x.value,'$.ownerId')=? AND json_extract(x.value,'$.operationId')=?)))`,
+      )
+      .bind(
+        path,
+        JSON.stringify(slot),
+        slotKey,
+        ...keys,
+        capacity,
+        path,
+        path + ".state",
+        id.attemptId,
+        id.ownerId,
+        id.operationId,
+      );
+  } else {
+    statement =
+      raw === null
+        ? db
+            .prepare(
+              `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,
+            )
+            .bind(slotKey, after, ...keys)
+        : db
+            .prepare(
+              `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND ${guard}`,
+            )
+            .bind(after, slotKey, raw, ...keys);
+  }
+  const result = await statement.run();
   if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
   if (result.meta.changes === 1) return true;
   if (
@@ -342,7 +513,7 @@ export async function withDurableScanBatchSlot(
 ): Promise<ModelExecutionReceipt> {
   const id = identitySchema.parse(identity);
   let claimed: Slot | undefined;
-  for (let tries = 0; tries < 8; tries++) {
+  for (let tries = 0; tries < 2 * capacity + 2; tries++) {
     const { raw, value } = await read(store);
     const conflict = value.slots.find(
       (slot) =>
@@ -354,17 +525,27 @@ export async function withDurableScanBatchSlot(
         !same(slot, id),
     );
     if (conflict) throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
-    const existing = value.slots.find((slot) => slot && same(slot, id));
+    const existing = value.slots.find(
+      (slot) => slot && active(slot) && same(slot, id),
+    );
     if (existing && active(existing)) {
       if (!capturedOnly) throw new IntakeError("UNAVAILABLE", 503, true);
       claimed = existing;
       break;
     }
     if (capturedOnly) return work(); // capture-only never dispatches a new request
-    const index = value.slots.findIndex((slot) => !active(slot));
+    const free = value.slots.flatMap((slot, index) =>
+      active(slot) ? [] : [index],
+    );
+    const index = free.length
+      ? free[Math.floor(Math.random() * free.length)]!
+      : -1;
     if (index < 0) {
       if (raw && (await releaseTerminalFailure(store, raw, value))) continue;
       if (raw && (await isolateRejected(store, raw, value))) continue;
+      const db = budgetStoreDatabase(store);
+      if (raw && db && (await isolateEndedPreflight(db, raw, value))) continue;
+      if ((await store.read(DURABLE_SCAN_BATCH_SLOTS_KEY)) !== raw) continue;
       throw new ModelNotSentError("UNAVAILABLE", 503, true, "model_slots_busy");
     }
     const slot: Slot = { ...id, token: crypto.randomUUID(), state: "held" };
@@ -375,6 +556,8 @@ export async function withDurableScanBatchSlot(
         id,
         raw,
         JSON.stringify(durableScanBatchSlotsSchema.parse(value)),
+        index,
+        slot,
       )
     ) {
       claimed = slot;
@@ -386,7 +569,7 @@ export async function withDurableScanBatchSlot(
     state: "unknown" | "complete" | "not_sent" | "failed",
     responseHash?: string,
   ) => {
-    for (let tries = 0; tries < 8; tries++) {
+    for (let tries = 0; tries < 2 * capacity + 2; tries++) {
       const current = await read(store);
       const index = current.value.slots.findIndex(
         (slot) => slot?.token === claimed!.token && same(slot, id),
@@ -404,6 +587,30 @@ export async function withDurableScanBatchSlot(
         state,
         ...(responseHash ? { responseHash } : {}),
       };
+      const db = budgetStoreDatabase(store);
+      if (
+        db &&
+        current.raw &&
+        JSON.parse(current.raw).slots.length === capacity
+      ) {
+        const path = `$.slots[${index}]`;
+        const write = await db
+          .prepare(
+            `UPDATE workbench_snapshot SET payload=json_set(payload,?,json(?))
+          WHERE id=? AND json_extract(payload,?)=json(?)`,
+          )
+          .bind(
+            path,
+            JSON.stringify(current.value.slots[index]),
+            slotKey,
+            path,
+            JSON.stringify(JSON.parse(current.raw).slots[index]),
+          )
+          .run();
+        if (!write.success) throw new IntakeError("UNAVAILABLE", 503, true);
+        if (write.meta.changes === 1) return;
+        continue;
+      }
       if (
         await store.compareAndSwap(
           DURABLE_SCAN_BATCH_SLOTS_KEY,

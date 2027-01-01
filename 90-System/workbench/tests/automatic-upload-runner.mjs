@@ -43,7 +43,7 @@ async function setup(
   const api = await stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+      'export {createProductionDeepSeekTransport} from "./cloud/production-deepseek.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {installDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
   if (parseNoop) {
     const original = api.IntakeService.prototype.parseAutomatic;
@@ -199,7 +199,7 @@ test("automatic upload remains available before the preferences migration", asyn
   assert.equal(f.calls(), 0);
 });
 
-for (const reason of ["model_slots_busy", "model_window_closed"]) {
+for (const reason of ["model_window_closed"]) {
   test(
     "automatic recognition retains the unsent diagnostic: " + reason,
     async (t) => {
@@ -4336,4 +4336,200 @@ test("upload watchdog wakes only runnable work and reclaims expired storage even
     "staged",
   );
   assert.equal(f.calls(), 0);
+});
+
+test("four accounts reach 24 overlapping recognitions through actual upload routes, task leases and durable slots", async (t) => {
+  const owners = [ALICE, BOB, crypto.randomUUID(), crypto.randomUUID()];
+  const byId = new Map(),
+    entered = new Set();
+  let release, ready;
+  const gate = new Promise((r) => (release = r)),
+    all = new Promise((r) => (ready = r));
+  const f = await setup(t, "SQLite", {
+    syntheticParallelEnabled: false,
+    async classify(input) {
+      const id = {
+        ownerId: byId.get(input.intakeId),
+        intakeId: input.intakeId,
+        operationId: input.operationId,
+        attemptId: crypto.randomUUID(),
+      };
+      await f.api.withDurableScanBatchSlot(store, id, false, async () => {
+        const transport = f.api.createProductionDeepSeekTransport(
+          { GRADER_API_KEY: "synthetic" },
+          {
+            async fetch(url, init) {
+              assert.equal(url, "https://api.deepseek.com/chat/completions");
+              assert.equal(init.method, "POST");
+              entered.add(input.intakeId);
+              if (entered.size === 24) ready();
+              await gate;
+              return new Response("{}");
+            },
+          },
+        );
+        const body = {
+          model: "deepseek-flash",
+          thinking: { type: "disabled" },
+          messages: [
+            { role: "system", content: "Synthetic test" },
+            {
+              role: "user",
+              content: JSON.stringify({
+                source: "synthetic",
+                originalSha256: "a".repeat(64),
+                upstreamOcrCaptureSha256: null,
+              }),
+            },
+          ],
+          max_tokens: 32,
+          stream: false,
+          response_format: { type: "json_object" },
+        };
+        const result = await transport(
+          JSON.stringify(body),
+          new AbortController().signal,
+        );
+        assert.equal(result.status, 200);
+        return { capture: { responseSha256: "a".repeat(64) } };
+      });
+      return trustedDraft(input);
+    },
+  });
+  const store = new f.api.D1BudgetStateStore(f.DB);
+  for (const sql of stage3SchemaPlan("0012-ai-daily-usage.sql").statements)
+    await f.run(sql);
+  await f.run(
+    "INSERT INTO task_sync_state VALUES('site:maintenance',?)",
+    JSON.stringify({ enabled: true }),
+  );
+  await f.api.installDispatchFence(f.DB);
+  await f.run("DELETE FROM task_sync_state WHERE id='site:maintenance'");
+  for (const [n, id] of owners.entries()) {
+    if (n < 2) continue;
+    const name = "synthetic" + n,
+      token = "v2." + String(n + 1).repeat(64);
+    await f.run(
+      "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC_ONLY','user',?,?)",
+      id,
+      name,
+      Date.now(),
+      name + "@example.invalid",
+    );
+    await f.run("INSERT INTO account_profiles VALUES(?,?)", id, name);
+    await f.run(
+      "INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)",
+      await f.api.tokenHash(token),
+      id,
+      Date.now(),
+      Date.now(),
+      Date.now() + 3600000,
+    );
+    f.tokens.set(id, token);
+  }
+  await Promise.all(
+    Array.from({ length: 24 }, async (_, i) => {
+      const owner = owners[i % 4],
+        upload = await f.upload(true, COURSE_ID, owner);
+      byId.set(upload.intakeId, owner);
+    }),
+  );
+  const candidates = await f.runAutomatic(true);
+  assert.equal(candidates.length, 24);
+  const running = Promise.all(
+    candidates.map((id) => f.instance.automaticCandidate(byId.get(id), id)),
+  );
+  let timer;
+  try {
+    await Promise.race([
+      all,
+      running,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error("started " + entered.size)),
+          30000,
+        );
+      }),
+    ]);
+    assert.equal(entered.size, 24);
+    assert.equal(
+      JSON.parse(
+        await store.read(f.api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+      ).slots.filter((s) => s?.state === "held").length,
+      24,
+    );
+  } finally {
+    clearTimeout(timer);
+    release();
+    await running;
+  }
+  assert.equal(f.calls(), 24);
+  for (const [id, owner] of byId) {
+    const record = await f.repository.load(id);
+    assert.equal(record.ownerId, owner);
+    assert.equal(record.status.state, "committed");
+  }
+});
+
+test("full recognition capacity queues a file until a worker releases capacity", async (t) => {
+  const f = await setup(t, "SQLite");
+  const store = new f.api.D1BudgetStateStore(f.DB),
+    key = f.api.DURABLE_SCAN_BATCH_SLOTS_KEY;
+  const slots = Array.from({ length: 24 }, () => ({
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  }));
+  const raw = JSON.stringify({ schemaVersion: key, slots });
+  await store.compareAndSwap(key, null, raw);
+  const { intakeId } = await f.upload(true);
+  await f.runAutomatic();
+  const waiting = await f.repository.load(intakeId);
+  assert.equal(waiting.autoProcess.state, "queued");
+  assert.equal(f.calls(), 0);
+  slots[0].state = "failed";
+  await store.compareAndSwap(
+    key,
+    raw,
+    JSON.stringify({ schemaVersion: key, slots }),
+  );
+  await f.runAutomatic();
+  assert.equal((await f.repository.load(intakeId)).status.state, "committed");
+  assert.equal(f.calls(), 1);
+});
+
+test("losing the final slot after admission keeps the same queued operation", async (t) => {
+  let first = true;
+  const f = await setup(t, "SQLite", {
+    async classify(input) {
+      if (first) {
+        first = false;
+        throw new f.api.ModelNotSentError(
+          "UNAVAILABLE",
+          503,
+          true,
+          "model_slots_busy",
+        );
+      }
+      return trustedDraft(input);
+    },
+  });
+  const { intakeId } = await f.upload(true);
+  await f.runAutomatic();
+  const waiting = await f.repository.load(intakeId);
+  assert.equal(waiting.autoProcess.state, "queued");
+  assert.equal(waiting.status.modelJob.state, "queued");
+  assert.equal(waiting.status.failure, null);
+  assert.equal(f.calls(), 1);
+  await f.runAutomatic();
+  const done = await f.repository.load(intakeId);
+  assert.equal(done.status.state, "committed");
+  assert.equal(
+    done.status.modelJob.operationId,
+    waiting.status.modelJob.operationId,
+  );
+  assert.equal(f.calls(), 2);
 });
