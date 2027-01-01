@@ -65,7 +65,7 @@ export function AnswerContext({
         Math.floor(room - (field.getBoundingClientRect().top - y)),
       );
       box.style.setProperty("--answer-limit", available + "px");
-      if (y < top || field.getBoundingClientRect().bottom > bottom || repeat)
+      if (y < top - 1 || field.getBoundingClientRect().bottom > bottom + 1)
         window.scrollBy({ top: y - top, behavior: "instant" });
     }
     function resize() {
@@ -74,6 +74,16 @@ export function AnswerContext({
       // Safari can finish panning after the keyboard resize event.
       clearTimeout(settled);
       settled = window.setTimeout(fit, 320);
+    }
+    // Native caret scrolling can move the page after a paste or a line
+    // wrap without resizing the viewport. Check after the browser has panned.
+    let caretTimer = 0;
+    function checkCaret() {
+      if (caretTimer) return;
+      caretTimer = window.setTimeout(() => {
+        caretTimer = 0;
+        if (!pressed) fit();
+      }, 100);
     }
     // Blur fires between pointerdown and click. Keep the target in place
     // until the gesture completes, even when a long prompt is being shown.
@@ -96,6 +106,7 @@ export function AnswerContext({
       pressed = false;
       release();
     }
+    field.addEventListener("input", checkCaret);
     field.addEventListener("blur", release);
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
@@ -106,6 +117,8 @@ export function AnswerContext({
     window.addEventListener("resize", resize);
     return () => {
       clearTimeout(releaseTimer);
+      clearTimeout(caretTimer);
+      field.removeEventListener("input", checkCaret);
       field.removeEventListener("blur", release);
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);

@@ -362,6 +362,14 @@ try {
         t.bottom <= innerHeight
       );
     });
+    await page.keyboard.insertText("输入多行文本。".repeat(80));
+    await page.waitForTimeout(250);
+    assert.ok((await stem.boundingBox()).y >= 0);
+    assert.equal(
+      await input.evaluate((e) => document.activeElement === e),
+      true,
+    );
+    await input.fill("");
     assert.equal(await stem.locator("[tabindex]").count(), 0);
     assert.ok(await stem.evaluate((e) => e.scrollHeight > e.clientHeight));
     const preview = sheet.locator("details").first();
