@@ -284,7 +284,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     assert.ok(footer.y >= 0 && footer.y + footer.height <= viewport.height);
   }
   assert.equal(
-    await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
+    await dialog.getByRole("button", { name: "取消处理，保留原件" }).count(),
     0,
   );
   assert.equal(
@@ -323,7 +323,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "只保存资料" }).waitFor();
   assert.equal(
-    await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
+    await dialog.getByRole("button", { name: "取消处理，保留原件" }).count(),
     0,
   );
   await dialog
@@ -452,7 +452,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     0,
   );
   assert.equal(
-    await dialog.getByRole("button", { name: "重新验证并恢复" }).count(),
+    await dialog.getByRole("button", { name: "重新检查并继续处理" }).count(),
     0,
   );
   assert.equal(
@@ -461,7 +461,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   );
   await dialog.getByRole("button", { name: "核对上次识别结果" }).click();
   assert.equal(
-    await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
+    await dialog.getByRole("button", { name: "取消处理，保留原件" }).count(),
     0,
   );
   assert.equal(
@@ -773,7 +773,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await unfinished.getByRole("button", { name: "继续处理已有资料" }).click();
   dialog = page.getByRole("dialog");
   const continueButton = dialog.getByRole("button", {
-    name: "交给云端继续处理",
+    name: "在后台继续处理",
   });
   await continueButton.waitFor();
   assert.equal((await f.status(continuingId)).state, "staged");
@@ -787,7 +787,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .selectOption(f.course.courseId);
   await continueButton.click();
   const reconcileAcceptance = dialog.getByRole("button", {
-    name: "核对上次后台受理",
+    name: "查看提交结果",
   });
   await reconcileAcceptance.waitFor();
   assert.equal(f.counters.models, beforeContinue.models);
@@ -796,7 +796,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal(acceptanceCalls.length, 2);
   assert.deepEqual(acceptanceCalls[0].input, acceptanceCalls[1].input);
   await dialog
-    .getByText("云端已受理，将继续处理；可以关闭窗口，稍后在资料页查看进度。", {
+    .getByText("已开始后台处理。可以关闭窗口，稍后在资料页查看进度。", {
       exact: true,
     })
     .waitFor();

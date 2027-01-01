@@ -105,8 +105,15 @@ test("coverage words reflect only supplied facts, never claim OCR success", () =
   );
   assert.match(describeIntakeFailure("parser_timeout"), /尚未读入任何页/);
   assert.match(describeIntakeFailure("parser_timeout"), /重新处理/);
+  assert.match(
+    describeIntakeFailure("model_slots_busy"),
+    /识别没有开始.*不会自动重试/,
+  );
   assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
-  assert.match(describeIntakeFailure("persist_payload"), /单次写入上限/);
+  assert.match(
+    describeIntakeFailure("persist_payload"),
+    /一次要保存的内容太多.*继续读取/,
+  );
   assert.match(
     describeIntakeFailure(
       "parser_engine",

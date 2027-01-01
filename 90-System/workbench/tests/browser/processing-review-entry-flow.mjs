@@ -1,3 +1,4 @@
+import { browserCmaps } from "./pdf-cmaps.mjs";
 // Actual React queue + IntakePanel and their CSS; synthetic GET-only HTTP data.
 // No Worker, live session, model, confirmation or archive writes are exercised.
 import { test, after } from "node:test";
@@ -130,6 +131,7 @@ await build({
   entryPoints: [path.join(temp, "harness.tsx")],
   outfile: path.join(temp, "harness.js"),
   bundle: true,
+  plugins: [browserCmaps],
   platform: "browser",
   format: "iife",
   jsx: "automatic",
@@ -200,7 +202,7 @@ after(async () => {
 async function open(page, entry) {
   await entry.click();
   const dialog = page.getByRole("dialog", {
-    name: "核对待保存到课程",
+    name: "核对资料",
     exact: true,
   });
   await dialog.waitFor();
@@ -236,12 +238,23 @@ for (const width of [1280, 390, 320]) {
       });
       await page.goto(origin);
       const entries = page.getByRole("button", {
-          name: "查看结果",
+          name: "查看原件",
           exact: true,
         }),
         first = entries.first();
       await entries.last().waitFor();
-      assert.equal(await entries.count(), 20);
+      const allIds = new Set();
+      for (let n = 0; n < 4; n++) {
+        assert.equal(await entries.count(), 5);
+        for (const id of await entries.evaluateAll((nodes) =>
+          nodes.map((node) => node.dataset.guideReviewOpen),
+        ))
+          allIds.add(id);
+        if (n < 3) await page.getByRole("button", { name: "下一页" }).click();
+      }
+      assert.deepEqual(allIds, new Set(queue.map((row) => row.intakeId)));
+      for (let n = 0; n < 3; n++)
+        await page.getByRole("button", { name: "上一页" }).click();
       assert.equal(
         await page.locator(".processing-review").count(),
         0,
