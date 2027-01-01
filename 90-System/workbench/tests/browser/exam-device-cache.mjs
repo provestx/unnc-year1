@@ -1,8 +1,8 @@
+import path from "node:path";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 const f = await startNativeFixture({ exams: true });
-import path from "node:path";
 const profile = path.join(f.temp, "browser-index");
 const launch = () =>
   chromium.launchPersistentContext(profile, {
@@ -138,7 +138,11 @@ try {
   await p.goto(f.url + "/exams");
   await rows().waitFor();
   await verifyDisk(true);
-  await p.locator('[aria-label="退出登录"]:visible').first().click();
+  await p.locator('[data-slot="sidebar-trigger"]:visible').first().click();
+  await p
+    .getByRole("button", { name: "退出登录", exact: true })
+    .first()
+    .click();
   await p.waitForURL(/\/auth\/login/);
   await verifyDisk(false);
   console.log("Logout removed snapshot");
