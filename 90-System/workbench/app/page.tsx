@@ -1192,6 +1192,11 @@ function WorkbenchContent() {
     (needsLearningWorkspace || learningWorkspaceScope === uploadScopeKey);
   if (needsLearningWorkspace && learningWorkspaceScope !== uploadScopeKey)
     setLearningWorkspaceScope(uploadScopeKey);
+  // Plan edits survive internal navigation in memory only.
+  const retainedPlanScope = useRef<string | null>(null);
+  const retainPlan = useCallback(() => {
+    retainedPlanScope.current = uploadScopeKey;
+  }, [uploadScopeKey]);
   const [courseMaterialSlot, setCourseMaterialSlot] =
     useState<HTMLDivElement | null>(null);
   const [sidebarRootRevision, setSidebarRootRevision] = useState(0);
@@ -2761,6 +2766,7 @@ function WorkbenchContent() {
             !sessionUnconfirmed &&
             !maintenanceBlocked &&
             !protection.current &&
+            retainedPlanScope.current !== uploadScopeKey &&
             !shortFormNavigation.blocked() &&
             !uploadOpen &&
             !writeCoordinator.hasActive(
@@ -3593,6 +3599,7 @@ function WorkbenchContent() {
                   {view === "exams" &&
                     (stage2 && accountSession?.csrfToken && learningOpen ? (
                       <Exams
+                        onPlanRetained={retainPlan}
                         key={stage2ScopeKey}
                         owner={stage2.owner}
                         grantRevision={stage2.principal.grantRevision!}

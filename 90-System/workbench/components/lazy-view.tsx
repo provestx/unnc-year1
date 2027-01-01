@@ -51,6 +51,18 @@ export function lazyView<P extends object>(
     declare context: ContextType<typeof RouteRecoveryContext>;
     state = { failed: false, View: sharedView };
     private check?: AbortController;
+    private failedOffRoute = false;
+    componentDidUpdate() {
+      // A retained editor can fail while hidden on a sibling route.
+      if (
+        this.failedOffRoute &&
+        this.state.failed &&
+        location.pathname === options?.recoverPath
+      ) {
+        this.failedOffRoute = false;
+        this.online();
+      }
+    }
     private online = () => {
       if (
         location.pathname === options?.recoverPath &&
@@ -60,12 +72,11 @@ export function lazyView<P extends object>(
         this.retry();
     };
     componentDidCatch(error: Error) {
-      if (
-        !(error instanceof RouteImportFailure) ||
-        location.pathname !== options?.recoverPath ||
-        !this.context
-      )
+      if (!(error instanceof RouteImportFailure) || !this.context) return;
+      if (location.pathname !== options?.recoverPath) {
+        this.failedOffRoute = true;
         return;
+      }
       const check = new AbortController();
       this.check = check;
       const page = location.href;
@@ -78,7 +89,10 @@ export function lazyView<P extends object>(
       })
         .then(async (response) => {
           if (!response.ok) return;
-          const { commit } = await response.json();
+          const value = await response.json();
+          if (!value || typeof value !== "object" || !("commit" in value))
+            return;
+          const { commit } = value;
           if (
             check.signal.aborted ||
             location.href !== page ||
@@ -107,6 +121,7 @@ export function lazyView<P extends object>(
 
     retry = () => {
       this.cancelCheck();
+      this.failedOffRoute = false;
       sharedView = lazy(loadView);
       this.setState({ failed: false, View: sharedView });
     };
