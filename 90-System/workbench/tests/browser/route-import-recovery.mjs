@@ -91,7 +91,7 @@ try {
     } else if (scenario === "term") {
       const term = page
         .getByRole("region", { name: "简版课程目录" })
-        .getByLabel("学期", { exact: true });
+        .locator('select[id$="-term"]');
       await term.selectOption("summer");
       release();
       await page.waitForTimeout(600);
