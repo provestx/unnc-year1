@@ -78,6 +78,7 @@ const modes = { mock: "模拟试卷", notes: "考前讲义" };
 const catalogOptions = {
   enabled: true,
   freshMs: 60_000,
+  freshOnVisit: true,
   timeoutMs: 30_000,
   discardOnError: () => true,
 };
@@ -404,7 +405,9 @@ export default function Exams({
   );
   const [readAt, setReadAt] = useState(0);
   const reusable =
-    last && recent[last.id]?.state === "confirm"
+    last &&
+    recent[last.id]?.state === "confirm" &&
+    history?.some((item) => item.id === last.id && item.state === "confirm")
       ? last.id
       : history?.find(
           (h) =>
@@ -499,12 +502,14 @@ export default function Exams({
   useEffect(() => {
     if (course) drafts.save(input);
   }, [course, input, drafts]);
-  const rememberRecent = useCallback((detail: Batch) => {
-    setRecent((current) =>
-      current[detail.id] === detail
-        ? current
-        : { ...current, [detail.id]: detail },
-    );
+  const rememberRecent = useCallback((id: string, detail?: Batch) => {
+    setRecent((current) => {
+      if (current[id] === detail) return current;
+      const next = { ...current };
+      if (detail) next[id] = detail;
+      else delete next[id];
+      return next;
+    });
   }, []);
   const run = useCallback(
     async (work: () => Promise<Batch>, background = false) => {
@@ -1461,7 +1466,7 @@ function RecentBatch({
   client: Client;
   course: string;
   item: BatchSummary;
-  remember: (detail: Batch) => void;
+  remember: (id: string, detail?: Batch) => void;
 }) {
   const detail = useMemoryRead(
     `exams:recent:${course}:${item.id}:${item.state}:${item.done}`,
@@ -1480,8 +1485,8 @@ function RecentBatch({
     },
   );
   useEffect(() => {
-    if (detail.value) remember(detail.value);
-  }, [detail.value, remember]);
+    if (detail.value || detail.error) remember(item.id, detail.value);
+  }, [item.id, detail.value, detail.error, remember]);
   return null;
 }
 

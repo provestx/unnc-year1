@@ -192,6 +192,9 @@ export function useMemoryRead<T>(
     enabled: boolean;
     timeoutMs: number;
     freshMs?: number;
+    // Only use fresh, confirmed data to initialize a selection. This also
+    // disables speculative re-reads once its last visible reader leaves.
+    freshOnVisit?: boolean;
     discardOnError?: (error: unknown) => boolean;
   },
 ) {
@@ -205,13 +208,19 @@ export function useMemoryRead<T>(
   const [generation, setGeneration] = useState(0);
   const initial = () => {
     const entry = cache?.memoryReads.get(key);
+    if (options.freshOnVisit && (entry?.dirty || cache?.blocked(key)))
+      return undefined;
     return entry?.value !== undefined &&
-      Date.now() - entry.savedAt < MEMORY_RETAIN_MS
+      Date.now() - entry.savedAt <
+        (options.freshOnVisit
+          ? (options.freshMs ?? MEMORY_FRESH_MS)
+          : MEMORY_RETAIN_MS)
       ? (entry.value as T)
       : undefined;
   };
   const initiallyLoading = () => {
     if (!options.enabled) return false;
+    if (options.freshOnVisit) return initial() === undefined;
     const entry = cache?.memoryReads.get(key);
     return !entry || entry.value === undefined || Boolean(cache?.blocked(key));
   };
@@ -280,10 +289,7 @@ export function useMemoryRead<T>(
         for (const notify of selectedEntry.listeners) notify(undefined, error);
       });
     };
-    const value =
-      entry.value !== undefined && Date.now() - entry.savedAt < MEMORY_RETAIN_MS
-        ? (entry.value as T)
-        : undefined;
+    const value = initial();
     if (cache?.blocked(key)) {
       queueMicrotask(() => {
         if (current) setState({ key, value, loading: true });
@@ -394,6 +400,7 @@ export function useMemoryRead<T>(
     options.enabled,
     options.timeoutMs,
     options.freshMs,
+    options.freshOnVisit,
     generation,
   ]);
   useEffect(() => {
@@ -436,11 +443,13 @@ export function useMemoryRead<T>(
     window.addEventListener("workbench-device-cache-cleared", clear);
     return () => {
       entry?.listeners.delete(notify);
+      if (options.freshOnVisit && entry && !entry.listeners.size)
+        entry.background = undefined;
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-private-write-start", invalidate);
       window.removeEventListener("workbench-device-cache-cleared", clear);
     };
-  }, [cache, key, options.enabled, generation]);
+  }, [cache, key, options.enabled, options.freshOnVisit, generation]);
   const refresh = useCallback(() => {
     const entry = cache?.memoryReads.get(key);
     if (entry) {

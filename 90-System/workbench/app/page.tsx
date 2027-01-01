@@ -1037,6 +1037,14 @@ function WorkbenchContent() {
             ? "今日安排"
             : ""
       : data?.week || "";
+  function refreshExamReads() {
+    if (view === "exams" && accountSession?.account.id)
+      invalidatePrivateReads(accountSession.account.id, [
+        "courses:catalog:exams",
+        "materials:library:exams",
+        "exams:",
+      ]);
+  }
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -2781,6 +2789,7 @@ function WorkbenchContent() {
                 disabled={busy || manualRefresh || loggingOut}
                 {...actionPendingProps(manualRefresh)}
                 onClick={() => {
+                  refreshExamReads();
                   const token = ++manualRefreshGeneration.current;
                   beginPending(() => {
                     setManualRefresh(true);
@@ -2973,7 +2982,10 @@ function WorkbenchContent() {
                     type="button"
                     className="studio-icon-btn"
                     disabled={manualRefresh || loggingOut}
-                    onClick={() => void refresh()}
+                    onClick={() => {
+                      refreshExamReads();
+                      void refresh();
+                    }}
                     aria-label={manualRefresh ? "正在刷新资料" : "刷新资料"}
                     aria-busy={manualRefresh}
                     title="刷新资料"
