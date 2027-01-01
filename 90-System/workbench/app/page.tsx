@@ -78,6 +78,7 @@ import {
   LeaveSaveProvider,
   useLeaveSaves,
 } from "@/hooks/use-save-before-leave";
+import { TodayHaiku } from "./today-haiku";
 import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
@@ -3356,6 +3357,7 @@ function WorkbenchContent() {
                       </>
                     }
                   />
+                  {view === "today" && <TodayHaiku />}
                   <FocusClock
                     key={accountSession?.account.id}
                     accountId={accountSession?.account.id}

@@ -1,0 +1,141 @@
+.today-haiku {
+  --ink: #416750;
+  --wash: #eef2e6;
+  --sun: #df9478;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: 76px;
+  padding: 10px 12px 10px clamp(16px, 2vw, 32px);
+  border-radius: 8px;
+  color: var(--ink);
+  background: linear-gradient(104deg, #faf6eb, var(--wash));
+  font-family: var(--font-study-serif);
+  container-type: inline-size;
+}
+.today-haiku[data-season="夏"] {
+  --ink: #276461;
+  --wash: #dcefea;
+}
+.today-haiku[data-season="秋"] {
+  --ink: #875029;
+  --wash: #f6e5c9;
+}
+.today-haiku[data-season="冬"] {
+  --ink: #395d79;
+  --wash: #dfeaf2;
+}
+.today-haiku[data-period="中午"] {
+  --sun: #e3b45c;
+}
+.today-haiku[data-period="傍晚"] {
+  --sun: #d9704f;
+  background: linear-gradient(104deg, #faf6eb, var(--wash) 64%, #f3d5bd);
+}
+.today-haiku[data-period="深夜"] {
+  background: linear-gradient(104deg, #faf6eb, var(--wash) 58%, #9bafc6);
+}
+.haiku-hills {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(36%, 340px);
+  height: 100%;
+  z-index: -1;
+}
+.haiku-season {
+  display: grid;
+  place-items: center;
+  background: #a3412d;
+  color: #fffaf1;
+  width: 30px;
+  height: 32px;
+  border-radius: 5px 3px 5px 4px;
+  box-shadow:
+    inset 0 0 0 2px #a3412d,
+    inset 0 0 0 3px #ffe8cb;
+  font-size: 18px;
+  transform: rotate(-4deg);
+}
+.haiku-time {
+  writing-mode: vertical-rl;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  margin: 0 clamp(18px, 3cqw, 40px) 0 10px;
+}
+.haiku-verse {
+  display: flex;
+  gap: clamp(16px, 3cqw, 42px);
+  color: #233b45;
+  font-size: clamp(16px, 1.7cqw, 20px);
+  letter-spacing: 0.12em;
+  line-height: 1.55;
+  animation: haiku-appear 0.24s ease-out;
+}
+.today-haiku button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  color: var(--ink);
+  background: #fffdf5cc;
+  cursor: pointer;
+}
+.today-haiku button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.today-haiku button svg {
+  transition: transform 0.2s ease-out;
+}
+@media (hover: hover) {
+  .today-haiku button:hover svg {
+    transform: rotate(40deg);
+  }
+}
+.today-haiku button:active {
+  background: #fff;
+}
+@container (max-width:660px) {
+  .haiku-verse {
+    flex-direction: column;
+    gap: 0;
+    text-align: center;
+    font-size: 16px;
+  }
+  .haiku-hills {
+    width: min(45%, 230px);
+  }
+  .haiku-time {
+    margin-right: clamp(12px, 6cqw, 36px);
+  }
+}
+@container (max-width:390px) {
+  .haiku-hills {
+    width: 180px;
+    height: 60px;
+    right: -54px;
+  }
+  .haiku-time {
+    margin: 0 10px 0 6px;
+  }
+}
+@keyframes haiku-appear {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .haiku-verse {
+    animation: none;
+  }
+  .today-haiku button svg {
+    transition: none;
+  }
+}

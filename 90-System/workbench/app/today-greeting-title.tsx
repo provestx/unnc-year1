@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import {
   greetingForLocalTime,
-  msUntilGreetingChange,
+  nextGreetingChangeAt,
   resolveGreetingName,
   type GreetingIdentity,
 } from "@/lib/today-greeting";
@@ -28,10 +28,13 @@ function scheduleClock() {
   clockTimeout = 0;
   if (clockListeners.size === 0) return;
   if (document.visibilityState === "hidden") return;
-  const delay = Math.min(
-    Math.max(msUntilGreetingChange(new Date()), 1),
-    2_147_483_647,
-  );
+  const now = new Date();
+  // The poem enters deep night partway through the evening greeting.
+  const night = new Date(now);
+  night.setHours(21, 0, 0, 0);
+  const next = nextGreetingChangeAt(now);
+  const delay =
+    (night > now && night < next ? night : next).getTime() - now.getTime();
   clockTimeout = window.setTimeout(() => {
     clockTimeout = 0;
     emitClock();
@@ -105,16 +108,20 @@ function formatHumanDate(timestamp: number | null): string {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日 · ${WEEKDAYS[date.getDay()]}`;
 }
 
+export function useTodayClock() {
+  return useSyncExternalStore(
+    subscribeLocalClock,
+    readLocalClock,
+    readServerClock,
+  );
+}
+
 export function TodayGreetingTitle({
   identity,
 }: {
   identity: GreetingIdentity | null;
 }) {
-  const now = useSyncExternalStore(
-    subscribeLocalClock,
-    readLocalClock,
-    readServerClock,
-  );
+  const now = useTodayClock();
   const name = resolveGreetingName(identity);
   const userKey = typeof identity?.id === "string" ? identity.id : "";
   const text =
