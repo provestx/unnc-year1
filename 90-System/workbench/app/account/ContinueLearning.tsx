@@ -1,6 +1,6 @@
 "use client";
 import { IndexCardDeck } from "@/components/ui/studio";
-import { useContext, useLayoutEffect, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PublishResume } from "./TodayResume";
 import {
   useMemoryRead,
@@ -36,6 +36,29 @@ type ContinuationSnapshot = {
   remaining: number;
 };
 
+function fromSummary(
+  latest: LearningHistory[number],
+): ContinuationSnapshot | null {
+  if (!latest.summary?.sourceAvailable || !latest.summary.continuation)
+    return null;
+  return {
+    sessionId: latest.sessionId,
+    revision: latest.revision,
+    materialVersionId: latest.summary.materialVersionId,
+    readOnly: latest.summary.readOnly,
+    mode: latest.mode ?? "recall",
+    updatedAt: latest.updatedAt,
+    job: latest.summary.jobOperationId
+      ? { operationId: latest.summary.jobOperationId }
+      : null,
+    continuation: latest.summary.continuation,
+    remaining:
+      latest.summary.totalQuestions -
+      latest.summary.answeredQuestions -
+      (latest.summary.dontKnowQuestions ?? 0),
+  };
+}
+
 export function ContinueLearning({
   principal,
   csrfToken,
@@ -62,6 +85,10 @@ export function ContinueLearning({
     [],
   );
   const [chosen, setChosen] = useState("");
+  const [detail, setDetail] = useState("");
+  const card = useRef<HTMLDivElement>(null);
+  const anchor = useRef<number | null>(null);
+  const [reservedHeight, reserveHeight] = useState(0);
   const [, , beginHistoryRead] = useRetainedState<LearningHistory>(
     "learning:history",
     [],
@@ -80,7 +107,7 @@ export function ContinueLearning({
     (entry) => entry.set(null),
   );
   const read = useMemoryRead(
-    `learning:continuation:${chosen || "latest"}`,
+    `learning:continuation:${detail || "latest"}`,
     async (signal) => {
       if (!canUsePrivateLearning(principal) || principal.kind !== "account")
         throw new Error("Learning unavailable");
@@ -122,7 +149,7 @@ export function ContinueLearning({
           );
         });
       const latest =
-        active.find((entry) => entry.sessionId === chosen) ?? active[0];
+        active.find((entry) => entry.sessionId === detail) ?? active[0];
       if (!latest)
         return { state: "empty" as const, choices: active, result: null };
       if (!latest.summary?.sourceAvailable)
@@ -130,22 +157,7 @@ export function ContinueLearning({
       const cached = previousSession.get();
       let session: ContinuationSnapshot;
       if (latest.summary.continuation) {
-        session = {
-          sessionId: latest.sessionId,
-          revision: latest.revision,
-          materialVersionId: latest.summary.materialVersionId,
-          readOnly: latest.summary.readOnly,
-          mode: latest.mode ?? "recall",
-          updatedAt: latest.updatedAt,
-          job: latest.summary.jobOperationId
-            ? { operationId: latest.summary.jobOperationId }
-            : null,
-          continuation: latest.summary.continuation,
-          remaining:
-            latest.summary.totalQuestions -
-            latest.summary.answeredQuestions -
-            (latest.summary.dontKnowQuestions ?? 0),
-        };
+        session = fromSummary(latest)!;
       } else if (
         cached &&
         cached.sessionId === latest.sessionId &&
@@ -201,10 +213,27 @@ export function ContinueLearning({
         ].includes(error.code),
     },
   );
-  const result = read.value?.result ?? null;
+  // Modern histories already contain the complete bookmark. A page change
+  // must not replace the deck with a loading placeholder or refetch history.
   const choices = read.value?.choices ?? [];
-  const state =
-    read.value?.state ?? (read.error || !read.loading ? "failed" : "loading");
+  const selected = choices.find((entry) => entry.sessionId === chosen);
+  const result = useMemo(() => {
+    if (
+      !selected ||
+      selected.sessionId === read.value?.result?.session.sessionId
+    )
+      return read.value?.result ?? null;
+    const session = fromSummary(selected);
+    return session
+      ? { session, title: selected.summary?.materialTitle ?? "未命名资料" }
+      : null;
+  }, [selected, read.value]);
+  const state = result
+    ? "ready"
+    : selected
+      ? "unavailable"
+      : (read.value?.state ??
+        (read.error || !read.loading ? "failed" : "loading"));
   const continuation = result?.session.continuation;
   const publish = useContext(PublishResume);
   useLayoutEffect(() => {
@@ -247,10 +276,41 @@ export function ContinueLearning({
     choices.findIndex((entry) => entry.sessionId === effectiveChosen),
   );
   const selectBookmark = (index: number) => {
-    if (choices[index]) setChosen(choices[index].sessionId);
+    const next = choices[index],
+      node = card.current;
+    if (!next || index === position) return;
+    if (node) {
+      const rect = node.getBoundingClientRect();
+      anchor.current = rect.top;
+      reserveHeight(rect.height);
+    }
+    setChosen(next.sessionId);
+    if (next.summary?.sourceAvailable && !next.summary.continuation)
+      setDetail(next.sessionId);
   };
+  // The mobile agenda above the deck also reflects this selection. Compensate
+  // only for the layout change of this turn, never for subsequent user scroll.
+  useLayoutEffect(() => {
+    if (anchor.current === null) return;
+    const frame = requestAnimationFrame(() => {
+      const top = anchor.current;
+      anchor.current = null;
+      if (top === null || !card.current) return;
+      const delta = card.current.getBoundingClientRect().top - top;
+      if (Math.abs(delta) > 1)
+        window.scrollBy({ top: delta, behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [chosen]);
+  useLayoutEffect(() => {
+    const reset = () => reserveHeight(0);
+    window.addEventListener("resize", reset);
+    return () => window.removeEventListener("resize", reset);
+  }, []);
   return (
     <div
+      ref={card}
+      style={reservedHeight ? { minHeight: reservedHeight } : undefined}
       className="today-continuation"
       data-learning-state={state}
       aria-label="最近保存的学习"
