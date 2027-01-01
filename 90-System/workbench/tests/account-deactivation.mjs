@@ -31,6 +31,7 @@ test("owner retires an ordinary account atomically, releases email and preserves
     "drizzle/migrations/0026-exams.sql",
     "drizzle/migrations/0027-exam-ocr-pages.sql",
     "drizzle/migrations/0028-account-erasure.sql",
+    "drizzle/migrations/0029-erasure-execution-prefix.sql",
   ]) {
     for (const sql of fs
       .readFileSync(path, "utf8")
@@ -165,6 +166,33 @@ test("owner retires an ordinary account atomically, releases email and preserves
     }),
     JSON.stringify({ version: 1, session }),
   );
+  const tombstone = {
+    ownerId: ALICE,
+    sessionId: crypto.randomUUID(),
+    revision: crypto.randomUUID(),
+    state: "archived",
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    erased: true,
+  };
+  for (const item of [
+    tombstone,
+    { ...tombstone, sessionId: crypto.randomUUID(), answer: "private" },
+  ]) {
+    await f.run(
+      "INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)",
+      ALICE,
+      item.sessionId,
+      item.revision,
+      item.state,
+      item.createdAt,
+      item.updatedAt,
+      JSON.stringify(item),
+    );
+  }
+  await f.run(`CREATE TRIGGER private_learning_erased_no_delete BEFORE DELETE ON private_learning_sessions
+    WHEN OLD.session_id='${tombstone.sessionId}' AND json_extract(OLD.payload,'$.erased')=1
+    BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END;`);
   await assert.rejects(
     f.run("DELETE FROM private_learning_operations WHERE owner_id=?", ALICE),
   );
@@ -189,6 +217,18 @@ test("owner retires an ordinary account atomically, releases email and preserves
   assert.doesNotMatch(accounting, /private|secret/);
   await assert.rejects(
     f.run("INSERT INTO workbench_snapshot VALUES(?,?)", execution, "{}"),
+  );
+  assert.deepEqual(
+    await read(
+      "SELECT count(*) AS n,min(payload) AS marker FROM private_learning_sessions WHERE owner_id=?",
+      ALICE,
+    ),
+    { n: 1, marker: JSON.stringify(tombstone) },
+  );
+  await f.run(
+    "INSERT INTO workbench_snapshot VALUES(?,?)",
+    "stage2-budget:execution." + OWNER + "." + crypto.randomUUID(),
+    "{}",
   );
   const pending = await (
     await f.call("/api/local/v2/admins/target?username=alice_demo", {

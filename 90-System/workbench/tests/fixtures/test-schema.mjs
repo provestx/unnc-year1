@@ -15,6 +15,7 @@ const nativeFiles = [
   "drizzle/migrations/0026-exams.sql",
   "drizzle/migrations/0027-exam-ocr-pages.sql",
   "drizzle/migrations/0028-account-erasure.sql",
+  "drizzle/migrations/0029-erasure-execution-prefix.sql",
 ];
 const baseFiles = Object.freeze([
   "schema.sql",
@@ -108,7 +109,7 @@ export function createTestSchema({ profile = "current" } = {}) {
       steps.push({
         name,
         sql,
-        statements: name.endsWith("account-erasure.sql")
+        statements: name.includes("erasure")
           ? sql
               .replace(/--[^\n]*/g, "")
               .split(/;(?=\s*(?:CREATE|DROP|$))/)
@@ -124,7 +125,7 @@ export function createTestSchema({ profile = "current" } = {}) {
     profile,
     version:
       profile === "native"
-        ? "0028"
+        ? "0029"
         : profile === "before-0015"
           ? "0014"
           : TEST_SCHEMA_VERSION,

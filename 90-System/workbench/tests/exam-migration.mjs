@@ -69,7 +69,7 @@ function check(db) {
 
 test("native account setup includes the release SQL once, preserves historical profiles and enforces exam ownership", () => {
   const plan = createTestSchema({ profile: "native" });
-  assert.equal(plan.version, "0028");
+  assert.equal(plan.version, "0029");
   assert.equal(createTestSchema().version, "0015");
   assert.deepEqual(
     plan.files
@@ -312,7 +312,12 @@ test("publish migrates an existing local account database before upload and skip
         .prepare("SELECT name FROM d1_migrations ORDER BY id")
         .all()
         .map((row) => row.name),
-      [migration, ocrMigration, "0028-account-erasure.sql"],
+      [
+        migration,
+        ocrMigration,
+        "0028-account-erasure.sql",
+        "0029-erasure-execution-prefix.sql",
+      ],
     );
     return rows(db, [...existing, ...added, "exam_ocr_pages", "d1_migrations"]);
   };

@@ -50,12 +50,12 @@ export function eraseLearning(
         'usage',COALESCE(json_extract(payload,'$.result.usage'),json_extract(payload,'$.returnedLearningCapture.usage')),
         'settlementRef',COALESCE(json_extract(payload,'$.receipt.capture.settlementRef'),json_extract(payload,'$.returnedLearningCapture.settlement.settlementRef')),
         'chargedCostMicros',COALESCE(json_extract(payload,'$.receipt.capture.chargedCostMicros'),json_extract(payload,'$.returnedLearningCapture.settlement.chargedCostMicros')))
-      FROM workbench_snapshot WHERE id GLOB ?`,
+      FROM workbench_snapshot WHERE instr(id,?)=1`,
       )
-      .bind(id, "stage2-budget:execution." + id + ".*"),
+      .bind(id, "stage2-budget:execution." + id + "."),
     db
-      .prepare("DELETE FROM workbench_snapshot WHERE id GLOB ?")
-      .bind("stage2-budget:execution." + id + ".*"),
+      .prepare("DELETE FROM workbench_snapshot WHERE instr(id,?)=1")
+      .bind("stage2-budget:execution." + id + "."),
     db
       .prepare(
         `INSERT INTO account_erasure_billing(user_id,source,attempt_id,state,accounting)
@@ -83,7 +83,7 @@ export function eraseLearning(
       "private_learning_mastery",
       "private_learning_model_calls",
       "private_learning_operations",
-      "private_learning_sessions",
+
       "private_learning_review_preferences",
       "private_learning_review_preference_ops",
       "private_course_preference_receipts",
@@ -101,14 +101,24 @@ export function eraseLearning(
       "material_legacy_ids",
       "material_large_upload_operations",
     ].map((table) => owned(table)),
+    // Earlier audited erasures protect their exact, content-free tombstones
+    // against deletion. An erased flag alone must never preserve user content.
     db
       .prepare(
-        "DELETE FROM workbench_snapshot WHERE id=? OR id GLOB ? OR id GLOB ?",
+        `DELETE FROM private_learning_sessions WHERE owner_id=? AND NOT (
+      state='archived' AND payload=json_object('ownerId',owner_id,'sessionId',session_id,
+      'revision',revision,'state','archived','createdAt',created_at,'updatedAt',updated_at,'erased',json('true'))
+    )`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        "DELETE FROM workbench_snapshot WHERE id=? OR instr(id,?)=1 OR instr(id,?)=1",
       )
       .bind(
         "site-tasks:" + id,
-        "site-task-op:" + id + ":*",
-        "site-task-confirm-op:" + id + ":*",
+        "site-task-op:" + id + ":",
+        "site-task-confirm-op:" + id + ":",
       ),
     owned("user_files", "user_id"),
     owned("user_workbench_snapshots", "user_id"),
