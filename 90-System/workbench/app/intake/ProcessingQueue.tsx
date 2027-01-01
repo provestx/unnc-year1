@@ -19,7 +19,10 @@ import {
   writeCancelJournal,
   type CancelAttempt,
 } from "../../lib/intake/cancel-journal";
-import { BackgroundUploadList } from "./BackgroundUploadList";
+import {
+  BackgroundUploadList,
+  backgroundUploadMessage,
+} from "./BackgroundUploadList";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useAutoExpandOnActive } from "../../hooks/use-auto-expand";
 import { ArchivedPracticeButton } from "./ArchivedPracticeButton";
@@ -2303,7 +2306,7 @@ export function ProcessingQueue({
                           KB
                         </p>
                         <p role="status" className="processing-item-note">
-                          {pendingCard.message}
+                          {backgroundUploadMessage(pendingCard)}
                         </p>
                         {pendingCard.intakeId && (
                           <Button

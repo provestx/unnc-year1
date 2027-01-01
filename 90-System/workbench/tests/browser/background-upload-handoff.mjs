@@ -207,6 +207,11 @@ test("original-only PDF warning remains visible after reload while handoff is un
     await page.getByText(/扫描页可能无法识别/).waitFor();
     await page.reload();
     await page.getByText(/扫描页可能无法识别/).waitFor();
+    await page.goto(origin + "/?queue=1");
+    await page
+      .locator("[data-group=current]")
+      .getByText(/扫描页可能无法识别/)
+      .waitFor();
   } finally {
     await context.close();
   }
