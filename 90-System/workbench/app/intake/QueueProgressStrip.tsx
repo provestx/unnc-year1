@@ -58,7 +58,13 @@ function computeProgress(item: UploadQueueItem) {
   return { percent, detail, label: reading ? "文件读取" : "扫描页处理" };
 }
 
-export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
+export function QueueProgressStrip({
+  item,
+  compact,
+}: {
+  item: UploadQueueItem;
+  compact?: boolean;
+}) {
   if (item.state !== "queued" && item.state !== "processing") return null;
 
   const originalOnly = item.generateExercises === false;
@@ -87,6 +93,24 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
         ? 0
         : -1;
   const progress = computeProgress(item);
+  if (compact)
+    return (
+      <div className="queue-live-progress">
+        <span>
+          {progress
+            ? progress.percent + "%"
+            : item.state === "queued"
+              ? "等待处理"
+              : "处理中"}
+        </span>
+        <progress
+          className="processing-progress-bar"
+          max={100}
+          value={progress?.percent}
+          aria-label={progress?.detail ?? "处理进度"}
+        />
+      </div>
+    );
 
   return (
     <div className="processing-progress-strip" aria-label="当前处理阶段">

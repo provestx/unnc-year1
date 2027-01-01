@@ -1662,35 +1662,142 @@
   }
 }
 
-/* The current upload keeps its place as the transfer becomes a queue row. */
-.processing-group[data-group="current"] .studio-queue-card {
-  animation: none;
-  min-block-size: 296px;
-  align-content: start;
-}
-@container queue (max-width: 600px) {
-  .processing-group[data-group="current"] .studio-queue-card {
-    min-block-size: 336px;
+/* The three phases share a title, metadata and one wrapping action line.
+   Only the controls reserve touch space. Longer warnings can grow naturally. */
+#workbench-main .processing-group[data-group="current"] {
+  .processing-item {
+    animation: none;
+    padding-block: 12px;
   }
-}
-
-.processing-group[data-group="current"]
-  :is(.processing-transfer, .processing-item-compact)
-  .processing-item-body {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-}
-.processing-group[data-group="current"] .processing-compact-quick-actions,
-.processing-transfer .processing-item-note {
-  margin-block: auto;
-  padding-block: 10px;
-}
-.processing-transfer .processing-item-body > button {
-  align-self: flex-start;
+  .processing-item-heading {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .processing-item-heading h3 {
+    min-width: 0;
+  }
+  .processing-current-tag {
+    display: none;
+  }
+  .processing-course {
+    margin: 4px 0 6px;
+  }
+  .processing-course-badge {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .processing-course-badge span {
+    min-width: 0;
+  }
+  .processing-item-badges {
+    max-width: 50%;
+  }
+  .processing-state {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .transfer-status,
+  [data-concise] .processing-item-body,
+  [data-concise] .processing-item-actions,
+  [data-concise] .processing-compact-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+  }
+  .transfer-status,
+  .queue-live-progress {
+    color: var(--muted-foreground);
+    font-size: 13px;
+    gap: 10px;
+  }
+  .transfer-status {
+    min-height: 45px;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+  }
+  .transfer-status > span {
+    flex: 1 1 110px;
+    overflow-wrap: anywhere;
+  }
+  .transfer-status progress {
+    flex: 1 1 45%;
+  }
+  .queue-live-progress {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 56px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .processing-progress-bar {
+    min-width: 0;
+    width: 100%;
+    height: 5px;
+  }
+  .processing-progress-bar:indeterminate {
+    appearance: auto;
+    height: 10px;
+    background: transparent;
+  }
+  [data-concise] .processing-item-body > * {
+    flex-basis: 100%;
+  }
+  [data-concise]
+    .processing-item-body
+    > :is(.processing-item-actions, .processing-compact-quick-actions) {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+  [data-concise] .processing-item-body > .processing-item-details {
+    margin: 0;
+    border: 0;
+    flex: 0 0 auto;
+  }
+  [data-concise] .processing-item-body > .processing-item-details[open] {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  [data-concise] .processing-item-details > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 4px;
+    padding: 0 4px;
+  }
+  [data-concise]
+    :is(.processing-item-actions, .processing-compact-quick-actions)
+    > button,
+  .transfer-status button {
+    width: auto;
+    flex: none;
+    padding: 4px 8px;
+    font-size: 13px;
+    min-height: 40px !important;
+  }
+  [data-concise] .processing-course {
+    margin-bottom: 0;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
 }
 @media (max-width: 600px) {
   .studio-flow-queue:has([data-group="current"]) .processing-sync-active {
     min-height: 44px;
+  }
+  #workbench-main
+    .processing-group[data-group="current"]
+    [data-concise]
+    :is(.processing-item-actions, .processing-compact-quick-actions)
+    > button,
+  #workbench-main
+    .processing-group[data-group="current"]
+    .transfer-status
+    button {
+    min-height: 44px !important;
   }
 }

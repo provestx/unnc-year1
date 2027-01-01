@@ -159,6 +159,32 @@ try {
       await card.getByRole("button", { name: "关闭资料操作" }).click();
       await card.waitFor({ state: "hidden" });
       await stable(row, rowY, "directory row after failed preview");
+      const upload = items[1];
+      upload.filename = "NewLecture.docx";
+      upload.courseName = "Audit";
+      await page.goto(fixture.url + "/processing?intake=" + upload.intakeId);
+      const current = page.locator("[data-group=current] .processing-item");
+      const following = page
+        .locator("[data-group=ready] .processing-item")
+        .first();
+      await current.locator(".queue-live-progress").waitFor();
+      await settled(following);
+      const followingY = await top(following);
+      async function compactCard() {
+        const { height, overflow } = await current.evaluate((el) => ({
+          height: el.getBoundingClientRect().height,
+          overflow: el.scrollWidth - el.clientWidth,
+        }));
+        assert.ok(height < 165, "short upload card expanded to " + height);
+        assert.ok(overflow <= 1, "upload card overflows by " + overflow);
+      }
+      await compactCard();
+      upload.state = "archived";
+      upload.materialVersionId = materials[1].materialVersionId;
+      await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+      await current.locator(".processing-compact-quick-actions").waitFor();
+      await stable(following, followingY, "first saved row after handoff");
+      await compactCard();
       console.log("PASS queue and material layout", width);
     } finally {
       await context.close();

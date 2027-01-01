@@ -2305,24 +2305,34 @@ export function ProcessingQueue({
                           ).toLocaleString()}{" "}
                           KB
                         </p>
-                        <p role="status" className="processing-item-note">
-                          {backgroundUploadMessage(pendingCard)}
-                        </p>
-                        {pendingCard.intakeId && (
-                          <Button
-                            variant="outline"
-                            data-guide-local-action
-                            data-guide-upload-status={pendingCard.intakeId}
-                            onClick={(event) =>
-                              openBackground(
-                                pendingCard.intakeId!,
-                                event.currentTarget,
-                              )
-                            }
-                          >
-                            查看处理进度
-                          </Button>
-                        )}
+                        <div className="transfer-status">
+                          <span role="status">
+                            {pendingCard.phase === "accepted" &&
+                            !/\.(?:pdf|png|jpe?g)$/i.test(pendingCard.filename)
+                              ? "已接收，等待同步"
+                              : backgroundUploadMessage(pendingCard)}
+                          </span>
+                          {pendingCard.intakeId ? (
+                            <Button
+                              variant="outline"
+                              data-guide-local-action
+                              data-guide-upload-status={pendingCard.intakeId}
+                              onClick={(event) =>
+                                openBackground(
+                                  pendingCard.intakeId!,
+                                  event.currentTarget,
+                                )
+                              }
+                            >
+                              查看处理进度
+                            </Button>
+                          ) : (
+                            <progress
+                              className="processing-progress-bar"
+                              aria-label="文件传输进度"
+                            />
+                          )}
+                        </div>
                       </div>
                     </QueueCardShell>
                   )}
@@ -2330,6 +2340,10 @@ export function ProcessingQueue({
                     const isCompactArchived =
                       item.state === "archived" &&
                       !(item.reviewRequired && item.generateExercises);
+                    const currentRow = group.id === "current";
+                    const compactRunning =
+                      currentRow &&
+                      (item.state === "queued" || item.state === "processing");
                     const cardTone =
                       item.state === "failed" || item.state === "unknown"
                         ? "danger"
@@ -2447,6 +2461,11 @@ export function ProcessingQueue({
                         tabIndex={-1}
                         data-guide-intake={item.intakeId}
                         data-state={item.state}
+                        data-concise={
+                          compactRunning ||
+                          (currentRow && isCompactArchived) ||
+                          undefined
+                        }
                       >
                         <FileTypeEmblem
                           filename={item.filename}
@@ -2548,7 +2567,9 @@ export function ProcessingQueue({
                                 </>
                               )}
                           </p>
-                          <QueueProgressStrip item={item} />
+                          {!compactRunning && (
+                            <QueueProgressStrip item={item} />
+                          )}
                           {item.recognitionProgress &&
                             ["failed", "unknown", "paused"].includes(
                               item.state,
@@ -2562,10 +2583,11 @@ export function ProcessingQueue({
                                   "模型返回的内容未通过检查，重新读取原件无法修复此问题。"}
                               </p>
                             )}
-                          {!(
-                            item.state === "archived" &&
-                            !(item.reviewRequired && item.generateExercises)
-                          ) &&
+                          {!compactRunning &&
+                            !(
+                              item.state === "archived" &&
+                              !(item.reviewRequired && item.generateExercises)
+                            ) &&
                             !(
                               item.state === "needs_review" &&
                               (item.reviewReasons?.length ||
@@ -2668,6 +2690,9 @@ export function ProcessingQueue({
                             !(item.reviewRequired && item.generateExercises)
                           ) && (
                             <div className="processing-item-actions">
+                              {compactRunning && (
+                                <QueueProgressStrip item={item} compact />
+                              )}
                               {item.state === "needs_review" &&
                                 !item.generateExercises &&
                                 canConfirm && (
@@ -2985,6 +3010,7 @@ export function ProcessingQueue({
                             <div className="processing-compact-quick-actions">
                               <Button
                                 variant="outline"
+                                aria-label="查看这份课程资料"
                                 disabled={!item.materialVersionId}
                                 onClick={() =>
                                   onCourses(
@@ -2994,14 +3020,15 @@ export function ProcessingQueue({
                                 }
                               >
                                 <ControlIcon icon={BookOpen} />
-                                查看这份课程资料
+                                {currentRow ? "查看资料" : "查看这份课程资料"}
                               </Button>
                               <Button
                                 variant="ghost"
+                                aria-label="查看原件"
                                 onClick={() => void openOriginal(item)}
                               >
                                 <ControlIcon icon={FileText} />
-                                查看原件
+                                {currentRow ? "原件" : "查看原件"}
                               </Button>
                             </div>
                           )}
@@ -3025,12 +3052,30 @@ export function ProcessingQueue({
                             }}
                           >
                             <DisclosureSummary>
-                              {item.state === "archived"
-                                ? "保存详情与管理"
-                                : item.state === "deleted"
-                                  ? "资料详情与恢复"
-                                  : "处理详情"}
+                              <span
+                                className={
+                                  currentRow ? "processing-sr-only" : undefined
+                                }
+                              >
+                                {item.state === "archived"
+                                  ? "保存详情与管理"
+                                  : item.state === "deleted"
+                                    ? "资料详情与恢复"
+                                    : "处理详情"}
+                              </span>
+                              {currentRow && (
+                                <span aria-hidden="true">详情</span>
+                              )}
                             </DisclosureSummary>
+                            {compactRunning && (
+                              <>
+                                <QueueProgressStrip item={item} />
+                                <p className="processing-item-note">
+                                  {queueActiveProgressNote(item) ??
+                                    "服务器正在处理，可以离开本页。"}
+                                </p>
+                              </>
+                            )}
                             {item.state !== "archived" && (
                               <div className="processing-meta">
                                 <span>
