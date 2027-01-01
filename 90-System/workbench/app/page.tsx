@@ -120,6 +120,7 @@ import {
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
 import type { Data, Task, RecallMode } from "@/lib/workbench-types";
+import { activateExamCache, clearExamCache } from "@/lib/exams/device-cache";
 import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
 import {
   clearResultQueries,
@@ -1261,6 +1262,7 @@ function WorkbenchContent() {
     canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
     clearFocusClock();
+    clearExamCache();
     clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
@@ -2203,11 +2205,11 @@ function WorkbenchContent() {
                   grantRevision: access.principal.grantRevision,
                 }
               : null;
-          if (
+          const scopeChanged =
             confirmedReadScope.current?.ownerId !== nextReadScope?.ownerId ||
             confirmedReadScope.current?.grantRevision !==
-              nextReadScope?.grantRevision
-          ) {
+              nextReadScope?.grantRevision;
+          if (scopeChanged) {
             if (nextReadScope)
               activateDeviceReadScope(
                 nextReadScope.ownerId,
@@ -2221,6 +2223,19 @@ function WorkbenchContent() {
               void refresh(false);
             }
             confirmedReadScope.current = nextReadScope;
+          }
+          if (
+            !previousSession ||
+            previousSession.csrfToken !== session.csrfToken ||
+            scopeChanged
+          ) {
+            if (nextReadScope && session.csrfToken)
+              activateExamCache(
+                nextReadScope.ownerId,
+                nextReadScope.grantRevision,
+                session.csrfToken,
+              );
+            else clearExamCache();
           }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
           if (cachedWorkspace) {

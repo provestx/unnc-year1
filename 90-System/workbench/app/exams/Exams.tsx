@@ -34,6 +34,7 @@ import {
   type Preview,
 } from "./client";
 import { Selection } from "./Selection";
+import { useExamIndex } from "./use-exam-index";
 import {
   examDrafts,
   selectionKey,
@@ -73,7 +74,7 @@ const states = {
 };
 const modes = { mock: "模拟试卷", notes: "考前讲义" };
 // The page provider is keyed by authenticated account, grants and session.
-// Keep private metadata in this tab only. Live batches, previews and downloads
+// Live batches, previews and downloads
 // still go through the server on every explicit open.
 const catalogOptions = {
   enabled: true,
@@ -328,22 +329,44 @@ export default function Exams({
     client.materials,
     catalogOptions,
   );
-  const catalog = useMemo(
+  const { cached, save } = useExamIndex(owner, grantRevision, csrf);
+  const confirmedCatalog = useMemo(
     () =>
       courses.value && materials.value
         ? { courses: courses.value, materials: materials.value }
         : undefined,
     [courses.value, materials.value],
   );
+  const catalogError = courses.error || materials.error;
+  const catalog = confirmedCatalog ?? (!catalogError ? cached : undefined);
   const initialized = useRef(false);
   const drafts = useMemo(() => examDrafts(owner), [owner]);
   const [entryCourse] = useState(initialCourse);
-  const [input, select] = useState<Draft>({
-    mode: "mock",
-    courseId: "",
-    sources: [],
-    goal: "reference",
-  });
+  const [edited, select] = useState<Draft>();
+  const input = useMemo<Draft>(() => {
+    if (edited) return edited;
+    if (
+      cached &&
+      !confirmedCatalog &&
+      !catalogError &&
+      !client.pendingSelection()
+    ) {
+      const initial = resolveMaterialCourseId(
+        entryCourse || drafts.recent() || cached.course,
+        cached.courses,
+      );
+      if (initial) return drafts.restore(initial, cached.materials);
+    }
+    return { mode: "mock", courseId: "", sources: [], goal: "reference" };
+  }, [
+    cached,
+    confirmedCatalog,
+    catalogError,
+    client,
+    drafts,
+    entryCourse,
+    edited,
+  ]);
   const course = input.courseId;
   const [totals, setTotals] = useState<Record<string, number | undefined>>({});
   const [coverage, setCoverage] = useState<
@@ -389,7 +412,33 @@ export default function Exams({
     async (signal) => (await client.get({ courseId: course }, signal)).list,
     { ...historyOptions, enabled: !!course && (!batch || library) },
   );
-  const history = libraryRead.value;
+  const savedHistory =
+    !libraryRead.error && !catalogError && cached?.course === course
+      ? cached.history
+      : undefined;
+  const history = libraryRead.value ?? savedHistory;
+  useEffect(() => {
+    if (
+      confirmedCatalog &&
+      course &&
+      libraryRead.value &&
+      !libraryRead.loading &&
+      !libraryRead.error &&
+      !courses.loading &&
+      !materials.loading
+    ) {
+      save(confirmedCatalog, course, libraryRead.value);
+    }
+  }, [
+    confirmedCatalog,
+    course,
+    libraryRead.value,
+    libraryRead.loading,
+    libraryRead.error,
+    courses.loading,
+    materials.loading,
+    save,
+  ]);
   const downloadBatch = batch && availableFiles(batch);
   const [advancing, setAdvancing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -454,16 +503,15 @@ export default function Exams({
   const readTarget = useRef("");
   const stopTarget = useRef<Batch | null>(null);
   const heading = useRef<HTMLDivElement>(null);
-  const catalogError = courses.error || materials.error;
   const refreshCatalog = () => {
     courses.refresh();
     materials.refresh();
   };
   useEffect(() => {
-    if (!catalog || initialized.current) return;
+    if (!confirmedCatalog || initialized.current || edited) return;
     // Background revalidation must never replace a draft under edit.
     initialized.current = true;
-    const data = catalog;
+    const data = confirmedCatalog;
     const requested = resolveMaterialCourseId(entryCourse, data.courses);
     const pending = client.pendingSelection();
     if (
@@ -503,10 +551,10 @@ export default function Exams({
         data.courses[0]?.courseId ??
         "");
     select(drafts.restore(initial, data.materials));
-  }, [client, entryCourse, catalog, drafts]);
+  }, [client, entryCourse, confirmedCatalog, drafts, edited]);
   useEffect(() => {
-    if (course) drafts.save(input);
-  }, [course, input, drafts]);
+    if (course && edited && confirmedCatalog) drafts.save(edited);
+  }, [course, edited, drafts, confirmedCatalog]);
   const rememberRecent = useCallback((id: string, detail?: Batch) => {
     setRecent((current) => {
       if (current[id] === detail) return current;
@@ -973,6 +1021,7 @@ export default function Exams({
   return (
     <StudioPage className="exam-space">
       {!batch &&
+        libraryRead.value &&
         historyContentOrder
           ?.slice(0, 4)
           .map((item) => (
@@ -1131,6 +1180,14 @@ export default function Exams({
           </div>
         )
       )}
+      {!batch &&
+        !catalogError &&
+        ((!confirmedCatalog && cached) ||
+          (!libraryRead.value && savedHistory)) && (
+          <p role="status" className="exam-history-loading">
+            正在同步最新资料和考试记录…
+          </p>
+        )}
       {!batch && catalogError ? (
         <p className="exam-warning" role="alert">
           {errorText(catalogError)}{" "}
@@ -1205,7 +1262,7 @@ export default function Exams({
                 inspect(id);
               }}
               analyze={() => create()}
-              disabled={busy || !!error}
+              disabled={busy || !!error || !confirmedCatalog}
               reuse={reusable ? () => read(reusable, true, true) : undefined}
             />
             <aside>

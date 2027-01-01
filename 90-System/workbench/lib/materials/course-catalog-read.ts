@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
 
-const catalogSchema = z
+export const catalogSchema = z
   .object({
     contractVersion: z.literal("unnc-stage2-v1"),
     courses: z.array(
