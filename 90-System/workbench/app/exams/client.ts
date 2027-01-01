@@ -133,21 +133,22 @@ export function examClient(owner: string, csrf: string) {
         sessionStorage.removeItem(draftKey);
       } catch {}
     },
-    async catalog() {
-      const { courses } = (await send("courses")) as {
-        courses: CourseIdentity[];
-      };
+    async catalog(signal?: AbortSignal) {
+      // Only subsequent pages depend on a cursor. Start both initial reads together.
+      const [{ courses }, first] = await Promise.all([
+        send("courses", undefined, signal),
+        send("materials/mine", undefined, signal),
+      ]);
       const materials: OwnedMaterial[] = [];
       let before = "";
+      let data = first;
       for (;;) {
-        const data = await send(
-          "materials/mine" + (before ? "?before=" + before : ""),
-        );
         materials.push(...data.materials);
         if (data.materials.length < 1000) break;
         const last = data.materials.at(-1)!.materialVersionId;
         if (last === before) break;
         before = last;
+        data = await send("materials/mine?before=" + before, undefined, signal);
       }
       return { courses, materials };
     },

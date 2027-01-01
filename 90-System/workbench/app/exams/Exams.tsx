@@ -40,7 +40,7 @@ import {
 import type { Coverage, SetPageTotal } from "./PageChoice";
 import { ScanRecovery, scanRange } from "./ScanRecovery";
 import { Blueprint, Scope } from "./Blueprint";
-import { Downloads } from "./Downloads";
+import { lazyView } from "@/components/lazy-view";
 import { Checkpoint } from "./Checkpoint";
 import {
   availableFiles,
@@ -52,6 +52,12 @@ import {
 } from "./quality";
 import { Corrections, RetryDetails } from "./Corrections";
 import "./exams.css";
+
+const Downloads = lazyView<
+  Parameters<typeof import("./Downloads").Downloads>[0]
+>(() =>
+  import("./Downloads").then(({ Downloads }) => ({ default: Downloads })),
+);
 
 const states = {
   queued: "待生成",
@@ -408,11 +414,11 @@ export default function Exams({
   const stopTarget = useRef<Batch | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let open = true;
+    const controller = new AbortController();
     client
-      .catalog()
+      .catalog(controller.signal)
       .then((data) => {
-        if (!open) return;
+        if (controller.signal.aborted) return;
         load(data);
         const requested = resolveMaterialCourseId(entryCourse, data.courses);
         const pending = client.pendingSelection();
@@ -458,11 +464,12 @@ export default function Exams({
         select(drafts.restore(initial, data.materials));
       })
       .catch((e) => {
-        if (open) fail(errorText(e));
+        if (!controller.signal.aborted) {
+          controller.abort();
+          fail(errorText(e));
+        }
       });
-    return () => {
-      open = false;
-    };
+    return () => controller.abort();
   }, [client, entryCourse, reload, drafts]);
   useEffect(() => {
     if (course) drafts.save(input);
