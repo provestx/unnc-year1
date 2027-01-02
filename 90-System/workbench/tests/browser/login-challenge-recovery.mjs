@@ -503,3 +503,35 @@ test("retired preview cookie cannot authenticate or read private learning histor
   assert.ok([401, 403].includes(history.status()));
   assert.doesNotMatch(await history.text(), /ALICE_ONLY_SYNTHETIC/);
 });
+
+test("login warms only fingerprinted entry assets without credentials or a POST", async (t) => {
+  const x = await open(t);
+  const path = "/_next/static/chunks/page-0123AbCd.js";
+  x.f.env.LOGIN_PUBLIC_ASSETS = [
+    path,
+    "/auth/me",
+    "/api/local/data",
+    "//foreign.invalid/steal.js",
+    "/_next/static/chunks/page.js",
+  ];
+  const asset = x.page.waitForRequest(
+    (req) => new URL(req.url()).pathname === path,
+  );
+  await x.enter();
+  const request = await asset;
+  const headers = await request.allHeaders();
+  assert.equal(headers.cookie, undefined);
+  assert.equal(headers.referer, undefined);
+  assert.equal(x.posts().length, 0);
+  assert.deepEqual(
+    x.calls
+      .filter((c) => c.path !== "/auth/login" && c.path !== "/favicon.ico")
+      .map((c) => c.path),
+    [path],
+  );
+  await x.click();
+  await x.page
+    .getByRole("heading", { name: "Synthetic login destination" })
+    .waitFor();
+  assert.equal(x.posts().length, 1);
+});

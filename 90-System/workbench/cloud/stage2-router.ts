@@ -964,13 +964,15 @@ async function dispatch(
         url,
         z.object({ courseId: uuid.optional() }).strict(),
       );
-      return learningJson({
-        dashboard: await learning.readMasteryDashboard(
-          principal,
-          () => requireAdapter(adapters.materialLibrary)(principal),
-          input.courseId,
-        ),
-      });
+      return learningJson(
+        learning
+          .readMasteryDashboard(
+            principal,
+            () => requireAdapter(adapters.materialLibrary)(principal),
+            input.courseId,
+          )
+          .then((dashboard) => ({ dashboard })),
+      );
     }
     if (path.endsWith("/schedule-review")) {
       const library = await requireAdapter(adapters.materialLibrary)(principal);

@@ -28,10 +28,7 @@ import {
 } from "../intake/large-upload-storage";
 import { inflightReadOn } from "../access/inflight-read";
 import { assertLearningSourceSignal } from "./source";
-import {
-  peekCompletedOcrSource,
-  readCompletedOcrSource,
-} from "./ocr-source";
+import { peekCompletedOcrSource, readCompletedOcrSource } from "./ocr-source";
 import {
   ownedMaterialSchema,
   type OwnedMaterial,
@@ -138,14 +135,21 @@ const rowSchema = z
 
 // One owner-filtered JOIN observes the original upload and its persisted parse.
 // A missing/altered link never borrows another user's receipt or source text.
-const snapshotSql = `SELECT
+// Metadata belongs only to the read projection. Transaction checks and
+// immutable source digests use the original evidence columns exclusively.
+function selectSnapshot(metadata = false, lifecycle = false) {
+  return `SELECT
  v.version_id AS versionId,v.revision AS versionRevision,v.server_hash AS versionHash,v.payload AS versionPayload,
  c.course_id AS courseId,c.payload AS coursePayload,s.payload AS scopePayload,
  r.receipt_id AS receiptId,r.payload AS receiptPayload,r.committed_at AS committedAt,r.revoked_at AS revokedAt,
  o.original_id AS originalId,o.revision AS originalRevision,o.payload AS originalPayload,
  i.intake_id AS intakeId,i.revision AS intakeRevision,i.state AS intakeState,i.payload AS intakePayload,
  done.receipt AS completionPayload
+ ${metadata ? ", names.display_name AS displayName" : ""}
+ ${lifecycle ? ", life.state AS lifeState, life.revision AS lifeRevision" : ""}
  FROM material_upload_receipts r
+ ${metadata ? "LEFT JOIN material_display_names names ON names.owner_id=r.owner_id AND names.version_id=r.version_id" : ""}
+ ${lifecycle ? "LEFT JOIN material_lifecycle life ON life.owner_id=r.owner_id AND life.version_id=r.version_id" : ""}
  LEFT JOIN material_versions v ON v.version_id=r.version_id
  LEFT JOIN course_catalog c ON c.course_id=v.course_id
  LEFT JOIN workbench_snapshot s ON s.id='private-course:' || c.course_id
@@ -163,6 +167,10 @@ const snapshotSql = `SELECT
      AND (json_extract(done.receipt,'$.draft.revision')=json_extract(i.payload,'$.draft.revision')
        OR json_extract(done.receipt,'$.generatedQuestions.operationId')=json_extract(i.payload,'$.status.generatedQuestions.operationId'))
      THEN 0 ELSE 1 END ELSE 0 END,r.committed_at,r.receipt_id LIMIT 1`;
+}
+const snapshotSql = selectSnapshot();
+const metadataSql = selectSnapshot(true);
+const lifecycleSql = selectSnapshot(true, true);
 
 const snapshotBindings = (
   ownerId: string,
@@ -224,13 +232,25 @@ export async function readPrivateOriginalSnapshot(
   )
     throw denied();
   try {
+    const lifecycleEnabled = !!options.materialLifecycle;
     const raw = await db
-      .prepare(snapshotSql)
+      .prepare(lifecycleEnabled ? lifecycleSql : metadataSql)
       .bind(...snapshotBindings(ownerId, versionId, options))
-      .first();
+      .first<{
+        displayName: string | null;
+        lifeState: string | null;
+        lifeRevision: string | null;
+      }>();
     assertLearningSourceSignal(options.signal);
     if (!raw) return null;
-    const row = rowSchema.parse(raw);
+    const { displayName, lifeState, lifeRevision, ...evidence } = raw;
+    if (
+      lifecycleEnabled &&
+      (lifeState !== null || lifeRevision !== null) &&
+      (lifeState !== "active" || !uuid.safeParse(lifeRevision).success)
+    )
+      throw denied();
+    const row = rowSchema.parse(evidence);
     const stored = JSON.parse(row.versionPayload);
     const version = versionSchema.parse(stored.version);
     const original = originalSchema.parse(JSON.parse(row.originalPayload));
@@ -302,31 +322,6 @@ export async function readPrivateOriginalSnapshot(
     )
       throw denied();
     assertLearningSourceSignal(options.signal);
-    // Both reads are scoped to the already validated owner and version. Keep
-    // their results private until all lifecycle/source checks have passed.
-    const [lifecycle, name] = await Promise.all([
-      options.materialLifecycle
-        ? db
-            .prepare(
-              "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
-            )
-            .bind(ownerId, versionId)
-            .first<{ revision: string; state: string }>()
-        : Promise.resolve(null),
-      db
-        .prepare(
-          "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
-        )
-        .bind(ownerId, versionId)
-        .first<{ display_name: string }>(),
-    ]);
-    assertLearningSourceSignal(options.signal);
-    if (
-      lifecycle &&
-      (lifecycle.state !== "active" ||
-        !uuid.safeParse(lifecycle.revision).success)
-    )
-      throw denied();
     const recallQuestions =
       record.draft?.value.recallQuestions ??
       status.generatedQuestions?.questions ??
@@ -384,9 +379,9 @@ export async function readPrivateOriginalSnapshot(
         .trim()
         .min(1)
         .max(200)
-        .parse(name?.display_name ?? record.filename),
+        .parse(displayName ?? record.filename),
       sourceDigest,
-      lifecycleRevision: lifecycle?.revision ?? null,
+      lifecycleRevision: lifeRevision ?? null,
     };
   } catch (error) {
     if (error instanceof LearningError) throw error;

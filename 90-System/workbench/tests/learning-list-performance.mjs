@@ -327,7 +327,7 @@ for (const runtime of ["SQLite", "D1"]) {
       );
       assert.equal(measurement.counts.object, 1);
       assert.equal(measurement.counts.snapshot, 2);
-      assert.equal(measurement.counts.lifecycle, 2);
+      assert.equal(measurement.counts.lifecycle, 0);
     }
   });
   test(`${runtime}: metadata and full reads remain owner scoped`, async (t) => {
@@ -421,7 +421,7 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(measurement.counts.object, 0);
       assert.equal(measurement.counts.candidate, 1);
       assert.equal(measurement.counts.snapshot, 1);
-      assert.equal(measurement.counts.lifecycle, 1);
+      assert.equal(measurement.counts.lifecycle, 0);
       assert.equal(measurement.counts.session, 0);
       assert.equal(measurement.counts.passed, 0);
     }
@@ -545,7 +545,7 @@ test("SQLite: recovery summaries read one session list and one verified metadata
   assert.equal(history.length, 3);
   assert.equal(counts.session, 1);
   assert.equal(counts.snapshot, 1);
-  assert.equal(counts.lifecycle, 1);
+  assert.equal(counts.lifecycle, 0);
   assert.equal(counts.object, 0);
   assert.ok(
     history.every(

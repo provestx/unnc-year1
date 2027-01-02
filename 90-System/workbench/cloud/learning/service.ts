@@ -483,7 +483,7 @@ export class PrivateLearningService {
       !this.deps.reviewTasks ||
       !this.deps.repository.readReviewPreferences ||
       !this.deps.repository.reviewEvidence ||
-      !this.deps.repository.archivedReviewOperationIds
+      !this.deps.repository.reviewAttemptState
     )
       throw new LearningError("UNAVAILABLE", 503);
     // The owner was checked above and is checked again before disclosure.
@@ -498,16 +498,10 @@ export class PrivateLearningService {
         this.deps.repository.reviewEvidence!(ownerId),
       ),
     ]);
-    const archivedReviewIds = new Set(
-      await timeLearning("db_read", () =>
-        this.deps.repository.archivedReviewOperationIds!(ownerId),
-      ),
+    const { archived, active: attempts } = await timeLearning("db_read", () =>
+      this.deps.repository.reviewAttemptState!(ownerId),
     );
-    const attempts = this.deps.repository.activeReviewAttempts
-      ? await timeLearning("db_read", () =>
-          this.deps.repository.activeReviewAttempts!(ownerId),
-        )
-      : [];
+    const archivedReviewIds = new Set(archived);
     const openAttemptIds = new Set(attempts.map((row) => row.operationId));
     const submitted = new Set(
       attempts.filter((row) => row.submitted).map((row) => row.operationId),

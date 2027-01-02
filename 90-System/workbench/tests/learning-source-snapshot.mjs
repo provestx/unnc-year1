@@ -125,74 +125,41 @@ function trace(f, interrupt = () => {}) {
 }
 const unavailable = { code: "UNAVAILABLE", status: 503 };
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: owned source lifecycle and display name reads overlap without changing source evidence`, async (t) => {
+  test(`${runtime}: a single owner-scoped read includes lifecycle and mutable names without changing source evidence`, async (t) => {
     const f = await setup(t, runtime);
     const version = f.receipt.materialVersionId;
-    const baseline = await code.readPrivateOriginalSnapshot(
-      f.DB,
+    const read = () =>
+      code.readPrivateOriginalSnapshot(f.DB, ALICE, version, {
+        materialLifecycle: true,
+      });
+    const baseline = await read();
+    await f.run(
+      "INSERT OR REPLACE INTO material_display_names(owner_id,version_id,display_name,revision,updated_at) VALUES(?,?,?,?,?)",
       ALICE,
       version,
-      { materialLifecycle: true },
+      "New title",
+      crypto.randomUUID(),
+      new Date().toISOString(),
     );
-    let release, started;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    const bothStarted = new Promise((resolve) => {
-      started = resolve;
-    });
-    let lifecycleStarted = false,
-      nameStarted = false;
-    const prepare = f.DB.prepare;
-    f.DB.prepare = (sql) => {
-      const type = sql.includes("SELECT revision,state FROM material_lifecycle")
-        ? "lifecycle"
-        : sql.includes("SELECT display_name FROM material_display_names")
-          ? "name"
-          : "other";
-      const wrap = (statement) =>
-        new Proxy(statement, {
-          get(target, key) {
-            if (key === "bind") return (...args) => wrap(target.bind(...args));
-            if (key === "first" && type !== "other")
-              return async (...args) => {
-                if (type === "lifecycle") lifecycleStarted = true;
-                else nameStarted = true;
-                if (lifecycleStarted && nameStarted) started();
-                if (type === "lifecycle") await gate;
-                return target.first(...args);
-              };
-            return target[key];
-          },
-        });
-      return wrap(prepare(sql));
-    };
-    t.after(() => {
-      f.DB.prepare = prepare;
-    });
-    const reading = code.readPrivateOriginalSnapshot(f.DB, ALICE, version, {
-      materialLifecycle: true,
-    });
-    let timer, result;
-    try {
-      await Promise.race([
-        bothStarted,
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("source reads did not overlap")),
-            10000,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-      release();
-      result = await reading;
-    }
+    const counts = trace(f);
+    const result = await read();
+    assert.equal(result.title, "New title");
     assert.equal(result.sourceDigest, baseline.sourceDigest);
     assert.equal(result.lifecycleRevision, baseline.lifecycleRevision);
-    assert.equal(result.title, baseline.title);
     assert.deepEqual(result.recallQuestions, baseline.recallQuestions);
+    assert.deepEqual(result.row, baseline.row);
+    assert.deepEqual(counts, {
+      snapshot: 1,
+      lifecycle: 0,
+      object: 0,
+      other: 0,
+    });
+    assert.equal(
+      await code.readPrivateOriginalSnapshot(f.DB, BOB, version, {
+        materialLifecycle: true,
+      }),
+      null,
+    );
   });
 }
 for (const runtime of ["SQLite", "D1"]) {
@@ -296,7 +263,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(service, old);
     assert.equal(counts.object, 1);
     assert.equal(counts.snapshot, 2);
-    assert.equal(counts.lifecycle, 2);
+    assert.equal(counts.lifecycle, 0);
     const egress = await code.resolveLearningSource(
       f.modules.materials,
       f.actor,
@@ -305,7 +272,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(egress, old);
     assert.equal(counts.object, 2);
     assert.equal(counts.snapshot, 4);
-    assert.equal(counts.lifecycle, 4);
+    assert.equal(counts.lifecycle, 0);
   });
   test(`${runtime}: combined source remains owner scoped and is not cached after receipt revocation`, async (t) => {
     const f = await setup(t, runtime),
@@ -366,10 +333,8 @@ for (const runtime of ["SQLite", "D1"]) {
   for (const [phase, ordinal, expected] of [
     ["before", 0, [0, 0, 0]],
     ["snapshot", 1, [1, 0, 0]],
-    ["lifecycle", 1, [1, 1, 0]],
-    ["object", 1, [1, 1, 1]],
-    ["snapshot", 2, [2, 1, 1]],
-    ["lifecycle", 2, [2, 2, 1]],
+    ["object", 1, [1, 0, 1]],
+    ["snapshot", 2, [2, 0, 1]],
   ]) {
     test(`${runtime}: abort after ${phase} ${ordinal} prevents every subsequent source I/O`, async (t) => {
       const f = await setup(t, runtime),

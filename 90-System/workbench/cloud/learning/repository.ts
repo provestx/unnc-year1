@@ -512,51 +512,44 @@ export class D1LearningRepository implements LearningRepository {
   ): Promise<boolean> {
     return (await this.activeFollowupSession(ownerId, basis)) !== null;
   }
-  async archivedReviewOperationIds(
-    ownerId: string,
-  ): Promise<readonly string[]> {
-    owner(ownerId);
-    const result = await this.db
-      .prepare(
-        `
-      SELECT o.operation_id AS operationId
-      FROM private_learning_operations o
-      JOIN private_learning_sessions s
-        ON s.owner_id=o.owner_id AND s.session_id=o.session_id
-      WHERE o.owner_id=? AND o.route='open' AND s.state='archived'
-    `,
-      )
-      .bind(ownerId)
-      .all<{ operationId: string }>();
-    if (!result.success) throw unavailable();
-    return result.results.map((row) => row.operationId);
-  }
-  // Submission settles the attempt, independently of model delivery. In
-  // particular an unplanned review must not be offered for scheduling again
-  // while its grade is pending, failed or uncertain.
-  async activeReviewAttempts(ownerId: string) {
+  // One owner-scoped statement observes a review attempt in exactly one
+  // state, including when a submission races an archive or restore.
+  async reviewAttemptState(ownerId: string) {
     owner(ownerId);
     const rows = await this.db
       .prepare(
         `
-      SELECT o.operation_id AS operationId,
-        (EXISTS (SELECT 1 FROM private_learning_operations g
-          WHERE g.owner_id=o.owner_id AND g.session_id=o.session_id AND g.route='grade')
-          OR EXISTS (SELECT 1 FROM json_each(s.payload,'$.answers') a
-            WHERE json_extract(a.value,'$.kind')='dont_know')) AS submitted
+      SELECT o.operation_id AS operationId, s.state,
+        CASE WHEN s.state='active' THEN
+          (EXISTS (SELECT 1 FROM private_learning_operations g
+            WHERE g.owner_id=o.owner_id AND g.session_id=o.session_id AND g.route='grade')
+            OR EXISTS (SELECT 1 FROM json_each(s.payload,'$.answers') a
+              WHERE json_extract(a.value,'$.kind')='dont_know'))
+          ELSE 0 END AS submitted
       FROM private_learning_operations o JOIN private_learning_sessions s
         ON s.owner_id=o.owner_id AND s.session_id=o.session_id
-      WHERE o.owner_id=? AND o.route='open' AND s.state='active'
-        AND json_type(s.payload,'$.reviewBasis')='object'
+      WHERE o.owner_id=? AND o.route='open'
+        AND (s.state='archived' OR (s.state='active' AND json_type(s.payload,'$.reviewBasis')='object'))
     `,
       )
       .bind(ownerId)
-      .all<{ operationId: string; submitted: number }>();
+      .all<{
+        operationId: string;
+        state: "archived" | "active";
+        submitted: number;
+      }>();
     if (!rows.success) throw unavailable();
-    return rows.results.map(({ operationId, submitted }) => ({
-      operationId,
-      submitted: submitted === 1,
-    }));
+    const archived: string[] = [];
+    const active: { operationId: string; submitted: boolean }[] = [];
+    for (const row of rows.results) {
+      if (row.state === "archived") archived.push(row.operationId);
+      else
+        active.push({
+          operationId: row.operationId,
+          submitted: row.submitted === 1,
+        });
+    }
+    return { archived, active };
   }
   // The suggestion window intentionally excludes archived and old sessions.
   // A task outlives that window. Look up only this owner's candidate answer IDs

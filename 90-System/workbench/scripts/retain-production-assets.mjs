@@ -232,12 +232,38 @@ export function prepareRetainedAssets(configPath) {
   const assets = publicAssets(clientDirectory);
   // The Vite manifest can narrow caching, never add paths to the public set.
   const versioned = new Set();
+  const entryCandidates = new Set();
   const manifestPath = path.join(".vite", "manifest.json");
   if (fs.existsSync(path.join(clientDirectory, manifestPath))) {
     checkedFile(clientDirectory, ".vite", "directory");
     const build = JSON.parse(
       fs.readFileSync(checkedFile(clientDirectory, manifestPath), "utf8"),
     );
+    // Only the public workbench and its base runtime, never dynamic routes,
+    // private URLs, uploaded files or assets outside this versioned manifest.
+    for (const id of ["virtual:vinext-app-browser-entry", "app/page.tsx"]) {
+      const entry = build[id];
+      if (!entry) continue;
+      entryCandidates.add("/" + entry.file);
+      // Entry styles may be listed only in css[], without a standalone file.
+      for (const css of entry.css ?? []) {
+        if (
+          typeof css === "string" &&
+          /^_next\/static\/css\/[\w-]+\.[\w-]{8}\.css$/.test(css)
+        ) {
+          versioned.add("/" + css);
+          entryCandidates.add("/" + css);
+        }
+      }
+      for (const dep of entry.imports ?? []) {
+        const file = build[dep]?.file;
+        if (
+          typeof file === "string" &&
+          /\/(framework|rolldown-runtime|stage2-contracts)-/.test(file)
+        )
+          entryCandidates.add("/" + file);
+      }
+    }
     for (const { file } of Object.values(build)) {
       if (
         typeof file === "string" &&
@@ -295,7 +321,20 @@ export function prepareRetainedAssets(configPath) {
       .relative(serverDirectory, path.resolve(serverDirectory, originalMain))
       .split(path.sep)
       .join("/");
-  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, publicFingerprintedAsset, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return publicFingerprintedAsset(request, frontendAssets) ?? worker.fetch(request, {...env, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets)}, ctx);\n}};\n`;
+  const loginAssets = [];
+  let bytes = 0;
+  for (const { url, body } of assets) {
+    if (
+      !versioned.has(url) ||
+      !entryCandidates.has(url) ||
+      bytes + body.length > 1250000 ||
+      loginAssets.length >= 8
+    )
+      continue;
+    loginAssets.push(url);
+    bytes += body.length;
+  }
+  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, publicFingerprintedAsset, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return publicFingerprintedAsset(request, frontendAssets) ?? worker.fetch(request, {...env, LOGIN_PUBLIC_ASSETS: ${JSON.stringify(loginAssets)}, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets)}, ctx);\n}};\n`;
   // All input checks complete before writing generated build output/config.
   if (previous) fs.rmSync(generatedDirectory, { recursive: true });
   fs.mkdirSync(generatedDirectory);

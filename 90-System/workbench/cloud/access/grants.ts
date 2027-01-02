@@ -189,14 +189,14 @@ function assembleAuthority(
   return { principal, stateRevision, ownerRevision };
 }
 
-function lifecycleFromRow(row: {
+export function lifecycleFromRow(row: {
   lifecycle_state?: string | null;
   lifecycle_revision?: string | null;
 }): { state: "active" | "deactivated"; revision: string | null } {
-  if (!row.lifecycle_state)
+  if (row.lifecycle_state == null && row.lifecycle_revision == null)
     return { state: "active", revision: null };
   if (
-    !["active", "deactivated"].includes(row.lifecycle_state) ||
+    !["active", "deactivated"].includes(row.lifecycle_state ?? "") ||
     !uuid.safeParse(row.lifecycle_revision).success
   )
     throw new AccessError("UNAVAILABLE", 503, true);
@@ -270,7 +270,12 @@ async function readAccountAuthorityNow(
     }
     assertAccessReadActive(signal);
     if (!row) return null;
-    return assembleAuthority(db, accountId, { ...row, id: accountId }, lifecycle);
+    return assembleAuthority(
+      db,
+      accountId,
+      { ...row, id: accountId },
+      lifecycle,
+    );
   } catch {
     throw new AccessError("UNAVAILABLE", 503, true);
   }

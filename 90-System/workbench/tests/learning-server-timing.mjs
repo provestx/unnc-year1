@@ -693,3 +693,54 @@ for (const mode of ["success", "lost-response", "broken-logger"])
       logs.length,
     );
   });
+
+test("dashboard and quota GETs start independently and the response waits for both", async (t) => {
+  const f = await setup(t);
+  const started = deferred(),
+    hold = deferred();
+  let running = false;
+  const learning = Object.create(f.service);
+  learning.readMasteryDashboard = async () => {
+    running = true;
+    await hold.promise;
+    return { ready: true };
+  };
+  learning.remaining = async () => {
+    started.resolve(running);
+    return null;
+  };
+  const response = code.stage2Request(
+    new Request("https://synthetic.invalid/api/local/v2/learning/dashboard", {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    {
+      identity: {
+        ...f.identity,
+        resolve: (request) => f.principal(aliceId, request),
+      },
+      learning,
+      materialLibrary: async () => [],
+    },
+  );
+  let settled = false;
+  void response.then(() => {
+    settled = true;
+  });
+  let timeout;
+  try {
+    const concurrent = await Promise.race([
+      started.promise,
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error("quota did not start")), 5000);
+      }),
+    ]);
+    assert.equal(concurrent, true);
+    assert.equal(settled, false);
+  } finally {
+    clearTimeout(timeout);
+    hold.resolve();
+  }
+  const r = await response;
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).dashboard.ready, true);
+});
