@@ -141,5 +141,31 @@ test(
     await page.waitForFunction(() =>
       document.querySelector("#one")?.textContent.startsWith("bbbb"),
     );
+    // Reconnect while editing must not issue a burst. After blur, the
+    // visible result must actually update, even with one exhausted deadline.
+    await page.locator("#input").focus();
+    const before = await page.locator("#one").textContent();
+    await page.evaluate(() => {
+      window.offset += 16000;
+      const idle = window.requestIdleCallback.bind(window);
+      window.requestIdleCallback = (cb) => {
+        window.requestIdleCallback = idle;
+        return idle(() => cb({ timeRemaining: () => 0 }));
+      };
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator("#one").textContent(), before);
+    await page.locator("#input").blur();
+    await page.waitForFunction(
+      (before) => document.querySelector("#one").textContent !== before,
+      before,
+    );
+    assert.equal(
+      await page.evaluate(
+        () => window.calls.filter((x) => x.startsWith("bbbb")).length,
+      ),
+      2,
+    );
   },
 );

@@ -54,3 +54,7 @@ export async function runLimited<T>(
     limiter.release();
   }
 }
+
+export const privateGetLimiter = createPrivateGetLimiter(
+  PRIVATE_TODAY_GET_LIMIT,
+);

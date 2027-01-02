@@ -47,6 +47,12 @@ export function lazyView<P extends object>(
       : load;
   let sharedView = lazy(loadView);
   return class LazyView extends Component<P> {
+    // Use the bundler's module cache. A failed speculative import must not
+    // poison React.lazy or trigger navigation recovery on an unrelated page.
+    static async preload() {
+      await load();
+      return true;
+    }
     static contextType = RouteRecoveryContext;
     declare context: ContextType<typeof RouteRecoveryContext>;
     state = { failed: false, View: sharedView };

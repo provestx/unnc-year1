@@ -119,6 +119,15 @@ test(
         );
       await guarded.waitForTimeout(1500);
       assert.equal(await guarded.evaluate(() => window.calls), 0, condition);
+      if (condition === "input") {
+        await guarded.evaluate(() => {
+          document.activeElement.blur();
+          document.dispatchEvent(new Event("scroll"));
+        });
+        await guarded.waitForTimeout(600);
+        assert.equal(await guarded.evaluate(() => window.calls), 0);
+        await guarded.waitForFunction(() => window.calls === 1);
+      }
       await guarded.close();
     }
   },

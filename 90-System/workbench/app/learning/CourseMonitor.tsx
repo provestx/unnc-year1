@@ -1,19 +1,10 @@
 "use client";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  useIdleMemoryWarm,
-  useMemoryRead,
-} from "../../hooks/use-retained-state";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMemoryRead } from "../../hooks/use-retained-state";
+import { dashboardKey, discardIdentityFailure } from "./WarmCourseMonitor";
 import { readSharedCourseCatalog } from "../../lib/materials/course-catalog-read";
 import {
   READ_SCOPE_REQUEST,
-  PrivateReadScopeError,
   scopedPrivateReadResponse,
 } from "../../lib/private-read-scope";
 import { z } from "zod";
@@ -92,14 +83,7 @@ const courseLabel = (course: { code: string; name: string }) => {
   if (!name || code.toLowerCase() === name.toLowerCase()) return code;
   return `${code} · ${name}`;
 };
-const discardIdentityFailure = (error: unknown) =>
-  error instanceof PrivateReadScopeError ||
-  (error instanceof Error &&
-    "status" in error &&
-    (error.status === 401 ||
-      (error.status === 403 && "code" in error && error.code === "FORBIDDEN")));
-
-async function loadDashboard(
+export async function loadDashboard(
   accountId: string,
   grantRevision: string,
   signal: AbortSignal,
@@ -145,7 +129,7 @@ async function loadDashboard(
     ).dashboard;
 }
 
-async function loadMonitorCourses(
+export async function loadMonitorCourses(
   accountId: string,
   grantRevision: string,
   csrfToken: string,
@@ -156,48 +140,9 @@ async function loadMonitorCourses(
     await readSharedCourseCatalog(
       { accountId, grantRevision, csrfToken },
       signal,
-      { force },
+      { force, retainForNavigation: !force },
     ),
   ).courses;
-}
-
-export function WarmCourseMonitor({
-  principal,
-  csrfToken,
-}: {
-  principal: TrustedPrincipal;
-  csrfToken: string;
-}) {
-  const accountId = principal.kind === "account" ? principal.accountId : "";
-  const grantRevision =
-    principal.kind === "account" ? principal.grantRevision : "";
-  const loadScopedDashboard = useCallback(
-    (signal: AbortSignal) => loadDashboard(accountId, grantRevision, signal),
-    [accountId, grantRevision],
-  );
-  const loadCourses = useCallback(
-    (signal: AbortSignal) =>
-      loadMonitorCourses(accountId, grantRevision, csrfToken, signal),
-    [accountId, grantRevision, csrfToken],
-  );
-  const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
-  useIdleMemoryWarm(
-    `learning:dashboard:${accountId}`,
-    accountId,
-    loadScopedDashboard,
-    eligible,
-    30_000,
-    discardIdentityFailure,
-  );
-  useIdleMemoryWarm(
-    `courses:monitor:${accountId}`,
-    accountId,
-    loadCourses,
-    eligible,
-    30_000,
-    discardIdentityFailure,
-  );
-  return null;
 }
 
 function cellBadgeVariant(status: MasteryTaskCell["status"]) {
@@ -271,7 +216,7 @@ export function CourseMonitor({
   const scopedCourse = uuid.safeParse(courseId).success ? courseId : "";
   const forceCourseRead = useRef(false);
   const dashboardRead = useMemoryRead<MasteryDashboard>(
-    `learning:dashboard:${accountKey}:${scopedCourse}`,
+    dashboardKey(accountKey, scopedCourse),
     (signal) => {
       if (principal.kind !== "account")
         throw new Error("Monitor access unavailable");

@@ -267,6 +267,13 @@ test(
     await pa
       .locator("#workbench-session-validation")
       .waitFor({ state: "detached" });
+    // A confirmed session rechecks silently. Wait for the first mismatch to
+    // settle before replacing the cookie and holding the second auth check.
+    await pa.waitForFunction(
+      () =>
+        !document.documentElement.hasAttribute("data-workbench-auth-recheck") &&
+        !document.documentElement.hasAttribute("data-workbench-session-hidden"),
+    );
     await pa.unroute(courses);
     const posts = requests.filter((r) => r.method === "POST").length;
     let releaseMe;
@@ -279,6 +286,10 @@ test(
           };
         }),
     );
+    // The guide preference is intentionally durable across sign-ins. Only
+    // this exact unchanged preference may survive, never a cached result.
+    const guideKey = "unnc:first-practice-guide:v2:" + owner;
+    const guide = await pa.evaluate((k) => localStorage.getItem(k), guideKey);
     await a.clearCookies();
     await a.addCookies(await b.cookies());
     assert.equal(
@@ -324,8 +335,13 @@ test(
     assert.ok(releaseMe);
     releaseMe();
     await pa.waitForFunction(
-      (id) => !Object.keys(localStorage).some((k) => k.includes(id)),
-      owner,
+      ({ owner, guideKey, guide }) =>
+        Object.keys(localStorage).every(
+          (k) =>
+            !k.includes(owner) ||
+            (k === guideKey && localStorage.getItem(k) === guide),
+        ),
+      { owner, guideKey, guide },
     );
     if (process.env.CACHE_RECOVERY_EVIDENCE_DIR) {
       const dir = process.env.CACHE_RECOVERY_EVIDENCE_DIR;

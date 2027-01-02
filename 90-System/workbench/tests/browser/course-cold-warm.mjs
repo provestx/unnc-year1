@@ -12,7 +12,7 @@ const { chromium } = require("playwright");
 const owner = "11111111-1111-4111-8111-111111111111";
 const entry = `
 import React,{useState,StrictMode}from'react';import{createRoot}from'react-dom/client';
-import{ViewReadCacheProvider,useIdleMemoryWarm}from'./hooks/use-retained-state';import{WarmCourseMonitor,CourseMonitor}from'./app/learning/CourseMonitor';
+import{ViewReadCacheProvider,useIdleMemoryWarm}from'./hooks/use-retained-state';import{WarmCourseMonitor}from'./app/learning/WarmCourseMonitor';import{CourseMonitor}from'./app/learning/CourseMonitor';
 const owner='${owner}';const principal={kind:'account',accountId:owner,dataOwner:owner,grantRevision:'grant1',capabilities:['own:learning:read','own:learning:write']};
 const historyLoad=async signal=>{await fetch('/fake-history',{signal});return []};
 function History(){useIdleMemoryWarm('learning:history:warm:'+owner,owner,historyLoad,true,5000);return null}
@@ -178,6 +178,10 @@ test(
     await page.getByRole("button", { name: "open" }).click();
     await page.getByText("SYN · Synthetic course").waitFor();
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 1);
+    assert.equal(
+      calls.filter((x) => x.includes("/learning/dashboard")).length,
+      1,
+    );
     await page.getByRole("button", { name: "刷新" }).click();
     await page.waitForFunction(
       () =>
