@@ -178,7 +178,10 @@ test(
     await page.getByRole("button", { name: "open" }).click();
     await page.getByText("SYN · Synthetic course").waitFor();
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 1);
-    assert.equal(calls.filter((x) => x.includes("/learning/dashboard")).length, 1);
+    assert.equal(
+      calls.filter((x) => x.includes("/learning/dashboard")).length,
+      1,
+    );
     await page.getByRole("button", { name: "刷新" }).click();
     await page.waitForFunction(
       () =>

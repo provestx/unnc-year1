@@ -72,6 +72,10 @@ test(
         );
       await page.waitForTimeout(warm ? 750 : 2000);
       t.diagnostic(JSON.stringify({ warm, guide, before: { ...counts } }));
+      assert.equal(
+        await page.locator(".first-practice-guide[data-guide-step]").count(),
+        guide ? 1 : 0,
+      );
       assert.equal(counts.dashboard, warm ? 1 : 0);
       if (warm) assert.equal(counts.library, 1);
       const courses = page
@@ -80,6 +84,16 @@ test(
         .first();
       await courses.click();
       await page.locator("#course-library").waitFor();
+      // The course shell can paint before its lazy material workspace mounts.
+      // Let the control finish its first read before navigating away.
+      await page.waitForFunction(() =>
+        performance
+          .getEntriesByType("resource")
+          .some(
+            (r) =>
+              r.name.endsWith("/api/local/v2/materials/mine") && r.responseEnd,
+          ),
+      );
       const monitor = page
         .getByRole("button", { name: "掌握情况", exact: true })
         .first();
