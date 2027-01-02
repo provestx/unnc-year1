@@ -774,6 +774,7 @@ function BoundReadCache({
       if (!today || connection?.effectiveType === "3g" || running) return false;
       const backgroundLimit = PRIVATE_TODAY_GET_LIMIT - 2;
       const slots = backgroundLimit - privateGetLimiter.active;
+      const token = generation;
       let deferred = false;
       let remaining = Math.min(slots, 3 - firstReads.size);
       const batch: Promise<unknown>[] = [];
@@ -808,7 +809,17 @@ function BoundReadCache({
         if (!work) continue;
         if (!code) firstReads.set(entry, work);
         const done = () => {
-          if (firstReads.get(entry) === work) firstReads.delete(entry);
+          if (firstReads.get(entry) !== work) return;
+          firstReads.delete(entry);
+          // A cache hit or a failed import can settle without acquiring a
+          // network slot. In that case there is no release notification.
+          if (
+            deferred &&
+            token === generation &&
+            !cache.disposed &&
+            privateGetLimiter.active < backgroundLimit
+          )
+            schedule();
         };
         batch.push(work.then(done, done));
       }
@@ -823,7 +834,6 @@ function BoundReadCache({
         return true;
       }
       if (!batch.length) return false;
-      const token = generation;
       void Promise.all(batch).then(() => {
         if (token === generation && !cache.disposed) schedule(100);
       });

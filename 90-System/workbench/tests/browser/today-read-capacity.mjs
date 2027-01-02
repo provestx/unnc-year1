@@ -22,7 +22,7 @@ const script = await build({
    signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
  }));
  function Warm(){
-   useIdleMemoryWarm('materials:library:first','A',load,true,30000);
+   useIdleMemoryWarm('materials:library:first','A',window.hit ? async()=>true : load,true,30000);
    useIdleMemoryWarm('learning:dashboard:A:','A',load,true,30000);
    useIdleMemoryWarm('courses:monitor:A','A',load,true,30000);
    return null;
@@ -63,4 +63,16 @@ test("Today takes the next free GET slot without waiting for either slow summary
     assert.equal(await p.evaluate(() => window.started.length), detach ? 2 : 3);
     await p.close();
   }
+
+  // A cache hit finishes before acquiring any GET slot. A release-only
+  // scheduler would leave the third read stranded behind the other two.
+  const cached = await browser.newPage();
+  await cached.setContent('<div id="root"></div>');
+  await cached.evaluate(() => (window.hit = true));
+  await cached.addScriptTag({ content: script.outputFiles[0].text });
+  await cached.waitForFunction(() => window.started.length === 2, undefined, {
+    timeout: 5000,
+  });
+  assert.deepEqual(await cached.evaluate(() => window.started), [5, 6]);
+  await cached.close();
 });
