@@ -137,7 +137,7 @@ const rowSchema = z
 // A missing/altered link never borrows another user's receipt or source text.
 // Metadata belongs only to the read projection. Transaction checks and
 // immutable source digests use the original evidence columns exclusively.
-function selectSnapshot(metadata = false, lifecycle = false) {
+function selectSnapshot(metadata = false, lifecycle = false, probeOcr = false) {
   return `SELECT
  v.version_id AS versionId,v.revision AS versionRevision,v.server_hash AS versionHash,v.payload AS versionPayload,
  c.course_id AS courseId,c.payload AS coursePayload,s.payload AS scopePayload,
@@ -147,6 +147,7 @@ function selectSnapshot(metadata = false, lifecycle = false) {
  done.receipt AS completionPayload
  ${metadata ? ", names.display_name AS displayName" : ""}
  ${lifecycle ? ", life.state AS lifeState, life.revision AS lifeRevision" : ""}
+ ${probeOcr ? ", EXISTS(SELECT 1 FROM material_ocr_revisions ocr WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id) AS hasOcr" : ""}
  FROM material_upload_receipts r
  ${metadata ? "LEFT JOIN material_display_names names ON names.owner_id=r.owner_id AND names.version_id=r.version_id" : ""}
  ${lifecycle ? "LEFT JOIN material_lifecycle life ON life.owner_id=r.owner_id AND life.version_id=r.version_id" : ""}
@@ -171,6 +172,8 @@ function selectSnapshot(metadata = false, lifecycle = false) {
 const snapshotSql = selectSnapshot();
 const metadataSql = selectSnapshot(true);
 const lifecycleSql = selectSnapshot(true, true);
+const sourceSql = selectSnapshot(true, false, true);
+const sourceLifecycleSql = selectSnapshot(true, true, true);
 
 const snapshotBindings = (
   ownerId: string,
@@ -199,6 +202,7 @@ export type PrivateOriginalSnapshot = {
   >;
   sourceDigest: string;
   lifecycleRevision: string | null;
+  hasOcrRevision?: boolean;
 };
 const denied = () => new LearningError("SOURCE_UNAVAILABLE", 403);
 export const isPrivateOriginalSelection = (setRevision: string) =>
@@ -213,6 +217,7 @@ export async function readPrivateOriginalSnapshot(
   options: {
     materialLifecycle?: boolean;
     allowQuestionGeneration?: boolean;
+    probeOcr?: boolean;
     // Question reads can prefer the later completed question-bearing upload
     // without changing the generic original/history selection.
     preferQuestions?: boolean;
@@ -233,17 +238,25 @@ export async function readPrivateOriginalSnapshot(
     throw denied();
   try {
     const lifecycleEnabled = !!options.materialLifecycle;
+    const sql = options.probeOcr
+      ? lifecycleEnabled
+        ? sourceLifecycleSql
+        : sourceSql
+      : lifecycleEnabled
+        ? lifecycleSql
+        : metadataSql;
     const raw = await db
-      .prepare(lifecycleEnabled ? lifecycleSql : metadataSql)
+      .prepare(sql)
       .bind(...snapshotBindings(ownerId, versionId, options))
       .first<{
         displayName: string | null;
         lifeState: string | null;
         lifeRevision: string | null;
+        hasOcr?: number;
       }>();
     assertLearningSourceSignal(options.signal);
     if (!raw) return null;
-    const { displayName, lifeState, lifeRevision, ...evidence } = raw;
+    const { displayName, lifeState, lifeRevision, hasOcr, ...evidence } = raw;
     if (
       lifecycleEnabled &&
       (lifeState !== null || lifeRevision !== null) &&
@@ -382,6 +395,7 @@ export async function readPrivateOriginalSnapshot(
         .parse(displayName ?? record.filename),
       sourceDigest,
       lifecycleRevision: lifeRevision ?? null,
+      ...(options.probeOcr ? { hasOcrRevision: hasOcr !== 0 } : {}),
     };
   } catch (error) {
     if (error instanceof LearningError) throw error;
@@ -602,7 +616,12 @@ export function createD1PrivateLearningSource(
   ): Promise<LearningSourceSnapshot | null> => {
     assertLearningSourceSignal(signal);
     if (!snapshot) return null;
-    const ocr = await peekCompletedOcrSource(db, snapshot);
+    // Only an explicit absence observed on this owner/version may skip
+    // the lookup. Positive and unknown results require full OCR validation.
+    const ocr =
+      snapshot.hasOcrRevision === false
+        ? null
+        : await peekCompletedOcrSource(db, snapshot);
     assertLearningSourceSignal(signal);
     const initialQuestions =
       (await privateOriginalQuestionSet(snapshot, signal)) ??
@@ -648,6 +667,7 @@ export function createD1PrivateLearningSource(
     principal: TrustedPrincipal,
     versionId: string,
     signal?: AbortSignal,
+    probeOcr = true,
   ) {
     assertLearningSourceSignal(signal);
     const ownerId = account(principal, "own:learning:read");
@@ -695,6 +715,7 @@ export function createD1PrivateLearningSource(
       ...options,
       intakeId: snapshot.row.intakeId,
       receiptId: snapshot.row.receiptId,
+      probeOcr,
       signal,
     });
     assertLearningSourceSignal(signal);
@@ -704,7 +725,8 @@ export function createD1PrivateLearningSource(
       current.lifecycleRevision !== snapshot.lifecycleRevision
     )
       throw denied();
-    return snapshot;
+    // Use the check after reading the original, never a pre-read observation.
+    return { ...snapshot, hasOcrRevision: current.hasOcrRevision };
   }
   return {
     // Listing reveals only display metadata. It checks persisted ownership,
@@ -956,7 +978,7 @@ export function createD1PrivateLearningSource(
             db,
             ownerId,
             versionId,
-            { ...options, preferQuestions: true },
+            { ...options, preferQuestions: true, probeOcr: true },
           );
           const metadata = await describe(snapshot);
           return metadata && snapshot
@@ -998,7 +1020,10 @@ export function createD1PrivateLearningSource(
       principal: TrustedPrincipal,
       versionId: string,
     ): Promise<string | null> {
-      return (await load(principal, versionId))?.lifecycleRevision ?? null;
+      return (
+        (await load(principal, versionId, undefined, false))
+          ?.lifecycleRevision ?? null
+      );
     },
   };
 }

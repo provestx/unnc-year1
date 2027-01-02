@@ -20,15 +20,28 @@ test("review plan overlaps independent reads and rejects a revoked account", asy
     taskStarted();
     return taskRead(principal);
   };
+  let evidenceDone = false,
+    signalState;
+  const stateStarted = new Promise((resolve) => {
+    signalState = resolve;
+  });
+  const stateRead = f.repository.reviewAttemptState.bind(f.repository);
+  f.repository.reviewAttemptState = async (ownerId) => {
+    assert.ok(evidenceDone);
+    signalState();
+    return stateRead(ownerId);
+  };
   const evidence = f.repository.reviewEvidence.bind(f.repository);
   f.repository.reviewEvidence = async (ownerId) => {
     evidenceStarted();
-    return evidence(ownerId);
+    const data = await evidence(ownerId);
+    evidenceDone = true;
+    return data;
   };
   const plan = f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
   try {
     await Promise.race([
-      Promise.all([started, evidenceReadStarted]),
+      Promise.all([started, evidenceReadStarted, stateStarted]),
       new Promise((_, reject) =>
         setTimeout(
           () => reject(new Error("independent reads did not start")),
@@ -667,5 +680,87 @@ test("native local D1 atomically enforces guard, CAS and idempotent retry", asyn
       new Date().toISOString(),
     ),
     (e) => e.code === "UNAVAILABLE",
+  );
+});
+
+test("a slow material cannot block the first review check for other materials", async (t) => {
+  const f = await setup(t);
+  await f.service.saveReviewPreferences(f.alice, {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 5,
+    maxMinutes: 15,
+  });
+  const versions = ["1", "2", "3", "4", "5"].map(
+    (c) => c.repeat(8) + "-1111-4111-8111-" + c.repeat(12),
+  );
+  const ids = [...Array(6).fill(versions[0]), ...versions.slice(1)];
+  const rows = ids.map((version, i) => ({
+    order: i + 1,
+    route: "save",
+    sessionId: op(),
+    selection: {
+      ...selection,
+      materialVersionId: version,
+      questionIds: ["Q" + i],
+    },
+    fingerprint: "1".repeat(64),
+    questionId: "Q" + i,
+    answerId: op(),
+    day: "2026-10-01",
+    anchorDay: "2026-10-01",
+    result: "dont_know",
+    condition: "unknown",
+  }));
+  f.repository.reviewEvidence = async () => rows;
+  let release, allStarted;
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const four = new Promise((resolve) => {
+    allStarted = resolve;
+  });
+  const calls = [];
+  let active = 0,
+    peak = 0;
+  f.service.source = async (_principal, sel) => {
+    calls.push(sel.materialVersionId);
+    peak = Math.max(peak, ++active);
+    if (calls.length === 4) allStarted();
+    await hold;
+    active--;
+    return {
+      selection: sel,
+      fingerprint: "1".repeat(64),
+      questions: [
+        {
+          questionId: sel.questionIds[0],
+          prompt: "Question " + sel.questionIds[0],
+        },
+      ],
+    };
+  };
+  const plan = f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
+  let initial;
+  try {
+    await Promise.race([
+      four,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(Error("workers blocked")), 3000).unref(),
+      ),
+    ]);
+    initial = calls.slice();
+  } finally {
+    release();
+  }
+  const result = await plan;
+  assert.equal(new Set(initial).size, 4);
+  assert.equal(peak, 4);
+  assert.deepEqual(
+    result.reviews.map((r) => [r.questionId, r.date]),
+    [0, 6, 7, 8, 9, 1, 2, 3, 4, 5].map((n, index) => [
+      "Q" + n,
+      index < 5 ? "2026-10-13" : "2026-10-14",
+    ]),
   );
 });

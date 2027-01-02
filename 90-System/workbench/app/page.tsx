@@ -1056,6 +1056,22 @@ function WorkbenchContent() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  // Load only the requested route code during the first session check.
+  // No private data or editor effects run until the identity gate opens.
+  useEffect(() => {
+    if (confirmedSession.current) return;
+    const preload =
+      view === "monitor"
+        ? CourseMonitor.preload
+        : view === "history"
+          ? location.hmode === "understanding"
+            ? UnderstandingRecords.preload
+            : PrivateLearningPanel.preload
+          : null;
+    void preload?.().catch(() => {
+      /* The normal route loader handles retries. */
+    });
+  }, [view, location.hmode]);
   const settingsLabel = "状态与设置";
   useEffect(() => {
     const label =
