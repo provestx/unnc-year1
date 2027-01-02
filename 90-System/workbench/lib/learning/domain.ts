@@ -595,10 +595,10 @@ export interface LearningRepository {
     ownerId: string,
     basis: z.infer<typeof guidedBasisSchema>,
   ): Promise<string | null>;
-  archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
-  activeReviewAttempts?(
-    ownerId: string,
-  ): Promise<readonly { operationId: string; submitted: boolean }[]>;
+  reviewAttemptState?(ownerId: string): Promise<{
+    archived: readonly string[];
+    active: readonly { operationId: string; submitted: boolean }[];
+  }>;
   legacyReviewReceiptHash?(
     ownerId: string,
     answerId: string,

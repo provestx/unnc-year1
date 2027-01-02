@@ -413,3 +413,38 @@ test("only exact public JS and CSS build entries bypass authentication and reval
     assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
   }
 });
+
+test("login asset hints only reference the current public entry graph", (t) => {
+  const f = fixture(t);
+  const entry = "_next/static/chunks/page-AB21cdEf.js";
+  const css = "_next/static/css/page.cdEfAB21.css";
+  fs.mkdirSync(path.join(f.client, "_next/static/css"), { recursive: true });
+  fs.writeFileSync(path.join(f.client, css), "body{}");
+  const unrelated = "_next/static/chunks/other-AB21cdEf.js";
+  for (const file of [entry, unrelated])
+    fs.writeFileSync(path.join(f.client, file), "export default true;");
+  fs.mkdirSync(path.join(f.client, ".vite"));
+  fs.writeFileSync(
+    path.join(f.client, ".vite/manifest.json"),
+    JSON.stringify({
+      "app/page.tsx": {
+        file: entry,
+        css: [css, "__private/files/study.md"],
+        dynamicImports: ["other"],
+      },
+      other: { file: unrelated },
+    }),
+  );
+  prepareRetainedAssets(f.configPath);
+  const wrapper = fs.readFileSync(
+    path.join(f.server, "retained-assets-entry.mjs"),
+    "utf8",
+  );
+  assert.ok(
+    wrapper.includes(
+      "LOGIN_PUBLIC_ASSETS: " + JSON.stringify(["/" + entry, "/" + css]),
+    ),
+  );
+  assert.ok(!wrapper.includes(unrelated));
+  assert.ok(!wrapper.includes("__private"));
+});

@@ -19,6 +19,11 @@ import {
   recordD1Catalog,
   recordUnexpectedNameResponse,
 } from "./fixtures/d1-failure-diagnostics.mjs";
+// Lazy page loaders are distinct closures. Compare both the eager evidence
+// and the resolved page data rather than the identity of a function.
+async function resolvedSource({ loadUnderstandingPages, ...source }) {
+  return { ...source, pages: await loadUnderstandingPages?.() };
+}
 const id = () => crypto.randomUUID();
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -295,8 +300,8 @@ for (const runtime of ["SQLite", "D1"]) {
       version,
     );
     assert.deepEqual(
-      snapshotAfter,
-      snapshotBefore,
+      await resolvedSource(snapshotAfter),
+      await resolvedSource(snapshotBefore),
       "aliases do not change immutable question/evidence source",
     );
     assert.equal(
@@ -662,8 +667,10 @@ for (const runtime of ["SQLite", "D1"]) {
       b.status.receipt.originalId,
     );
     assert.deepEqual(
-      await f.modules.materials.learningSourceSnapshot(other, v),
-      otherSource,
+      await resolvedSource(
+        await f.modules.materials.learningSourceSnapshot(other, v),
+      ),
+      await resolvedSource(otherSource),
     );
   });
 }
