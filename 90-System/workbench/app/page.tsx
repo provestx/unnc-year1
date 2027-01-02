@@ -2231,6 +2231,7 @@ function WorkbenchContent() {
       const readTasks = () =>
         fetch("/api/local/tasks/data", {
           cache: "no-store",
+          priority: "high",
           credentials: "same-origin",
           signal: AbortSignal.any([
             coldController.signal,
@@ -2252,6 +2253,7 @@ function WorkbenchContent() {
         const accessRead = !confirmedSession.current
           ? fetch("/api/local/v2/me", {
               cache: "no-store",
+              priority: "high",
               credentials: "same-origin",
               signal: controller.signal,
             })
@@ -2259,6 +2261,7 @@ function WorkbenchContent() {
         void accessRead?.catch(() => {});
         const response = await fetch("/auth/me", {
           cache: "no-store",
+          priority: "high",
           credentials: "same-origin",
           signal: controller.signal,
         });
@@ -2303,6 +2306,7 @@ function WorkbenchContent() {
             const accessResponse = await (accessRead ??
               fetch("/api/local/v2/me", {
                 cache: "no-store",
+                priority: "high",
                 credentials: "same-origin",
                 signal: controller.signal,
               }));

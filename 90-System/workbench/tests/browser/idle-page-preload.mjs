@@ -20,10 +20,11 @@ test(
     await fixture.seedLearning(setup);
     const cookies = await setup.cookies();
     await setup.close();
-    for (const [warm, guide] of [
+    for (const [warm, guide, handoff] of [
       [false, false],
       [true, false],
       [true, true],
+      [true, false, true],
     ]) {
       const ctx = await browser.newContext();
       await ctx.addCookies(cookies);
@@ -37,7 +38,13 @@ test(
         access: 0,
       };
       const dashboard = "/api/local/v2/learning/dashboard";
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      t.after(() => release());
       await page.route("**" + dashboard, async (r) => {
+        if (handoff) await held;
         await new Promise((resolve) => setTimeout(resolve, 250));
         await r.continue().catch(() => {});
       });
@@ -69,17 +76,15 @@ test(
           fixture.users.provest.id,
         );
       const documentResponse = await page.goto(fixture.url);
-      assert.match(
-        documentResponse.headers().link ?? "",
-        /<\/api\/local\/v2\/me>/,
-      );
+      // Identity requests must use current cookies, even if a different
+      // account signed in while the application bundle was downloading.
       assert.doesNotMatch(
         documentResponse.headers().link ?? "",
-        /<\/auth\/me>/,
+        /<\/(?:api\/local\/v2|auth)\/me>/,
       );
       await page.locator(".today-workspace:visible").first().waitFor();
       const shown = await page.evaluate(() => performance.now());
-      if (warm && !guide) {
+      if (warm && !guide && !handoff) {
         await page.waitForFunction(() =>
           ["/learning/dashboard", "/materials/mine", "/v2/courses"].every(
             (path) =>
@@ -103,7 +108,17 @@ test(
       }
       assert.equal(counts.auth, 1);
       assert.equal(counts.access, 1);
-      if (warm)
+      if (handoff)
+        await page.waitForFunction(() =>
+          performance
+            .getEntriesByType("resource")
+            .some(
+              (r) =>
+                r.name.endsWith("/api/local/v2/courses") &&
+                r.responseStatus === 200,
+            ),
+        );
+      else if (warm)
         await page.waitForFunction(
           (path) =>
             performance
@@ -147,6 +162,11 @@ test(
         ),
       );
       await monitor.click();
+      if (handoff) {
+        await page.locator(".mastery-dashboard").waitFor();
+        assert.equal(counts.dashboard, 1);
+        release();
+      }
       await page.waitForFunction(
         () =>
           document.querySelector(".mastery-overview")?.getBoundingClientRect()

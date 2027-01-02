@@ -248,22 +248,6 @@ const implementation = {
                   : privateStaticCache(url, result),
               );
               if (!publicPage) headers.set("Vary", "Cookie");
-              // Only the authenticated Today document reaches this fallback.
-              // Overlap access lookup with JS. Never preload /auth/me: the
-              // client must check the current cookie before revealing data.
-              if (
-                request.method === "GET" &&
-                (path === "/" || path === "/today") &&
-                result.status === 200 &&
-                headers.get("Content-Type")?.startsWith("text/html") &&
-                request.headers.get("Sec-Fetch-Dest") === "document" &&
-                !request.headers.has("Sec-Purpose")
-              ) {
-                headers.append(
-                  "Link",
-                  "</api/local/v2/me>; rel=preload; as=fetch; crossorigin=anonymous",
-                );
-              }
               headers.set("X-Content-Type-Options", "nosniff");
               if (publicPage) headers.set("Referrer-Policy", "no-referrer");
               return respond(

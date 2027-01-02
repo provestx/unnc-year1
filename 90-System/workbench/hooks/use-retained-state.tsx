@@ -687,8 +687,7 @@ function BoundReadCache({
         JSON.stringify([cache.accountId, sessionToken]),
       ),
     );
-    // Pending work lives on the
-    // cache entries, so cancelling a timer never drops an unvisited page.
+    // Cancelling a timer leaves unvisited reads queued on their cache entries.
     let dirty = new WeakSet<MemoryRead>();
     let visible = new WeakSet<MemoryRead>();
     let timer: number | undefined, idle: number | undefined;
