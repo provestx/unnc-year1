@@ -274,23 +274,29 @@ export function useMemoryRead<T>(
     const discardForKey = discard.current;
     entry.background = () => {
       const version = selectedEntry.version;
-      void startMemoryRead(
-        cache,
-        selectedEntry,
-        loadForKey,
-        options.timeoutMs,
-      ).catch((error) => {
-        if (
-          selectedEntry.version !== version ||
-          cache?.disposed ||
-          (cache && cache.memoryReads.get(key) !== selectedEntry) ||
-          !discardForKey?.(error)
-        )
-          return;
-        selectedEntry.value = undefined;
-        selectedEntry.savedAt = 0;
-        for (const notify of selectedEntry.listeners) notify(undefined, error);
-      });
+      void startMemoryRead(cache, selectedEntry, loadForKey, options.timeoutMs)
+        .then((next) => {
+          if (
+            selectedEntry.version !== version ||
+            cache?.disposed ||
+            (cache && cache.memoryReads.get(key) !== selectedEntry)
+          )
+            return;
+          for (const notify of selectedEntry.listeners) notify(next);
+        })
+        .catch((error) => {
+          if (
+            selectedEntry.version !== version ||
+            cache?.disposed ||
+            (cache && cache.memoryReads.get(key) !== selectedEntry) ||
+            !discardForKey?.(error)
+          )
+            return;
+          selectedEntry.value = undefined;
+          selectedEntry.savedAt = 0;
+          for (const notify of selectedEntry.listeners)
+            notify(undefined, error);
+        });
     };
     const value = initial();
     if (cache?.blocked(key)) {
@@ -570,10 +576,10 @@ export function useTakeIdleRead<T>(key: string) {
       entry.coldWarm = false;
       entry.background = undefined;
       if (
-        entry.dirty ||
-        (!entry.pending &&
-          (entry.value === undefined ||
-            Date.now() - entry.savedAt >= MEMORY_FRESH_MS))
+        !entry.pending &&
+        (entry.dirty ||
+          entry.value === undefined ||
+          Date.now() - entry.savedAt >= MEMORY_FRESH_MS)
       ) {
         cache.memoryReads.delete(key);
         return fallback();
@@ -680,8 +686,8 @@ function BoundReadCache({
     );
     // All speculative reads share one idle slot. Pending work lives on the
     // cache entries, so cancelling a timer never drops an unvisited page.
-    const dirty = new Set<MemoryRead>();
-    const visible = new Set<MemoryRead>();
+    let dirty = new WeakSet<MemoryRead>();
+    let visible = new WeakSet<MemoryRead>();
     let timer: number | undefined, idle: number | undefined;
     let running: MemoryRead | undefined;
     let generation = 0,
@@ -1003,8 +1009,8 @@ function BoundReadCache({
     };
     const clearMemory = () => {
       pause();
-      dirty.clear();
-      visible.clear();
+      dirty = new WeakSet<MemoryRead>();
+      visible = new WeakSet<MemoryRead>();
       cache.clearMemory();
     };
     window.addEventListener("workbench-private-write", invalidate);
