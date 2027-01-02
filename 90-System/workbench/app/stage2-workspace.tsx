@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 import { useFollowupAvailability } from "../hooks/use-followup-availability";
-import { useRetainedState } from "../hooks/use-retained-state";
+import { useTakeIdleRead, useRetainedState } from "../hooks/use-retained-state";
 import { useMaterialWithdrawals } from "../hooks/use-material-withdrawals";
 import { readSharedCourseCatalog } from "../lib/materials/course-catalog-read";
 import {
@@ -199,6 +199,26 @@ type WorkspaceProps = {
     contents?: Array<{ id: string; content: string }>,
   ) => void;
 };
+export async function loadMaterialLibrary(signal: AbortSignal) {
+  const response = await fetch("/api/local/v2/materials/mine", {
+    signal,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: {
+      "X-Workbench-Material-Course": "1",
+      "X-Workbench-Material-Details": "1",
+    },
+  });
+  if (!response.ok) throw Error();
+  return z
+    .object({
+      contractVersion: z.literal("unnc-stage2-v1"),
+      materials: ownedMaterialSchema.array().max(1000),
+    })
+    .strict()
+    .parse(await response.json()).materials;
+}
+
 export function Stage2Workspace(props: WorkspaceProps) {
   const actor = props.principal;
   if (isLegacyOwnerPrincipal(actor))
@@ -391,6 +411,9 @@ function WorkspaceSession({
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
+  const takeWarmLibrary = useTakeIdleRead<OwnedMaterial[]>(
+    "materials:library:first",
+  );
   const [storedLibrary, setLibrary] = useRetainedState<OwnedMaterial[]>(
     "materials:library",
     [],
@@ -1019,25 +1042,8 @@ function WorkspaceSession({
   useEffect(() => {
     if (presentation === "processing") return;
     const accountId = queryAccountId;
-    const load = async () => {
-      const response = await fetch("/api/local/v2/materials/mine", {
-        signal: AbortSignal.timeout(30000),
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          "X-Workbench-Material-Course": "1",
-          "X-Workbench-Material-Details": "1",
-        },
-      });
-      if (!response.ok) throw Error();
-      return z
-        .object({
-          contractVersion: z.literal("unnc-stage2-v1"),
-          materials: ownedMaterialSchema.array().max(1000),
-        })
-        .strict()
-        .parse(await response.json()).materials;
-    };
+    const load = () =>
+      takeWarmLibrary(() => loadMaterialLibrary(AbortSignal.timeout(30000)));
     const unsubscribe = registerResultQuery(
       accountId,
       "materials:library",
@@ -1101,6 +1107,7 @@ function WorkspaceSession({
     libraryReadKey,
     presentation,
     queryAccountId,
+    takeWarmLibrary,
     setLibrary,
     setLibraryLoaded,
   ]);

@@ -31,6 +31,7 @@ import {
   workbenchAccountId,
   writeForegroundDraft,
 } from "../lib/foreground-resume";
+import { privateGetLimiter } from "../lib/private-get-limiter";
 import { privateWriteCoordinator } from "../lib/private-write-coordinator";
 
 // One verified document identity owns this memory. Optional device read models
@@ -135,6 +136,7 @@ type MemoryRead = {
   freshMs?: number;
   background?: () => void;
   coldWarm?: boolean;
+  once?: boolean;
 };
 const MEMORY_FRESH_MS = 15_000;
 const MEMORY_RETAIN_MS = 5 * 60_000;
@@ -264,6 +266,7 @@ export function useMemoryRead<T>(
         if (oldest) cache.memoryReads.delete(oldest);
       }
     }
+    entry.coldWarm = false;
     entry.lastUsed = Date.now();
     entry.freshMs = options.freshMs ?? MEMORY_FRESH_MS;
     const selectedEntry = entry;
@@ -480,6 +483,7 @@ export function useIdleMemoryWarm<T>(
   timeoutMs: number,
   discardOnError?: (error: unknown) => boolean,
   onDiscard?: (previous: T | undefined) => void,
+  once = false,
 ) {
   const cache = useContext(Context);
   useEffect(() => {
@@ -500,6 +504,7 @@ export function useIdleMemoryWarm<T>(
         listeners: new Set(),
         lastUsed: Date.now(),
         coldWarm: true,
+        once,
       };
       cache.memoryReads.set(key, entry);
     }
@@ -549,7 +554,44 @@ export function useIdleMemoryWarm<T>(
     timeoutMs,
     discardOnError,
     onDiscard,
+    once,
   ]);
+}
+
+// Hand the first library load to its existing result query. Later retries and
+// write reconciliation must go to the server, even within the freshness window.
+export function useTakeIdleRead<T>(key: string) {
+  const cache = useContext(Context);
+  return useCallback(
+    async (fallback: () => Promise<T>): Promise<T> => {
+      const entry = cache?.memoryReads.get(key);
+      if (!cache || !entry?.once || cache.disposed || cache.blocked(key))
+        return fallback();
+      entry.coldWarm = false;
+      entry.background = undefined;
+      if (
+        entry.dirty ||
+        (!entry.pending &&
+          (entry.value === undefined ||
+            Date.now() - entry.savedAt >= MEMORY_FRESH_MS))
+      ) {
+        cache.memoryReads.delete(key);
+        return fallback();
+      }
+      entry.readers++;
+      const version = entry.version;
+      try {
+        const result = await (entry.pending ?? entry.value);
+        if (cache.disposed || entry.version !== version || entry.dirty)
+          throw new Error("Read superseded");
+        return result as T;
+      } finally {
+        entry.readers--;
+        if (cache.memoryReads.get(key) === entry) cache.memoryReads.delete(key);
+      }
+    },
+    [cache, key],
+  );
 }
 
 // Only the exact retained object produced by the failed background source may
@@ -628,10 +670,7 @@ function BoundReadCache({
   const scheduleNavigationRead = useRef<() => void>(() => {});
   useEffect(() => {
     const epoch = cache.attach();
-    let cancelIdle: (() => void) | undefined;
-    let cancelWarm: (() => void) | undefined;
-    let warmEntry: MemoryRead | undefined;
-    let warmGeneration = 0;
+
     let writeActive = Boolean(
       cache.accountId &&
       sessionToken &&
@@ -639,260 +678,231 @@ function BoundReadCache({
         JSON.stringify([cache.accountId, sessionToken]),
       ),
     );
-    const pendingPrefixes = new Set<string>();
-    const schedule = (attempt = 0) => {
-      if (!pendingPrefixes.size) return;
-      cancelIdle?.();
-      const run = () => {
-        cancelIdle = undefined;
-        const focused = document.activeElement;
-        if (
-          cache.disposed ||
-          writeActive ||
-          document.visibilityState !== "visible" ||
-          (focused instanceof HTMLElement &&
-            (focused.isContentEditable ||
-              /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)))
-        )
-          return;
-        const prefixes = [...pendingPrefixes];
-        pendingPrefixes.clear();
-        const recent = [...cache.memoryReads.entries()]
-          .filter(
-            ([key, entry]) =>
-              prefixes.some((prefix) => key.startsWith(prefix)) &&
-              entry.dirty &&
-              entry.value !== undefined &&
-              Date.now() - entry.savedAt < MEMORY_RETAIN_MS &&
-              !entry.pending &&
-              entry.readers === 0 &&
-              entry.listeners.size === 0 &&
-              entry.background,
-          )
-          .sort((a, b) => b[1].lastUsed - a[1].lastUsed)
-          .slice(0, 2);
-        for (const [, entry] of recent) entry.background?.();
-      };
-      if (typeof window.requestIdleCallback === "function") {
-        const id = window.requestIdleCallback((deadline) => {
-          cancelIdle = undefined;
-          if (deadline.timeRemaining() < 1) {
-            if (attempt === 0) schedule(1);
+    // All speculative reads share one idle slot. Pending work lives on the
+    // cache entries, so cancelling a timer never drops an unvisited page.
+    const dirty = new Set<MemoryRead>();
+    const visible = new Set<MemoryRead>();
+    let timer: number | undefined, idle: number | undefined;
+    let running: MemoryRead | undefined;
+    let generation = 0,
+      quietUntil = 0,
+      retries = 0;
+    let navigation = false;
+    const connection = (
+      navigator as Navigator & {
+        connection?: EventTarget & {
+          saveData?: boolean;
+          effectiveType?: string;
+        };
+      }
+    ).connection;
+    const flags = [
+      "data-workbench-revalidating",
+      "data-workbench-auth-recheck",
+      "data-workbench-session-hidden",
+      "data-workbench-maintenance",
+    ];
+    const editing = () => {
+      const el = document.activeElement;
+      return (
+        el instanceof HTMLElement &&
+        (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      );
+    };
+    const blocked = () =>
+      cache.disposed ||
+      !cache.accountId ||
+      !sessionToken ||
+      writeActive ||
+      editing() ||
+      document.visibilityState !== "visible" ||
+      navigator.onLine === false ||
+      connection?.saveData ||
+      ["slow-2g", "2g"].includes(connection?.effectiveType ?? "") ||
+      flags.some((f) => document.documentElement.hasAttribute(f)) ||
+      (workbenchAccountId() && workbenchAccountId() !== cache.accountId);
+    function stopTimer() {
+      generation++;
+      window.clearTimeout(timer);
+      if (idle !== undefined) window.cancelIdleCallback?.(idle);
+      idle = undefined;
+    }
+    function schedule(delay = 0) {
+      stopTimer();
+      const token = generation;
+      timer = window.setTimeout(
+        () => {
+          if (token !== generation || blocked()) return;
+          if (typeof window.requestIdleCallback !== "function") {
+            run();
             return;
           }
-          run();
+          idle = window.requestIdleCallback((deadline) => {
+            if (token !== generation) return;
+            idle = undefined;
+            if (deadline.timeRemaining() < 1) {
+              if (retries++ < 4) schedule(250 * retries);
+              return;
+            }
+            run();
+          });
+        },
+        Math.max(
+          quietUntil - performance.now(),
+          delay,
+          typeof window.requestIdleCallback === "function" ? 0 : 750,
+        ),
+      );
+    }
+    function run() {
+      if (blocked()) return;
+      retries = 0;
+      const pending = [...cache.memoryReads.values()].flatMap((e) =>
+        e.pending ? [e.pending] : [],
+      );
+      if (pending.length) {
+        const token = generation;
+        void Promise.allSettled(pending).then(() => {
+          if (token === generation) schedule(100);
         });
-        cancelIdle = () => window.cancelIdleCallback(id);
-      } else {
-        // Older browsers have no idle callback; defer once and apply the same
-        // visibility, user-input and active-write checks, without polling.
-        const id = globalThis.setTimeout(run, 750);
-        cancelIdle = () => globalThis.clearTimeout(id);
+        return;
       }
-    };
-    const scheduleRecentReads = (event: Event) => {
-      const detail = (event as CustomEvent).detail as
-        { accountId?: string; prefixes?: string[] } | undefined;
+      if (privateGetLimiter.active) {
+        schedule(500);
+        return;
+      }
+      const now = Date.now();
+      const entries = [...cache.memoryReads].filter(
+        ([key, e]) => e.background && !cache.blocked(key),
+      );
+      const hidden = entries.filter(([, e]) => !e.readers && !e.listeners.size);
+      const recent = hidden
+        .filter(
+          ([key, e]) =>
+            /^(tasks:|learning:|materials:|courses:)/.test(key) &&
+            !e.once &&
+            e.value !== undefined &&
+            now - e.savedAt < MEMORY_RETAIN_MS &&
+            (e.freshMs ?? MEMORY_FRESH_MS) > 0,
+        )
+        .sort((a, b) => b[1].lastUsed - a[1].lastUsed);
+      const stale = (e: MemoryRead) =>
+        now - e.savedAt >= (e.freshMs ?? MEMORY_FRESH_MS);
+      let next =
+        entries.find(
+          ([, e]) => visible.has(e) && e.listeners.size && stale(e),
+        ) ??
+        hidden.find(([, e]) => dirty.has(e) && e.dirty) ??
+        hidden.find(([, e]) => e.coldWarm);
+      if (!next && navigation) {
+        next = recent.find(([, e]) => stale(e));
+        if (!next && recent.length) {
+          const e = recent[0][1];
+          schedule(
+            Math.max(1, (e.freshMs ?? MEMORY_FRESH_MS) - (now - e.savedAt)),
+          );
+          return;
+        }
+        navigation = false;
+      }
+      if (!next) return;
+      const entry = next[1];
+      dirty.delete(entry);
+      visible.delete(entry);
+      running = entry;
+      entry.background?.();
+      const token = generation;
+      void entry.pending
+        ?.finally(() => {
+          if (running === entry) running = undefined;
+          if (token === generation && !cache.disposed) schedule(150);
+        })
+        .catch(() => {});
+    }
+    function pause(grace = 0) {
+      stopTimer();
+      const entry = running;
+      running = undefined;
+      if (!entry?.pending) return;
+      const pending = entry.pending;
+      const cancel = () => {
+        if (entry.pending !== pending || entry.listeners.size || entry.readers)
+          return;
+        entry.version++;
+        entry.controller?.abort();
+        entry.pending = undefined;
+        if (entry.background && entry.value === undefined)
+          entry.coldWarm = true;
+        else if (entry.dirty) dirty.add(entry);
+        else navigation = true;
+      };
+      if (grace) window.setTimeout(cancel, grace);
+      else cancel();
+    }
+    function resume() {
+      retries = 0;
+      schedule();
+    }
+    function onNavigationInteraction() {
+      // A click may mount the destination and adopt this request.
+      pause(100);
+      quietUntil = performance.now() + 1500;
+      resume();
+    }
+    function scheduleRecentReads(event: Event) {
+      const detail = (event as CustomEvent).detail;
       if (
         !cache.accountId ||
         detail?.accountId !== cache.accountId ||
         !detail.prefixes?.length
       )
         return;
-      for (const prefix of detail.prefixes) pendingPrefixes.add(prefix);
-      schedule();
-    };
-    const cancelBackground = () => {
-      cancelIdle?.();
-      cancelIdle = undefined;
-      cancelWarm?.();
-      cancelWarm = undefined;
-      for (const [key, entry] of cache.memoryReads)
-        if (
-          entry.pending &&
-          entry.readers === 0 &&
-          entry.listeners.size === 0
-        ) {
-          pendingPrefixes.add(key);
-          entry.version++;
-          entry.dirty = true;
-          entry.controller?.abort();
-          entry.pending = undefined;
-        }
-    };
-    const cancelNavigationRead = () => {
-      warmGeneration++;
-      cancelWarm?.();
-      cancelWarm = undefined;
-      const entry = warmEntry;
-      warmEntry = undefined;
-      if (entry?.pending && entry.readers === 0 && entry.listeners.size === 0) {
-        entry.version++;
-        entry.dirty = true;
-        entry.controller?.abort();
-        entry.pending = undefined;
-      }
-    };
-    // Give the selected page one event turn to adopt a shared in-flight read.
-    // Unclaimed background work is then cancelled so it cannot compete with it.
-    const onNavigationInteraction = () => {
-      const entry = warmEntry;
-      warmEntry = undefined;
-      cancelNavigationRead();
-      if (!entry?.pending) return;
-      const pending = entry.pending;
-      window.setTimeout(() => {
-        if (
-          entry.pending === pending &&
-          entry.readers === 0 &&
-          entry.listeners.size === 0
-        ) {
-          entry.version++;
-          entry.dirty = true;
-          entry.controller?.abort();
-          entry.pending = undefined;
-        }
-      }, 100);
-    };
-    scheduleNavigationRead.current = () => {
-      cancelNavigationRead();
-      // Give the newly selected page time to start its own reads first. A
-      // navigation starts at most one previously visited, bounded read.
-      const timer = window.setTimeout(() => {
-        const run = () => {
-          cancelWarm = undefined;
-          const focused = document.activeElement;
-          const connection = (
-            navigator as Navigator & {
-              connection?: { saveData?: boolean; effectiveType?: string };
-            }
-          ).connection;
-          if (
-            cache.disposed ||
-            !cache.accountId ||
-            !sessionToken ||
-            writeActive ||
-            document.visibilityState !== "visible" ||
-            connection?.saveData ||
-            [
-              "data-workbench-revalidating",
-              "data-workbench-session-hidden",
-              "data-workbench-maintenance",
-            ].some((attribute) =>
-              document.documentElement.hasAttribute(attribute),
-            ) ||
-            ["slow-2g", "2g"].includes(connection?.effectiveType ?? "") ||
-            (focused instanceof HTMLElement &&
-              (focused.isContentEditable ||
-                /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)))
-          )
-            return;
-          const pending = [...cache.memoryReads.values()].flatMap((entry) =>
-            entry.pending ? [entry.pending] : [],
-          );
-          if (pending.length) {
-            const generation = warmGeneration;
-            void Promise.allSettled(pending).then(() => {
-              if (!cache.disposed && generation === warmGeneration)
-                scheduleNavigationRead.current();
-            });
-            return;
-          }
-          const recent = [...cache.memoryReads.entries()]
-            .filter(
-              ([key, entry]) =>
-                /^(tasks:|learning:|materials:|courses:)/.test(key) &&
-                !cache.blocked(key) &&
-                entry.background &&
-                !entry.pending &&
-                (entry.freshMs ?? MEMORY_FRESH_MS) > 0 &&
-                entry.readers === 0 &&
-                entry.listeners.size === 0 &&
-                (entry.coldWarm ||
-                  (entry.value !== undefined &&
-                    Date.now() - entry.savedAt < MEMORY_RETAIN_MS)),
-            )
-            .sort((a, b) => b[1].lastUsed - a[1].lastUsed);
-          const candidate = recent.find(
-            ([, entry]) =>
-              entry.coldWarm ||
-              Date.now() - entry.savedAt >= (entry.freshMs ?? MEMORY_FRESH_MS),
-          );
-          if (candidate) {
-            warmEntry = candidate[1];
-            candidate[1].background?.();
-            const started = candidate[1].pending;
-            const generation = warmGeneration;
-            void started
-              ?.finally(() => {
-                if (warmEntry === candidate[1]) warmEntry = undefined;
-                if (
-                  !cache.disposed &&
-                  generation === warmGeneration &&
-                  [...cache.memoryReads.values()].some(
-                    (entry) => entry.coldWarm,
-                  )
-                )
-                  scheduleNavigationRead.current();
-              })
-              .catch(() => {});
-          } else if (recent.length) {
-            // Wait once for the newest eligible read to become stale. No
-            // recurring timer or network request runs while it remains fresh.
-            const delay = Math.max(
-              1,
-              (recent[0][1].freshMs ?? MEMORY_FRESH_MS) -
-                (Date.now() - recent[0][1].savedAt),
-            );
-            const id = window.setTimeout(idle, delay);
-            cancelWarm = () => window.clearTimeout(id);
-          }
-        };
-        const idle = () => {
-          if (typeof window.requestIdleCallback === "function") {
-            const id = window.requestIdleCallback((deadline) => {
-              if (deadline.timeRemaining() >= 1) run();
-              else cancelWarm = undefined;
-            });
-            cancelWarm = () => window.cancelIdleCallback(id);
-          } else run();
-        };
-        idle();
-      }, 1000);
-      cancelWarm = () => window.clearTimeout(timer);
-    };
-    cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
-    const refreshVisibleQuietly = () => {
-      // Resume listeners run in registration order. Session validate() sets
-      // data-workbench-auth-recheck in the same turn; wait so a quiet catalog
-      // read cannot treat another cookie as an identity change.
-      queueMicrotask(() => {
-        if (
-          document.documentElement.hasAttribute(
-            "data-workbench-session-hidden",
-          ) ||
-          document.documentElement.hasAttribute(
-            "data-workbench-auth-recheck",
-          ) ||
-          document.documentElement.hasAttribute(
-            "data-workbench-revalidating",
-          ) ||
-          (cache.accountId && workbenchAccountId() !== cache.accountId)
+      const candidates = [...cache.memoryReads]
+        .filter(
+          ([key, e]) =>
+            detail.prefixes.some((prefix: string) => key.startsWith(prefix)) &&
+            !e.once &&
+            e.dirty &&
+            e.value !== undefined &&
+            Date.now() - e.savedAt < MEMORY_RETAIN_MS &&
+            !e.pending &&
+            !e.readers &&
+            !e.listeners.size &&
+            e.background,
         )
-          return;
-        for (const [key, entry] of cache.memoryReads) {
-          if (!entry.background || entry.pending || cache.blocked(key))
-            continue;
-          if (
-            entry.value !== undefined &&
-            Date.now() - entry.savedAt < (entry.freshMs ?? MEMORY_FRESH_MS)
-          )
-            continue;
-          entry.background();
-        }
-        schedule();
-      });
+        .sort((a, b) => b[1].lastUsed - a[1].lastUsed)
+        .slice(0, 2);
+      for (const [, entry] of candidates) dirty.add(entry);
+      resume();
+    }
+    scheduleNavigationRead.current = () => {
+      navigation = true;
+      quietUntil = Math.max(quietUntil, performance.now() + 1000);
+      resume();
     };
+    cache.setColdWarmScheduler(() => {
+      quietUntil = Math.max(quietUntil, performance.now() + 1000);
+      resume();
+    });
+    const refreshVisibleQuietly = () => {
+      for (const entry of cache.memoryReads.values())
+        if (entry.listeners.size && entry.background && !entry.pending)
+          visible.add(entry);
+      navigation = true;
+      resume();
+    };
+    const guardChanged = () => {
+      if (blocked()) pause();
+      else resume();
+    };
+    const observer = new MutationObserver(guardChanged);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: flags,
+    });
+    connection?.addEventListener?.("change", guardChanged);
+    window.addEventListener("offline", guardChanged);
+    document.addEventListener("scroll", onNavigationInteraction, true);
     const stopResume = subscribeForegroundResume((event) => {
       if (!event.visible) return;
       // Focus and reconnect can arrive long after the last tab switch. The
@@ -906,7 +916,7 @@ function BoundReadCache({
       refreshVisibleQuietly();
     });
     const stopPause = subscribeForegroundPause(() => {
-      cancelBackground();
+      pause();
       const account = cache.accountId || workbenchAccountId();
       if (account)
         rememberForegroundScroll(
@@ -921,17 +931,18 @@ function BoundReadCache({
         (target.isContentEditable ||
           /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
       )
-        cancelBackground();
+        pause();
     };
     const onBlur = () => {
-      if (pendingPrefixes.size) schedule();
+      quietUntil = performance.now() + 1500;
+      resume();
     };
     const onWriteActivity = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (!cache.accountId || detail?.accountId !== cache.accountId) return;
       writeActive = detail.active === true;
-      if (writeActive) cancelBackground();
-      else schedule();
+      if (writeActive) pause();
+      else resume();
     };
     const invalidate = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -991,9 +1002,9 @@ function BoundReadCache({
         }
     };
     const clearMemory = () => {
-      cancelIdle?.();
-      cancelIdle = undefined;
-      pendingPrefixes.clear();
+      pause();
+      dirty.clear();
+      visible.clear();
       cache.clearMemory();
     };
     window.addEventListener("workbench-private-write", invalidate);
@@ -1031,8 +1042,11 @@ function BoundReadCache({
       document.removeEventListener("focusout", onBlur);
       document.removeEventListener("pointerdown", onNavigationInteraction);
       document.removeEventListener("keydown", onNavigationInteraction);
-      cancelIdle?.();
-      cancelWarm?.();
+      stopTimer();
+      observer.disconnect();
+      connection?.removeEventListener?.("change", guardChanged);
+      window.removeEventListener("offline", guardChanged);
+      document.removeEventListener("scroll", onNavigationInteraction, true);
       // React StrictMode reattaches effects in the same turn. Abort retained
       // writes only when this identity provider was actually removed.
       queueMicrotask(() => {

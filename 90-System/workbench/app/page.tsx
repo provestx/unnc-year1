@@ -84,6 +84,8 @@ import {
 import { TodayHaiku } from "./today-haiku";
 import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
+import { useIdleMemoryWarm } from "../hooks/use-retained-state";
+import { WarmCourseMonitor } from "./learning/WarmCourseMonitor";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { useTodayProgress, ProgressPreview } from "./account/TodayProgress";
@@ -145,8 +147,7 @@ import { canOpenAdminShell } from "@/lib/admin-shell-access";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
 import {
-  PRIVATE_TODAY_GET_LIMIT,
-  createPrivateGetLimiter,
+  privateGetLimiter,
   isLimitedPrivateGet,
   runLimited,
 } from "@/lib/private-get-limiter";
@@ -164,7 +165,6 @@ import "./folio-entries.css";
 import "../components/studio/workspace.css";
 import { clearFocusClock, FocusClock } from "./focus-clock";
 import { PenLine, Lightbulb } from "lucide-react";
-const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
@@ -247,6 +247,56 @@ const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
   () => import("./exams/Exams"),
   { recoverPath: "/exams" },
 );
+// Today already owns the task shell, catalog, calendar and continuation
+// summary. Import route modules without mounting editors or starting writes.
+async function warmLibrary(signal: AbortSignal) {
+  const { loadMaterialLibrary } = await import("./stage2-workspace");
+  signal.throwIfAborted();
+  return loadMaterialLibrary(signal);
+}
+function PageWarmup({
+  accountId,
+  library,
+}: {
+  accountId: string;
+  library: boolean;
+}) {
+  // Keep the registration alive while the lazy workspace mounts and claims
+  // its pending request. A direct workspace visit already owns that read.
+  const [warmOnEntry] = useState(library);
+  useIdleMemoryWarm(
+    "route:tasks",
+    accountId,
+    AccountTasksView.preload,
+    true,
+    30000,
+  );
+  useIdleMemoryWarm(
+    "route:courses",
+    accountId,
+    CoursesView.preload,
+    true,
+    30000,
+  );
+  useIdleMemoryWarm(
+    "route:history",
+    accountId,
+    PrivateLearningPanel.preload,
+    true,
+    30000,
+  );
+  useIdleMemoryWarm(
+    "materials:library:first",
+    accountId,
+    warmLibrary,
+    warmOnEntry,
+    30000,
+    undefined,
+    undefined,
+    true,
+  );
+  return null;
+}
 const nav = [
   ...primarySections,
   { id: "sync", label: "状态与设置", icon: Link2 },
@@ -3587,6 +3637,21 @@ function WorkbenchContent() {
                         onReport={(sid) => openGradingReport(sid)}
                       />
                     )}
+                  {stage2 && accountSession?.csrfToken && learningOpen && (
+                    <>
+                      <PageWarmup
+                        accountId={stage2.owner}
+                        library={
+                          !retainWorkspace &&
+                          canUseIntake(stage2.principal, "own:uploads:write")
+                        }
+                      />
+                      <WarmCourseMonitor
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                      />
+                    </>
+                  )}
                   {stage2 && accountSession?.csrfToken && (
                     <HistoryWarmup
                       principal={stage2.principal}
