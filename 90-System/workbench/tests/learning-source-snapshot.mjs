@@ -263,6 +263,11 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(service, old);
     assert.equal(counts.object, 1);
     assert.equal(counts.snapshot, 2);
+    assert.equal(
+      counts.other,
+      0,
+      "no separate OCR GET when there is no OCR revision",
+    );
     assert.equal(counts.lifecycle, 0);
     const egress = await code.resolveLearningSource(
       f.modules.materials,

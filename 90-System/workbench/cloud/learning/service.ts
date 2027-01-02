@@ -489,18 +489,28 @@ export class PrivateLearningService {
     // The owner was checked above and is checked again before disclosure.
     // These reads have no data dependency; source and archive checks still
     // happen after the evidence read and are never skipped.
-    const [preferences, taskSnapshot, evidence] = await Promise.all([
+    const evidenceRead = timeLearning("db_read", () =>
+      this.deps.repository.reviewEvidence!(ownerId),
+    );
+    // Attempt state must follow the evidence, but does not depend on the
+    // task snapshot or the owner's display preferences.
+    const [
+      preferences,
+      taskSnapshot,
+      evidence,
+      { archived, active: attempts },
+    ] = await Promise.all([
       timeLearning("db_read", () =>
         this.deps.repository.readReviewPreferences!(ownerId),
       ),
       snapshotForResults ?? this.deps.reviewTasks(principal),
-      timeLearning("db_read", () =>
-        this.deps.repository.reviewEvidence!(ownerId),
+      evidenceRead,
+      evidenceRead.then(() =>
+        timeLearning("db_read", () =>
+          this.deps.repository.reviewAttemptState!(ownerId),
+        ),
       ),
     ]);
-    const { archived, active: attempts } = await timeLearning("db_read", () =>
-      this.deps.repository.reviewAttemptState!(ownerId),
-    );
     const archivedReviewIds = new Set(archived);
     const openAttemptIds = new Set(attempts.map((row) => row.operationId));
     const submitted = new Set(
@@ -645,12 +655,23 @@ export class PrivateLearningService {
           ),
         )
       : orderedGroups.slice(0, 200);
-    const entries = selected.map(({ key, rows }) => [key, rows] as const);
+    // A single upload can supply many consecutive questions. Give each
+    // material one turn before scheduling another group for the same version.
+    // Selection above and the final review ranking below remain unchanged.
+    const turns = new Map<string, number>();
+    const entries = selected
+      .map(({ key, rows }) => {
+        const version = rows[0].selection.materialVersionId;
+        const turn = turns.get(version) ?? 0;
+        turns.set(version, turn + 1);
+        return { key, rows, turn };
+      })
+      .sort((a, b) => a.turn - b.turn);
     let cursor = 0;
     await Promise.all(
       Array.from({ length: Math.min(4, entries.length) }, async () => {
         while (cursor < entries.length) {
-          const [key, rows] = entries[cursor++];
+          const { key, rows } = entries[cursor++];
           const events = new Map<string, ReviewEvidenceEvent>();
           const refs = new Map<string, (typeof rows)[number]>();
           const titles = new Map<string, string>();
@@ -760,6 +781,7 @@ export class PrivateLearningService {
             sessionId: target.sessionId,
             answerId: target.answerId,
             scheduled: false,
+            ...(openAttemptIds.has(op) ? { attemptOpen: true } : {}),
           });
         }
       }),
@@ -962,14 +984,6 @@ export class PrivateLearningService {
         today,
       ),
     );
-    for (const item of reviews) {
-      if (
-        openAttemptIds.has(
-          await reviewOperationId(ownerId, item.sessionId, item.answerId),
-        )
-      )
-        item.attemptOpen = true;
-    }
     await withLiveIdentityRead(() => this.actor(principal));
     return { from, to, coverage: "partial" as const, preferences, reviews };
   }
