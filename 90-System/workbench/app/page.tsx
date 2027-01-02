@@ -132,6 +132,7 @@ import {
   revalidateResultQueries,
   invalidatePrivateReads,
   activateDeviceReadScope,
+  mayHaveTaskWorkspace,
 } from "@/lib/device-result-cache";
 import {
   READ_SCOPE_REQUEST,
@@ -249,6 +250,16 @@ const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
 );
 // Today already owns the task shell, catalog, calendar and continuation
 // summary. Import route modules without mounting editors or starting writes.
+async function preloadCoreViews() {
+  await Promise.all([
+    AccountTasksView.preload(),
+    CoursesView.preload(),
+    CourseMonitor.preload(),
+    Stage2Workspace.preload(),
+    PrivateLearningPanel.preload(),
+  ]);
+  return true;
+}
 async function warmLibrary(signal: AbortSignal) {
   const { loadMaterialLibrary } = await import("./stage2-workspace");
   signal.throwIfAborted();
@@ -264,27 +275,7 @@ function PageWarmup({
   // Keep the registration alive while the lazy workspace mounts and claims
   // its pending request. A direct workspace visit already owns that read.
   const [warmOnEntry] = useState(library);
-  useIdleMemoryWarm(
-    "route:tasks",
-    accountId,
-    AccountTasksView.preload,
-    true,
-    30000,
-  );
-  useIdleMemoryWarm(
-    "route:courses",
-    accountId,
-    CoursesView.preload,
-    true,
-    30000,
-  );
-  useIdleMemoryWarm(
-    "route:history",
-    accountId,
-    PrivateLearningPanel.preload,
-    true,
-    30000,
-  );
+  useIdleMemoryWarm("route:core", accountId, preloadCoreViews, true, 30000);
   useIdleMemoryWarm(
     "materials:library:first",
     accountId,
@@ -2233,12 +2224,36 @@ function WorkbenchContent() {
         controller.abort();
         unavailable();
       }, 15000);
+      // On a cold Today visit, overlap the lightweight task GET with
+      // validation. It cannot populate the UI until both identity checks pass.
+      const coldController = new AbortController();
+      let adopted = false;
+      const readTasks = () =>
+        fetch("/api/local/tasks/data", {
+          cache: "no-store",
+          priority: "high",
+          credentials: "same-origin",
+          signal: AbortSignal.any([
+            coldController.signal,
+            AbortSignal.timeout(20000),
+          ]),
+        });
+      const initialGeneration = taskReadGeneration.current;
+      const earlyTasks =
+        !confirmedSession.current &&
+        ["/", "/today"].includes(window.location.pathname) &&
+        !window.location.search &&
+        !mayHaveTaskWorkspace()
+          ? readTasks()
+          : null;
+      void earlyTasks?.catch(() => {});
       try {
         // Only first-entry identity checks run in parallel, behind the privacy
         // gate. Confirmed-session rechecks keep their existing auth-first path.
         const accessRead = !confirmedSession.current
           ? fetch("/api/local/v2/me", {
               cache: "no-store",
+              priority: "high",
               credentials: "same-origin",
               signal: controller.signal,
             })
@@ -2246,6 +2261,7 @@ function WorkbenchContent() {
         void accessRead?.catch(() => {});
         const response = await fetch("/auth/me", {
           cache: "no-store",
+          priority: "high",
           credentials: "same-origin",
           signal: controller.signal,
         });
@@ -2290,6 +2306,7 @@ function WorkbenchContent() {
             const accessResponse = await (accessRead ??
               fetch("/api/local/v2/me", {
                 cache: "no-store",
+                priority: "high",
                 credentials: "same-origin",
                 signal: controller.signal,
               }));
@@ -2375,11 +2392,12 @@ function WorkbenchContent() {
                 session.csrfToken &&
               confirmedReadScope.current?.grantRevision ===
                 access.principal.grantRevision;
-            void fetch("/api/local/tasks/data", {
-              cache: "no-store",
-              credentials: "same-origin",
-              signal: AbortSignal.timeout(20000),
-            })
+            adopted = true;
+            void (
+              earlyTasks && initialGeneration === sequence - 1
+                ? earlyTasks
+                : readTasks()
+            )
               .then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
                   if (ownsTaskRead()) login();
@@ -2510,6 +2528,7 @@ function WorkbenchContent() {
       } finally {
         clearTimeout(timeout);
         controller.abort();
+        if (!adopted) coldController.abort();
         finishCheck?.(false);
         if (validationController === controller) validationController = null;
       }

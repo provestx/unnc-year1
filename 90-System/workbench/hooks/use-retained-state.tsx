@@ -31,7 +31,10 @@ import {
   workbenchAccountId,
   writeForegroundDraft,
 } from "../lib/foreground-resume";
-import { privateGetLimiter } from "../lib/private-get-limiter";
+import {
+  PRIVATE_TODAY_GET_LIMIT,
+  privateGetLimiter,
+} from "../lib/private-get-limiter";
 import { privateWriteCoordinator } from "../lib/private-write-coordinator";
 
 // One verified document identity owns this memory. Optional device read models
@@ -673,7 +676,7 @@ function BoundReadCache({
   navigationKey?: string;
 }) {
   const [cache] = useState(() => new ViewReadCache(accountId, sessionToken));
-  const scheduleNavigationRead = useRef<() => void>(() => {});
+  const scheduleNavigationRead = useRef<(key: string) => void>(() => {});
   useEffect(() => {
     const epoch = cache.attach();
 
@@ -684,12 +687,13 @@ function BoundReadCache({
         JSON.stringify([cache.accountId, sessionToken]),
       ),
     );
-    // All speculative reads share one idle slot. Pending work lives on the
-    // cache entries, so cancelling a timer never drops an unvisited page.
+    // Cancelling a timer leaves unvisited reads queued on their cache entries.
     let dirty = new WeakSet<MemoryRead>();
     let visible = new WeakSet<MemoryRead>();
     let timer: number | undefined, idle: number | undefined;
     let running: MemoryRead | undefined;
+    const firstReads = new Map<MemoryRead, Promise<unknown>>();
+    let today = false;
     let generation = 0,
       quietUntil = 0,
       retries = 0;
@@ -760,9 +764,57 @@ function BoundReadCache({
         ),
       );
     }
+    // Only Today gets a bounded first-load batch. These three unrelated
+    // summaries share the foreground GET limiter. Check for two spare slots
+    // at scheduling time and keep the serial path on slower connections.
+    function startFirstReads() {
+      if (!today || connection?.effectiveType === "3g" || running) return false;
+      const slots = PRIVATE_TODAY_GET_LIMIT - privateGetLimiter.active - 2;
+      let remaining = Math.min(slots, 3 - firstReads.size);
+      const batch: Promise<unknown>[] = [];
+      for (const [key, entry] of cache.memoryReads) {
+        if (
+          !entry.coldWarm ||
+          !entry.background ||
+          entry.pending ||
+          entry.listeners.size ||
+          entry.readers ||
+          cache.blocked(key)
+        )
+          continue;
+        const code = key === "route:core";
+        if (!code) {
+          if (
+            remaining <= 0 ||
+            ![
+              "materials:library:first",
+              "learning:dashboard:" + cache.accountId + ":",
+              "courses:monitor:" + cache.accountId,
+            ].includes(key)
+          )
+            continue;
+          remaining--;
+        }
+        entry.background();
+        const work = entry.pending as Promise<unknown> | undefined;
+        if (!work) continue;
+        if (!code) firstReads.set(entry, work);
+        const done = () => {
+          if (firstReads.get(entry) === work) firstReads.delete(entry);
+        };
+        batch.push(work.then(done, done));
+      }
+      if (!batch.length) return false;
+      const token = generation;
+      void Promise.all(batch).then(() => {
+        if (token === generation && !cache.disposed) schedule(100);
+      });
+      return true;
+    }
     function run() {
       if (blocked()) return;
       retries = 0;
+      if (startFirstReads()) return;
       const pending = [...cache.memoryReads.values()].flatMap((e) =>
         e.pending ? [e.pending] : [],
       );
@@ -830,6 +882,19 @@ function BoundReadCache({
     }
     function pause(grace = 0) {
       stopTimer();
+      // Let navigation adopt an outstanding first read, even when lazy
+      // mounting takes longer than the grace period for ordinary refreshes.
+      if (!grace) {
+        for (const [read, work] of firstReads) {
+          if (read.pending !== work || read.readers || read.listeners.size)
+            continue;
+          read.version++;
+          read.controller?.abort();
+          read.pending = undefined;
+          if (read.background) read.coldWarm = true;
+        }
+        firstReads.clear();
+      }
       const entry = running;
       running = undefined;
       if (!entry?.pending) return;
@@ -851,6 +916,11 @@ function BoundReadCache({
     function resume() {
       retries = 0;
       schedule();
+    }
+    function onScroll() {
+      pause();
+      quietUntil = performance.now() + 1500;
+      resume();
     }
     function onNavigationInteraction() {
       // A click may mount the destination and adopt this request.
@@ -884,13 +954,20 @@ function BoundReadCache({
       for (const [, entry] of candidates) dirty.add(entry);
       resume();
     }
-    scheduleNavigationRead.current = () => {
+    scheduleNavigationRead.current = (key) => {
+      today = key.startsWith("today:");
       navigation = true;
-      quietUntil = Math.max(quietUntil, performance.now() + 1000);
+      quietUntil = Math.max(
+        quietUntil,
+        performance.now() + (today ? 200 : 1000),
+      );
       resume();
     };
     cache.setColdWarmScheduler(() => {
-      quietUntil = Math.max(quietUntil, performance.now() + 1000);
+      quietUntil = Math.max(
+        quietUntil,
+        performance.now() + (today ? 200 : 1000),
+      );
       resume();
     });
     const refreshVisibleQuietly = () => {
@@ -911,7 +988,7 @@ function BoundReadCache({
     });
     connection?.addEventListener?.("change", guardChanged);
     window.addEventListener("offline", guardChanged);
-    document.addEventListener("scroll", onNavigationInteraction, true);
+    document.addEventListener("scroll", onScroll, true);
     const stopResume = subscribeForegroundResume((event) => {
       if (!event.visible) return;
       // Focus and reconnect can arrive long after the last tab switch. The
@@ -1055,7 +1132,7 @@ function BoundReadCache({
       observer.disconnect();
       connection?.removeEventListener?.("change", guardChanged);
       window.removeEventListener("offline", guardChanged);
-      document.removeEventListener("scroll", onNavigationInteraction, true);
+      document.removeEventListener("scroll", onScroll, true);
       // React StrictMode reattaches effects in the same turn. Abort retained
       // writes only when this identity provider was actually removed.
       queueMicrotask(() => {
@@ -1064,7 +1141,7 @@ function BoundReadCache({
     };
   }, [cache, sessionToken]);
   useEffect(() => {
-    if (navigationKey) scheduleNavigationRead.current();
+    if (navigationKey) scheduleNavigationRead.current(navigationKey);
   }, [navigationKey, cache]);
   useLayoutEffect(() => {
     const account = accountId || workbenchAccountId();

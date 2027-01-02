@@ -791,16 +791,11 @@ async function identify(
       env.STAGE2_ACCESS_ENABLED === "true" &&
       options.readDisplayName !== false
     ) {
-      const profile = await env.DB.prepare(
-        "SELECT display_username FROM account_profiles WHERE user_id=?",
-      )
-        .bind(row.user_id)
-        .first<{ display_username: string }>();
-      assertAccessReadActive(signal);
+      // Both session queries already join this user's current profile.
       username = accountDisplayNames(env.DB, {
         accountId: row.user_id!,
         usernameNormalized: username,
-        usernameDisplay: profile?.display_username ?? null,
+        usernameDisplay: row.display_username ?? null,
       }).usernameDisplay!;
     }
     const identity: Identity = {
@@ -2095,10 +2090,10 @@ export async function accountAuth(
               }),
       };
     if (
-      (await hasEmailInvitationSchema(env.DB)) &&
       identity.role === "user" &&
       !identity.legacy &&
-      !["/auth/email-binding", "/auth/logout", "/auth/me"].includes(path)
+      !["/auth/email-binding", "/auth/logout", "/auth/me"].includes(path) &&
+      (await hasEmailInvitationSchema(env.DB))
     ) {
       const pending = await env.DB.prepare(
         `SELECT 1 AS pending FROM registration_email_invites i WHERE i.claimed_by=? AND i.verified_at IS NULL`,

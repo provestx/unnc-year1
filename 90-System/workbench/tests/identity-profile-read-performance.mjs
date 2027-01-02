@@ -47,8 +47,7 @@ for (const runtime of ["SQLite", "D1"])
       ALICE,
     );
     assert.equal((await identity.revalidate(principal)).username, "ALICE_DEMO");
-    // Callers without the authority read (including /auth/me) retain the
-    // existing default display lookup and return the current profile.
+    // Direct session reads also get the updated display name from the join.
     const direct = await f.api.resolveAccountIdentity(
       f.env,
       await f.request(ALICE, "/auth/me"),
@@ -59,7 +58,7 @@ for (const runtime of ["SQLite", "D1"])
       queries.filter((sql) =>
         sql.startsWith("SELECT display_username FROM account_profiles"),
       ).length,
-      1,
+      0,
     );
     await f.run(
       "UPDATE account_profiles SET display_username='Wrong_Name' WHERE user_id=?",

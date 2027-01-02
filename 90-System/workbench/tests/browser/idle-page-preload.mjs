@@ -20,23 +20,38 @@ test(
     await fixture.seedLearning(setup);
     const cookies = await setup.cookies();
     await setup.close();
-    for (const [warm, guide] of [
+    for (const [warm, guide, handoff] of [
       [false, false],
       [true, false],
       [true, true],
+      [true, false, true],
     ]) {
       const ctx = await browser.newContext();
       await ctx.addCookies(cookies);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
-      const counts = { dashboard: 0, library: 0, catalog: 0 };
+      const counts = {
+        dashboard: 0,
+        library: 0,
+        catalog: 0,
+        auth: 0,
+        access: 0,
+      };
       const dashboard = "/api/local/v2/learning/dashboard";
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      t.after(() => release());
       await page.route("**" + dashboard, async (r) => {
+        if (handoff) await held;
         await new Promise((resolve) => setTimeout(resolve, 250));
         await r.continue().catch(() => {});
       });
       page.on("request", (r) => {
         const path = new URL(r.url()).pathname;
+        if (path === "/auth/me") counts.auth++;
+        if (path === "/api/local/v2/me") counts.access++;
         if (path === dashboard) counts.dashboard++;
         if (path === "/api/local/v2/materials/mine") counts.library++;
         if (path === "/api/local/v2/courses") counts.catalog++;
@@ -60,9 +75,50 @@ test(
             localStorage.setItem("unnc:first-use-guide:v1:" + id, "dismissed"),
           fixture.users.provest.id,
         );
-      await page.goto(fixture.url);
+      const documentResponse = await page.goto(fixture.url);
+      // Identity requests must use current cookies, even if a different
+      // account signed in while the application bundle was downloading.
+      assert.doesNotMatch(
+        documentResponse.headers().link ?? "",
+        /<\/(?:api\/local\/v2|auth)\/me>/,
+      );
       await page.locator(".today-workspace:visible").first().waitFor();
-      if (warm)
+      const shown = await page.evaluate(() => performance.now());
+      if (warm && !guide && !handoff) {
+        await page.waitForFunction(() =>
+          ["/learning/dashboard", "/materials/mine", "/v2/courses"].every(
+            (path) =>
+              performance
+                .getEntriesByType("resource")
+                .some(
+                  (r) =>
+                    r.name.endsWith(path) &&
+                    r.responseEnd &&
+                    r.responseStatus === 200,
+                ),
+          ),
+        );
+        assert.ok(
+          await page.evaluate(
+            (start) => performance.now() - start < 5000,
+            shown,
+          ),
+          "Today first reads should finish within five seconds",
+        );
+      }
+      assert.equal(counts.auth, 1);
+      assert.equal(counts.access, 1);
+      if (handoff)
+        await page.waitForFunction(() =>
+          performance
+            .getEntriesByType("resource")
+            .some(
+              (r) =>
+                r.name.endsWith("/api/local/v2/courses") &&
+                r.responseStatus === 200,
+            ),
+        );
+      else if (warm)
         await page.waitForFunction(
           (path) =>
             performance
@@ -106,6 +162,11 @@ test(
         ),
       );
       await monitor.click();
+      if (handoff) {
+        await page.locator(".mastery-dashboard").waitFor();
+        assert.equal(counts.dashboard, 1);
+        release();
+      }
       await page.waitForFunction(
         () =>
           document.querySelector(".mastery-overview")?.getBoundingClientRect()

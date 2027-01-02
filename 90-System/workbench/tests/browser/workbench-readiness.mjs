@@ -105,7 +105,7 @@ try {
           .waitFor();
         chunk.resolve();
         await page.getByRole("button", { name: "重试加载" }).waitFor();
-        assert.equal(await page.locator(".studio-nav-tab:visible").count(), 6);
+        assert.equal(await page.locator(".studio-nav-tab:visible").count(), 7);
         failChunk = false;
         await page.getByRole("button", { name: "重试加载" }).click();
       }
@@ -114,7 +114,10 @@ try {
         .first()
         .waitFor();
       await tab(page, "练习记录").click();
-      await page.getByText("暂无练习记录。", { exact: true }).first().waitFor();
+      await page
+        .getByText("暂无可见的练习记录。", { exact: true })
+        .first()
+        .waitFor();
       await tab(page, "课程与资料").click();
       await page
         .getByRole("heading", { name: "建一门课，开始整理资料" })

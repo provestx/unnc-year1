@@ -76,6 +76,7 @@ test(
       releaseData = resolve;
     });
     t.after(() => releaseData());
+    let taskReads = 0;
     let held = false,
       sessionReads = 0;
     await page.route("**/api/local/data", async (route) => {
@@ -84,6 +85,8 @@ test(
       await route.continue().catch(() => {});
     });
     page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/local/tasks/data")
+        taskReads++;
       if (new URL(request.url()).pathname === "/api/local/v2/learning/session")
         sessionReads++;
     });
@@ -91,6 +94,11 @@ test(
     await authPending;
     await page.waitForTimeout(300);
     assert.equal(await page.locator(".today-workspace:visible").count(), 0);
+    assert.equal(
+      taskReads,
+      1,
+      "cold task read overlaps the held identity check",
+    );
     releaseAuth();
     await page.unroute("**/auth/me");
     await page.getByRole("region", { name: "学习日历", exact: true }).waitFor();
@@ -102,6 +110,7 @@ test(
       .waitFor();
     await page.getByText("继续到第 2/2 题", { exact: true }).waitFor();
     assert.equal(held, true);
+    assert.equal(taskReads, 1, "cold task result adopted once");
     assert.equal(sessionReads, 0);
     // A task save supersedes the original full read. The catalog must be
     // requested again instead of leaving the page on a permanent partial shell.
