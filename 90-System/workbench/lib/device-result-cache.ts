@@ -69,6 +69,21 @@ function entries(): Array<{ name: string; entry: Entry; size: number }> {
   }
   return result.sort((a, b) => a.entry.savedAt - b.entry.savedAt);
 }
+// A startup scheduling hint only. Do not deserialize any private content
+// until identity and the current grant have been verified.
+export function mayHaveTaskWorkspace() {
+  try {
+    const store = storage();
+    return (
+      !!store &&
+      Object.keys(store).some(
+        (k) => k.startsWith(PREFIX) && k.endsWith(":tasks:workspace"),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
 export function readDeviceResult<T>(accountId: string, key: string): T | null {
   try {
     if (!valid(accountId, key)) return null;

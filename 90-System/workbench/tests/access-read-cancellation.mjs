@@ -120,41 +120,38 @@ async function fixture(t) {
 }
 const unavailable = (error) =>
   error.code === "UNAVAILABLE" && error.status === 503;
-const nativeReadLabels = [
-  "session lookup",
-  "session lifecycle lookup",
-  "authority lifecycle lookup",
-  "joined profile and authority lookup",
-];
-for (const [index, label] of nativeReadLabels.entries()) {
-  test(`aborted ${label} starts no later identity I/O`, async (t) => {
-    const f = await fixture(t);
-    const controller = new AbortController();
-    const gate = f.pause(index + 1);
-    const pending = f.port.revalidate(
-      f.principal,
-      "own:learning:grade",
-      controller.signal,
-    );
-    await Promise.race([
-      gate.entered,
-      pending.then(() =>
-        assert.fail(
-          "Identity read finished before the expected cancellation gate",
-        ),
-      ),
-    ]);
-    controller.abort();
-    gate.release();
-    await assert.rejects(pending, unavailable);
-    assert.equal(f.reads.length, index + 1);
-    assert.equal(f.writes(), 0);
-  });
-}
+// The session, both lifecycle checks, profile and grants now share one SQL
+// operation. Abort it in flight and prove no follow-up query is issued.
+test("aborting the joined session, lifecycle, profile and authority lookup stops identity I/O", async (t) => {
+  const f = await fixture(t);
+  const controller = new AbortController();
+  const gate = f.pause(1);
+  const pending = f.port.revalidate(
+    f.principal,
+    "own:learning:grade",
+    controller.signal,
+  );
+  await Promise.race([
+    gate.entered,
+    pending.then(() => assert.fail("missing identity read")),
+  ]);
+  controller.abort();
+  gate.release();
+  await assert.rejects(pending, unavailable);
+  assert.equal(f.reads.length, 1);
+  for (const source of [
+    "auth_sessions",
+    "account_lifecycle",
+    "account_profiles",
+    "account_capability_grants",
+  ])
+    assert.ok(f.reads[0].includes(source), source);
+  assert.equal(f.writes(), 0);
+});
 test("transaction guard propagates abort through its final lifecycle read", async (t) => {
   const f = await fixture(t);
   const controller = new AbortController();
-  const gate = f.pause(5);
+  const gate = f.pause(2);
   const pending = f.port.transactionChecks(f.principal, controller.signal);
   await Promise.race([
     gate.entered,
@@ -167,7 +164,8 @@ test("transaction guard propagates abort through its final lifecycle read", asyn
   controller.abort();
   gate.release();
   await assert.rejects(pending, unavailable);
-  assert.equal(f.reads.length, 5);
+  assert.equal(f.reads.length, 2);
+  assert.match(f.reads[1], /account_lifecycle/);
   assert.equal(f.writes(), 0);
 });
 test("already aborted reads execute no DB I/O", async (t) => {
@@ -193,7 +191,7 @@ test("default and live-signal identities retain the same authority with zero wri
     new AbortController().signal,
   );
   assert.deepEqual(withSignal, current);
-  assert.equal(f.reads.length, 8);
+  assert.equal(f.reads.length, 2);
   assert.equal(
     f.reads.filter((sql) => sql.includes("LEFT JOIN account_profiles")).length,
     2,

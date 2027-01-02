@@ -766,8 +766,8 @@ function BoundReadCache({
       );
     }
     // Only Today gets a bounded first-load batch. These three unrelated
-    // summaries share the foreground GET limiter. Reserve two slots for the
-    // learner and keep the existing serial path on slower connections.
+    // summaries share the foreground GET limiter. Check for two spare slots
+    // at scheduling time and keep the serial path on slower connections.
     function startFirstReads() {
       if (!today || connection?.effectiveType === "3g" || running) return false;
       const slots = PRIVATE_TODAY_GET_LIMIT - privateGetLimiter.active - 2;
@@ -918,6 +918,11 @@ function BoundReadCache({
       retries = 0;
       schedule();
     }
+    function onScroll() {
+      pause();
+      quietUntil = performance.now() + 1500;
+      resume();
+    }
     function onNavigationInteraction() {
       // A click may mount the destination and adopt this request.
       pause(100);
@@ -984,7 +989,7 @@ function BoundReadCache({
     });
     connection?.addEventListener?.("change", guardChanged);
     window.addEventListener("offline", guardChanged);
-    document.addEventListener("scroll", onNavigationInteraction, true);
+    document.addEventListener("scroll", onScroll, true);
     const stopResume = subscribeForegroundResume((event) => {
       if (!event.visible) return;
       // Focus and reconnect can arrive long after the last tab switch. The
@@ -1128,7 +1133,7 @@ function BoundReadCache({
       observer.disconnect();
       connection?.removeEventListener?.("change", guardChanged);
       window.removeEventListener("offline", guardChanged);
-      document.removeEventListener("scroll", onNavigationInteraction, true);
+      document.removeEventListener("scroll", onScroll, true);
       // React StrictMode reattaches effects in the same turn. Abort retained
       // writes only when this identity provider was actually removed.
       queueMicrotask(() => {

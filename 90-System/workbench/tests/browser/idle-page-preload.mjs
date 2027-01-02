@@ -69,7 +69,14 @@ test(
           fixture.users.provest.id,
         );
       const documentResponse = await page.goto(fixture.url);
-      assert.match(documentResponse.headers().link ?? "", /<\/auth\/me>/);
+      assert.match(
+        documentResponse.headers().link ?? "",
+        /<\/api\/local\/v2\/me>/,
+      );
+      assert.doesNotMatch(
+        documentResponse.headers().link ?? "",
+        /<\/auth\/me>/,
+      );
       await page.locator(".today-workspace:visible").first().waitFor();
       const shown = await page.evaluate(() => performance.now());
       if (warm && !guide) {

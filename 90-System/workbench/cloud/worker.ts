@@ -249,8 +249,8 @@ const implementation = {
               );
               if (!publicPage) headers.set("Vary", "Cookie");
               // Only the authenticated Today document reaches this fallback.
-              // Let its normal first two same-origin GETs overlap JS download.
-              // No identity or response data is embedded in the document.
+              // Overlap access lookup with JS. Never preload /auth/me: the
+              // client must check the current cookie before revealing data.
               if (
                 request.method === "GET" &&
                 (path === "/" || path === "/today") &&
@@ -259,11 +259,10 @@ const implementation = {
                 request.headers.get("Sec-Fetch-Dest") === "document" &&
                 !request.headers.has("Sec-Purpose")
               ) {
-                for (const endpoint of ["/auth/me", "/api/local/v2/me"])
-                  headers.append(
-                    "Link",
-                    `<${endpoint}>; rel=preload; as=fetch; crossorigin=anonymous`,
-                  );
+                headers.append(
+                  "Link",
+                  "</api/local/v2/me>; rel=preload; as=fetch; crossorigin=anonymous",
+                );
               }
               headers.set("X-Content-Type-Options", "nosniff");
               if (publicPage) headers.set("Referrer-Policy", "no-referrer");

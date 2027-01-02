@@ -132,6 +132,7 @@ import {
   revalidateResultQueries,
   invalidatePrivateReads,
   activateDeviceReadScope,
+  mayHaveTaskWorkspace,
 } from "@/lib/device-result-cache";
 import {
   READ_SCOPE_REQUEST,
@@ -2223,6 +2224,28 @@ function WorkbenchContent() {
         controller.abort();
         unavailable();
       }, 15000);
+      // On a cold Today visit, overlap the lightweight task GET with
+      // validation. It cannot populate the UI until both identity checks pass.
+      const coldController = new AbortController();
+      let adopted = false;
+      const readTasks = () =>
+        fetch("/api/local/tasks/data", {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: AbortSignal.any([
+            coldController.signal,
+            AbortSignal.timeout(20000),
+          ]),
+        });
+      const initialGeneration = taskReadGeneration.current;
+      const earlyTasks =
+        !confirmedSession.current &&
+        ["/", "/today"].includes(window.location.pathname) &&
+        !window.location.search &&
+        !mayHaveTaskWorkspace()
+          ? readTasks()
+          : null;
+      void earlyTasks?.catch(() => {});
       try {
         // Only first-entry identity checks run in parallel, behind the privacy
         // gate. Confirmed-session rechecks keep their existing auth-first path.
@@ -2365,11 +2388,12 @@ function WorkbenchContent() {
                 session.csrfToken &&
               confirmedReadScope.current?.grantRevision ===
                 access.principal.grantRevision;
-            void fetch("/api/local/tasks/data", {
-              cache: "no-store",
-              credentials: "same-origin",
-              signal: AbortSignal.timeout(20000),
-            })
+            adopted = true;
+            void (
+              earlyTasks && initialGeneration === sequence - 1
+                ? earlyTasks
+                : readTasks()
+            )
               .then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
                   if (ownsTaskRead()) login();
@@ -2500,6 +2524,7 @@ function WorkbenchContent() {
       } finally {
         clearTimeout(timeout);
         controller.abort();
+        if (!adopted) coldController.abort();
         finishCheck?.(false);
         if (validationController === controller) validationController = null;
       }

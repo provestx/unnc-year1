@@ -46,7 +46,7 @@ function fixture(t) {
   for (const migration of [
     "0002-isolated-account-preview.sql",
     "0004-student-email.sql",
-    "stage2-drafts/0006-stage2-identity-audit.sql",
+    "0006-stage2-identity-audit.sql",
   ])
     sql.exec(
       fs.readFileSync(path.join(app, "cloud/migrations", migration), "utf8"),
