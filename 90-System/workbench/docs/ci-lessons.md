@@ -6,6 +6,12 @@
 - 10:32 UTC 首次匿名复查时，主站与 an.unncstudy.online 返回新版本，unncstudy.online 仍返回旧版 `6db73f81`。已确认核对时入口之间存在版本差异。日志未记录首次失败时主站具体哪一个响应头或版本字段不匹配，不能据此确定缓存层或节点。
 - 未重复发布或切换流量。10:33 UTC 再运行 `node scripts/verify-study-origins.mjs` 并把上述提交传给 `verifySiteOrigins`，三个首页与公开版本接口均为 HTTP 200，版本正文和响应头均一致，公开维护状态均为关闭。遇到同类情况，先核对实际 checkout 和这六个匿名响应，再决定是否需要进一步处理。
 
+### 同类回读问题 · PR [#556](https://github.com/provestx/unnc-year1/pull/556)
+
+- [Publish site 53257254033](https://github.com/provestx/unnc-year1/actions/runs/53257254033) 的候选与实际 checkout 均为 `e13824994e16c19b5acb49249721a823c351dba4`。首次执行完成上传、切换与公开入口核对，随后在 `deploy-quick.mjs` 回读活动版本时因标识与候选不一致而停止。日志没有记录当时返回的标识，暂不能确认差异原因。
+- 先核对主域原有 302、跳转目标、两个旧入口和全部版本接口，确认公开提交一致。再只读核实 Cloudflare 100% 活动版本和待确认记录均指向 `aa90ad20-f9e5-4d8d-8c65-e80ba203cf1f`，记录的提交也一致。只有三者匹配时，才可沿用同一提交的确认分支。
+- 同一运行第二次执行返回原版本标识及首页 200，未重复上传或切换流量。复核活动版本与记录一致，选择状态已收口。历史大文件验收状态保持不变。
+
 ## 2026-11-06：上传字节额度调整后的旧测试断言
 
 - PR #354 的 [42258045981](https://github.com/provestx/unnc-year1/actions/runs/42258045981)，候选及实际 checkout `5016cc67767e9b67a865ea3770cf199ef5455a26`：格式、类型、lint 和构建通过；相关 Node 批次 195/196，浏览器阶段未执行。`stage2-intake-lifecycle` 仍要求同日上传字节达到旧上限后拒绝上传，而用户此前已授权暂时取消该总字节上限；主线原测试存在同一旧断言。
