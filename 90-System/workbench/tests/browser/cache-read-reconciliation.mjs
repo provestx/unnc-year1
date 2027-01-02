@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Actual retained hook and AccountStatusView with local synthetic GETs only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +20,21 @@ test(
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-read-component-"));
     t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
     await build({
+      plugins: [
+        {
+          name: "pdfjs-cmaps",
+          setup(build) {
+            const plugin = pdfjsCmapsPlugin();
+            build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+              path: "pdfjs-cmaps",
+              namespace: "cmaps",
+            }));
+            build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+              contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+            }));
+          },
+        },
+      ],
       stdin: {
         contents: `
  import React,{StrictMode,useEffect}from'react';import{createRoot}from'react-dom/client';
@@ -29,7 +45,7 @@ test(
  const A='11111111-1111-4111-8111-111111111111';
  const principal={kind:'account',accountId:A,dataOwner:A,username:'fixture',role:'user',grantRevision:'fixture-v1',capabilities:['own:learning:read','own:learning:write','own:learning:grade','own:uploads:write','own:intake:confirm']};
  window.reads=0;window.posts=0;window.releases=[];
- window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}:{contractVersion:'unnc-stage2-v1',history:[],remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{headers:{'Content-Type':'application/json'}}))))};
+ window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}:{contractVersion:'unnc-stage2-v1',remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{headers:{'Content-Type':'application/json'}}))))};
  function Probe({resource}){const[value,set,begin]=useRetainedState('materials:probe:'+resource,{n:0});useEffect(()=>{window.probe={set,begin};window.ready=true},[set,begin]);return <output id='probe'>{value.n}</output>}
  const root=createRoot(document.getElementById('root'));
  window.render=(scope='A',resource='one',show=true)=>root.render(<StrictMode><ViewReadCacheProvider scope={scope} accountId={A}>{show&&<Probe resource={resource}/>}</ViewReadCacheProvider></StrictMode>);
@@ -81,7 +97,7 @@ test(
     await page.waitForFunction(() => window.reads === 2);
     await page.evaluate(() => window.releases[1]());
     await page.getByText("87 / 100", { exact: true }).waitFor();
-    await page.getByText("练习题额可用", { exact: true }).waitFor();
+    await page.getByText("今日批改额度可用", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.posts), 0);
     await page.goto(origin + "/status");
     await page.waitForFunction(() => window.reads === 1);

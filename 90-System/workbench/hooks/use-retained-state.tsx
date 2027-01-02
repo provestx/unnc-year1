@@ -800,6 +800,9 @@ function BoundReadCache({
         ) ??
         hidden.find(([, e]) => dirty.has(e) && e.dirty) ??
         hidden.find(([, e]) => e.coldWarm);
+      // A cold start should not schedule another read of the same data
+      // immediately upon expiry. Only refresh previously visited pages.
+      if (!recent.length) navigation = false;
       if (!next && navigation) {
         next = recent.find(([, e]) => stale(e));
         if (!next && recent.length) {

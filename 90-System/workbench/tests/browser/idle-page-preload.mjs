@@ -20,7 +20,11 @@ test(
     await fixture.seedLearning(setup);
     const cookies = await setup.cookies();
     await setup.close();
-    for (const warm of [false, true]) {
+    for (const [warm, guide] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ]) {
       const ctx = await browser.newContext();
       await ctx.addCookies(cookies);
       const page = await ctx.newPage();
@@ -50,6 +54,12 @@ test(
             else callback(d);
           }, options);
       }, warm);
+      if (!guide)
+        await page.addInitScript(
+          (id) =>
+            localStorage.setItem("unnc:first-use-guide:v1:" + id, "dismissed"),
+          fixture.users.provest.id,
+        );
       await page.goto(fixture.url);
       await page.locator(".today-workspace:visible").first().waitFor();
       if (warm)
@@ -61,7 +71,7 @@ test(
           dashboard,
         );
       await page.waitForTimeout(warm ? 750 : 2000);
-      t.diagnostic(JSON.stringify({ warm, before: { ...counts } }));
+      t.diagnostic(JSON.stringify({ warm, guide, before: { ...counts } }));
       assert.equal(counts.dashboard, warm ? 1 : 0);
       if (warm) assert.equal(counts.library, 1);
       const courses = page
@@ -82,14 +92,21 @@ test(
         ),
       );
       await monitor.click();
-      await page.locator(".mastery-overview").waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelector(".mastery-overview")?.getBoundingClientRect()
+            .height > 0,
+      );
       const elapsed = await page.evaluate(() =>
         Math.round(performance.now() - window.clicked),
       );
       await page.waitForTimeout(300);
-      t.diagnostic(JSON.stringify({ warm, monitorMs: elapsed, after: counts }));
+      t.diagnostic(
+        JSON.stringify({ warm, guide, monitorMs: elapsed, after: counts }),
+      );
       assert.equal(counts.dashboard, 1);
       assert.equal(counts.library, 1);
+      if (warm) assert.equal(counts.catalog, 1);
       await ctx.close();
     }
   },

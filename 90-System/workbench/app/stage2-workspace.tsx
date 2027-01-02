@@ -1039,9 +1039,24 @@ function WorkspaceSession({
     },
     [reportProtection, learningProtectionId],
   );
+  // The first-use guide may have already loaded this exact list on Today.
+  // Reuse only its first handoff, never a retry or a result predating a write.
+  const homeLibrary = useRef<{
+    epoch: number;
+    savedAt: number;
+    key: string;
+  } | null>(null);
   useEffect(() => {
     if (presentation === "processing") return;
     const accountId = queryAccountId;
+    const key = JSON.stringify([
+      accountId,
+      courseGrantRevision,
+      libraryRevision,
+      libraryRetry,
+    ]);
+    const home = homeLibrary.current;
+    homeLibrary.current = null;
     const load = () =>
       takeWarmLibrary(() => loadMaterialLibrary(AbortSignal.timeout(30000)));
     const unsubscribe = registerResultQuery(
@@ -1049,6 +1064,12 @@ function WorkspaceSession({
       "materials:library",
       load,
       (materials) => {
+        if (presentation === "home")
+          homeLibrary.current = {
+            epoch: deviceReadEpoch(accountId),
+            savedAt: Date.now(),
+            key,
+          };
         setLibrary(materials);
         setHasMoreMaterials(materials.length === 1000);
         setMoreMaterialsBusy(false);
@@ -1072,6 +1093,16 @@ function WorkspaceSession({
         );
       },
     );
+    if (
+      presentation === "courses" &&
+      home?.key === key &&
+      home.epoch === deviceReadEpoch(accountId) &&
+      Date.now() - home.savedAt < 15000
+    ) {
+      setConfirmedLibraryRead(libraryReadKey);
+      setLibraryBusy(false);
+      return unsubscribe;
+    }
     const locks = readLocks.current;
     let alive = true;
     locks.library = true;
@@ -1107,6 +1138,7 @@ function WorkspaceSession({
     libraryReadKey,
     presentation,
     queryAccountId,
+    courseGrantRevision,
     takeWarmLibrary,
     setLibrary,
     setLibraryLoaded,
@@ -1475,6 +1507,10 @@ function WorkspaceSession({
                 AbortSignal.timeout(30000),
               ])
             : AbortSignal.timeout(30000),
+          {
+            retainForNavigation: true,
+            force: coursesRetry > 0 || courseRevision > 0,
+          },
         );
         return z
           .object({
