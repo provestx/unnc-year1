@@ -29,7 +29,13 @@ test(
       await ctx.addCookies(cookies);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
-      const counts = { dashboard: 0, library: 0, catalog: 0 };
+      const counts = {
+        dashboard: 0,
+        library: 0,
+        catalog: 0,
+        auth: 0,
+        access: 0,
+      };
       const dashboard = "/api/local/v2/learning/dashboard";
       await page.route("**" + dashboard, async (r) => {
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -37,6 +43,8 @@ test(
       });
       page.on("request", (r) => {
         const path = new URL(r.url()).pathname;
+        if (path === "/auth/me") counts.auth++;
+        if (path === "/api/local/v2/me") counts.access++;
         if (path === dashboard) counts.dashboard++;
         if (path === "/api/local/v2/materials/mine") counts.library++;
         if (path === "/api/local/v2/courses") counts.catalog++;
@@ -60,8 +68,34 @@ test(
             localStorage.setItem("unnc:first-use-guide:v1:" + id, "dismissed"),
           fixture.users.provest.id,
         );
-      await page.goto(fixture.url);
+      const documentResponse = await page.goto(fixture.url);
+      assert.match(documentResponse.headers().link ?? "", /<\/auth\/me>/);
       await page.locator(".today-workspace:visible").first().waitFor();
+      const shown = await page.evaluate(() => performance.now());
+      if (warm && !guide) {
+        await page.waitForFunction(() =>
+          ["/learning/dashboard", "/materials/mine", "/v2/courses"].every(
+            (path) =>
+              performance
+                .getEntriesByType("resource")
+                .some(
+                  (r) =>
+                    r.name.endsWith(path) &&
+                    r.responseEnd &&
+                    r.responseStatus === 200,
+                ),
+          ),
+        );
+        assert.ok(
+          await page.evaluate(
+            (start) => performance.now() - start < 5000,
+            shown,
+          ),
+          "Today first reads should finish within five seconds",
+        );
+      }
+      assert.equal(counts.auth, 1);
+      assert.equal(counts.access, 1);
       if (warm)
         await page.waitForFunction(
           (path) =>

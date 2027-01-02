@@ -248,6 +248,23 @@ const implementation = {
                   : privateStaticCache(url, result),
               );
               if (!publicPage) headers.set("Vary", "Cookie");
+              // Only the authenticated Today document reaches this fallback.
+              // Let its normal first two same-origin GETs overlap JS download.
+              // No identity or response data is embedded in the document.
+              if (
+                request.method === "GET" &&
+                (path === "/" || path === "/today") &&
+                result.status === 200 &&
+                headers.get("Content-Type")?.startsWith("text/html") &&
+                request.headers.get("Sec-Fetch-Dest") === "document" &&
+                !request.headers.has("Sec-Purpose")
+              ) {
+                for (const endpoint of ["/auth/me", "/api/local/v2/me"])
+                  headers.append(
+                    "Link",
+                    `<${endpoint}>; rel=preload; as=fetch; crossorigin=anonymous`,
+                  );
+              }
               headers.set("X-Content-Type-Options", "nosniff");
               if (publicPage) headers.set("Referrer-Policy", "no-referrer");
               return respond(

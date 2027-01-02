@@ -46,16 +46,19 @@ export function lazyView<P extends object>(
         }
       : load;
   let sharedView = lazy(loadView);
+  // Choose the type once per mount. Resolving an import must never replace
+  // an already mounted editor or wait for Suspense's fallback on a warm hit.
+  let resolved: ComponentType<P> | undefined;
   return class LazyView extends Component<P> {
     // Use the bundler's module cache. A failed speculative import must not
     // poison React.lazy or trigger navigation recovery on an unrelated page.
     static async preload() {
-      await load();
+      resolved = (await load()).default;
       return true;
     }
     static contextType = RouteRecoveryContext;
     declare context: ContextType<typeof RouteRecoveryContext>;
-    state = { failed: false, View: sharedView };
+    state = { failed: false, View: resolved ?? sharedView };
     private check?: AbortController;
     private failedOffRoute = false;
     componentDidUpdate() {
@@ -128,6 +131,7 @@ export function lazyView<P extends object>(
     retry = () => {
       this.cancelCheck();
       this.failedOffRoute = false;
+      resolved = undefined;
       sharedView = lazy(loadView);
       this.setState({ failed: false, View: sharedView });
     };

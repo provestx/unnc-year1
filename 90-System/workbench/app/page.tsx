@@ -249,6 +249,16 @@ const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
 );
 // Today already owns the task shell, catalog, calendar and continuation
 // summary. Import route modules without mounting editors or starting writes.
+async function preloadCoreViews() {
+  await Promise.all([
+    AccountTasksView.preload(),
+    CoursesView.preload(),
+    CourseMonitor.preload(),
+    Stage2Workspace.preload(),
+    PrivateLearningPanel.preload(),
+  ]);
+  return true;
+}
 async function warmLibrary(signal: AbortSignal) {
   const { loadMaterialLibrary } = await import("./stage2-workspace");
   signal.throwIfAborted();
@@ -264,27 +274,7 @@ function PageWarmup({
   // Keep the registration alive while the lazy workspace mounts and claims
   // its pending request. A direct workspace visit already owns that read.
   const [warmOnEntry] = useState(library);
-  useIdleMemoryWarm(
-    "route:tasks",
-    accountId,
-    AccountTasksView.preload,
-    true,
-    30000,
-  );
-  useIdleMemoryWarm(
-    "route:courses",
-    accountId,
-    CoursesView.preload,
-    true,
-    30000,
-  );
-  useIdleMemoryWarm(
-    "route:history",
-    accountId,
-    PrivateLearningPanel.preload,
-    true,
-    30000,
-  );
+  useIdleMemoryWarm("route:core", accountId, preloadCoreViews, true, 30000);
   useIdleMemoryWarm(
     "materials:library:first",
     accountId,
