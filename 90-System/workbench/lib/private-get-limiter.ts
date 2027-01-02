@@ -19,6 +19,7 @@ export function isLimitedPrivateGet(pathname: string) {
 export function createPrivateGetLimiter(limit: number) {
   let active = 0;
   const waiters: Array<() => void> = [];
+  const observers = new Set<() => void>();
   return {
     acquire(): Promise<void> {
       if (active < limit) {
@@ -31,8 +32,26 @@ export function createPrivateGetLimiter(limit: number) {
     },
     release(): void {
       const next = waiters.shift();
-      if (next) next();
-      else active = Math.max(0, active - 1);
+      // A queued foreground request inherits the slot before speculative
+      // readers can be notified. Observers never acquire a slot themselves.
+      if (next) return next();
+      active = Math.max(0, active - 1);
+      for (const notify of observers) notify();
+    },
+    onReleaseBelow(threshold: number, wake: () => void) {
+      let cancelled = false;
+      const notify = () => {
+        if (active >= threshold || waiters.length) return;
+        observers.delete(notify);
+        queueMicrotask(() => {
+          if (!cancelled) wake();
+        });
+      };
+      observers.add(notify);
+      return () => {
+        cancelled = true;
+        observers.delete(notify);
+      };
     },
     get active() {
       return active;

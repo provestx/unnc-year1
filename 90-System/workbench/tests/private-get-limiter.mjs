@@ -107,3 +107,34 @@ test("runLimited releases when work throws before returning a promise", async ()
   );
   assert.equal(limiter.active, 0);
 });
+
+test("free capacity notifies once, after queued foreground reads, and can be cancelled", async () => {
+  const limiter = createPrivateGetLimiter(3);
+  await Promise.all([limiter.acquire(), limiter.acquire(), limiter.acquire()]);
+  const queued = limiter.acquire();
+  let wakes = 0;
+  limiter.onReleaseBelow(2, () => wakes++);
+  limiter.release();
+  await queued;
+  assert.equal(limiter.active, 3);
+  limiter.release();
+  await Promise.resolve();
+  assert.equal(wakes, 0);
+  const stop = limiter.onReleaseBelow(2, () =>
+    assert.fail("cancelled observer fired"),
+  );
+  limiter.release();
+  stop();
+  await Promise.resolve();
+  assert.equal(wakes, 1);
+  limiter.release();
+  await Promise.resolve();
+  assert.equal(wakes, 1);
+  await limiter.acquire();
+  const cancel = limiter.onReleaseBelow(1, () =>
+    assert.fail("active navigation must win"),
+  );
+  cancel();
+  limiter.release();
+  await Promise.resolve();
+});

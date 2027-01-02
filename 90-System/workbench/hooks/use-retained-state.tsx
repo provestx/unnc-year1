@@ -731,8 +731,11 @@ function BoundReadCache({
       ["slow-2g", "2g"].includes(connection?.effectiveType ?? "") ||
       flags.some((f) => document.documentElement.hasAttribute(f)) ||
       (workbenchAccountId() && workbenchAccountId() !== cache.accountId);
+    let stopWaiting: (() => void) | undefined;
     function stopTimer() {
       generation++;
+      stopWaiting?.();
+      stopWaiting = undefined;
       window.clearTimeout(timer);
       if (idle !== undefined) window.cancelIdleCallback?.(idle);
       idle = undefined;
@@ -769,7 +772,9 @@ function BoundReadCache({
     // at scheduling time and keep the serial path on slower connections.
     function startFirstReads() {
       if (!today || connection?.effectiveType === "3g" || running) return false;
-      const slots = PRIVATE_TODAY_GET_LIMIT - privateGetLimiter.active - 2;
+      const backgroundLimit = PRIVATE_TODAY_GET_LIMIT - 2;
+      const slots = backgroundLimit - privateGetLimiter.active;
+      let deferred = false;
       let remaining = Math.min(slots, 3 - firstReads.size);
       const batch: Promise<unknown>[] = [];
       for (const [key, entry] of cache.memoryReads) {
@@ -785,7 +790,6 @@ function BoundReadCache({
         const code = key === "route:core";
         if (!code) {
           if (
-            remaining <= 0 ||
             ![
               "materials:library:first",
               "learning:dashboard:" + cache.accountId + ":",
@@ -793,6 +797,10 @@ function BoundReadCache({
             ].includes(key)
           )
             continue;
+          if (remaining <= 0) {
+            deferred = true;
+            continue;
+          }
           remaining--;
         }
         entry.background();
@@ -803,6 +811,16 @@ function BoundReadCache({
           if (firstReads.get(entry) === work) firstReads.delete(entry);
         };
         batch.push(work.then(done, done));
+      }
+      // With four foreground GETs, only two of the three first reads fit.
+      // Recheck on the next free slot, not when both slow reads have finished.
+      // Schedule through the normal idle and identity gates, including after a
+      // burst of releases. stopTimer cancels the subscription on navigation.
+      if (deferred && firstReads.size < 3) {
+        stopWaiting = privateGetLimiter.onReleaseBelow(backgroundLimit, () =>
+          schedule(),
+        );
+        return true;
       }
       if (!batch.length) return false;
       const token = generation;
@@ -826,7 +844,7 @@ function BoundReadCache({
         return;
       }
       if (privateGetLimiter.active) {
-        schedule(500);
+        stopWaiting = privateGetLimiter.onReleaseBelow(1, () => schedule());
         return;
       }
       const now = Date.now();
